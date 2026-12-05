@@ -106,10 +106,15 @@ static func _run_components(codes: PackedInt32Array, width: int) -> Dictionary:
 	return {"starts":starts,"lengths":lengths,"roots":parent,"sizes":sizes}
 
 static func surface_image(terrain: Image, local: bool) -> Image:
-	var width:=terrain.get_width()
-	var height:=terrain.get_height()
-	var data:=terrain.get_data()
-	var codes:=_words(terrain)
+	if terrain == null or terrain.is_empty(): return null
+	var rgba: Image = terrain
+	if rgba.get_format() != Image.FORMAT_RGBA8:
+		rgba = terrain.duplicate()
+		rgba.convert(Image.FORMAT_RGBA8)
+	var width:=rgba.get_width()
+	var height:=rgba.get_height()
+	var data:=rgba.get_data()
+	var codes:=_words(rgba)
 	var pattern:=PackedInt32Array();pattern.resize(codes.size());pattern.fill(UNMARKED)
 	var recipes:={_word(EARTH_DARK):EARTH_DARK,_word(EARTH_LIGHT):EARTH_LIGHT}
 	if local:
@@ -208,7 +213,8 @@ func _surface(source: Image, item: Dictionary) -> void:
 			if _surface_order.size()>=SURFACE_CACHE_SIZE: _surface_cache.erase(_surface_order.pop_front())
 		else: _surface_order.erase(key)
 		_surface_order.append(key)
-		if surface_texture==null or surface_texture.get_size()!=Vector2(styled.get_size()): surface_texture=ImageTexture.create_from_image(styled)
+		if surface_texture==null or DisplayServer.get_name()=="headless" or Vector2i(surface_texture.get_size())!=styled.get_size() or surface_texture.get_format()!=styled.get_format():
+			surface_texture=ImageTexture.create_from_image(styled)
 		else: surface_texture.update(styled)
 		surface_hash=key
 	ink.set_shader_parameter("surface_pixels",surface_texture)
@@ -250,6 +256,7 @@ func _proved_map(frame: Control) -> Dictionary:
 			_last_crop_bytes=crop_bytes
 			_last_crop_sha=hash.finish().hex_encode()
 		if _last_crop_sha==shared.get("pixel_sha256"):
+			proof.clear()
 			proof_reuse_count+=1
 			return shared
 	if not proof.set_frame(source,frame._cached_presentation): return {}
@@ -257,34 +264,75 @@ func _proved_map(frame: Control) -> Dictionary:
 	return proof.packet
 
 func set_frame(frame: Control, layout: Dictionary, ui: PackedByteArray=PackedByteArray()) -> bool:
-	clear()
-	if not frame.world_enabled: return false
+	packet.clear()
+	in_place=false
+	picture.hide()
+	queue_redraw()
+	if frame==null or not frame.world_enabled:
+		proof.clear()
+		return false
 	var item: Dictionary=_proved_map(frame)
-	if item.is_empty(): return false
-	if layout.get("in_place",false):
-		if ui.size()!=64000: return false
+	if item.is_empty():
+		proof.clear()
+		return false
+	var raw_in_place: Variant = layout.get("in_place", false)
+	var next_in_place: bool = false
+	if raw_in_place is bool and bool(raw_in_place):
+		if ui.size()!=64000:
+			clear()
+			return false
 		var mx := Proof.MAP_RECT.position.x
 		var mw := Proof.MAP_RECT.size.x
 		for y in range(Proof.MAP_RECT.position.y,Proof.MAP_RECT.end.y):
 			var row_start := y*320+mx
-			if ui.slice(row_start,row_start+mw).count(255)!=mw: return false
-		in_place=true
+			if ui.slice(row_start,row_start+mw).count(255)!=mw:
+				clear()
+				return false
+		next_in_place=true
 	# The source observer distinguishes cell rows from the final player draw.
 	# Enforce that shape here too before treating any line as player ink.
 	var lines: Array=item.lines
 	if int(item.mode)==0:
-		if lines.size()%2!=1: return false
+		if lines.size()%2!=1:
+			clear()
+			return false
 		for i in range(0,lines.size()-1,2):
 			var a: Array=lines[i]
 			var b: Array=lines[i+1]
-			if int(a[0]-16)%3!=0 or int(a[1]-63)%2!=0 or a[2]-a[0]!=2: return false
-			if b!=[a[0],a[1]+1,a[2],a[3]+1,a[4]]: return false
+			var ax0 := int(a[0]); var ay0 := int(a[1]); var ax1 := int(a[2]); var ay1 := int(a[3]); var ac := int(a[4])
+			if (ax0-16)%3!=0 or (ay0-63)%2!=0 or ax1-ax0!=2:
+				clear()
+				return false
+			if int(b[0])!=ax0 or int(b[1])!=ay0+1 or int(b[2])!=ax1 or int(b[3])!=ay1+1 or int(b[4])!=ac:
+				clear()
+				return false
 		var last: Array=lines[-1]
-		if last[0]!=last[2]: return false
+		if int(last[0])!=int(last[2]):
+			clear()
+			return false
 	else:
+		if lines.size()<2:
+			clear()
+			return false
 		for i in 2:
+			var expected: Array[int]=[87,110+i,88,110+i]
 			for j in 4:
-				if lines[i][j]!=[87,110+i,88,110+i][j]: return false
+				if int(lines[i][j])!=expected[j]:
+					clear()
+					return false
+	var next_box: Rect2
+	if next_in_place:
+		next_box=Rect2(Vector2(16,63)/Vector2(320,200)*Vector2(1600,900),Vector2(144,96)/Vector2(320,200)*Vector2(1600,900))
+	else:
+		var destinations: Variant = layout.get("destination")
+		if not (destinations is Array) or destinations.size()<2 or not (destinations[1] is Vector4):
+			clear()
+			return false
+		var d: Vector4 = destinations[1]
+		if not (is_finite(d.x) and is_finite(d.y) and is_finite(d.z) and is_finite(d.w)) or not (d.z>d.x and d.w>d.y):
+			clear()
+			return false
+		next_box=Rect2(d.x*1600,d.y*900,(d.z-d.x)*1600,(d.w-d.y)*900)
 	# Palette classes stay distinct. Unrecognised RGB is passed through by the
 	# shader; the exact, currently selected player colour is drawn last.
 	var marker_count:=2 if int(item.mode)==1 else 1
@@ -295,15 +343,15 @@ func set_frame(frame: Control, layout: Dictionary, ui: PackedByteArray=PackedByt
 		ink.set_shader_parameter("marker_colour_"+str(i),Color8(int(colour[0]),int(colour[1]),int(colour[2])))
 	if crop_hash!=item.pixel_sha256 or crop_texture==null:
 		var crop: Image=frame._cached_source.get_region(Proof.MAP_RECT)
-		if crop_texture==null: crop_texture=ImageTexture.create_from_image(crop)
+		if crop_texture==null or DisplayServer.get_name()=="headless" or Vector2i(crop_texture.get_size())!=crop.get_size() or crop_texture.get_format()!=crop.get_format():
+			crop_texture=ImageTexture.create_from_image(crop)
 		else: crop_texture.update(crop)
 		crop_hash=item.pixel_sha256
 	picture.texture=crop_texture
 	ink.set_shader_parameter("map_pixels",crop_texture)
 	_surface(frame._cached_source,item)
-	var d: Vector4=layout.destination[1]
-	map_box=Rect2(d.x*1600,d.y*900,(d.z-d.x)*1600,(d.w-d.y)*900)
-	if in_place: map_box=Rect2(Vector2(16,63)/Vector2(320,200)*Vector2(1600,900),Vector2(144,96)/Vector2(320,200)*Vector2(1600,900))
+	in_place=next_in_place
+	map_box=next_box
 	packet=item.duplicate(true)
 	_place()
 	picture.show()

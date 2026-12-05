@@ -168,8 +168,8 @@ class AbramsWebClaims {
         if (page != pending_page) return false;
         for (const auto& pixel : expected)
             if (pixels[pixel.first] != pixel.second) return false;
-        if (!abrams_trace_claim_strut(page, pending_plate, mask.data(), mask.size())) return false;
         if (receipts.size() + 8008 > 1024 * 1024) return false;
+        if (!abrams_trace_claim_strut(page, pending_plate, mask.data(), mask.size())) return false;
         append_word(receipts, page);
         append_word(receipts, pending_plate);
         receipts.insert(receipts.end(), mask.begin(), mask.end());
@@ -226,7 +226,7 @@ public:
         if (event == 32) {
             if (!data || length != 64000 || (offset != 0 && offset != 8192)) return false;
             if (memcmp(data, plates[4].data(), 64000)) return true;
-            if (!abrams_trace_claim_motor_pool(offset) || receipts.size() + 8 > 1024 * 1024)
+            if (receipts.size() + 8 > 1024 * 1024 || !abrams_trace_claim_motor_pool(offset))
                 return false;
             append_word(receipts, offset);
             append_word(receipts, 0);

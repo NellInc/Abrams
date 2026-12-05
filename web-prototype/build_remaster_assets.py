@@ -8,7 +8,7 @@ eligible. Decodes of original data are derived in the visitor's browser
 
 Usage: build_remaster_assets.py [--update-publication]
 """
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from contextlib import contextmanager
 import hashlib
 import json
@@ -54,6 +54,7 @@ def _cc_build():
         os.chflags(dst, 0, follow_symlinks=False)  # clones inherit the source's flags (e.g. uchg)
         if name == 'copy2':
             _cc_shutil.copystat(src, dst, follow_symlinks=follow)
+            os.chflags(dst, 0, follow_symlinks=False)  # copystat copies st_flags back on macOS
         else:
             if name == 'copy':
                 _cc_shutil.copymode(src, dst, follow_symlinks=follow)
@@ -125,14 +126,31 @@ def publication():
     return load_publication(PUBLICATION.parents[2])
 
 
+def _safe_asset_path(name: str) -> Path:
+    error = f'Missing or linked published Web asset: {name}'
+    if not isinstance(name, str) or not name or '\\' in name or '\x00' in name or name.startswith('/'):
+        raise SystemExit(error)
+    if any(part in ('', '.', '..') for part in name.split('/')):
+        raise SystemExit(error)
+    rel = PurePosixPath(name)
+    if rel.is_absolute() or not rel.parts or any(part in ('', '.', '..') for part in rel.parts):
+        raise SystemExit(error)
+    cur = ROOT
+    for part in rel.parts:
+        cur = cur / part
+        if cur.is_symlink():
+            raise SystemExit(error)
+    if not cur.is_file() or not cur.resolve().is_relative_to(ROOT.resolve()):
+        raise SystemExit(error)
+    return cur
+
+
 def selected():
     # Only exact reviewed paths and bytes publish. The private desktop kit's
     # allowlist includes original GAME files and decodes; it is not a source.
     reviewed = publication()
     for name, row in sorted(reviewed['files'].items()):
-        path = ROOT / name
-        if path.is_symlink() or not path.is_file():
-            raise SystemExit(f'Missing or linked published Web asset: {name}')
+        path = _safe_asset_path(name)
         if path.suffix.lower() not in KINDS:
             raise SystemExit(f'Unsupported published Web asset format: {name}')
         if fingerprint(path)[-1] != row['sha256']:
@@ -196,21 +214,50 @@ def plan_parts(rows, deflated_sizes=None):
 
 def update_publication():
     """Re-pin reviewed paths after a human has reviewed their changed bytes."""
-    from tools.package.git_boundary import decoded_payload
-    data = json.loads(PUBLICATION.read_text())
+    from tools.package.git_boundary import (
+        _parse_publication, asset_member_unsafe, decoded_payload, known_inputs, secret_match,
+    )
+    if PUBLICATION.is_symlink() or not PUBLICATION.is_file():
+        raise SystemExit(f'Missing or linked Web publication list: {PUBLICATION}')
+    data = _parse_publication(PUBLICATION.read_text(encoding='utf-8'))
+    originals = known_inputs()
     changed = []
     for name, row in data['files'].items():
-        path = ROOT / name
-        if path.is_symlink() or not path.is_file():
-            raise SystemExit(f'Missing or linked published Web asset: {name}')
-        digest = fingerprint(path)[-1]
+        path = _safe_asset_path(name)
+        if path.suffix.lower() not in KINDS:
+            raise SystemExit(f'Unsupported published Web asset format: {name}')
+        if asset_member_unsafe(name) or name.lower().startswith(('game/', 'genesis/')):
+            raise SystemExit(f'Unsafe published Web asset path: {name}')
+        before = fingerprint(path)
+        raw = path.read_bytes()
+        digest = hashlib.sha256(raw).hexdigest()
+        if fingerprint(path) != before or digest != before[-1]:
+            raise SystemExit(f'Published Web asset changed while reading: {name}')
+        if raw and digest in originals:
+            raise SystemExit(f'Refusing to publish original game or ROM bytes: {name}')
         if digest in data['decoded_denylist']:
             raise SystemExit(f'Refusing to publish a known original decode: {name}')
-        if path.suffix.lower() == '.json' and decoded_payload(path.read_bytes()) and name not in data['exceptions']:
+        if path.suffix.lower() == '.json' and decoded_payload(raw) and name not in data['exceptions']:
             raise SystemExit(f'Refusing to publish decoded original data: {name}')
+        if secret_match(raw):
+            raise SystemExit(f'Refusing to publish credential signature: {name}')
         if digest != row['sha256']:
-            row['sha256'] = digest; changed.append(name)
-    PUBLICATION.write_text(json.dumps(data, indent=1) + '\n')
+            row['sha256'] = digest
+            changed.append(name)
+    payload = json.dumps(data, indent=1) + '\n'
+    fd, raw_tmp = tempfile.mkstemp(prefix='.abrams-pub-', dir=PUBLICATION.parent)
+    try:
+        try:
+            os.fchmod(fd, 0o644)
+        except BaseException:
+            os.close(fd)
+            raise
+        with os.fdopen(fd, 'w', encoding='utf-8') as stream:
+            stream.write(payload)
+        os.replace(raw_tmp, PUBLICATION)
+    except BaseException:
+        Path(raw_tmp).unlink(missing_ok=True)
+        raise
     print(f'Re-pinned {len(changed)} reviewed Web asset(s): ' + (', '.join(changed) or 'none'))
 
 
@@ -329,6 +376,9 @@ def install_outputs(inputs, out, expected, include_godot=False):
 
 
 def stage_assets(out):
+    from tools.package.git_boundary import (
+        asset_member_unsafe, decoded_payload, known_inputs, secret_match,
+    )
     out.mkdir(parents=True, exist_ok=True)
     control = PUBLICATION
     control_identity = fingerprint(control)
@@ -337,10 +387,14 @@ def stage_assets(out):
         raise SystemExit('Authored asset inventory is empty or exceeds its consumer limit')
     identities = {path: fingerprint(path) for path in paths}
     reviewed = publication()
+    originals = known_inputs()
     by_name = {}
     for path in paths:
         name = path.relative_to(ROOT).as_posix()
-        if not re.fullmatch(r'[A-Za-z0-9_./-]+', name) or any(p in ('', '.', '..') for p in name.split('/')) or name.startswith(('GAME/', 'GENESIS/')):
+        if (not re.fullmatch(r'[A-Za-z0-9_./-]+', name) or
+                any(p in ('', '.', '..') for p in name.split('/')) or
+                name.lower().startswith(('game/', 'genesis/')) or
+                asset_member_unsafe(name)):
             raise SystemExit(f'Unsafe authored asset path: {name}')
         by_name[name] = path
     deflated_sizes = {}
@@ -364,14 +418,23 @@ def stage_assets(out):
             for name in names:
                 path = by_name[name]
                 raw = path.read_bytes()
-                if fingerprint(path) != identities[path] or hashlib.sha256(raw).hexdigest() != identities[path][-1]:
+                digest = hashlib.sha256(raw).hexdigest()
+                if fingerprint(path) != identities[path] or digest != identities[path][-1]:
                     raise SystemExit(f'Authored asset changed during building: {name}')
+                if raw and digest in originals:
+                    raise SystemExit(f'Refusing to stage original game or ROM bytes: {name}')
+                if digest in reviewed['decoded_denylist']:
+                    raise SystemExit(f'Refusing to stage a known original decode: {name}')
+                if path.suffix.lower() == '.json' and decoded_payload(raw) and name not in reviewed['exceptions']:
+                    raise SystemExit(f'Refusing to stage decoded original data: {name}')
+                if secret_match(raw):
+                    raise SystemExit(f'Refusing to stage credential signature: {name}')
                 entry = zipfile.ZipInfo(name, date_time=ZIP_EPOCH)
                 entry.create_system = 3
                 entry.external_attr = 0o644 << 16
                 entry.compress_type = zipfile.ZIP_DEFLATED if path.suffix.lower() in DEFLATED else zipfile.ZIP_STORED
                 bundle.writestr(entry, raw, compresslevel=9 if entry.compress_type == zipfile.ZIP_DEFLATED else None)
-                manifest.append({'path': name, 'bytes': len(raw), 'sha256': hashlib.sha256(raw).hexdigest(), 'set': kind})
+                manifest.append({'path': name, 'bytes': len(raw), 'sha256': digest, 'set': kind})
         if not 22 <= archive.stat().st_size <= MAX_PART_BYTES:
             raise SystemExit('Completed authored asset part exceeds its Web limit')
         parts.append({'name': archive.name, 'bytes': archive.stat().st_size,

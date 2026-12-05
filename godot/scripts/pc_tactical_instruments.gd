@@ -67,13 +67,15 @@ func _init() -> void:
 	verifier.hide()
 
 func load_sources(root_path: String) -> void:
+	_paint_state.clear()
 	FieldPanel.load_sources(root_path)
 	verifier.load_pc_sources(root_path)
 	damage_catalog.clear()
 	_last_damage_rgb.clear();_last_damage_tags.clear();_last_damage_rgb_sha="";_last_damage_tag_sha=""
 	_text_layout_cache.clear();_row_layout_cache.clear()
 	for name in DamageStates.SOURCE_HASHES:
-		if FileAccess.get_sha256(root_path.path_join("GAME/"+name))!=DamageStates.SOURCE_HASHES[name]: return
+		var path := root_path.path_join("GAME/" + str(name))
+		if not FileAccess.file_exists(path) or FileAccess.get_sha256(path) != DamageStates.SOURCE_HASHES[name]: return
 	damage_catalog=DamageStates.STATES.duplicate(true)
 
 func _damage_state(source: Image, mask: Image, tags: Image) -> int:
@@ -110,15 +112,17 @@ func clear() -> void:
 	queue_redraw()
 
 func set_frame(frame: Control, id: int, layout: Dictionary, tags: Image, ui: PackedByteArray) -> void:
-	if id not in [1,2,4,5] or not frame.world_enabled or tags==null or frame._cached_source==null:
+	if frame==null or id not in [1,2,4,5] or not frame.world_enabled or tags==null or frame._cached_source==null:
 		clear(); return
-	if tags.get_size()!=Vector2i(320,200) or tags.get_format()!=Image.FORMAT_L8 or ui.size()!=64000:
+	if frame._cached_source.get_size()!=Vector2i(320,200) or tags.get_size()!=Vector2i(320,200) or tags.get_format()!=Image.FORMAT_L8 or ui.size()!=64000:
 		clear(); return
 	_reset_frame()
 	station=id
-	in_place=layout.get("in_place",false)
+	var raw_in_place: Variant = layout.get("in_place", false)
+	in_place = bool(raw_in_place) if raw_in_place is bool else false
 	canvas_size=Vector2(1600,1200) if in_place else Vector2(1600,900)
 	var source: Image=frame._cached_source
+	var source_rgb := source.get_data() if source.get_format() == Image.FORMAT_RGB8 else PackedByteArray()
 	var mask:=Image.create_from_data(320,200,false,Image.FORMAT_L8,ui)
 	runs=frame.typography.runs.filter(_represented)
 	for run in runs:
@@ -127,7 +131,9 @@ func set_frame(frame: Control, id: int, layout: Dictionary, tags: Image, ui: Pac
 	# Restored/Modernized renderers and their optional artwork stay untouched.
 	var proof: Control=frame.instrument_art
 	if not frame.genesis_art_enabled or frame.graphics_mode not in ["upscaled","modern","tactical"]:
-		verifier.set_frame(source,mask,tags,frame._cached_presentation.get("orientation",{}))
+		var raw_orientation: Variant = frame._cached_presentation.get("orientation",{})
+		var diagram: Dictionary = raw_orientation if raw_orientation is Dictionary else {}
+		verifier.set_frame(source,mask,tags,diagram,ui,tags.get_data(),source_rgb)
 		proof=verifier
 	gauges=proof.gauges.duplicate()
 	for gauge in gauges:
@@ -135,17 +141,30 @@ func set_frame(frame: Control, id: int, layout: Dictionary, tags: Image, ui: Pac
 	orientation=proof.orientation.packet.duplicate(true)
 	damage=_damage_state(source,mask,tags) if id==5 else -1
 	if not frame.typography.fonts.is_empty():
+		var raw_palette = frame._cached_presentation.get("palette_rgb",[])
+		var palette: Array = raw_palette if raw_palette is Array else []
 		var candidates: Array=[]
 		for entry in frame.typography.FIXED_LABELS:
-			if _run(Vector2(entry[1],entry[2])).is_empty(): candidates.append(frame.typography._fixed_candidate(entry[0],Vector2i(entry[1],entry[2]),source))
+			var ex: int = entry[1]
+			var ey: int = entry[2]
+			if ui[ey * 320 + ex] != 255: continue
+			if _run(Vector2(ex,ey)).is_empty(): candidates.append(frame.typography._fixed_candidate(entry[0],Vector2i(ex,ey),source))
 		if id==5:
 			for y in [52,60,68,76,84,92]:
 				if _run(Vector2(83,y)).is_empty(): candidates.append(frame.typography._status_number(source,y))
+		frame.typography._frame_ui_ref = mask
+		frame.typography._frame_source_ref = source
+		frame.typography._frame_ui_bytes = ui
+		frame.typography._frame_source_rgb = source_rgb
 		for candidate in candidates:
-			var run: Dictionary=frame.typography.verified_run(candidate,source,mask,frame._cached_presentation.get("palette_rgb",[]))
+			var run: Dictionary=frame.typography.verified_run(candidate,source,mask,palette)
 			if not run.is_empty() and _represented(run):
 				runs.append(run)
 				if not _runs_by_pos.has(run.rect.position): _runs_by_pos[run.rect.position]=run
+		frame.typography._frame_ui_ref = null
+		frame.typography._frame_source_ref = null
+		frame.typography._frame_ui_bytes = PackedByteArray()
+		frame.typography._frame_source_rgb = PackedByteArray()
 	var covered: Image=tags.duplicate()
 	for run in runs:
 		if not run.get("transparent_world",false): covered.fill_rect(Rect2i(run.rect),Color8(id,id,id))
@@ -167,19 +186,42 @@ func set_frame(frame: Control, id: int, layout: Dictionary, tags: Image, ui: Pac
 				# glyph's own background, exactly as Color.to_rgba32() packs it.
 				var background: int=value.background.to_rgba32()
 				var word:=PackedByteArray([(background>>24)&255,(background>>16)&255,(background>>8)&255,background&255]).to_int32_array()[0]
-				for region in Ink._outside(box,Rect2i(value.rect)):
+				for region in Ink._outside_cached(box,Rect2i(value.rect)):
 					if not region.has_area(): continue
 					var strip:=source.get_region(region);strip.convert(Image.FORMAT_RGBA8)
 					if strip.get_data().to_int32_array().count(word)!=region.get_area(): valid=false;break
 				if valid: covered.fill_rect(box,Color8(id,id,id))
+	var raw_sources: Variant = layout.get("source")
+	var raw_destinations: Variant = layout.get("destination")
+	var sources: Array = raw_sources if raw_sources is Array else []
+	var destinations: Array = raw_destinations if raw_destinations is Array else []
+	var frame_rect := Rect2i(0, 0, 320, 200)
 	var indices: Array={1:[1,2,3,4,5],2:[2,3,4,5],4:[1],5:[0,1,2]}[id]
 	for index in indices:
-		var r: Vector4=layout.source[index]
+		if not _required(index) or index < 0 or index >= sources.size() or index >= destinations.size():
+			rejected.append(index)
+			continue
+		var raw_r: Variant = sources[index]
+		var raw_d: Variant = destinations[index]
+		if not (raw_r is Vector4) or not (raw_d is Vector4):
+			rejected.append(index)
+			continue
+		var r: Vector4 = raw_r
+		var d: Vector4 = raw_d
+		if not (is_finite(r.x) and is_finite(r.y) and is_finite(r.z) and is_finite(r.w)
+				and is_finite(d.x) and is_finite(d.y) and is_finite(d.z) and is_finite(d.w)):
+			rejected.append(index)
+			continue
+		if not (d.z > d.x and d.w > d.y and r.x >= 0.0 and r.y >= 0.0 and r.z <= 320.0 and r.w <= 200.0):
+			rejected.append(index)
+			continue
 		var box:=Rect2i(int(r.x),int(r.y),int(r.z-r.x),int(r.w-r.y))
-		var safe:=_required(index) and mask.get_region(box).get_data().count(255)==box.size.x*box.size.y
+		if not box.has_area() or not frame_rect.encloses(box):
+			rejected.append(index)
+			continue
+		var safe := mask.get_region(box).get_data().count(255)==box.size.x*box.size.y
 		if safe: safe=_uncovered_black(source,covered.get_region(box),box,id)
 		if safe:
-			var d: Vector4=layout.destination[index]
 			panels.append({"index":index,"source":box,"rect":Rect2(Vector2(d.x,d.y)*canvas_size,Vector2(d.z-d.x,d.w-d.y)*canvas_size)})
 		else: rejected.append(index)
 	_place_panels()
@@ -202,8 +244,8 @@ func _drawing_state() -> Array:
 	var navigation: Array=[]
 	if not orientation.is_empty():
 		navigation=[orientation.rect,orientation.grid.map(func(line):return line.points),
-			orientation.quads.map(func(quad):return [quad.vertices_q14,quad.filled,quad.edges])]
-	return [size,canvas_size,in_place,station,damage,panels,readings,indicators,navigation,font,title]
+			orientation.quads.map(func(quad):return [quad.vertices_q14,quad.filled,quad.edges,quad.get("border",-1)])]
+	return [size,canvas_size,in_place,station,damage,panels,readings,indicators,navigation,font,title,FieldPanel.textures.get("housing")]
 
 func _place_panels() -> void:
 	# Reuse drawing commands only AFTER this frame's complete source proof.
@@ -246,7 +288,7 @@ static func _uncovered_black(source: Image, tags: Image, box: Rect2i, id: int) -
 	var covered:=uncovered.count(id)
 	if covered==count: return true
 	var crop:=source.get_region(box)
-	crop.convert(Image.FORMAT_RGB8)
+	if crop.get_format()!=Image.FORMAT_RGB8: crop.convert(Image.FORMAT_RGB8)
 	if id==4:
 		for p in _driver_border_points(box):
 			if crop.get_pixelv(p-box.position)==Color8(85,85,255): crop.set_pixelv(p-box.position,Color.BLACK)
@@ -445,22 +487,27 @@ func _lamp(box: Rect2, label: String, gauge: Dictionary, miniature: bool=false) 
 			_ink.draw_line(Vector2(inset.position.x,b.get_center().y),Vector2(inset.end.x,b.get_center().y),active,_diagram_stroke(1.4),true)
 
 static func _scale_layout(box: Rect2, count: int) -> Dictionary:
-	var inner:=Rect2(box.position+Vector2(10,0),Vector2(box.size.x-20,box.size.y))
-	var rail:=Rect2(inner.position.x,box.position.y+box.size.y*0.64,inner.size.x,minf(18,box.size.y*0.22))
+	var inner:=Rect2(box.position+Vector2(10,0),Vector2(maxf(0.0,box.size.x-20.0),maxf(0.0,box.size.y)))
+	var rail:=Rect2(inner.position.x,box.position.y+box.size.y*0.64,inner.size.x,maxf(0.0,minf(18.0,box.size.y*0.22)))
 	var cells: Array[Rect2]=[]
 	var ticks: Array[Vector2]=[]
-	var width:=minf(34,inner.size.x/float(count))
+	if count<=0:
+		return {"rail":rail,"labels":cells,"ticks":ticks}
+	var width:=minf(34.0,inner.size.x/float(count))
+	var max_x:=maxf(inner.position.x,inner.end.x-width)
 	for i in count:
-		var x:=inner.position.x+inner.size.x*float(i)/float(count-1)
-		cells.append(Rect2(clampf(x-width*0.5,inner.position.x,inner.end.x-width),box.position.y+box.size.y*0.08,width,box.size.y*0.38))
+		var t:=0.5 if count==1 else float(i)/float(count-1)
+		var x:=inner.position.x+inner.size.x*t
+		cells.append(Rect2(clampf(x-width*0.5,inner.position.x,max_x),box.position.y+box.size.y*0.08,width,maxf(0.0,box.size.y*0.38)))
 		ticks.append(Vector2(x,rail.position.y-4))
 	return {"rail":rail,"labels":cells,"ticks":ticks}
 
 func _bar_segments(rail: Rect2, count: int) -> Array[Rect2]:
 	var result: Array[Rect2]=[]
-	var pitch:=rail.size.x/count
+	if count<=0: return result
+	var pitch:=rail.size.x/float(count)
 	var gap:=maxf(2,1.0/_output_scale())
-	for i in count: result.append(Rect2(rail.position+Vector2(i*pitch,0),Vector2(maxf(0,pitch-gap),rail.size.y)))
+	for i in count: result.append(Rect2(rail.position+Vector2(i*pitch,0),Vector2(maxf(0,pitch-gap),maxf(0.0,rail.size.y))))
 	return result
 
 func _minor_ticks(rail: Rect2, count: int) -> Array[Vector2]:
@@ -491,12 +538,14 @@ func _bar(box: Rect2, gauge: Dictionary) -> void:
 		if i<gauge.lit: _ink.draw_line(segment.position,segment.position+Vector2(segment.size.x,0),colour.lightened(0.16),_diagram_stroke(1),true)
 
 func _navigation_layout(box: Rect2, source_size: Vector2) -> Dictionary:
-	var target:=Rect2(box.position+Vector2(12,8),Vector2(box.size.x-24,box.size.y-40))
+	var target:=Rect2(box.position+Vector2(12,8),Vector2(maxf(0.0,box.size.x-24.0),maxf(0.0,box.size.y-40.0)))
+	if source_size.x<=0.0 or source_size.y<=0.0:
+		return {"rect":Rect2(),"scale":Vector2.ZERO,"target":target}
 	# The original 320x200 screen occupies 4:3, so its pixels are 1.2x tall.
 	# Fit the complete verified grid uniformly in physical display space.
 	var pixel_aspect:=Vector2(1,1.2)
 	var physical_size:=source_size*pixel_aspect
-	var fit:=minf(target.size.x/physical_size.x,target.size.y/physical_size.y)
+	var fit:=maxf(0.0,minf(target.size.x/physical_size.x,target.size.y/physical_size.y))
 	var scale_xy:=pixel_aspect*fit
 	var fitted:=Rect2(target.get_center()-source_size*scale_xy*0.5,source_size*scale_xy)
 	return {"rect":fitted,"scale":scale_xy,"target":target}
@@ -522,7 +571,9 @@ func _navigation(box: Rect2) -> void:
 		var points:=PackedVector2Array()
 		for p in quad.vertices_q14: points.append((Vector2(p[0],p[1])/16384.0-origin)*scale_xy+at)
 		if quad.filled: _ink.draw_colored_polygon(points,NAVIGATION_FILLS[index])
-		points.append(points[0]);_ink.draw_polyline(points,DIAGRAM_EDGE,_diagram_stroke(1.7),true)
+		var border: int=int(quad.get("border",-1))
+		var outline: Color=_state_colour(OrientationArt.PALETTE[border]) if border>0 and border<OrientationArt.PALETTE.size() else DIAGRAM_EDGE
+		points.append(points[0]);_ink.draw_polyline(points,outline,_diagram_stroke(1.7),true)
 		for i in quad.edges.size():
 			var c: Color=OrientationArt.PALETTE[int(quad.edges[i])]
 			_ink.draw_line(points[i],points[i+1],_state_colour(c) if c in [Ink.RED,Ink.GREEN,Ink.YELLOW] else CREAM,_diagram_stroke(2),true)
@@ -541,13 +592,16 @@ func _systems(box: Rect2, miniature: bool) -> void:
 # Technical plan-view schematic. Geometry is authored; damage overlays use only
 # the five already-proven visible source bits, at their original diagram zones.
 func _tank_layout(box: Rect2) -> Dictionary:
-	var fit:=minf(box.size.x/400.0,box.size.y/155.0)
+	var fit:=maxf(0.0,minf(box.size.x/400.0,box.size.y/155.0))
 	return {"at":box.get_center()-Vector2(400,155)*fit*0.5,"scale":Vector2.ONE*fit,
 		"detail":400*fit*_output_scale()>=300}
 
 func _mechanical_pitch(authored: int, fit: float) -> int:
 	# Repeated shoes and louvers are illustration detail, never a state count.
-	return authored*maxi(1,ceili(4.0/(authored*fit*_output_scale())))
+	if authored<=0 or fit<=0.0: return maxi(1,authored)
+	var denom:=float(authored)*fit*_output_scale()
+	if denom<=0.0: return maxi(1,authored)
+	return authored*maxi(1,ceili(4.0/denom))
 
 func _damage_layout(zone: Rect2, at: Vector2, scale_xy: Vector2) -> Dictionary:
 	var box:=Rect2(at+zone.position*scale_xy,zone.size*scale_xy)
@@ -567,6 +621,7 @@ func _damage_layout(zone: Rect2, at: Vector2, scale_xy: Vector2) -> Dictionary:
 func _tank(box: Rect2, bits: int) -> void:
 	var layout:=_tank_layout(box)
 	var scale_xy: Vector2=layout.scale
+	if scale_xy.x<=0.0: return
 	var at: Vector2=layout.at
 	var hull:=PackedVector2Array([Vector2(112,19),Vector2(364,19),Vector2(382,35),Vector2(382,121),Vector2(364,136),Vector2(112,136),Vector2(92,114),Vector2(92,43)])
 	_poly(hull,at,scale_xy,Color("243a29"),DIAGRAM_EDGE)

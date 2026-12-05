@@ -24,7 +24,7 @@ EXCLUDE = {
 PLATES = [('GPS.BIN','gunner'),('TC.BIN','commander'),('AA.BIN','cupola'),('DRIVER.BIN','driver'),('STATUS.BIN','systems-status'),('ATBASE.BIN','motor-pool')]
 def sha(path):return hashlib.sha256(path.read_bytes()).hexdigest()
 def build(root=ROOT):
- out=root/'local-art/pc-graphics-native-v1';out.mkdir(exist_ok=True)
+ out=root/'local-art/pc-graphics-native-v1';out.mkdir(parents=True,exist_ok=True)
  donors={}
  def donor(name,path,pin):
   path=root/path
@@ -63,12 +63,28 @@ def build(root=ROOT):
     if id==5:sx=120+(x-123)*176//182;sy=17+(y-37)*63//63
     atlas.putpixel((x,(id-1)*200+y),native.getpixel((sx,min(sy,199))))
   plates[str(id)]={'source':original,'source_sha256':sha(raw)}
- for name,im in [('plates',atlas),('expected',expected)]:
-  path=out/(name+'.png');im.save(path);donor(name,str(path.relative_to(root)),sha(path))
+ import os, tempfile
  catalogs={}
  for name,rel in [('intro','pc-intro-v2/intro.json'),('information','pc-information-v3/information.json'),('office','pc-frontend-v1/office.json'),('portraits','pc-portraits-v1/faces.json')]:
   path=root/'local-art'/rel;catalogs[name]={'path':str(path.relative_to(root)),'sha256':sha(path)}
- data={'native_information':[{'name':'heat','rgb_sha256':'ecbf07d088290867a0f78d6760ffa7b90f4d293014d4a42646c169f90186a890','donor':'ammo-heat-illustration','rect':[104,22,208,67],'proof':'Complete PC baseline frame artifacts/pc-information-baseline-02/heat.png; retains all original text outside illustration'}],'schema':1,'donors':donors,'plates':plates,'catalogs':catalogs,'scope':'Native extracted Genesis donors, nearest source-pixel sampling; PC pixels retained for unmatched and dynamic regions. No vehicle replacement.'}
- path=out/'graphics.json';path.write_text(json.dumps(data,indent=2)+'\n');print(path,sha(path))
+ staged=[]
+ try:
+  for name,im in [('plates',atlas),('expected',expected)]:
+   fd,raw_tmp=tempfile.mkstemp(prefix=f'.tmp-{name}-',suffix='.png',dir=out)
+   os.close(fd)
+   tmp=Path(raw_tmp)
+   staged.append((tmp,out/(name+'.png')))
+   im.save(tmp)
+   with Image.open(tmp) as saved_im: size=list(saved_im.size)
+   donors[name]={'path':str((out/(name+'.png')).relative_to(root)),'sha256':sha(tmp),'size':size}
+  data={'native_information':[{'name':'heat','rgb_sha256':'ecbf07d088290867a0f78d6760ffa7b90f4d293014d4a42646c169f90186a890','donor':'ammo-heat-illustration','rect':[104,22,208,67],'proof':'Complete PC baseline frame artifacts/pc-information-baseline-02/heat.png; retains all original text outside illustration'}],'schema':1,'donors':donors,'plates':plates,'catalogs':catalogs,'scope':'Native extracted Genesis donors, nearest source-pixel sampling; PC pixels retained for unmatched and dynamic regions. No vehicle replacement.'}
+  fd,raw_tmp=tempfile.mkstemp(prefix='.tmp-graphics-',suffix='.json',dir=out)
+  staged.append((Path(raw_tmp),out/'graphics.json'))
+  with os.fdopen(fd,'w') as stream: stream.write(json.dumps(data,indent=2)+'\n')
+  for tmp,dest in staged: os.replace(tmp,dest)
+ except BaseException:
+  for tmp,_ in staged: tmp.unlink(missing_ok=True)
+  raise
+ path=out/'graphics.json';print(path,sha(path))
  return data
 if __name__=='__main__':build()

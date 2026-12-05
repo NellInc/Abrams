@@ -59,7 +59,7 @@ def verify(ram, output):
     checked=set()
     def instruction(_m,address,size,_u):
         at=address-state['load_segment']*16
-        if size>16 or address+size>0x100000:raise ValueError(f'invalid instruction address={address:x} size={size} cs={m.reg_read(UC_X86_REG_CS):x} ip={m.reg_read(UC_X86_REG_IP):x} sp={m.reg_read(UC_X86_REG_SP):x}')
+        if size<=0 or size>16 or address+size>0x100000 or not 0<=at<=len(original)-size:raise ValueError(f'invalid instruction address={address:x} size={size} cs={m.reg_read(UC_X86_REG_CS):x} ip={m.reg_read(UC_X86_REG_IP):x} sp={m.reg_read(UC_X86_REG_SP):x}')
         if (address,size) not in checked:
             if bytes(m.mem_read(address,size))!=original[at:at+size]:raise ValueError(f'instruction differs from original at {address:x}')
             checked.add((address,size))

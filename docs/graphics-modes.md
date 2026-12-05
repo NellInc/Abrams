@@ -199,8 +199,8 @@ or after the wreck, and a wholly hidden wreck throws nothing. A kill under
 6 pixels stays inside its 6-pixel minimum envelope
 (`test_pc_effect_art.gd -- --tactical-particles`). Through the real draw
 pass, a distant M113 kill (probe pass 124, a 4×1-pixel wreck) changes
-123–565 screen pixels from 0.05 to 1.2 s, and the close T-64 kill
-5,219–26,978. Every pixel is on the wreck, an impact sprite, or terrain and
+123 to 565 screen pixels from 0.05 to 1.2 s, and the close T-64 kill
+5,219 to 26,978. Every pixel is on the wreck, an impact sprite, or terrain and
 background painted before the wreck, and none changes at 1.7 s. Of 15
 distinct recorded kills, 3 are drawn at 6 pixels or more, where fragments
 also cross open ground (T-64 31 px, M60 18 px, BRDM-2 17 px). Live Play
@@ -360,11 +360,11 @@ and Restored removes all retained overlay children immediately.
 
 ### Gunner crew-message line in the wide layout (2 November 2026)
 
-The original draws its crew-message bar at source (40,110)–(280,120) on the
+The original draws its crew-message bar at source (40,110) to (280,120) on the
 first message and keeps it for the rest of the mission. The wide Gunner layout
 had no region for it, so after the first message every frame failed the
 coverage proof and Gunner stayed in the 4:3 fallback. In the 2 November combat
-trace that was frames 39–134 of 135. Across all 1,181 recorded plate masks, 488
+trace that was frames 39 to 134 of 135. Across all 1,181 recorded plate masks, 488
 gunner frames failed for this reason alone; no other in-mission cause appeared.
 
 The strip is now the eighth mapped region (the shader's limit). It sits inside
@@ -381,7 +381,7 @@ report `tactical_station: 1`, with the strip readable under the sight.
 outside the strip is not plate. `PC_GRAPHICS_MODES` also passed (18,629
 checks). Commander, Cupola, Driver and Status have only mission-start plate
 samples (32 each; none for Status), so whether their message lines are covered
-is unverified. The Web bundle's `index.pck` predates this change.
+is unverified. The Web bundle's `index.pck` was rebuilt with this shader change for Alpha 9 and Alpha 10 (live Godot Web verification of the strip remains separate).
 
 Working if: after a crew message, Gunner keeps the 16:9 housing with the
 message under the sight, and a non-plate pixel outside every mapped region
@@ -1306,7 +1306,7 @@ its materials. The literature review and the choices behind this are in
   inside the same verified grass pixels.
 * **Grade.** Inside the 3D view, a filmic contrast curve is applied while the
   light is active. It was strengthened at Nell's request: luminance slope is
-  0.78–1.22, so the darkest and brightest tones lose up to 22% of their local
+  0.78 to 1.22, so the darkest and brightest tones lose up to 22% of their local
   contrast while mid-tones gain it. No channel reverses. Muted colours get a
   lift of up to 30%, sunlit tones are warmer and shade cooler, without pushing
   whites into clipping. HUD, reticle, cockpit art and text are outside it.
@@ -1332,7 +1332,7 @@ ramps. Modern captures and Tactical with
 `--no-tactical-light` are pixel-identical to their pre-change baselines. With
 the light on, exactly the 27 daylight views differ, and only inside the 3D
 view at all four stations. Before vehicle and cloud shadows, whole-frame redraw
-timing with the pass on or off was within this machine's noise (four runs, 1.6–2.3 ms
+timing with the pass on or off was within this machine's noise (four runs, 1.6 to 2.3 ms
 at 1280×485). With 32-step marching and horizon-wide cloud shadow it costs about
 1 ms more: 5.25 vs 4.31, 5.91 vs 4.58 and 5.54 vs 4.72 ms, measured while two other
 Godot processes were running. That is not a GPU-isolated or moving-gameplay

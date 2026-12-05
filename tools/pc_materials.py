@@ -6,6 +6,8 @@ import struct
 
 
 def read_materials(ram, ds):
+    if ds < 0 or ds + 0x4626 + 64 > len(ram):
+        raise ValueError('material tables outside RAM')
     return [list(pair) for pair in zip(struct.unpack_from('<32H', ram, ds + 0x43A6),
                                       struct.unpack_from('<32H', ram, ds + 0x4626))]
 

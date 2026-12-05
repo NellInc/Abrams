@@ -11,7 +11,7 @@ import hashlib
 import json
 from pathlib import Path
 try:
-    from tools.pc_reference_core import PcReferenceCore
+    from tools.pc_reference_core import PcReferenceCore, core_suffix
     from tools.pc_live_state import SimStateReader, active_program
     from tools.pc_session import PresentationSession
     from tools.inspect_scenarios import decode_resource
@@ -19,7 +19,7 @@ try:
     from tools.source_guard import inside_source
 except ModuleNotFoundError as error:
     if error.name != 'tools': raise
-    from pc_reference_core import PcReferenceCore
+    from pc_reference_core import PcReferenceCore, core_suffix
     from pc_live_state import SimStateReader, active_program
     from pc_session import PresentationSession
     from inspect_scenarios import decode_resource
@@ -196,20 +196,22 @@ def main():
         p.error('output must be outside original source directories')
     args.output.mkdir(parents=True,exist_ok=False)
     manifest = json.loads((ROOT / '.runtime/pc-core/abrams-trace.json').read_text())
-    library = 'abrams-trace.dylib' if args.mode == 'trace' else 'source-baseline.dylib'
-    core = PcReferenceCore(ROOT / '.runtime/pc-core' / library, ROOT / '.runtime/pc-core/abrams-ref.zip',
-                           args.output / 'saves', expected_sha256=manifest[args.mode+'_sha256'])
+    library = ('abrams-trace' if args.mode == 'trace' else 'source-baseline') + core_suffix()
+    reader = SimStateReader(ROOT/'GAME/SIM.EXE')
+    shapes = decode_resource((ROOT/'GAME/SHAPE.TBL').read_bytes())
     collectors = []
     def factory(*args, **kwargs):
         collector = Collector(*args, **kwargs)
         collectors.append(collector)
         return collector
-    session = PresentationSession(core,SimStateReader(ROOT/'GAME/SIM.EXE'),
-                                  decode_resource((ROOT/'GAME/SHAPE.TBL').read_bytes()),trace=args.mode=='trace',
-                                  collector_factory=factory)
     records, samples, ui_presentations, presentations = [], [], [], []
     damage_exit_frames = []
+    session = None
+    core = PcReferenceCore(ROOT / '.runtime/pc-core' / library, ROOT / '.runtime/pc-core/abrams-ref.zip',
+                           args.output / 'saves', expected_sha256=manifest[args.mode+'_sha256'])
     try:
+        session = PresentationSession(core, reader, shapes, trace=args.mode=='trace',
+                                      collector_factory=factory)
         core.run(240)  # Same original startup boundary as the live host.
         if args.boot_state:
             core.restore(args.boot_state,expected_source_sha256=manifest['baseline_sha256'])
@@ -256,8 +258,8 @@ def main():
                 'original_damage_exit_flag_observed':bool(damage_exit_frames),
                 'no_quit_command':all('q' not in r['keys'] for r in records),
                 'stationary_combat_no_inputs':all(not s['keys'] for s in combat if s['label'][7:].isdigit()),
-                'combat_debrief_is_END':by_name['combat-debrief']['program']['name']=='END',
-                'combat_returns_to_START':by_name['combat-main-menu']['program']['name']=='START',
+                'combat_debrief_is_END':(by_name['combat-debrief']['program'] or {}).get('name')=='END',
+                'combat_returns_to_START':(by_name['combat-main-menu']['program'] or {}).get('name')=='START',
                 'original_loss_and_reentry_lifecycle':programs==['START','BRIEF','SIM','END','START','BRIEF','SIM'],
                 'second_mission_initialized':bool(by_name['second-mission']['state']) and by_name['second-mission']['state']['scenario_resource_index']==6,
             }
@@ -284,8 +286,8 @@ def main():
                     checks[prefix+'-unmute']=bool(by_name[prefix+'-sound-on']['audio']['enabled'])
                     checks[prefix+'-pause']=not by_name[prefix+'-pause']['audio']['enabled']
                     checks[prefix+'-resume']=bool(by_name[prefix+'-resume']['audio']['enabled'])
-                checks[prefix+'-debrief']=by_name[prefix+'-debrief']['program']['name']=='END'
-                checks[prefix+'-menu']=by_name[prefix+'-main-menu']['program']['name']=='START'
+                checks[prefix+'-debrief']=(by_name[prefix+'-debrief']['program'] or {}).get('name')=='END'
+                checks[prefix+'-menu']=(by_name[prefix+'-main-menu']['program'] or {}).get('name')=='START'
             checks['eight_distinct_original_scenarios']=set(visited)==set(range(8))
             checks['eight_original_mission_lifecycles']=programs==['START']+['BRIEF','SIM','END','START']*8
         elif args.information:
@@ -299,7 +301,7 @@ def main():
         else:
             checks = {
                 'program_lifecycle': programs == ['START','BRIEF','SIM','END','START','BRIEF','SIM'],
-                'debrief_is_original_END': by_name['debrief']['program']['name']=='END',
+                'debrief_is_original_END': (by_name['debrief']['program'] or {}).get('name')=='END',
                 'menus_have_no_SIM_state_or_geometry': all(
                     no_sim_geometry(s) for s in samples if not s['program'] or s['program']['name']!='SIM'),
                 'second_mission_initialized': bool(by_name['second-mission']['state']) and
@@ -321,6 +323,12 @@ def main():
             report.update(damage_exit_frames=damage_exit_frames,
                 scope='ordinary boot, original stationary-tank combat loss, debrief, menu and second mission; no live RAM writes or mid-mission restoration')
         if args.compare:
+            other_mode = 'baseline' if args.mode == 'trace' else 'trace'
+            checks['compared_opposite_pinned_core'] = (
+                other.get('mode') == other_mode and
+                other.get('core_sha256') == manifest[other_mode + '_sha256'] and
+                other.get('core_sha256') != core.core_sha256)
+            checks['same_boot_state'] = other.get('boot_state_sha256') == report['boot_state_sha256']
             mismatches = [i for i,(a,b) in enumerate(zip(records,other['records'])) if a!=b]
             comparable = lambda r: [{k:s[k] for k in ('label','frame','keys','program','state')} for s in r['samples']]
             checks['equal_frame_count'] = len(records)==len(other['records'])
@@ -337,8 +345,11 @@ def main():
         # date, so a combat-loss reference is recorded fresh on the day it is used.
         print(f"PC_SESSION_CAPTURE: {args.mode}; {len(records)} frames, {len(samples)} stages, {len(checks)} checks passed")
     finally:
-        session.close()
-        core.close()
+        try:
+            if session is not None:
+                session.close()
+        finally:
+            core.close()
 
 
 if __name__ == '__main__': main()

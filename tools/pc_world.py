@@ -20,6 +20,8 @@ def world_position(local: list | tuple, origin: list | tuple) -> list[int]:
 
 
 def window_origin(ram: bytes, ds: int) -> list[int]:
+    if ds < 0 or ds + 0x886B > len(ram):
+        raise ValueError('world segment outside RAM')
     return [ram[ds + 0x886A], ram[ds + 0x776C]]
 
 

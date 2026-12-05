@@ -7,11 +7,11 @@ import json
 from pathlib import Path
 try:
     from tools.pc_readiness import ReadinessBark
-    from tools.verify_pc_audio_trace import CORE_MANIFEST, ROOT, inside_source, load_manifest, verify as verify_audio
+    from tools.verify_pc_audio_trace import CORE_MANIFEST, ROOT, inside_source, load_manifest, recorded, verify as verify_audio
 except ModuleNotFoundError as error:
     if error.name != 'tools': raise
     from pc_readiness import ReadinessBark
-    from verify_pc_audio_trace import CORE_MANIFEST, ROOT, inside_source, load_manifest, verify as verify_audio
+    from verify_pc_audio_trace import CORE_MANIFEST, ROOT, inside_source, load_manifest, recorded, verify as verify_audio
 
 
 def verify(trace,baseline,manifest=None):
@@ -45,8 +45,9 @@ def main():
     args=p.parse_args()
     if inside_source(args.output,ROOT): p.error('output must be outside original sources')
     result=verify(json.loads(args.trace.read_text()),json.loads(args.baseline.read_text()),load_manifest(args.manifest))
-    result['inputs']=[{'path':str(path),'sha256':hashlib.sha256(path.read_bytes()).hexdigest()}
+    result['inputs']=[{'path':recorded(path,ROOT),'sha256':hashlib.sha256(path.read_bytes()).hexdigest()}
                       for path in (args.trace,args.baseline)]
+    args.output.parent.mkdir(parents=True,exist_ok=True)
     args.output.write_text(json.dumps(result,indent=2)+'\n');print(json.dumps(result,indent=2))
     if not all(result['checks'].values()): raise SystemExit(1)
 

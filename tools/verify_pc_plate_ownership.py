@@ -6,7 +6,14 @@ import json
 from pathlib import Path
 import random
 import subprocess
+import sys
 import tempfile
+
+try:
+    from tools.pc_reference_core import core_suffix
+except ModuleNotFoundError as error:
+    if error.name != 'tools': raise
+    from pc_reference_core import core_suffix
 
 HEADER = Path(__file__).resolve().parent / 'pc_core/abrams_plate_ownership.h'
 
@@ -33,10 +40,20 @@ extern "C" void copy_pixel(unsigned src,unsigned dest,unsigned mask) {
 }
 '''
     with tempfile.TemporaryDirectory(prefix='abrams-plate-tags-') as temp:
-        cpp, binary = Path(temp)/'check.cpp', Path(temp)/'check.dylib'
+        cpp, binary = Path(temp)/'check.cpp', Path(temp)/('check' + core_suffix())
         cpp.write_text(wrapper)
-        subprocess.run(['c++','-std=c++11','-O2','-shared','-fPIC','-I',str(HEADER.parent),str(cpp),'-o',str(binary)],check=True)
+        cmd = ['c++','-std=c++11','-O2','-shared']
+        if sys.platform != 'win32': cmd.append('-fPIC')
+        subprocess.run(cmd + ['-I',str(HEADER.parent),str(cpp),'-o',str(binary)],check=True)
         lib = C.CDLL(str(binary))
+        try:
+            return _verify_lib(lib)
+        finally:
+            if sys.platform == 'win32':
+                C.windll.kernel32.FreeLibrary(C.c_void_p(lib._handle))
+
+
+def _verify_lib(lib):
         lib.write_address.argtypes = [C.c_uint] * 10
         lib.origin.restype = C.c_uint
         lib.bits.restype, lib.valid.restype = C.c_uint, C.c_bool
@@ -176,8 +193,8 @@ extern "C" void copy_pixel(unsigned src,unsigned dest,unsigned mask) {
             explicit+=1
         lib.read_address(65536)
         if lib.valid() or lib.pixel(0): raise ValueError('invalid memory read did not disable plate mask')
-    return {'operations':cases, 'plane_bits_checked':cases*32, 'nonzero_claims_checked':claimed,
-            'explicit_page_plate_cases':explicit, 'header_sha256':hashlib.sha256(HEADER.read_bytes()).hexdigest()}
+        return {'operations':cases, 'plane_bits_checked':cases*32, 'nonzero_claims_checked':claimed,
+                'explicit_page_plate_cases':explicit, 'header_sha256':hashlib.sha256(HEADER.read_bytes()).hexdigest()}
 
 
 if __name__ == '__main__': print(json.dumps(verify(),indent=2))

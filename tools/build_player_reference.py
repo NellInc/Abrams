@@ -39,7 +39,7 @@ SHORTCUTS=[
  ('Cycle graphics','Cmd+G','Ctrl+Alt+G'),
  ('Toggle 8x / normal speed','Tab','Tab'),
 ]
-GRAPHICS_NOTE='Graphics offers EGA, EGA Upscaled (original colours), Genesis (optional ROM), Genesis Upscaled, Modern (Modernized) and Tactical, the default view. HUD Style chooses Tactical (default) or Restored independently.'
+GRAPHICS_NOTE='Graphics offers EGA, EGA Upscaled (original colours), Genesis (optional ROM), Genesis Upscaled, Modern and Tactical, the default view. HUD Style chooses Tactical (default) or Restored independently.'
 SHORTCUT_NOTE='Desktop macOS uses Command. Windows, Linux and the browser use Control + Alt. These remaster shortcuts remain separate from original game commands. On Windows keyboard layouts where AltGr+S, L or G types a character, use the Session or Graphics menu instead.'
 QUALITY_NOTE='Restore full-quality defaults returns to 4x MSAA and 16x anisotropic filtering, keeping the selected graphics mode, HUD and audio mix.'
 MODEL_NAMES={'M1A1 Abrams':'M1-A1','M60A3':'M60a3','M2 Bradley':'M2','Mi-24 Hind':'HIND','FST-1':'F-ST','BTR':'BTR-70'}
@@ -52,8 +52,16 @@ def credit_html():
     rows=''.join('<dt>'+ESC(r['role'])+'</dt><dd>'+ESC(', '.join(r['names']))+'</dd>' for r in credits['rows'])
     return '<section class="credits"><h2>Original creators</h2><h3>Original game by Dynamix</h3><p>Published by Electronic Arts</p><dl>'+rows+'</dl><p>'+ESC(credits['copyright'])+'</p><h3>Fan remaster</h3><p>Fan Remastered by Nell Watson<br>Dedicated to David “Ming” Kenny.</p></section>'
 
+_VISUALS_CACHE = (None, None)
+
 def visual(name,group):
-    return next((r for r in json.loads((REF/'visuals.json').read_text()).get(group,[]) if r['name']==name),None)
+    global _VISUALS_CACHE
+    path = REF/'visuals.json'
+    st = path.stat()
+    key = (str(path), st.st_mtime_ns, st.st_size)
+    if _VISUALS_CACHE[0] != key:
+        _VISUALS_CACHE = (key, json.loads(path.read_text(encoding='utf-8')))
+    return next((r for r in _VISUALS_CACHE[1].get(group,[]) if r['name']==name),None)
 
 def figure(name,group):
     row=visual(name,group)
@@ -69,7 +77,7 @@ def refs(row):
 
 def range_text(value):
     low,high=value
-    return f'Range: {low}–{high} m'
+    return f'Range: {low} to {high} m'
 
 
 def model_shapes(catalog):
@@ -217,8 +225,12 @@ def stage_commit(staged):
     """Write every staged reference file only after all renderers succeeded, each via an atomic replace."""
     for path,content in staged.items():
         temporary=path.with_name('.'+path.name+'.tmp')
-        temporary.write_bytes(content.encode('utf-8') if isinstance(content,str) else content)
-        os.replace(temporary,path)
+        try:
+            temporary.write_bytes(content.encode('utf-8') if isinstance(content,str) else content)
+            os.replace(temporary,path)
+        except BaseException:
+            temporary.unlink(missing_ok=True)
+            raise
 
 
 def modern_catalogues():
@@ -292,7 +304,7 @@ def catalogue_html(data):
     for key,title in [('anti_tank_guided_weapons','Anti-tank guided weapons'),('ammunition_and_armament','Ammunition & armament'),('other_units_and_objectives','Other units & objectives')]:
         entries=''.join('<article data-search><header><h3>'+ESC(row['name'])+'</h3><span class="source">'+refs(row)+'</span></header><p>'+ESC(row['description'])+'</p>'+('<p>'+ESC(range_text(row['range_m']))+'</p>' if row.get('range_m') is not None else '')+'</article>' for row in data[key])
         extra.append('<section><h2>'+ESC(title)+'</h2>'+entries+'</section>')
-    body='<p class="print-link"><a href="field-guide.pdf">Printable scenario and vehicle catalogue (PDF)</a></p><div class="search"><label for="search">Find a scenario, vehicle or weapon</label><input id="search" type="search" placeholder="For example: Convoy, M113, sabot" autocomplete="off"><p id="count" role="status" aria-live="polite"></p></div><div id="content"><section id="scenarios"><h2>The eight scenarios</h2><p>'+ESC(data['training']['description'])+'</p><p>Choose your ammunition mix and governor in the Motor Pool. Each scenario pairs a NATO-style manual map with its extracted PC game-data map.</p>'+missions+'</section><section id="vehicles"><h2>Vehicle recognition</h2><p>Recognise friendly and enemy vehicles. Specifications and threat ratings follow the original game manual.</p><div class="grid">'+''.join(vehicles)+'</div></section>'+''.join(extra)+'<section><h2>Campaign and stations</h2><p>'+ESC(data['campaign']['description'])+'</p>'+''.join('<article data-search><h3>'+ESC(row['name'])+(' · '+row['key'] if row['key'] else '')+'</h3><p>'+ESC(row['description'])+'</p><p class="source">'+refs(row)+'</p></article>' for row in data['stations'])+'</section></div><script>const q=document.getElementById("search"),rows=[...document.querySelectorAll("[data-search]")],count=document.getElementById("count");q.addEventListener("input",()=>{let shown=0;for(const row of rows){row.hidden=!row.textContent.toLowerCase().includes(q.value.toLowerCase().trim());if(!row.hidden)shown++}count.textContent=q.value ? shown+(shown===1?" matching entry":" matching entries") : ""});</script>'
+    body='<p class="print-link"><a href="field-guide.pdf">Printable scenario and vehicle catalogue (PDF)</a></p><div class="search"><label for="search">Find a scenario, vehicle or weapon</label><input id="search" type="search" placeholder="For example: Convoy, M113, sabot" autocomplete="off"><p id="count" role="status" aria-live="polite"></p></div><div id="content"><section id="scenarios"><h2>The eight scenarios</h2><p>'+ESC(data['training']['description'])+'</p><p>Choose your ammunition mix and governor in the Motor Pool. Each scenario pairs a NATO-style manual map with its extracted PC game-data map.</p>'+missions+'</section><section id="vehicles"><h2>Vehicle recognition</h2><p>Recognise friendly and enemy vehicles. Specifications and threat ratings follow the original game manual.</p><div class="grid">'+''.join(vehicles)+'</div></section>'+''.join(extra)+'<section><h2>Campaign and stations</h2><p>'+ESC(data['campaign']['description'])+'</p>'+''.join('<article data-search><h3>'+ESC(row['name'])+(' · '+row['key'] if row['key'] else '')+'</h3><p>'+ESC(row['description'])+'</p><p class="source">'+refs(row)+'</p></article>' for row in data['stations'])+'</section></div><script>const q=document.getElementById("search"),rows=[...document.querySelectorAll("[data-search]")],count=document.getElementById("count");q.addEventListener("input",()=>{const term=q.value.toLowerCase().trim();let shown=0;for(const row of rows){row.hidden=!row.textContent.toLowerCase().includes(term);if(!row.hidden)shown++}count.textContent=term ? shown+(shown===1?" matching entry":" matching entries") : ""});</script>'
     return html_page('Scenarios & vehicles',body,'<a href="keyboard-controls.html">Keyboard controls</a><a href="#scenarios">Scenarios</a><a href="#vehicles">Vehicles</a>')
 
 
@@ -340,7 +352,7 @@ def key_rows(b, rows, x, y, width, key_width=92):
 
 
 def keyboard_pdf(data):
-    b=Book(PDF/'keyboard-controls.pdf','Keyboard controls',landscape(A4),'M1 Abrams Battle Tank Fan Remaster – Keyboard Controls')
+    b=Book(PDF/'keyboard-controls.pdf','Keyboard controls',landscape(A4),'M1 Abrams Battle Tank Fan Remaster: Keyboard Controls')
     b.page('Keyboard controls')
     top=b.h-125
     groups=[
@@ -437,7 +449,7 @@ def pdf_image(b,file,x,y,width,height):
 
 
 def field_pdf(data,catalog,shapes):
-    b=Book(PDF/'field-guide.pdf','Scenarios & vehicles',doc_title='M1 Abrams Battle Tank Fan Remaster – Field Guide: Scenarios & Vehicles');b.page('Scenarios & vehicles')
+    b=Book(PDF/'field-guide.pdf','Scenarios & vehicles',doc_title='M1 Abrams Battle Tank Fan Remaster Field Guide: Scenarios & Vehicles');b.page('Scenarios & vehicles')
     y=b.h-135
     y=b.para('A remastered companion to the original DOS manual: scenario objectives, vehicle recognition, ammunition and anti-tank threats. The original simulation remains the authority during play.',32,y+8,b.w-64,12)
     for title,desc in [('Scenario briefs','All eight missions, with their stated objectives and relevant hazards.'),('Vehicle recognition','All sixteen manual entries. M113, M1A1, M2 Bradley and M60A3 are friendly units.'),('Weapons and objectives','ATGW teams, tank ammunition and the convoy, bases and rescue objectives.'),('Source','Content is paraphrased from the supplied DOS manual. Page references use its printed numbering; add four for the PDF page number. Specifications and threat ratings follow the manual.')]:
@@ -455,9 +467,9 @@ def field_pdf(data,catalog,shapes):
         top=b.h-117;image_top=top-23;image_height=300
         b.heading('NATO-style manual map',32,top,21)
         b.heading('Extracted PC game-data map',32+column+gap,top,21)
-        pdf_image(b,map_row['file'],32,image_top,column,image_height)
+        if map_row and map_row.get('file'): pdf_image(b,map_row['file'],32,image_top,column,image_height)
         terrain=visual(row['name'],'maps')
-        pdf_image(b,terrain['file'],32+column+gap,image_top,column,image_height)
+        if terrain and terrain.get('file'): pdf_image(b,terrain['file'],32+column+gap,image_top,column,image_height)
         y=image_top-image_height-10
         left=b.para('Manual scenario geography and tactical symbols.',32,y,column,9,'#4c5a5e')
         right=b.para('Original PC terrain geometry. Moving units and objectives are omitted.',32+column+gap,y,column,9,'#4c5a5e')
@@ -475,8 +487,8 @@ def field_pdf(data,catalog,shapes):
         y=b.h-123
         y=b.para(ESC(row['allegiance']+' · '+row['role']),32,y,b.w-64,11)
         drawing=visual(row['name'],'wireframes')
-        if drawing.get('file'):y=pdf_image(b,drawing['file'],32,y-4,b.w-64,126)
-        if drawing.get('file'):y=b.para(ESC(drawing['caption']),32,y-7,b.w-64,9,'#4c5a5e')
+        if drawing and drawing.get('file'):y=pdf_image(b,drawing['file'],32,y-4,b.w-64,126)
+        if drawing and drawing.get('file'):y=b.para(ESC(drawing['caption']),32,y-7,b.w-64,9,'#4c5a5e')
         # The model study is vector geometry, retaining every current mesh facet.
         model=catalog['models'][shapes[MODEL_NAMES.get(row['name'],row['name'])]]
         polys=model_polygons(model,b.w-64,135)

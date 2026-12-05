@@ -12,11 +12,15 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+import zlib
 
 ROOT = Path(__file__).resolve().parents[2]
 # Ordinary Git object limit. Files up to 100 MB need no size hold; only larger
 # ones need an LFS/.gitignore decision (and LFS pointers are rejected below).
 MAX_BYTES = 100_000_000
+# The authored roster catalog matches the native/web 96 MiB bound inside its compressed ZIP part.
+ROSTER_CATALOG = 'local-art/pc-tactical-roster-v1/catalog.json'
+MAX_ROSTER_CATALOG_BYTES = 96 * 1024 * 1024
 # Total expanded bytes one published browser archive may inflate to.
 ZIP_EXPANSION_LIMIT = 200_000_000
 PRIVATE_PARTS = {'.runtime', '.godot', '.git', 'game', 'genesis', 'reference',
@@ -70,14 +74,8 @@ def web_zip_kind(name):
 _PUBLICATIONS = {}
 
 
-def load_publication(root=ROOT):
-    """The reviewed Web publication list; malformed control data fails closed."""
-    path = Path(root) / PUBLICATION
-    identity = path.stat()
-    key = (str(path), identity.st_mtime_ns, identity.st_size)
-    if key in _PUBLICATIONS:
-        return _PUBLICATIONS[key]
-    data = json.loads(path.read_text())
+def _parse_publication(text):
+    data = json.loads(text)
     if (data.get('schema') != 1 or not isinstance(data.get('files'), dict) or
             not isinstance(data.get('decoded_denylist'), dict) or
             not isinstance(data.get('exceptions'), dict) or
@@ -89,6 +87,17 @@ def load_publication(root=ROOT):
             raise ValueError(f'Invalid Web publication entry: {name}')
         if row['sha256'] in data['decoded_denylist']:
             raise ValueError(f'Web publication entry is a known original decode: {name}')
+    return data
+
+
+def load_publication(root=ROOT):
+    """The reviewed Web publication list; malformed control data fails closed."""
+    path = Path(root) / PUBLICATION
+    identity = path.stat()
+    key = (str(path), identity.st_mtime_ns, identity.st_size)
+    if key in _PUBLICATIONS:
+        return _PUBLICATIONS[key]
+    data = _parse_publication(path.read_text(encoding='utf-8'))
     _PUBLICATIONS[key] = data
     return data
 
@@ -97,7 +106,7 @@ def public_asset_member(name, publication=None):
     """True only for an exact reviewed path; contents are checked separately."""
     publication = load_publication() if publication is None else publication
     path = PurePosixPath(name)
-    if (any(part.startswith('.env') or part.endswith('.env') for part in path.parts) or
+    if (any(part.lower().startswith('.env') or part.lower().endswith('.env') for part in path.parts) or
             path.name.lower() in {'credentials', 'id_rsa', 'id_ed25519'} or
             any(part.lower() in ARCHIVE_PRIVATE_PARTS for part in path.parts)):
         return False
@@ -123,27 +132,28 @@ def decoded_payload(data):
     return None
 
 
-def path_problem(name):
+def path_problem(name, allow_web_zips=True, private_parts=PRIVATE_PARTS, allow_branding_png=False):
     p = PurePosixPath(name)
     parts = [part.lower() for part in p.parts]
-    if ('\\' in name or p.is_absolute() or '..' in parts or str(p) != name
+    if ('\\' in name or p.is_absolute() or '..' in parts or not parts or str(p) != name
             or any(ord(c) < 32 for c in name)):
         return 'unsafe path'
-    if any(part in PRIVATE_PARTS or part.startswith('.env') or part.endswith('.env') for part in parts):
+    if any(part in private_parts or part.startswith('.env') or part.endswith('.env') for part in parts):
         return 'private directory or environment file'
-    if (p.suffix.lower() in BINARY_SUFFIXES and not web_zip_kind(name)) or p.name.lower() in {'credentials', 'id_rsa', 'id_ed25519'}:
+    suffix = p.suffix.lower() or (p.name.lower() if p.name.startswith('.') else '')
+    if (suffix in BINARY_SUFFIXES and not (allow_web_zips and web_zip_kind(name))) or p.name.lower() in {'credentials', 'id_rsa', 'id_ed25519'}:
         return 'original/runtime/archive/credential format'
-    if p.suffix.lower() == '.pdf' and name not in PUBLISHED_PDFS:
+    if suffix == '.pdf' and name not in PUBLISHED_PDFS:
         return 'unreviewed PDF; manual scans stay local'
-    if len(parts) == 2 and parts[0] == 'branding' and p.suffix.lower() == '.png':
+    if not allow_branding_png and parts[0] == 'branding' and suffix == '.png':
         return 'local box-art working copy; publish the reviewed copy under docs/images'
     return None
 
 
 def known_inputs():
-    records = json.loads((ROOT / 'tools/package/game-inputs.json').read_text())['files']
+    records = json.loads((ROOT / 'tools/package/game-inputs.json').read_text(encoding='utf-8'))['files']
     # Reuse the existing canonical ROM pin without importing optional libraries.
-    text = (ROOT / 'tools/extract_genesis_samples.py').read_text()
+    text = (ROOT / 'tools/extract_genesis_samples.py').read_text(encoding='utf-8')
     rom = re.search(r'^ROM_HASH = "([0-9a-f]{64})"$', text, re.MULTILINE)
     if not rom:
         raise ValueError('Canonical Genesis ROM pin missing')
@@ -178,13 +188,22 @@ def lfs_problem(data, known_hashes):
 
 def asset_member_unsafe(name):
     """Asset parts legitimately hold reviewed local-art/ and branding/ paths."""
-    problem = path_problem(name) if name else 'unsafe path'
-    waivable = problem in {
-        'private directory or environment file',
-        'local box-art working copy; publish the reviewed copy under docs/images'}
-    return bool(problem) and not (waivable and not any(
-        part.lower() in ARCHIVE_PRIVATE_PARTS or part.startswith('.env') or part.endswith('.env')
-        for part in PurePosixPath(name).parts))
+    if not name:
+        return True
+    return bool(path_problem(name, allow_web_zips=False,
+                             private_parts=ARCHIVE_PRIVATE_PARTS,
+                             allow_branding_png=True))
+
+
+def _read_zip_bounded(archive, item, remaining, max_member=MAX_BYTES):
+    limit = min(max_member, remaining)
+    if item.file_size > limit:
+        return None
+    with archive.open(item) as stream:
+        member = stream.read(limit + 1)
+    if len(member) > limit or len(member) != item.file_size:
+        return None
+    return member
 
 
 def inspect_public_web_zip(data, kind, known_hashes, publication=None):
@@ -201,7 +220,7 @@ def inspect_public_web_zip(data, kind, known_hashes, publication=None):
                 name = item.filename.rstrip('/')
                 reviewed = kind == 'assets' and public_asset_member(name, publication)
                 if (asset_member_unsafe(name) if kind == 'assets' else
-                        (path_problem(name) if name else 'unsafe path')):
+                        (path_problem(name, allow_web_zips=False) if name else 'unsafe path')):
                     return 'unsafe browser archive member'
                 if kind == 'assets' and not reviewed:
                     return 'unreviewed browser asset path'
@@ -210,30 +229,33 @@ def inspect_public_web_zip(data, kind, known_hashes, publication=None):
                         stat.S_ISLNK(item.external_attr >> 16)):
                     return 'unsafe browser archive member'
                 if item.is_dir():
+                    if item.file_size != 0 or item.compress_size != 0 or archive.read(item) != b'':
+                        return 'unsafe browser archive member'
                     continue
-                total += item.file_size
-                if item.file_size > MAX_BYTES or total > ZIP_EXPANSION_LIMIT:
+                member_limit = MAX_ROSTER_CATALOG_BYTES if kind == 'assets' and name == ROSTER_CATALOG else MAX_BYTES
+                member = _read_zip_bounded(archive, item, ZIP_EXPANSION_LIMIT - total, member_limit)
+                if member is None:
                     return 'browser archive expands beyond bound'
-                member = archive.read(item)
+                total += len(member)
                 if kind == 'assets':
                     digest = hashlib.sha256(member).hexdigest()
                     if digest in publication['decoded_denylist']:
                         return 'browser archive member: decoded original data'
                     if digest != publication['files'][name]['sha256']:
                         return 'browser asset differs from its reviewed publication entry'
-                    key = decoded_payload(member) if name.endswith('.json') else None
+                    key = decoded_payload(member) if name.lower().endswith('.json') else None
                     if key and name not in publication['exceptions']:
                         return f'browser archive member: decoded original {key}'
-                problem = inspect_blob(member, known_hashes, publication=publication, published=True)
+                problem = inspect_blob(member, known_hashes, publication=publication, published=True, max_bytes=member_limit)
                 if problem:
                     return f'browser archive member: {problem}'
-    except (OSError, RuntimeError, ValueError, zipfile.BadZipFile, NotImplementedError):
+    except (OSError, RuntimeError, ValueError, EOFError, zlib.error, zipfile.BadZipFile, zipfile.LargeZipFile, NotImplementedError):
         return 'invalid browser archive'
     return None
 
 
 def inspect_blob(data, known_hashes, name=None, publication=None, published=False, reviewed_history=False,
-                 superseded=False):
+                 superseded=False, max_bytes=MAX_BYTES):
     """Inspect one blob; `published` adds the Git/Pages decoded-original rules.
 
     Private kits legitimately carry decodes, so callers outside Git pass
@@ -245,7 +267,7 @@ def inspect_blob(data, known_hashes, name=None, publication=None, published=Fals
     historical_publications: it is still scanned for originals and
     credentials, but is exempt from the decoded-original rules.
     """
-    if len(data) > MAX_BYTES:
+    if len(data) > max_bytes:
         return f'file exceeds {limit_text()}'
     digest = hashlib.sha256(data).hexdigest() if data else None
     # An original zero-byte marker is indistinguishable from harmless empty
@@ -285,29 +307,39 @@ def historical_archive_problem(data, known_hashes, publication=None):
     """
     try:
         with zipfile.ZipFile(BytesIO(data)) as archive:
+            members = archive.infolist()
+            if len(members) != len({item.filename for item in members}):
+                return 'unsafe browser archive member'
             total = 0
-            for item in archive.infolist():
+            for item in members:
+                if item.flag_bits & 1 or item.compress_type not in {zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED}:
+                    return 'invalid browser archive'
+                if stat.S_ISLNK(item.external_attr >> 16):
+                    return 'unsafe browser archive member'
                 name = item.filename.rstrip('/')
                 if publication is not None and asset_member_unsafe(name):
                     return 'unsafe browser archive member'
                 if item.is_dir():
+                    if item.file_size != 0 or item.compress_size != 0 or archive.read(item) != b'':
+                        return 'unsafe browser archive member'
                     continue
-                total += item.file_size
-                if item.file_size > MAX_BYTES or total > ZIP_EXPANSION_LIMIT:
+                member_limit = MAX_ROSTER_CATALOG_BYTES if name == ROSTER_CATALOG else MAX_BYTES
+                member = _read_zip_bounded(archive, item, ZIP_EXPANSION_LIMIT - total, member_limit)
+                if member is None:
                     return 'browser archive expands beyond bound'
-                member = archive.read(item)
+                total += len(member)
                 if publication is not None:
                     if hashlib.sha256(member).hexdigest() in publication['decoded_denylist']:
                         return 'browser archive member: decoded original data'
                     # Retiring an exception later means recording the superseded
                     # parts that relied on it under historical_publications.
-                    key = decoded_payload(member) if name.endswith('.json') else None
+                    key = decoded_payload(member) if name.lower().endswith('.json') else None
                     if key and name not in publication['exceptions']:
                         return f'browser archive member: decoded original {key}'
-                problem = inspect_blob(member, known_hashes)
+                problem = inspect_blob(member, known_hashes, max_bytes=member_limit)
                 if problem:
                     return f'browser archive member: {problem}'
-    except (OSError, RuntimeError, ValueError, zipfile.BadZipFile, NotImplementedError):
+    except (OSError, RuntimeError, ValueError, EOFError, zlib.error, zipfile.BadZipFile, zipfile.LargeZipFile, NotImplementedError):
         return 'invalid browser archive'
     return None
 
@@ -335,7 +367,7 @@ def lfs_attributes(root, names):
     if not names:
         return set()
     result=git(root,'check-attr','--cached','-z','--stdin','filter',
-               input='\0'.join(sorted(names)).encode()+b'\0')
+               input='\0'.join(sorted(names)).encode('utf-8','surrogateescape')+b'\0')
     fields = result.split(b'\0')
     return {fields[i].decode('utf-8', 'surrogateescape') for i in range(0, len(fields) - 2, 3)
             if fields[i + 2] == b'lfs'}
@@ -343,7 +375,6 @@ def lfs_attributes(root, names):
 
 def check(root, history=False, known_hashes=None, publication=None):
     known_hashes = known_inputs() if known_hashes is None else known_hashes
-    publication = load_publication(root if (Path(root) / PUBLICATION).is_file() else ROOT) if publication is None else publication
     entries = set()
     for record in git(root, 'ls-files', '--stage', '-z').split(b'\0'):
         if record:
@@ -352,6 +383,12 @@ def check(root, history=False, known_hashes=None, publication=None):
             if stage != '0':
                 raise ValueError('Resolve conflicted index before boundary validation')
             entries.add((mode, oid, name.decode('utf-8', 'surrogateescape')))
+    if publication is None:
+        staged_pub = next((oid for mode, oid, name in entries if name == PUBLICATION and mode != '120000'), None)
+        if staged_pub is not None:
+            publication = _parse_publication(git(root, 'cat-file', 'blob', staged_pub).decode('utf-8'))
+        else:
+            publication = load_publication(root if (Path(root) / PUBLICATION).is_file() else ROOT)
     index_oids = {oid for _, oid, _ in entries}
     failures = {(name, 'Git LFS attribute; real bytes would bypass inspection')
                 for name in lfs_attributes(root, {name for _, _, name in entries})}

@@ -1,7 +1,7 @@
 """Tactical scene geometry and high-master mechanical surface detail.
 
 Bridges retain their attributed topology. Buildings use source-bound construction
-recipes; crews partition their original painter sheets into tailored materials.
+recipes; crews use the sculpted kneeling ground presentation with presentation_pose.
 High-master vehicle welds/fasteners bake onto the unchanged game mesh.
 """
 import copy
@@ -41,7 +41,9 @@ def mechanical_details(model):
     shape=model['shape_index']
     if shape%2==0 and 115<=shape<=160 or shape in (161,162):return
     accepted=('glacis','fender','skirt_panel','stowage','toolbox','engine_deck',
-              'rear_access','side_panel','load_bed','cab_roof','door','hatch')
+              'rear_access','side_panel','load_bed','cab_roof','door','hatch',
+              'angular_turret','hull_boat','bradley_','btr_','brdm_','molot_',
+              'fst_','engine_bay','cab_shell','bed_sideboard')
     parts={}
     for t in model['triangles']:
         if not any(name in t['component'] for name in accepted):continue
@@ -59,9 +61,9 @@ def mechanical_details(model):
         used=0
         for (a,b),count in edges.items():
             length=math.dist(a,b)
-            if count!=1 or length<8 or used>=8:continue
+            if count!=1 or length<8 or used>=12:continue
             # Remain strictly inside the immutable source envelope.
-            radius=min(.16,length*.003)
+            radius=min(.18,length*.0032)
             if any(min(a[k],b[k])-radius<lo[k] or max(a[k],b[k])+radius>hi[k] for k in range(3)):continue
             p=[a[k]+(b[k]-a[k])*.035 for k in range(3)]
             q=[a[k]+(b[k]-a[k])*.965 for k in range(3)]

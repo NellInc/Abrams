@@ -3,6 +3,7 @@ extends Node3D
 signal game_selected(destination: String)
 signal settings_selected
 signal artwork_selected
+signal mission_guide_selected
 signal quit_selected
 var embedded := false
 
@@ -112,6 +113,7 @@ func _apply_mood(menu: bool) -> void:
 	light.visible = not menu
 	fill_light.visible = not menu
 	vehicle.crew.visible = menu
+	_update_targets()
 
 func _setup_world() -> void:
 	environment = Environment.new()
@@ -246,14 +248,17 @@ func _physics_process(_delta: float) -> void:
 		ui.rebuild_buttons()
 
 func _process(delta: float) -> void:
-	elapsed += delta
-	subtitle_time = maxf(0.0,subtitle_time-delta)
+	var range_paused := screen == "range" and paused
+	var active_delta := 0.0 if range_paused else delta
+	elapsed += active_delta
+	if not range_paused:
+		subtitle_time = maxf(0.0,subtitle_time-delta)
+		flash = maxf(0.0,flash-delta*4.0)
 	notice_time = maxf(0.0,notice_time-delta)
-	flash = maxf(0.0,flash-delta*4.0)
 	vehicle.position = Vector3(sim.pos.x,0,sim.pos.y)
 	vehicle.rotation = Vector3(0,sim.heading,0)
 	vehicle.visible = screen != "range" or sim.station == 2
-	vehicle.update_pose(sim.turret-sim.heading,delta)
+	vehicle.update_pose(sim.turret-sim.heading,active_delta,sim.elevation if screen == "range" else 0.0)
 	_apply_mood(screen != "range")
 	if screen != "range":
 		# Presentation-only travel, independent of the frozen original guest.
@@ -281,7 +286,10 @@ func _process(delta: float) -> void:
 			camera.fov = 75
 	if not reduced_motion and screen == "range" and flash > 0:
 		camera.rotation.x += sin(elapsed*70)*flash*0.008
-	_update_effects(delta)
+	if not range_paused:
+		_update_effects(delta)
+		if screen == "range" and landscape and not reduced_motion:
+			landscape.advance_grass(delta)
 	sound.update_engine(sim.speed,screen == "range" and not paused and sim.status == "active")
 	ui.queue_redraw()
 
@@ -294,18 +302,28 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo:
 		return
 	if event.keycode == KEY_ESCAPE:
+		var reader: Window = get_tree().root.get_node_or_null("PlayerReference") as Window if is_inside_tree() else null
+		if reader != null and reader.visible:
+			reader.close_reader()
+			get_viewport().set_input_as_handled()
+			return
 		if screen in ["manual","record"]:
 			set_screen("extras" if embedded else "menu")
+			get_viewport().set_input_as_handled()
 		elif screen == "extras":
 			set_screen("menu")
-		elif screen == "range":
+			get_viewport().set_input_as_handled()
+		elif screen == "range" and sim.status == "active":
 			paused = not paused
 			commands.clear()
 			if paused:
 				sound.stop_all()
 			ui.rebuild_buttons()
+			get_viewport().set_input_as_handled()
 		return
-	if screen != "range" or paused:
+	if screen != "range" or paused or sim.status != "active":
+		return
+	if event.meta_pressed or event.ctrl_pressed or event.alt_pressed:
 		return
 	match event.keycode:
 		KEY_F1,KEY_F2,KEY_F3,KEY_F4:
@@ -325,7 +343,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_C: commands.toggle_control = true
 		KEY_T: commands.toggle_thermal = true
 		KEY_Z:
-			if sim.station == 1:
+			if int(commands.get("station",sim.station)) == 1:
 				map_overview = not map_overview
 			else:
 				commands.toggle_zoom = true
@@ -343,11 +361,17 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			commands.clear()
 			sound.stop_all()
 			ui.rebuild_buttons()
+		_:
+			return
 	get_viewport().set_input_as_handled()
 
 func open_artwork() -> void:
 	if embedded: artwork_selected.emit()
 	else: get_tree().change_scene_to_file("res://scenes/art_review.tscn")
+
+func open_mission_guide() -> void:
+	if embedded: mission_guide_selected.emit()
+	else: set_screen("record")
 
 func start_range() -> void:
 	_ensure_range_world()
@@ -371,7 +395,7 @@ func set_screen(value: String) -> void:
 	screen = value
 	paused = false
 	commands.clear()
-	sound.stop_all()
+	_reset_presentation()
 	clear_effects()
 	ui.rebuild_buttons()
 
@@ -418,6 +442,8 @@ func announce(role: String, text: String, cue: String) -> void:
 func _reset_presentation() -> void:
 	notice = ""
 	notice_time = 0.0
+	subtitle = ""
+	subtitle_time = 0.0
 	flash = 0.0
 	if vehicle: vehicle.recoil = 0.0
 	if sound: sound.stop_all()
@@ -430,9 +456,9 @@ func _update_targets() -> void:
 	for i in range(target_nodes.size()):
 		var node := target_nodes[i]
 		node.position = Vector3(sim.targets[i].pos.x,0,sim.targets[i].pos.y)
-		node.visible = sim.targets[i].alive
+		node.visible = screen == "range" and sim.targets[i].alive
 	# Overlays are only re-applied on change; re-setting ~800 instances every tick costs RenderingServer updates.
-	var thermal_on: bool = sim.thermal and screen == "range"
+	var thermal_on: bool = sim.thermal and screen == "range" and sim.station <= 1
 	if int(thermal_on) != thermal_overlay_state:
 		thermal_overlay_state = int(thermal_on)
 		for node in target_nodes:
@@ -527,6 +553,11 @@ func load_range() -> void:
 	commands.clear()
 	clear_effects()
 	scan_angle = 0
+	show_damage = false
+	show_help = false
+	map_overview = false
+	if sim.status != "active":
+		paused = false
 	_update_targets()
 	ui.rebuild_buttons()
 	set_notice("Range state restored.")
@@ -687,6 +718,8 @@ func _smoke_test() -> void:
 			_smoke_fail("scan offset at station %d" % station)
 			return
 	scan_angle = 0
+	# Thermal belongs to the gunner optics; the loop above left the driver view.
+	sim.station = 0
 	sim.thermal = true
 	_update_targets()
 	var meshes: Array = target_nodes[0].find_children("*","GeometryInstance3D",true,false) if not target_nodes.is_empty() else []

@@ -36,7 +36,7 @@ func clear() -> void:
 	_layout()
 	queue_redraw()
 
-func load_sources(root: String) -> bool:
+func _clear_loaded() -> void:
 	clear()
 	catalog.clear()
 	_last_rgb_bytes.clear(); _last_tag_bytes.clear(); _last_rgb_hash = ""; _last_tag_hash = ""
@@ -45,6 +45,9 @@ func load_sources(root: String) -> bool:
 	patch_nodes.clear()
 	pristine = null
 	caption_font = null
+
+func load_sources(root: String) -> bool:
+	_clear_loaded()
 	var directory := root.path_join("local-art/genesis/status-damage-v1")
 	var manifest_path := directory.path_join("manifest.json")
 	if not FileAccess.file_exists(manifest_path) or FileAccess.get_sha256(manifest_path)!=MANIFEST_SHA256: return false
@@ -65,22 +68,24 @@ func load_sources(root: String) -> bool:
 	if not manifest.get("assets") is Array or manifest.assets.size()!=5: return false
 	for entry in manifest.assets:
 		var path: String = directory.path_join(entry.file)
-		if not FileAccess.file_exists(path) or FileAccess.get_sha256(path)!=entry.sha256: return false
+		if not FileAccess.file_exists(path) or FileAccess.get_sha256(path)!=entry.sha256: _clear_loaded(); return false
 		var img := Image.load_from_file(path)
 		var dimensions: Array=PATCH_SIZES[patches.size()]
-		if img==null or img.get_size()!=Vector2i(dimensions[0],dimensions[1]): return false
+		if img==null or img.get_size()!=Vector2i(dimensions[0],dimensions[1]): _clear_loaded(); return false
 		patches.append(ImageTexture.create_from_image(img))
-	if patches.size()!=5: return false
+	if patches.size()!=5: _clear_loaded(); return false
 	var base := root.path_join("local-art/genesis/cockpit-v2/systems-status-genesis-v1.png")
-	if FileAccess.get_sha256(base)!=manifest.pristine_sha256: return false
-	pristine = ImageTexture.create_from_image(Image.load_from_file(base))
-	if not manifest.get("masks") is Array or manifest.masks.size()!=5: return false
+	if not FileAccess.file_exists(base) or FileAccess.get_sha256(base)!=manifest.pristine_sha256: _clear_loaded(); return false
+	var base_img := Image.load_from_file(base)
+	if base_img==null: _clear_loaded(); return false
+	pristine = ImageTexture.create_from_image(base_img)
+	if not manifest.get("masks") is Array or manifest.masks.size()!=5: _clear_loaded(); return false
 	for i in 5:
 		var entry: Dictionary = manifest.masks[i]
 		var path: String = directory.path_join(entry.file)
-		if not FileAccess.file_exists(path) or FileAccess.get_sha256(path)!=entry.sha256: return false
+		if not FileAccess.file_exists(path) or FileAccess.get_sha256(path)!=entry.sha256: _clear_loaded(); return false
 		var mask := Image.load_from_file(path)
-		if mask==null or mask.get_size()!=Vector2i(EXTENTS[i]): return false
+		if mask==null or mask.get_size()!=Vector2i(EXTENTS[i]): _clear_loaded(); return false
 		var node := TextureRect.new()
 		node.texture = patches[i]
 		node.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -93,7 +98,7 @@ func load_sources(root: String) -> bool:
 		clipper.add_child(node)
 		patch_nodes.append(node)
 	var font_path := root.path_join("local-art/genesis/remastered/information-completion-v1/overhead-m1a1-caption-v1.ttf")
-	if not FileAccess.file_exists(font_path) or FileAccess.get_sha256(font_path)!="321aaa970f3255c1e232ba7c252aa1d0bcdd6dabf66ba07d4fd90cc47c2d1170": return false
+	if not FileAccess.file_exists(font_path) or FileAccess.get_sha256(font_path)!="321aaa970f3255c1e232ba7c252aa1d0bcdd6dabf66ba07d4fd90cc47c2d1170": _clear_loaded(); return false
 	caption_font = FontFile.new()
 	caption_font.data = FileAccess.get_file_as_bytes(font_path)
 	caption_font.antialiasing = TextServer.FONT_ANTIALIASING_GRAY
@@ -115,9 +120,9 @@ func set_frame(source: Image, ui: Image, tags: Image) -> void:
 			for x in range(BOX.position.x,BOX.end.x):
 				if ui.get_pixel(x,y).r!=1.0: return
 	var rgb := source.get_region(BOX)
-	rgb.convert(Image.FORMAT_RGB8)
+	if rgb.get_format()!=Image.FORMAT_RGB8: rgb.convert(Image.FORMAT_RGB8)
 	var tag := tags.get_region(BOX)
-	tag.convert(Image.FORMAT_R8)
+	if tag.get_format()!=Image.FORMAT_R8 and tag.get_format()!=Image.FORMAT_L8: tag.convert(Image.FORMAT_R8)
 	var rgb_bytes := rgb.get_data()
 	var tag_bytes := tag.get_data()
 	if rgb_bytes != _last_rgb_bytes or tag_bytes != _last_tag_bytes:

@@ -20,6 +20,7 @@ import tarfile
 # The builder's patch table is the single source of truth for which upstream
 # files its receipt fingerprints; a separate list here silently drifted once.
 from tools.build_pc_trace_core import PATCHED_SOURCES as PATCHED, WINDOWS_LDFLAGS
+from tools.pc_state_store import is_link
 
 ROOT = Path(__file__).resolve().parents[2]
 UPSTREAM = '73e03aa145e0549ed4d5a20f8e65532714da33f5'
@@ -74,7 +75,7 @@ def regular_bytes(base, name):
     path = base
     for part in name.split('/'):
         path = path / part
-        if path.is_symlink():
+        if is_link(path):
             raise ValueError('Symlink source input: ' + name)
     if not path.is_file() or not stat.S_ISREG(path.stat().st_mode):
         raise ValueError('Missing regular source input: ' + name)
@@ -87,13 +88,14 @@ def built_source(root, receipt):
     The active core may come from a task tree rather than the default checkout;
     only that tree is its corresponding source. Paths outside root (or the
     builder's '<source>' placeholder) fall back to the default checkout."""
+    resolved_root = root.resolve()
     command = receipt.get('build')
     if isinstance(command, list) and '-C' in command[:-1]:
         recorded = command[command.index('-C') + 1]
         if isinstance(recorded, str) and recorded != '<source>':
             path = Path(recorded) if Path(recorded).is_absolute() else root / recorded
             try:
-                path.resolve().relative_to(root)
+                path.resolve().relative_to(resolved_root)
                 return path
             except ValueError:
                 pass
@@ -140,12 +142,29 @@ def collect(root, source=None, suffix='.dylib'):
         raise ValueError('Unrecognized native core suffix')
     core_path = root / ('.runtime/pc-core/abrams-trace' + suffix)
     for path in (receipt_path, core_path):
-        if any(p.is_symlink() for p in (path, *path.parents)) or not path.is_file():
+        if any(is_link(p) for p in (path, *path.parents)) or not path.is_file():
             raise ValueError('Core receipt/core must be regular non-symlink files')
     receipt_bytes = receipt_path.read_bytes()
     receipt = json.loads(receipt_bytes)
     source = Path(source) if source is not None else built_source(root, receipt)
-    if source.is_symlink():
+    if is_link(source):
+        raise ValueError('Symlink source checkout')
+    cur = source if source.is_absolute() else (Path.cwd() / source)
+    inside_chain = []
+    reached_root = False
+    for parent in (cur, *cur.parents):
+        if parent == root:
+            reached_root = True
+            break
+        if not is_link(parent):
+            try:
+                if parent.resolve() == root:
+                    reached_root = True
+                    break
+            except OSError:
+                pass
+        inside_chain.append(parent)
+    if reached_root and any(is_link(p) for p in inside_chain):
         raise ValueError('Symlink source checkout')
     if (receipt['commit'] != UPSTREAM or receipt['upstream'] != UPSTREAM_URL
             or git(source, 'rev-parse', 'HEAD').decode().strip() != UPSTREAM):
@@ -182,9 +201,10 @@ def collect(root, source=None, suffix='.dylib'):
         'original': receipt['source_core_normal_sha256'],
         'patched': receipt['patched_core_normal_sha256'],
     }
+    empty_sha256 = hashlib.sha256(b'').hexdigest()
     banned = {ORIGINAL_ARCHIVE_SHA, ROM_SHA}
     banned.update(row['sha256'] for row in json.loads(
-        (root / 'tools/package/game-inputs.json').read_text())['files'])
+        (root / 'tools/package/game-inputs.json').read_text(encoding='utf-8'))['files'] if row['sha256'] != empty_sha256)
     files = {}
     for name, mode in sorted(tracked.items()):
         current = regular_bytes(source, name)
@@ -202,7 +222,7 @@ def collect(root, source=None, suffix='.dylib'):
             raise ValueError('Header fingerprint mismatch: ' + name)
         files['source/' + name] = (current, 0o644)
     for name, (data, _) in files.items():
-        if digest(data) in banned:
+        if data and digest(data) in banned:
             raise ValueError('Original game input detected: ' + name)
         if data[:4] in (b'\x7fELF', b'\xcf\xfa\xed\xfe', b'\xfe\xed\xfa\xcf', b'\xca\xfe\xba\xbe') or data[:2] == b'MZ':
             raise ValueError('Compiled executable detected: ' + name)
@@ -247,22 +267,30 @@ no original Abrams game files or game ROM and confers no rights to those works.
 
 
 def build(root, output, source=None, suffix='.dylib'):
-    if output.exists() or output.is_symlink():
+    if output.exists() or is_link(output):
         raise ValueError('Output must be a new exclusive path')
     files, inventory = collect(root, source, suffix)
+    buf = io.BytesIO()
+    with gzip.GzipFile(filename='', mode='wb', fileobj=buf, mtime=0) as compressed:
+        with tarfile.open(fileobj=compressed, mode='w', format=tarfile.USTAR_FORMAT) as archive:
+            for name, (data, mode) in sorted(files.items()):
+                info = tarfile.TarInfo(PREFIX + '/' + name)
+                info.size = len(data)
+                info.mode = mode
+                info.mtime = info.uid = info.gid = 0
+                info.uname = info.gname = ''
+                archive.addfile(info, io.BytesIO(data))
+    payload = buf.getvalue()
     output.parent.mkdir(parents=True, exist_ok=True)
-    with output.open('xb') as stream:
-        with gzip.GzipFile(filename='', mode='wb', fileobj=stream, mtime=0) as compressed:
-            with tarfile.open(fileobj=compressed, mode='w', format=tarfile.USTAR_FORMAT) as archive:
-                for name, (data, mode) in sorted(files.items()):
-                    info = tarfile.TarInfo(PREFIX + '/' + name)
-                    info.size = len(data)
-                    info.mode = mode
-                    info.mtime = info.uid = info.gid = 0
-                    info.uname = info.gname = ''
-                    archive.addfile(info, io.BytesIO(data))
-    return {'schema': 1, 'archive_sha256': digest(output.read_bytes()),
-            'archive_bytes': output.stat().st_size, 'members': len(files),
+    stream = output.open('xb')
+    try:
+        with stream:
+            stream.write(payload)
+    except BaseException:
+        output.unlink(missing_ok=True)
+        raise
+    return {'schema': 1, 'archive_sha256': digest(payload),
+            'archive_bytes': len(payload), 'members': len(files),
             'source_files': len(inventory['files']), 'upstream_commit': UPSTREAM,
             'core_sha256': inventory['core_sha256'],
             'source_inventory_sha256': digest(encoded(inventory)),
@@ -276,6 +304,9 @@ def main():
     parser.add_argument('--source', type=Path, help='Pinned upstream source checkout (default: the tree the receipt records building, else .runtime/dosbox-pure-source)')
     parser.add_argument('--core-suffix', choices=['.dylib', '.dll', '.so'], default='.dylib')
     args = parser.parse_args()
+    from tools.source_guard import inside_source
+    out = args.output.resolve()
+    if inside_source(out) or inside_source(out, args.root.resolve()): parser.error('refusing to write inside original sources or pinned evidence')
     print(json.dumps(build(args.root, args.output, args.source, args.core_suffix), sort_keys=True, indent=2))
 
 

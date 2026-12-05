@@ -39,7 +39,7 @@ function worker(files) {
   const self = {location: new URL('remaster.service.worker.js', scope), registration: {scope},
     addEventListener: (type, fn) => { listeners[type] = fn; }, skipWaiting() {}, clients: {claim() {}}};
   vm.runInNewContext(source, {self, caches, fetch, crypto: webcrypto, Request, Response, Headers, URL, Set, Map,
-    Object, Array, Uint8Array, decodeURIComponent, Error});
+    Object, Array, Uint8Array, decodeURIComponent, Error, Promise, setTimeout, clearTimeout});
   const respond = (path, init = {}) => {
     let response;
     const event = {request: new Request(new URL(path, scope)),
@@ -152,4 +152,66 @@ test('a slow part downloads through the worker without tripping the loader idle 
   } finally { globalThis.fetch = originalFetch; }
   await w.settled();
   assert.ok(w.store.has(new URL('__sha256/' + sha(part), scope).href), 'the streamed part is kept by hash');
+});
+
+test('page navigations revalidate instead of using a stale HTTP-cached page', async () => {
+  const w = worker({'remaster.html': 'page v2', 'remaster.mjs': 'shell v2'});
+  const page = await w.request('remaster.html', {navigate: true});
+  assert.equal(await page.text(), 'page v2');
+  assert.equal(page.headers.get('Cross-Origin-Embedder-Policy'), 'require-corp');
+  assert.equal(w.network.find(call => call.url.endsWith('remaster.html')).cache, 'no-cache');
+});
+
+test('cached responses include Content-Length and oversized streams are not cached', async () => {
+  const payload = 'exact payload bytes';
+  const w = worker({
+    'exact.wasm': payload,
+    'oversized.wasm': {published: 'short', served: 'much longer stream than declared', length: 5},
+  });
+  await w.request('remaster.html', {navigate: true});
+  await w.request('exact.wasm');
+  const cached = await w.request('exact.wasm');
+  assert.equal(cached.headers.get('Content-Length'), String(payload.length));
+  assert.equal(await cached.text(), payload);
+  await w.request('oversized.wasm');
+  assert.equal(w.store.has(new URL('__sha256/' + sha('short'), scope).href), false);
+});
+
+test('a failed manifest fetch on navigation preserves cached assets', async () => {
+  const w = worker({'a.zip': 'part a', 'remaster.html': 'page'});
+  await w.request('remaster.html', {navigate: true});
+  assert.equal(await (await w.request('a.zip')).text(), 'part a');
+  assert.equal(w.store.size, 1);
+  // Simulate a transient manifest failure during a subsequent navigation.
+  const orig = w.site;
+  const cachedKey = [...w.store.keys()][0];
+  const bad = worker({});
+  // Directly exercise a second worker with failing BUNDLE.json while pre-populated store survives.
+  const store = new Map([[cachedKey, w.store.get(cachedKey)]]);
+  const listeners = {}, pending = [];
+  const caches = {open: async () => ({
+    match: async request => store.get(request.url)?.clone(),
+    put: async (request, response) => { store.set(request.url, response); },
+    keys: async () => [...store.keys()].map(url => new Request(url)),
+    delete: async request => store.delete(request.url),
+  })};
+  const failFetch = async input => {
+    const url = typeof input === 'string' || input instanceof URL ? String(input) : input.url;
+    if (url.endsWith('BUNDLE.json')) return new Response('unavailable', {status: 503});
+    return new Response('page', {headers: {'Content-Type': 'text/html'}});
+  };
+  const self = {location: new URL('remaster.service.worker.js', scope), registration: {scope},
+    addEventListener: (type, fn) => { listeners[type] = fn; }, skipWaiting() {}, clients: {claim() {}}};
+  vm.runInNewContext(source, {self, caches, fetch: failFetch, crypto: webcrypto, Request, Response, Headers, URL, Set, Map,
+    Object, Array, Uint8Array, decodeURIComponent, Error});
+  let res;
+  listeners.fetch({
+    request: {url: new URL('remaster.html', scope).href, mode: 'navigate', method: 'GET', headers: new Headers()},
+    respondWith(p) { res = p; },
+    waitUntil(p) { pending.push(p); },
+  });
+  assert.equal((await res).status, 200);
+  await Promise.all(pending);
+  assert.equal(store.size, 1, 'cached entry must survive a failed BUNDLE.json navigation');
+  assert.ok(orig['a.zip']);
 });

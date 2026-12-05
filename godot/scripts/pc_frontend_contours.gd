@@ -16,11 +16,16 @@ func _init() -> void:
 	hide()
 func clear() -> void: hide()
 func set_frame(source: Image,protected: Array,cursor: Image) -> bool:
+	if source==null or source.get_size()!=Vector2i(320,200) or source.get_format()!=Image.FORMAT_RGB8 or (cursor!=null and cursor.get_size()!=Vector2i(320,200)):
+		clear()
+		return false
 	var crop:=source.get_region(REGION)
 	var rgb:=crop.get_data()
 	var key:=rgb.duplicate()
 	key.append_array(var_to_bytes(protected))
-	if cursor!=null: key.append_array(cursor.get_data())
+	if cursor!=null:
+		key.append_array(var_to_bytes(cursor.get_format()))
+		key.append_array(cursor.get_data())
 	if key!=_key:
 		_key=key
 		var n:=REGION.size.x*REGION.size.y
@@ -49,11 +54,17 @@ func set_frame(source: Image,protected: Array,cursor: Image) -> bool:
 		if cursor!=null:
 			if cursor.get_format()==Image.FORMAT_L8 and cursor.get_size()==Vector2i(320,200):
 				var cursor_bytes:=cursor.get_region(REGION).get_data()
-				if cursor_bytes.count(0)!=n:
-					var c_at:=cursor_bytes.find(255,0)
-					while c_at>=0:
-						rgba[c_at*4+3]=0
-						c_at=cursor_bytes.find(255,c_at+1)
+				var zero_count:=cursor_bytes.count(0)
+				if zero_count!=n:
+					if zero_count+cursor_bytes.count(255)==n:
+						var c_at:=cursor_bytes.find(255,0)
+						while c_at>=0:
+							rgba[c_at*4+3]=0
+							c_at=cursor_bytes.find(255,c_at+1)
+					else:
+						for c_at in n:
+							if cursor_bytes[c_at]!=0:
+								rgba[c_at*4+3]=0
 			else:
 				for y in REGION.size.y:
 					for x in REGION.size.x:

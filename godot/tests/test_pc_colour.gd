@@ -78,8 +78,14 @@ func _run() -> void:
 				if want!=actual: failures.append("RGB %s became %s" % [want,actual])
 	var args := OS.get_cmdline_user_args()
 	if "--output" in args:
-		var file := FileAccess.open(args[args.find("--output")+1],FileAccess.WRITE)
-		file.store_string(JSON.stringify({"engine":Engine.get_version_info(),
+		# The gate passes a fresh folder; a path ending in .json names the file itself.
+		var target: String=args[args.find("--output")+1]
+		if not target.ends_with(".json"):
+			DirAccess.make_dir_recursive_absolute(target)
+			target=target.path_join("report.json")
+		else: DirAccess.make_dir_recursive_absolute(target.get_base_dir())
+		var file := FileAccess.open(target,FileAccess.WRITE)
+		if file: file.store_string(JSON.stringify({"engine":Engine.get_version_info(),
 			"renderer":RenderingServer.get_current_rendering_method(),"checks":records.size(),
 			"failures":failures,"records":records},"  "))
 	for failure in failures.slice(0,12): printerr("FAIL: " + failure)

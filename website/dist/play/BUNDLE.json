@@ -1,16 +1,16 @@
 {
   "files": {
     ".generated/build-info.json": {
-      "bytes": 250,
-      "sha256": "da10d695242030f55988db46293863865717e7f5b9c0196ff74b0574c27b0e92"
+      "bytes": 435,
+      "sha256": "f806be1bf546733735f6ca320ba6b1f0d0c9ed2ec7800f16cbe7768dae2d1e04"
     },
     ".generated/core.js": {
-      "bytes": 150361,
-      "sha256": "515a0159079abfaa03325b5b149e21f959d1a2820e98819dc8061df3109650e6"
+      "bytes": 152148,
+      "sha256": "5e6d9675301f6f824e183601e25cfddb09d8e010ff0a33cb42b11efc1142e6ff"
     },
     ".generated/core.wasm": {
-      "bytes": 2601985,
-      "sha256": "c84edcbc036b09e510fda60df020c522d529bcf044f260e4ddc28d0f7cc06c2f"
+      "bytes": 2604558,
+      "sha256": "72cd772bda740a7fd7392600b683bab57b4fe50a5e3611db8898ac56d0f95284"
     },
     ".generated/game-inputs.json": {
       "bytes": 8370,
@@ -33,12 +33,12 @@
       "sha256": "ad3c35ad0facf487c618204bd98db543034fc95224eadc7f08c7a9ff38d5b3b5"
     },
     ".generated/godot/index.js": {
-      "bytes": 280010,
-      "sha256": "efb917219f345230545e5fe56ed0df313418e604e1ce42bd5cc3789c4b6bd37f"
+      "bytes": 280413,
+      "sha256": "4e41cbea9bfa2e800dad9532c1bf2318c6955d4b62bee5495d4bcac8aece31da"
     },
     ".generated/godot/index.pck": {
-      "bytes": 20140996,
-      "sha256": "52dbd4f8a27a0b9a49f7fdc08192cdc1af635a43f5225f4fcbef4090a5cf05e1"
+      "bytes": 20231192,
+      "sha256": "13e7f80b245e9ee9312e5b44f86a2d276d4e58eb257c5328353b39c0ebb06330"
     },
     ".generated/godot/index.wasm": {
       "bytes": 39514754,
@@ -69,8 +69,8 @@
       "sha256": "831fd1e535084b972f87c6a35275de3d236efd5166f5e77ce89497710635e73c"
     },
     ".generated/python-source.zip": {
-      "bytes": 607192,
-      "sha256": "0a5f225fbd97d94a90e96afae5c8e85c971245b26af5980dfcba85b6530c4b89"
+      "bytes": 735301,
+      "sha256": "41c13cfd011399e1a9a9bacb07b17ced1e5ea75c23f148ea41cc0b1a56745db4"
     },
     ".generated/remaster-assets-00.zip": {
       "bytes": 29517149,
@@ -93,60 +93,64 @@
       "sha256": "b855416d90d782ca8dbaae95226f667b97b541b9b1edf9643a8d5bea1ae6cf08"
     },
     ".generated/remaster-assets-05.zip": {
-      "bytes": 729852,
-      "sha256": "8508e7bbd7fdc37470fef5f4c65971a113240dd31a40bda035f0098952d63254"
+      "bytes": 1221532,
+      "sha256": "35cf9168d2c00fedcd56b8697113565ab148344fbed511c747e1dc4cd949a983"
     },
     ".generated/remaster-assets-06.zip": {
-      "bytes": 9273544,
-      "sha256": "d43908e04d59b005224dc79383dbf7e628b66e99bb6a398b99b3c0e29db0f8aa"
+      "bytes": 8978852,
+      "sha256": "af8de1ebfa47b29fe1b97e3423511c26cc409268b5f7afab8f1bf8bb673fa53c"
     },
     ".generated/remaster-assets-07.zip": {
-      "bytes": 45074988,
-      "sha256": "c89fe31c37ef626517ea06f1e017dbb6ebae50d60198bf26cbc52d347b721627"
+      "bytes": 47010093,
+      "sha256": "f04b0f5b1225a94b569b3771e4406826f51794b6e100f50c0a1f3dcac6b26996"
     },
     ".generated/remaster-assets-08.zip": {
-      "bytes": 47703258,
-      "sha256": "42c39ebc5d976dad215809651211ec4e8fa9e17d9d463c7e3d7a44fcdd6c28da"
+      "bytes": 44727671,
+      "sha256": "c3ebe55db5e6f32959c7bebcd5b1717a8031390cecffa20bfde555a65d64a171"
     },
     ".generated/remaster-assets-09.zip": {
+      "bytes": 13913959,
+      "sha256": "129626a22c296703f4bb6ffe06ea74eaff1664c83ca6505962b27a7606350f36"
+    },
+    ".generated/remaster-assets-10.zip": {
       "bytes": 44410190,
       "sha256": "7739d8fe81a8ab8f93c5ef1de2ad67da0f5390afc5c41f1c2c6635ca1ff63393"
     },
-    ".generated/remaster-assets-10.zip": {
+    ".generated/remaster-assets-11.zip": {
       "bytes": 37824626,
       "sha256": "01126ac67925252e9e037fbdaab8435893491737fddc01af615c86afd256c119"
     },
-    ".generated/remaster-assets-11.zip": {
-      "bytes": 47648988,
-      "sha256": "b3fe579bdaceea31d9f79350536c594f48aaadce271e022c97daebe8de4ae36e"
-    },
     ".generated/remaster-assets-12.zip": {
+      "bytes": 47648994,
+      "sha256": "3b5206c01ddf4cc86e1acf477cf4b0bef8258a34f75a39d61a56def763f3b135"
+    },
+    ".generated/remaster-assets-13.zip": {
       "bytes": 15453828,
       "sha256": "0da15702a90d6a2b30a7292c81fc772482a5b5ff416bc7bb3c7ec04354068728"
     },
-    ".generated/remaster-assets-13.zip": {
-      "bytes": 17301772,
-      "sha256": "9e349defc135dd375a3f92ff080a5f41546c0268e3748d76b18366cf82234c7e"
-    },
     ".generated/remaster-assets-14.zip": {
+      "bytes": 17300485,
+      "sha256": "11778e6f0a0d0acd93f3aad9b67d0924c7a69fd7bc90394515c41e623353434c"
+    },
+    ".generated/remaster-assets-15.zip": {
       "bytes": 10283771,
       "sha256": "664333cfb525f27ecbc398ba7773f76ecab6310876fedbd9de4ceebd490a4eb7"
     },
-    ".generated/remaster-assets-15.zip": {
+    ".generated/remaster-assets-16.zip": {
       "bytes": 16185537,
       "sha256": "11c2c5885350dd94546483dcc863356219d18a3446a43424a8803489430e129e"
     },
-    ".generated/remaster-assets-16.zip": {
+    ".generated/remaster-assets-17.zip": {
       "bytes": 1403953,
       "sha256": "1cd06a3c316bd5891ef40486418f7289d17e7a4754c6fe8ad287ec218b89f8e6"
     },
     ".generated/remaster-assets.json": {
-      "bytes": 37479,
-      "sha256": "8498ceeed44ae53c845fcc88294945686bad773f132b50ea10435762a3be2156"
+      "bytes": 37624,
+      "sha256": "4f4722a0f779128ccb17cb30452c15a60b57764cd8dae02e7609bf05139de9fd"
     },
     ".generated/web-core-corresponding-source.tar.gz": {
-      "bytes": 2345894,
-      "sha256": "b87756dad534041c752b69d8c381e4c3c687a30fe3aa1d2054ce112d33b709cb"
+      "bytes": 2315377,
+      "sha256": "6ed3d120b6b26cbd3952033fd72eaac002a1efa7d20399b26de4b54370a8125b"
     },
     "LICENSES/CPython-3.13.2.txt": {
       "bytes": 13809,
@@ -193,52 +197,52 @@
       "sha256": "b8c53da67f9c9276ac5d86840b1e6da5498ce4b7fea845567c6b89a5ed0192fa"
     },
     "bridge_worker.mjs": {
-      "bytes": 24959,
-      "sha256": "2aa361873a23c8dfd3c016def9a8e30736703a1468db0030397f9f4cdd96338f"
+      "bytes": 27322,
+      "sha256": "f42e9c3363c1dfefb53445a70670e83ccf2790e1a3bb91256d17c054e84e6217"
     },
     "browser_observer.mjs": {
-      "bytes": 4339,
-      "sha256": "b61e4d52cfb6b868f2c299095297d29cd8144b4da1ef3565f5696a1e6ad342df"
+      "bytes": 4615,
+      "sha256": "5c8b8bc5a9a6ae90ccca03c6f2f99b869081f6fb797e93a31b27aebd1f498176"
     },
     "checkpoint_core.mjs": {
-      "bytes": 2753,
-      "sha256": "ff2869b36da3f7d14d76209e48d9163a509124fc650869cbd1d544f5d7231e03"
+      "bytes": 4947,
+      "sha256": "5670fe0198e2fa09cf8123947e51677968307eeed0a4175a135b040c426a2b9d"
     },
     "claim_catalog.mjs": {
-      "bytes": 4494,
-      "sha256": "8d8db41491e12ca8b1bdf21d1799145ed887560c79828dcc4636eec1656004ac"
+      "bytes": 4644,
+      "sha256": "2a836d327158f5cc7c3eaf204df501f9e042ae4d2ce44f0ee80444f8a5e129fd"
     },
     "core_worker.mjs": {
-      "bytes": 6283,
-      "sha256": "c788006e5c7ac268bc16951b8a2d748a376d40ffe9bd66754a400f31dfd02d86"
+      "bytes": 7108,
+      "sha256": "3b4297d6e6ba09d3798d0687d9dd108b262da28702946978a1bad0850acdef6f"
     },
     "derived_art.mjs": {
-      "bytes": 25260,
-      "sha256": "7c3173b44bfececa2d77f27f94663e60195434a9542a0f792171086435571f15"
+      "bytes": 25407,
+      "sha256": "ed20bf06caa82c441421556df177a662e80be642753302e3608855d2343386b5"
     },
     "remaster.html": {
-      "bytes": 15760,
-      "sha256": "33483406b81aa2ecf3236ed6727d6affd4a440af34b1f81fabf24e2d4cb7db6d"
+      "bytes": 16395,
+      "sha256": "bdf1dad7227510b7dca7881f086280133371004a7287f29163e1519ace9668c8"
     },
     "remaster.mjs": {
-      "bytes": 29464,
-      "sha256": "87d059a65c3ada56be66ecfc65894ca078c6bed36d548ee7365911fc7fe888ec"
+      "bytes": 34390,
+      "sha256": "55941961fc0408a590caa177b99f6e93f8d3d4b5319da22e23f3356d29b525de"
     },
     "remaster.service.worker.js": {
-      "bytes": 4557,
-      "sha256": "27718d510eb0d6ee68ac618760f9cee11f2183cac17879d19738187363248d69"
+      "bytes": 7321,
+      "sha256": "e919337352b7b7b74178e17ad6763e00b6921bf23406f94426ce8b554089cdfa"
     },
     "remaster_assets.mjs": {
-      "bytes": 11306,
-      "sha256": "6028899a11a4e1842d3c3e71ac2fb43e6faa32d978761de58c56bbceb52bff04"
+      "bytes": 12784,
+      "sha256": "9a70c2b6d6a3159ae9a8170e3321e75e1418a47a550f8691f4bae80f02f4ff48"
     },
     "style.css": {
-      "bytes": 4465,
-      "sha256": "c62ad92fac30ca4e3bd9ce211edb6565e3c5a883dd866bff1ff2a8dca4f0d9e9"
+      "bytes": 4622,
+      "sha256": "4999bd054a9f4d79d29310738471fcdfcee24312830ee2d694df70da4025fdc9"
     },
     "zip_store.mjs": {
-      "bytes": 6331,
-      "sha256": "567773d0e9330095d82e5a9f441b858f5a009e73ad46f2ced27c681468296024"
+      "bytes": 6371,
+      "sha256": "1b1c88a74f980e7463debc1c7ec040664fddafabbff0e5ff7d0faf19e5b1297f"
     }
   },
   "original_pc_files_included": false,

@@ -37,6 +37,7 @@ const PAD := 2
 const STRIDE := TILE+PAD*2
 const COLUMNS := 5
 const ROWS := 4
+var revision := 0
 var sources: Dictionary = {}
 var bounds: Dictionary = {}
 var loaded := false
@@ -44,6 +45,7 @@ var atlas: Texture2D
 var correction: Texture2D
 
 func load_assets(root_path: String) -> bool:
+	revision += 1
 	sources.clear()
 	bounds.clear()
 	loaded = false
@@ -81,9 +83,9 @@ func load_assets(root_path: String) -> bool:
 				lo = lo.min(p)
 				hi = hi.max(p+Vector2i.ONE)
 		bounds[index] = Rect2(Vector2(lo),Vector2(hi-lo))
-	# Float lookup preserves the existing Compatibility colour correction while
-	# keeping high-resolution image loading in the native engine, not a pixel loop.
-	var lut := Image.create(256,1,false,Image.FORMAT_RGBAF)
+	# Half-float lookup is core linearly filterable in WebGL 2.0 / OpenGL ES 3.0
+	# and preserves the existing Compatibility colour correction cleanly.
+	var lut := Image.create(256,1,false,Image.FORMAT_RGBAH)
 	var compatibility := RenderingServer.get_current_rendering_method() == "gl_compatibility"
 	for n in 256: lut.set_pixel(n,0,Colour.input_color([n,n,n],compatibility))
 	correction = ImageTexture.create_from_image(lut)
@@ -91,8 +93,12 @@ func load_assets(root_path: String) -> bool:
 	loaded = true
 	return true
 
+static func _is_int(v: Variant) -> bool:
+	return (v is int or v is float) and is_finite(float(v)) and float(v)==floorf(float(v))
+
 func mapping(object: Dictionary, camera: Dictionary, palette: Array) -> Dictionary:
-	if not loaded or atlas==null or palette.size()!=16: return {}
+	if not loaded or atlas==null or object.get("kind","")!="sprite" or object.get("sprite_status","")!="observed": return {}
+	if palette.size()!=16: return {}
 	# JSON numbers arrive as floats; nested Array equality is type-sensitive.
 	# Compare the actual channels rather than rejecting an identical live palette.
 	if palette != PC_PALETTE and palette != _pc_json_palette:
@@ -100,23 +106,37 @@ func mapping(object: Dictionary, camera: Dictionary, palette: Array) -> Dictiona
 			if not palette[i] is Array or palette[i].size()!=3: return {}
 			for c in 3:
 				if palette[i][c]!=PC_PALETTE[i][c]: return {}
-	if object.get("kind","")!="sprite" or object.get("sprite_status","")!="observed": return {}
-	var sprite = object.get("sprite")
+	var sprite: Variant = object.get("sprite")
 	if not sprite is Dictionary: return {}
-	var index := int(sprite.get("index",-1))
-	if index not in sources or int(object.get("bitmap_index",-1))!=index: return {}
-	if int(object.get("shape_index",-1))!=SHAPES[index] or int(object.get("root",-1))!=ROOTS[index]: return {}
+	var raw_index: Variant = sprite.get("index")
+	var raw_bitmap: Variant = object.get("bitmap_index")
+	var raw_shape: Variant = object.get("shape_index")
+	var raw_root: Variant = object.get("root")
+	var raw_width: Variant = sprite.get("width")
+	var raw_height: Variant = sprite.get("height")
+	if not (_is_int(raw_index) and _is_int(raw_bitmap) and _is_int(raw_shape) and _is_int(raw_root) and _is_int(raw_width) and _is_int(raw_height)): return {}
+	var index: int = int(raw_index)
+	if index not in sources or int(raw_bitmap)!=index: return {}
+	if int(raw_shape)!=SHAPES[index] or int(raw_root)!=ROOTS[index]: return {}
 	var source: Dictionary = sources[index]
-	for field in ["width","height","pixels","opaque"]:
-		if sprite.get(field)!=source[field]: return {}
+	if int(raw_width)!=int(source.width) or int(raw_height)!=int(source.height): return {}
+	var spx: Variant = sprite.get("pixels")
+	var sop: Variant = sprite.get("opaque")
+	if not spx is Array or not sop is Array or spx.size()!=source.pixels.size() or sop.size()!=source.opaque.size(): return {}
+	if spx != source.pixels:
+		for i in spx.size():
+			var v: Variant = spx[i]
+			if not (v is int or v is float) or not is_finite(float(v)) or float(v)!=float(source.pixels[i]): return {}
+	if sop != source.opaque: return {}
 	# The EGA blitter copies only the descriptor's first eight bytes. The
 	# trace field named flags is its trailing word: 16 for phase 63, 8 otherwise.
 	# Keep this per-entry fingerprint exact; it never changes pixel opacity.
-	if int(sprite.get("flags",-1))!=(16 if index==63 else 8): return {}
+	var raw_flags: Variant = sprite.get("flags")
+	if not _is_int(raw_flags) or int(raw_flags)!=(16 if index==63 else 8): return {}
 	for value in [sprite.get("origin"),sprite.get("clip"),camera.get("clip")]:
 		if not value is Array: return {}
 		for n in value:
-			if not (n is int or n is float) or not is_finite(float(n)) or float(n)!=floorf(float(n)): return {}
+			if not _is_int(n): return {}
 	if sprite.origin.size()!=2 or sprite.clip.size()!=4 or camera.clip.size()!=4: return {}
 	var clip: Array = sprite.clip
 	var left := maxi(int(clip[0]),int(camera.clip[0]))

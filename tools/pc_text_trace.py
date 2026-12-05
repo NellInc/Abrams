@@ -7,12 +7,12 @@ from collections import Counter, OrderedDict
 import hashlib
 import struct
 try:
-    from tools.pc_pixel_bytes import BgrxRectProof, indexed_rgb
+    from tools.pc_pixel_bytes import BgrxRectProof, has_invalid_ega16, indexed_rgb
     from tools.pc_fonts import FONT_NAMES, loaded_font, text_pixels
     from tools.pc_message_events import MessageAssignments
 except ModuleNotFoundError as error:
     if error.name != 'tools': raise
-    from pc_pixel_bytes import BgrxRectProof, indexed_rgb
+    from pc_pixel_bytes import BgrxRectProof, has_invalid_ega16, indexed_rgb
     from pc_fonts import FONT_NAMES, loaded_font, text_pixels
     from pc_message_events import MessageAssignments
 
@@ -50,7 +50,7 @@ class TextRuns:
             self.counts['abandoned_entries'] += 1
             self.pending = None
         ds, stack = regs['ds']*16, regs['ss']*16+regs['sp']
-        if ds+65536 > len(ram) or stack+10 > len(ram): raise ValueError('invalid native text segments')
+        if ds<0 or stack<0 or ds+65536 > len(ram) or stack+10 > len(ram): raise ValueError('invalid native text segments')
         caller, cs, pointer, x, y = struct.unpack_from('<5H',ram,stack)
         p = self.profile or {'ds':0x19E0,'wrapper':0xF8D,'driver':0x1388,
                             'driver_ip':0x68,'foreground':0x3590,'callers':CALLERS}
@@ -113,15 +113,19 @@ class TextRuns:
         if len(raw)<12: raise ValueError('invalid native text rectangle')
         x,y,width,height,page,caller = struct.unpack_from('<6H',raw)
         pixels = raw[12:]
-        if len(pixels)!=width*height or any(p>15 for p in pixels):
+        if len(pixels)!=width*height or has_invalid_ega16(pixels):
             raise ValueError('invalid native text pixels')
         if candidate is None: return
         item,ink = candidate
         if [x,y,width,height]!=item['rect'] or (page,caller)!=key[:2]:
             raise ValueError('native text entry/return differ')
-        if any((bit and pixel!=item['foreground']) or
-               (not bit and not item['transparent'] and pixel!=item['background'])
-               for bit,pixel in zip(ink,pixels)):
+        if not item['transparent']:
+            table = bytes([item['background'], item['foreground']]) + bytes(254)
+            mismatch = ink.translate(table) != pixels
+        else:
+            fg = item['foreground']
+            mismatch = any(bit and pixel != fg for bit, pixel in zip(ink, pixels))
+        if mismatch:
             self.counts['glyph_mismatches'] += 1
             return
         self.counts['glyph_verified'] += 1

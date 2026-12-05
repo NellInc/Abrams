@@ -6,10 +6,10 @@ import hashlib
 import json
 from pathlib import Path
 try:
-    from tools.source_guard import inside_source
+    from tools.source_guard import inside_source, recorded
 except ModuleNotFoundError as error:
     if error.name != 'tools': raise
-    from source_guard import inside_source
+    from source_guard import inside_source, recorded
 
 ROOT = Path(__file__).resolve().parents[1]
 CORE_MANIFEST = ROOT / '.runtime/pc-core/abrams-trace.json'
@@ -107,8 +107,9 @@ def main():
     if inside_source(args.output,ROOT): p.error('output must be outside original sources')
     result=verify(json.loads(args.trace.read_text()),json.loads(args.baseline.read_text()),
                   load_manifest(args.manifest),args.legacy_no_loop_states)
-    result['inputs']=[{'path':str(path),'sha256':hashlib.sha256(path.read_bytes()).hexdigest()}
+    result['inputs']=[{'path':recorded(path,ROOT),'sha256':hashlib.sha256(path.read_bytes()).hexdigest()}
                       for path in (args.trace,args.baseline)]
+    args.output.parent.mkdir(parents=True,exist_ok=True)
     args.output.write_text(json.dumps(result,indent=2)+'\n')
     print(json.dumps(result,indent=2))
     if not all(result['checks'].values()): raise SystemExit(1)

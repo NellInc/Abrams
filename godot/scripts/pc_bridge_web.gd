@@ -62,7 +62,7 @@ func state_command(operation: String, slot: int) -> bool:
 
 func poll() -> Array[Dictionary]:
 	var messages: Array[Dictionary] = []
-	if not connected or closing: return messages
+	if not connected or closing or not failure.is_empty(): return messages
 	for count in 4:
 		var raw := str(host.take())
 		if raw.is_empty(): break
@@ -76,12 +76,17 @@ func poll() -> Array[Dictionary]:
 		if value.get("type") == "error":
 			failure = str(value.get("message", "Original PC browser core error"))
 			break
-		if value.get("type") not in ["ready", "sample", "state_result"] or int(value.get("id", -2)) != waiting_id:
+		var raw_id: Variant = value.get("id")
+		var valid_id: bool = (raw_id is int or raw_id is float) and is_finite(float(raw_id)) and float(raw_id) == floorf(float(raw_id)) and int(raw_id) == waiting_id
+		if not pending or value.get("type") not in ["ready", "sample", "state_result"] or not valid_id:
 			failure = "Unexpected original PC browser response sequence."
 			break
-		if value.get("type") == "ready" and int(value.get("protocol", 0)) != 4:
-			failure = "Unsupported original PC browser protocol."
-			break
+		if value.get("type") == "ready":
+			var raw_proto: Variant = value.get("protocol")
+			var valid_proto: bool = (raw_proto is int or raw_proto is float) and is_finite(float(raw_proto)) and float(raw_proto) == floorf(float(raw_proto)) and int(raw_proto) == 4
+			if not valid_proto:
+				failure = "Unsupported original PC browser protocol."
+				break
 		# Keep the verified RGB bytes paired with this exact response. Godot's
 		# Web bridge copies the typed array directly, without base64 or JSON.
 		var frame = host.takeFrame()

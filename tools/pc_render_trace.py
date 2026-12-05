@@ -11,7 +11,11 @@ import hashlib
 import io
 from pathlib import Path
 import struct
-from PIL import Image
+try:
+    from PIL import Image
+except ModuleNotFoundError as _pil_error:
+    if _pil_error.name != 'PIL': raise
+    Image = None
 
 try:
     from tools.pc_vehicle_math import compose, object_matrix, orientation_mode, primitive_camera_vertices
@@ -20,7 +24,7 @@ try:
     from tools.pc_materials import read_materials, material_pixel
     from tools.pc_bitmaps import decode_bitmaps, read_ega_bitmap, verify_loaded_effects
     from tools.pc_audio_events import AudioEvents
-    from tools.pc_guided_launch import GuidedLaunches, receipt_capability
+    from tools.pc_guided_launch import GuidedLaunches, catalog as guided_catalog, receipt_capability
     from tools.pc_orientation import OrientationRuns
     from tools.pc_reticle import ReticleRuns
     from tools.pc_reticle_target import TargetBoxRuns
@@ -39,7 +43,7 @@ except ModuleNotFoundError as error:
     from pc_materials import read_materials, material_pixel
     from pc_bitmaps import decode_bitmaps, read_ega_bitmap, verify_loaded_effects
     from pc_audio_events import AudioEvents
-    from pc_guided_launch import GuidedLaunches, receipt_capability
+    from pc_guided_launch import GuidedLaunches, catalog as guided_catalog, receipt_capability
     from pc_orientation import OrientationRuns
     from pc_reticle import ReticleRuns
     from pc_reticle_target import TargetBoxRuns
@@ -57,9 +61,22 @@ FULL_UI_BYTES = bytes(255) + b'\xff'
 EMPTY_DRIVER_MASK = bytes(320 * 200 * 3)
 INVALID_DRIVER_HIGH = bytes(int(i > 127) for i in range(256))
 INVALID_PLATE = bytes(int(i > len(PLATE_IDS)) for i in range(256))
+_REG_NAMES = ('ax', 'bx', 'cx', 'dx', 'si', 'di', 'bp', 'sp', 'cs', 'ds', 'es', 'ss')
+_UNPACK_U16 = struct.Struct('<H').unpack_from
+_UNPACK_I16 = struct.Struct('<h').unpack_from
+_UNPACK_3I16 = struct.Struct('<3h').unpack_from
+_UNPACK_9I16 = struct.Struct('<9h').unpack_from
 # Decoded original resources, keyed by their exact bytes. They are immutable
 # and shared read-only; every attachment still starts with empty run state.
 SOURCE_CACHE = {}
+
+
+def _window(event, raw, offset, at, size):
+    # Python would silently wrap a negative index to the buffer tail.
+    index = at - offset
+    if index < 0 or index + size > len(raw):
+        raise ValueError(f'event {event} read {at:#x}+{size} outside native window {offset:#x}+{len(raw):#x}')
+    return index
 
 
 def cached_source(path, decode):
@@ -84,19 +101,22 @@ def shape_table(raw):
     return shapes, primitives, commands
 
 
-def prewarm():
+def prewarm(game_dir=None):
     """Decode every pinned SIM source into the shared caches before the first
     SIM attach, so entering a mission never pays the cold decode inside a
     bridge step. Hosts call this once at startup; nothing observes the guest.
     Each later attach still reads and hash-checks the exact source bytes."""
-    cached_source(ROOT / 'GAME/EFFECTS.BMP', effect_table)
-    cached_source(ROOT / 'GAME/SHAPE.TBL', shape_table)
-    StrutDraws(ROOT / 'GAME', PlateLoads(ROOT / 'GAME'))
+    directory = Path(game_dir) if game_dir is not None else ROOT / 'GAME'
+    cached_source(directory / 'EFFECTS.BMP', effect_table)
+    cached_source(directory / 'SHAPE.TBL', shape_table)
+    StrutDraws(directory, PlateLoads(directory))
+    guided_catalog(directory)
 
 
 class Collector:
     def __init__(self, reader, output=None, *, history_limit=3000, loop_diagnostics=False,
-                 window_bundles=False):
+                 window_bundles=False, game_dir=None):
+        self.game_dir = Path(game_dir) if game_dir is not None else ROOT / 'GAME'
         self.reader, self.output = reader, output
         # Packet format of SIM events 26/28/29, as the trace core's receipt
         # declares it (pc_trace_windows). attach() reads it from the core.
@@ -116,10 +136,17 @@ class Collector:
         self.scanout = None
         self.ui_mask_slot = None
         self.plate_mask_slot = None
+        self.driver_mask_slot = None
         self.scanout_ui_bits = b''
         self.buffers = {}
         self.presented = None
         self.mask_png_cache = {}
+        self._ui_cache = None
+        self._plate_cache = None
+        self._driver_cache = None
+        self._video_hash_cache = None
+        self._presented_raw = None
+        self._presented_for_raw = None
         self.scanout_sequence = 0
         self.current = None
         self.composition_cx = None
@@ -133,32 +160,37 @@ class Collector:
         self.reticle = ReticleRuns()
         self.target_box = TargetBoxRuns()
         self.dynamic_map = MapRuns()
-        self.text = TextRuns(ROOT / "GAME")
-        self.plates = PlateLoads(ROOT / 'GAME')
-        self.struts = StrutDraws(ROOT / 'GAME', self.plates)
+        self.text = TextRuns(self.game_dir)
+        self.plates = PlateLoads(self.game_dir)
+        self.struts = StrutDraws(self.game_dir, self.plates)
         self.claim_strut = None
         self.claim_motor_pool = None
         self.vertices_checked = 0
-        self.effects = cached_source(ROOT / 'GAME/EFFECTS.BMP', effect_table)
+        self.effects = cached_source(self.game_dir / 'EFFECTS.BMP', effect_table)
         self.effect_pixels_checked = 0
-        self.shapes, self.shape_primitives, self.shape_commands = cached_source(ROOT / 'GAME/SHAPE.TBL', shape_table)
-        self.guided = GuidedLaunches(shapes=self.shapes)
+        self._first_render_verified = False
+        self.shapes, self.shape_primitives, self.shape_commands = cached_source(self.game_dir / 'SHAPE.TBL', shape_table)
+        self.guided = GuidedLaunches(shapes=self.shapes, game_dir=self.game_dir)
         self.callback = CALLBACK(self.observe)
 
     def observe(self, event, registers, data, offset, length):
-        try: raw = C.string_at(data, length)
+        try:
+            if length and not data: raise ValueError('null native payload')
+            raw = C.string_at(data, length) if length else b''
+            regs = registers[:12]
         except Exception as error:
             self.guided.pending = None
             if self.error is None: self.error = error
             return
-        self.observe_packet(event, registers[:12], raw, offset)
+        self.observe_packet(event, regs, raw, offset)
 
     def observe_packet(self, event, registers, raw, offset):
         """Consume an exact native callback packet, including its original bytes."""
-        guided_launch = self.guided.observe(event, registers, raw, offset, self.presented) if not self.error else None
-        if event in (59,60): return
-        if event == 56:
-            try:
+        if self.error is not None: return
+        try:
+            guided_launch = self.guided.observe(event, registers, raw, offset, self.presented)
+            if event in (59,60): return
+            if event == 56:
                 self.loop_diagnostic = None
                 if not self.loop_diagnostics: return
                 state = self.reader.read_loop_end(raw, registers, offset)
@@ -179,17 +211,13 @@ class Collector:
                     'world_origin': state['world']['window_origin'],
                     'last_completed_draw': {k:drawing[k] for k in
                         ('sequence','page_offset','start_ram_sha256')} if drawing else None}
-            except Exception as error:
-                if self.error is None: self.error = error
-            return
-        try:
+                return
             if event == 25:
                 self.audio.observe(raw, text_sequence=self.text.sequence, guided_launch=guided_launch)
                 return
             if event in (10, 11, 12, 19, 24, 31):
                 self.observe_video(event, offset, raw, registers)
                 return
-            regs = dict(zip(('ax','bx','cx','dx','si','di','bp','sp','cs','ds','es','ss'), registers[:12]))
             # The one decode point for native and Web SIM window bundles. Readers
             # keep their exact 640 KiB gates; unsent bytes read as zero. The
             # declared format is enforced both ways (fail closed).
@@ -200,23 +228,23 @@ class Collector:
                 else: self.dynamic_map.finish(raw,offset)
                 return
             if event in (40,41,42):
-                if event==40: self.target_box.begin(raw,regs)
+                if event==40: self.target_box.begin(raw, dict(zip(_REG_NAMES, registers[:12])))
                 elif event==41: self.target_box.line(raw)
                 else: self.target_box.finish(raw)
                 return
             if event in (37,38,39):
-                if event==37: self.reticle.begin(raw,regs)
+                if event==37: self.reticle.begin(raw, dict(zip(_REG_NAMES, registers[:12])))
                 elif event==38: self.reticle.line(raw)
                 else: self.reticle.finish(raw)
                 return
             if event in (33,34,35,36):
-                if event==33: self.orientation.begin(raw,regs)
+                if event==33: self.orientation.begin(raw, dict(zip(_REG_NAMES, registers[:12])))
                 elif event==34: self.orientation.quad(raw)
                 elif event==35: self.orientation.finish(raw)
                 else: self.orientation.line(raw)
                 return
             if event == 29:
-                self.struts.begin(raw, regs, offset)
+                self.struts.begin(raw, dict(zip(_REG_NAMES, registers[:12])), offset)
                 return
             if event == 30:
                 claim = self.struts.finish(raw, offset)
@@ -232,33 +260,24 @@ class Collector:
                         raise ValueError('native motor-pool provenance claim rejected')
                 return
             if event == 28:
-                self.text.messages.observe(raw, regs, offset)
+                self.text.messages.observe(raw, dict(zip(_REG_NAMES, registers[:12])), offset)
                 return
             if event == 26:
-                self.text.begin(raw, regs)
+                self.text.begin(raw, dict(zip(_REG_NAMES, registers[:12])))
                 return
             if event == 27:
                 self.text.finish(raw)
                 return
             if event in (20, 21, 22):
-                self.plates.observe(event, raw, regs['ax'])
+                self.plates.observe(event, raw, registers[0])
                 return
             if event == 23: raise ValueError(f'unsupported native plate observation: {offset}')
-            def window(at, size):
-                # Python would silently wrap a negative index to the buffer tail.
-                index = at - offset
-                if index < 0 or index + size > len(raw):
-                    raise ValueError(f'event {event} read {at:#x}+{size} outside native window {offset:#x}+{len(raw):#x}')
-                return index
-            def word(at): return struct.unpack_from('<H', raw, window(at, 2))[0]
-            def words(at, n): return list(struct.unpack_from('<' + 'h' * n, raw, window(at, 2 * n)))
-            def byte(at): return raw[window(at, 1)]
             if event == 14:
                 if len(raw) != 64: raise ValueError('unsupported palette snapshot')
                 self.palette_rgb = [list(raw[i:i + 3]) for i in range(0, 64, 4)]
                 return
             if event == 13:
-                page = (word(0x35A8) - 0xA000) * 16
+                page = (_UNPACK_U16(raw, _window(event, raw, offset, 0x35A8, 2))[0] - 0xA000) * 16
                 self.pages.pop(page, None)
                 self.drawing_pages.add(page)
                 self.background_page = page
@@ -278,11 +297,11 @@ class Collector:
             if event == 15:
                 upper, lower = struct.unpack('<HH', raw)
                 self.backgrounds[self.background_page] = {'kind': 'horizon',
-                    'line': [[regs['si'], regs['di']], [regs['bx'], regs['cx']]],
+                    'line': [[registers[4], registers[5]], [registers[1], registers[2]]],
                     'colors': [upper & 255, lower & 255]}
                 return
             if event == 16:
-                self.backgrounds[self.background_page] = {'kind': 'solid', 'color': regs['dx'] & 255}
+                self.backgrounds[self.background_page] = {'kind': 'solid', 'color': registers[3] & 255}
                 return
             if event == 9:
                 return  # page-register write is observed; scanout latch is authoritative
@@ -304,15 +323,16 @@ class Collector:
                 self.cosine = list(struct.unpack_from('<256h', raw, ds + 0x1E1C))
                 self.active = {'sequence': self.sequence, 'camera': state['camera'], 'objects': [],
                     'start_ram_sha256': hashlib.sha256(raw).hexdigest(), 'world': state['world'],
-                    'page_offset': (struct.unpack_from('<H', raw, ds + 0x35A8)[0] - 0xA000) * 16,
+                    'page_offset': (_UNPACK_U16(raw, ds + 0x35A8)[0] - 0xA000) * 16,
                     'unsupported': []}
                 self.active['materials'] = read_materials(raw, ds)
                 self.active['palette_rgb'] = self.palette_rgb
                 self.active['background'] = self.backgrounds.get(self.active['page_offset'])
-                if self.sequence == 1:
+                if not self._first_render_verified:
                     loaded = verify_loaded_effects(raw, ds, self.effects)
                     self.effect_pixels_checked = sum(p['width'] * p['height'] for p in loaded)
-                if self.sequence == 1 and self.output: (self.output / 'first-render.bin').write_bytes(raw)
+                    if self.output: (self.output / 'first-render.bin').write_bytes(raw)
+                    self._first_render_verified = True
                 self.current = None
                 self.composition_cx = None
                 return
@@ -323,12 +343,13 @@ class Collector:
                 self.current = None
                 self.composition_cx = None
                 if raw[0] & 128:
-                    obj, dynamic = self.world_object(regs['bx'])
+                    bx = registers[1]
+                    obj, dynamic = self.world_object(bx)
                     if obj is None:
                         # Decoder gap, not provenance: the pass shows original pixels.
-                        self.active['unsupported'].append({'kind': 'unknown_sprite_object', 'pointer': regs['bx']})
+                        self.active['unsupported'].append({'kind': 'unknown_sprite_object', 'pointer': bx})
                         return
-                    self.current = {'kind': 'sprite', 'pointer': regs['bx'], 'root': regs['di'],
+                    self.current = {'kind': 'sprite', 'pointer': bx, 'root': registers[5],
                         'shape_index': obj['shape_index'], 'bitmap_index': raw[1], 'sprite_status': 'pending',
                         'dynamic_instance': dynamic,
                         'polygons': []}
@@ -337,12 +358,12 @@ class Collector:
                 if not self.current or self.current.get('kind') != 'sprite':
                     self.active['unsupported'].append({'kind': 'unattributed_bitmap'})
                     return
-                ds, stack = regs['ds'] * 16, regs['ss'] * 16 + regs['bp']
+                ds, stack = registers[9] * 16, registers[11] * 16 + registers[6]
                 index, x, y = struct.unpack_from('<Hhh', raw, stack + 6)
                 if index != self.current['bitmap_index'] or index >= len(self.effects):
                     raise ValueError('original bitmap selection differs from root')
                 source = self.effects[index]
-                bitmap = read_ega_bitmap(raw, ds, regs['bx'])
+                bitmap = read_ega_bitmap(raw, ds, registers[1])
                 if any(bitmap[k] != source[k] for k in ('width', 'height', 'pixels')):
                     raise ValueError('observed bitmap differs from source resource')
                 if bitmap['opaque'] != [p != 0 for p in source['pixels']]:
@@ -351,7 +372,7 @@ class Collector:
                     self.current['sprite_status'] = 'unsupported-plane-mask'
                     self.active['unsupported'].append({'kind': 'bitmap_plane_mask', 'value': raw[ds + 0x359F]})
                     return
-                clip = list(struct.unpack_from('<4h', raw, ds + 0x3593))
+                clip = struct.unpack_from('<4h', raw, ds + 0x3593)
                 # The driver's clip storage is left/right/top/bottom.
                 self.current['sprite'] = bitmap | {'index': index, 'origin': [x, y],
                     'clip': [clip[0], clip[2], clip[1], clip[3]]}
@@ -360,24 +381,40 @@ class Collector:
                 if self.current and self.current.get('kind') == 'sprite' and self.current['sprite_status'] == 'pending':
                     self.current['sprite_status'] = 'rejected-before-blit'
             elif event in (8,46,47,48):
-                self.observe_round_form(event, regs, raw, offset)
+                self.observe_round_form(event, registers, raw, offset)
             elif event == 5:
-                self.composition_cx = regs['cx']
+                self.composition_cx = registers[2]
             elif event == 2:
-                pointer = word(0x12CC)
+                pointer = _UNPACK_U16(raw, _window(event, raw, offset, 0x12CC, 2))[0]
                 obj, dynamic = self.world_object(pointer)
                 if obj is None:
                     self.active['unsupported'].append({'kind': 'unknown_object', 'pointer': pointer})
+                    self.current = None
                     self.composition_cx = None
                     return
-                matrix = words(word(0x1CDA), 9)
-                self.current = {'pointer': pointer, 'shape_index': obj['shape_index'], 'root': regs['di'],
+                if not 0 <= obj['shape_index'] < len(self.shapes):
+                    self.active['unsupported'].append({'kind': 'unknown_shape', 'pointer': pointer, 'shape_index': obj['shape_index']})
+                    self.current = None
+                    self.composition_cx = None
+                    return
+                matrix_at = _UNPACK_U16(raw, _window(event, raw, offset, 0x1CDA, 2))[0]
+                matrix = list(_UNPACK_9I16(raw, _window(event, raw, offset, matrix_at, 18)))
+                self.current = {'pointer': pointer, 'shape_index': obj['shape_index'], 'root': registers[5],
                     'dynamic_instance': dynamic,
-                    'static_path': byte(0x1CDF), 'matrix_mode': byte(0x1CDE), 'matrix': matrix,
-                    'view_origin': words(0x1426, 3), 'world_delta': words(0x142C, 3),
-                    'packed_shift': byte(0x1425), 'composition_cx': self.composition_cx,
+                    'static_path': raw[_window(event, raw, offset, 0x1CDF, 1)],
+                    'matrix_mode': raw[_window(event, raw, offset, 0x1CDE, 1)],
+                    'matrix': matrix,
+                    'view_origin': list(_UNPACK_3I16(raw, _window(event, raw, offset, 0x1426, 6))),
+                    'world_delta': list(_UNPACK_3I16(raw, _window(event, raw, offset, 0x142C, 6))),
+                    'packed_shift': raw[_window(event, raw, offset, 0x1425, 1)],
+                    'composition_cx': self.composition_cx,
                     'primitive_ids': [], 'polygons': [], 'round_forms': [], 'draw_order': []}
                 if not self.current['static_path']:
+                    if 'orientation_u8' not in obj:
+                        self.active['unsupported'].append({'kind': 'missing_orientation', 'pointer': pointer})
+                        self.current = None
+                        self.composition_cx = None
+                        return
                     basis = object_matrix(obj['orientation_u8'], self.sine, self.cosine)
                     expected, mode = compose(basis, orientation_mode(obj['orientation_u8']),
                         self.active['camera']['matrix_q14_columns'], self.active['camera']['matrix_mode'], self.composition_cx)
@@ -390,34 +427,50 @@ class Collector:
                 self.active['objects'].append(self.current)
                 self.composition_cx = None
             elif event == 3 and self.current and self.current.get('kind') != 'sprite':
-                self.current['primitive_ids'].append(regs['si'])
+                self.current['primitive_ids'].append(registers[4])
             elif event == 6 and self.current and self.current.get('kind') != 'sprite':
-                count = word(0x1A69)
+                count = _UNPACK_U16(raw, _window(event, raw, offset, 0x1A69, 2))[0]
                 if not 0 <= count <= 16:
                     self.active['unsupported'].append({'kind': 'polygon_buffer_length', 'count': count})
                     return
                 shape = self.shapes[self.current['shape_index']]
-                primitive_id = self.current['primitive_ids'][-1] if self.current['primitive_ids'] else None
+                primitive_ids = self.current['primitive_ids']
+                primitive_id = primitive_ids[-1] if primitive_ids else None
                 primitive = self.shape_primitives[self.current['shape_index']].get(primitive_id)
                 if primitive is None:
                     self.active['unsupported'].append({'kind': 'unknown_primitive', 'shape_index': shape['index'], 'primitive': primitive_id})
                     return
                 vertices = primitive_camera_vertices(shape, primitive, self.current)
+                raw_len = len(raw)
+                base_x = 0x1519 - offset
+                base_y = 0x1619 - offset
+                base_z = 0x1719 - offset
                 for encoded, expected in zip(primitive['encoded_indices'], vertices):
                     index = (encoded & 127) * 2
-                    actual = [words(at + index, 1)[0] for at in (0x1519, 0x1619, 0x1719)]
-                    if actual != expected:
+                    ix = base_x + index
+                    iy = base_y + index
+                    iz = base_z + index
+                    if ix < 0 or iz + 2 > raw_len:
+                        _window(event, raw, offset, 0x1519 + index, 2)
+                        _window(event, raw, offset, 0x1619 + index, 2)
+                        _window(event, raw, offset, 0x1719 + index, 2)
+                    if (_UNPACK_I16(raw, ix)[0] != expected[0]
+                            or _UNPACK_I16(raw, iy)[0] != expected[1]
+                            or _UNPACK_I16(raw, iz)[0] != expected[2]):
                         # Reconstruction disagrees with the original's transformed vertex.
                         self.vertex_mismatches += 1
                         self.active['unsupported'].append({'kind': 'vertex_mismatch', 'shape_index': shape['index'], 'reference': encoded})
                         return
                     self.vertices_checked += 1
                 self.current.setdefault('draw_order', []).append({'kind':'polygon','index':len(self.current['polygons'])})
-                self.current['polygons'].append({'primitive': self.current['primitive_ids'][-1] if self.current['primitive_ids'] else None,
-                    'colors': [byte(0x359E), byte(0x359D)],
-                    'fill_mode': byte(0x359C),
+                px_fmt = '<' + 'h' * count
+                xs = struct.unpack_from(px_fmt, raw, _window(event, raw, offset, 0x1A29, 2 * count))
+                ys = struct.unpack_from(px_fmt, raw, _window(event, raw, offset, 0x1A49, 2 * count))
+                self.current['polygons'].append({'primitive': primitive_id,
+                    'colors': [raw[_window(event, raw, offset, 0x359E, 1)], raw[_window(event, raw, offset, 0x359D, 1)]],
+                    'fill_mode': raw[_window(event, raw, offset, 0x359C, 1)],
                     'camera_vertices': vertices,
-                    'pixels': list(map(list, zip(words(0x1A29, count), words(0x1A49, count))))})
+                    'pixels': [[x, y] for x, y in zip(xs, ys)]})
             elif event == 6:
                 self.active['unsupported'].append({'kind': 'unattributed_polygon'})
             elif event == 4:
@@ -434,8 +487,9 @@ class Collector:
         except Exception as error:
             # Keep the root cause; later events in the same native call cascade from it.
             if self.error is None: self.error = error
-            self.active = None
-            self.current = None
+            if event != 56:
+                self.active = None
+                self.current = None
 
 
     def world_object(self, pointer):
@@ -455,10 +509,11 @@ class Collector:
 
     def observe_round_form(self, event, regs, raw, offset):
         """Consume only observed original round-form calls, never rebuild poses."""
+        di = regs['di'] if isinstance(regs, dict) else regs[5]
         obj = self.current
         if not obj or obj.get('kind') == 'sprite':
             if event == 8:
-                self.active['unsupported'].append({'kind':'opaque_command','command_offset':regs['di'],
+                self.active['unsupported'].append({'kind':'opaque_command','command_offset':di,
                     'pointer':obj['pointer'] if obj else None,'command':list(raw)})
             else:
                 self.active['unsupported'].append({'kind':'unattributed_round_form','event':event})
@@ -467,16 +522,16 @@ class Collector:
         if event == 8:
             if len(raw) != 4: raise ValueError('invalid round-form command length')
             shape = self.shapes[obj['shape_index']]
-            command = self.shape_commands[obj['shape_index']].get(regs['di'])
+            command = self.shape_commands[obj['shape_index']].get(di)
             if command is None or bytes.fromhex(command['hex']) != raw:
                 raise ValueError('round-form command differs from source')
             if forms and forms[-1]['status'] in ('pending','observing'):
                 raise ValueError('nested round-form observation')
             if len(forms) >= 32:
                 self.active['unsupported'].append({'kind': 'round_form_count', 'pointer': obj['pointer']})
-                forms.append({'command_offset':regs['di'],'command':list(raw),'status':'unsupported','spans':[]})
+                forms.append({'command_offset':di,'command':list(raw),'status':'unsupported','spans':[]})
                 return
-            forms.append({'command_offset':regs['di'],'command':list(raw),'status':'pending','spans':[]})
+            forms.append({'command_offset':di,'command':list(raw),'status':'pending','spans':[]})
             return
         if not forms or forms[-1]['command_offset'] != offset:
             raise ValueError('round-form event lacks matching command')
@@ -564,8 +619,12 @@ class Collector:
         previous = self.mask_png_cache.get(event)
         if previous is not None and previous[0] == raw:
             return previous[1]
+        if Image is None:
+            from PIL import Image as image_module
+        else:
+            image_module = Image
         png = io.BytesIO()
-        Image.frombytes(mode, (320,200), raw).save(png, format='PNG', compress_level=1)
+        image_module.frombytes(mode, (320,200), raw).save(png, format='PNG', compress_level=1)
         encoded = base64.b64encode(png.getvalue()).decode('ascii')
         self.mask_png_cache[event] = (raw, encoded)
         return encoded
@@ -574,6 +633,7 @@ class Collector:
         if event == 10:
             self.ui_mask_slot = None
             self.plate_mask_slot = None
+            self.driver_mask_slot = None
             self.scanout_ui_bits = b''
             self.scanout_sequence += 1
             page = slot_or_page
@@ -589,47 +649,78 @@ class Collector:
         elif event == 19:
             if slot_or_page not in range(3): raise ValueError('unknown core framebuffer slot')
             if raw and len(raw) != 320 * 200: raise ValueError('unsupported UI mask dimensions')
-            if not self.binary_mask(raw): raise ValueError('invalid UI provenance mask')
+            cached = self._ui_cache
+            if raw and cached is not None and cached[0] == raw:
+                mask_png, mask_sha, ui_pixels = cached[1], cached[2], cached[3]
+            else:
+                ui_pixels = raw.count(255)
+                if raw.count(0) + ui_pixels != len(raw): raise ValueError('invalid UI provenance mask')
+                if raw:
+                    mask_png = self.mask_png(event, raw)
+                    mask_sha = hashlib.sha256(raw).hexdigest()
+                    self._ui_cache = (bytes(raw), mask_png, mask_sha, ui_pixels)
             self.ui_mask_slot = slot_or_page
             self.scanout_ui_bits = raw
             if self.scanout:
                 self.scanout['ui_overlay'] = None
                 if raw:
                     self.scanout['ui_overlay'] = {'width': 320, 'height': 200,
-                        'mask_png': self.mask_png(event,raw),
-                        'mask_sha256': hashlib.sha256(raw).hexdigest(), 'ui_pixels': raw.count(255),
+                        'mask_png': mask_png,
+                        'mask_sha256': mask_sha, 'ui_pixels': ui_pixels,
                         'basis': 'EGA bit provenance sampled at original scanline time'}
         elif event == 31:
             if slot_or_page not in range(3) or (raw and len(raw) != 64000*3):
                 raise ValueError('invalid original driver mask frame')
             if raw and (self.ui_mask_slot != slot_or_page or len(self.scanout_ui_bits) != 64000):
                 raise ValueError('driver mask lacks paired UI provenance')
-            if not self.safe_driver_mask(raw, self.scanout_ui_bits):
-                raise ValueError('unsafe original driver provenance')
+            if not raw or raw == EMPTY_DRIVER_MASK:
+                has_driver = False
+            else:
+                cached = self._driver_cache
+                if cached is not None and cached[0] == raw and cached[1] == self.scanout_ui_bits:
+                    has_driver, mask_png, mask_sha = cached[2], cached[3], cached[4]
+                else:
+                    if not self.safe_driver_mask(raw, self.scanout_ui_bits):
+                        raise ValueError('unsafe original driver provenance')
+                    has_driver = bool(raw[2::3].count(255))
+                    mask_png = self.mask_png(event, raw) if has_driver else None
+                    mask_sha = hashlib.sha256(raw).hexdigest() if has_driver else None
+                    self._driver_cache = (bytes(raw), bytes(self.scanout_ui_bits), has_driver, mask_png, mask_sha)
+            self.driver_mask_slot = slot_or_page
             if self.scanout:
                 self.scanout['driver_overlay'] = None
-                if raw and raw[2::3].count(255):
+                if has_driver:
                     self.scanout['driver_overlay'] = {'width':320,'height':200,
-                        'mask_png':self.mask_png(event,raw),
-                        'mask_sha256':hashlib.sha256(raw).hexdigest(),
+                        'mask_png':mask_png,
+                        'mask_sha256':mask_sha,
                         'source':'SIM.EXE:5ba1..5da3','source_sha256':SIM_SHA256,
                         'basis':'original turret-relative driver assembly writes; per-bit offset sampled with each scanline'}
         elif event == 24:
             if slot_or_page not in range(3): raise ValueError('unknown core framebuffer slot')
             if raw and len(raw) != 64000: raise ValueError('unsupported plate mask dimensions')
-            if raw.translate(INVALID_PLATE).count(1): raise ValueError('invalid plate provenance mask')
             if raw and (self.ui_mask_slot != slot_or_page or len(self.scanout_ui_bits) != 64000):
                 raise ValueError('plate mask lacks paired UI provenance')
-            if self.outside_ui(raw, self.scanout_ui_bits):
-                raise ValueError('plate mask covers original world pixels')
+            if raw:
+                cached = self._plate_cache
+                if cached is not None and cached[0] == raw and cached[1] == self.scanout_ui_bits:
+                    mask_png, mask_sha, plate_counts = cached[2], cached[3], cached[4]
+                else:
+                    plate_counts = tuple(raw.count(i + 1) for i in range(len(PLATE_IDS)))
+                    if raw.count(0) + sum(plate_counts) != 64000:
+                        raise ValueError('invalid plate provenance mask')
+                    if self.outside_ui(raw, self.scanout_ui_bits):
+                        raise ValueError('plate mask covers original world pixels')
+                    mask_png = self.mask_png(event, raw)
+                    mask_sha = hashlib.sha256(raw).hexdigest()
+                    self._plate_cache = (bytes(raw), bytes(self.scanout_ui_bits), mask_png, mask_sha, plate_counts)
             self.plate_mask_slot = slot_or_page
             if self.scanout:
                 self.scanout['plate_overlay'] = None
                 if raw:
                     self.scanout['plate_overlay'] = {'width':320, 'height':200,
-                        'mask_png':self.mask_png(event,raw),
-                        'mask_sha256':hashlib.sha256(raw).hexdigest(),
-                        'plates':{str(i+1):{'source':name,'pixels':raw.count(i+1),
+                        'mask_png':mask_png,
+                        'mask_sha256':mask_sha,
+                        'plates':{str(i+1):{'source':name,'pixels':plate_counts[i],
                             'source_sha256':self.plates.resources[name][1]} for i,name in enumerate(PLATE_IDS)},
                         'basis':'all four EGA bits retain the same source plate and original coordinate at scanout'}
         elif event == 11:
@@ -638,10 +729,14 @@ class Collector:
                 raise ValueError('UI mask and completed framebuffer slots differ')
             if self.plate_mask_slot is not None and self.plate_mask_slot != slot_or_page:
                 raise ValueError('plate mask and completed framebuffer slots differ')
+            if self.driver_mask_slot is not None and self.driver_mask_slot != slot_or_page:
+                raise ValueError('driver mask and completed framebuffer slots differ')
             self.buffers[slot_or_page] = self.scanout
             self.scanout = None
             self.ui_mask_slot = None
             self.plate_mask_slot = None
+            self.driver_mask_slot = None
+            self.driver_mask_slot = None
             self.scanout_ui_bits = b''
         elif event == 12:
             if slot_or_page not in range(3): raise ValueError('unknown core framebuffer slot')
@@ -659,27 +754,42 @@ class Collector:
                                                  (frame or {}).get('palette_rgb'))
             dynamic_map = self.dynamic_map.present((frame or {}).get('_dynamic_map_candidate'),raw,width,height,
                                                    (frame or {}).get('palette_rgb'))
+            vcache = self._video_hash_cache
+            if vcache is not None and vcache[0] == raw:
+                video_sha = vcache[1]
+            else:
+                video_sha = hashlib.sha256(raw).hexdigest()
+                self._video_hash_cache = (bytes(raw), video_sha)
             metadata = {k:v for k,v in (frame or {}).items() if k not in ('_text_candidates','_orientation_candidate','_reticle_candidate','_target_box_candidate','_dynamic_map_candidate')}
             self.presented = {**(metadata or {'draw_pass': None, 'reason': 'unobserved framebuffer'}),
                 'text_runs': visible, 'messages': visible_messages(visible), 'orientation': orientation,
                 'reticle': reticle, 'target_box': target_box, 'dynamic_map': dynamic_map,
-                'buffer_slot': slot_or_page, 'video_sha256': hashlib.sha256(raw).hexdigest(),
+                'buffer_slot': slot_or_page, 'video_sha256': video_sha,
                 'width': width, 'height': height}
+            self._presented_raw = bytes(raw)
+            self._presented_for_raw = self.presented
 
     def paired_video(self, video):
         if self.error: raise self.error
         if not self.presented: return {'draw_pass': None, 'reason': 'waiting for observed framebuffer'}
+        if video is None: raise ValueError('no framebuffer available')
         raw, width, height, pitch = video
         if (width, height, pitch) != (self.presented['width'], self.presented['height'], width * 4):
             raise ValueError('traced and libretro framebuffer dimensions differ')
-        if hashlib.sha256(raw).hexdigest() != self.presented['video_sha256']:
+        if self.presented is self._presented_for_raw and self._presented_raw is not None:
+            if raw != self._presented_raw:
+                raise ValueError('traced and libretro framebuffer bytes differ')
+        elif hashlib.sha256(raw).hexdigest() != self.presented['video_sha256']:
             raise ValueError('traced and libretro framebuffer bytes differ')
         return self.presented
 
     def attach(self, core, load_segment):
         core.pause_at_frame_end()
-        self.window_bundles = receipt_window_bundles(getattr(core, 'core_sha256', None), ROOT / '.runtime/pc-core')
-        self.guided.enabled = receipt_capability(getattr(core, 'core_sha256', None), ROOT / '.runtime/pc-core')
+        core_dir = self.game_dir.parent / '.runtime/pc-core'
+        if not core_dir.is_dir():
+            core_dir = ROOT / '.runtime/pc-core'
+        self.window_bundles = receipt_window_bundles(getattr(core, 'core_sha256', None), core_dir)
+        self.guided.enabled = receipt_capability(getattr(core, 'core_sha256', None), core_dir)
         self.guided.reset()
         self.claim_strut = core.core.abrams_trace_claim_strut
         self.claim_strut.argtypes = [C.c_uint,C.c_uint,C.POINTER(C.c_uint8),C.c_uint]
@@ -699,9 +809,14 @@ class Collector:
 
     def detach(self, core):
         self.guided.reset()
-        core.pause_at_frame_end()
+        try:
+            core.pause_at_frame_end(check=False)
+        except TypeError:
+            core.pause_at_frame_end()
         # A zero load segment only disables instruction hooks. VGA callbacks
         # must also be removed before this Python callback can be released.
+        core.core.abrams_trace_configure.argtypes = [C.c_uint16, CALLBACK]
+        core.core.abrams_trace_configure.restype = None
         core.core.abrams_trace_configure(0, CALLBACK())
         self.loop_diagnostic = None
         self.loop_sequence = 0

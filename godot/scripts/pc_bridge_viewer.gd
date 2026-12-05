@@ -44,6 +44,7 @@ var trace_mode := false
 var boot_mode := false
 var wire_mode := false
 var gunner_art_requested := false
+const GUNNER_PLATE_SHA256 := "d559a238fd34878ba7e22ffdfc84343e6a99f66cfe68fb23d038880ff7edc6d2"
 var cockpit_art_requested := false
 var pc_only := false
 var pc_presentation_requested := false
@@ -76,6 +77,7 @@ var intro_active := false
 var intro_shot_active := false
 var intro_skip_step := -1
 var closing := false
+var _failure_latched := false
 var close_deadline := 0
 var capture := false
 var capture_done := false
@@ -111,6 +113,8 @@ var _decoded_png := ""
 var _decoded_rgb := PackedByteArray()
 var _decoded_image: Image
 var web_sync_queued := false
+var _web_control_polling := false
+var _web_control_notice := ""
 # A damaged optional import, shown to the player instead of failing silently.
 var genesis_art_note := ""
 # Startup warnings raised while the cover hides the game view are shown when
@@ -141,12 +145,15 @@ func _present_tandem(image: Image, presentation: Dictionary, world: Texture2D, p
 			"cockpits":cockpit_art_requested,"gunner":gunner_art_requested,
 			"text":tandem_frame.frontend_art.text_enabled,
 			"hud":play_display.hud_style if play_display else "",
-			"light":draw_view.tactical_light.active if draw_view else false}
+			"light":draw_view.tactical_light.active if draw_view else false,
+			"mesh_builds":draw_view.mesh_build_count if draw_view else 0}
 		pixels=image.get_data()
 		if not _presentation_key.is_empty() and pixels==_presentation_pixels and key.recursive_equal(_presentation_key,64):
 			presentation_reuses+=1
 			_presentation_motion_misses=0
 			tandem_frame.remember_frame(image,presentation,world,program)
+			if play_display and world_viewport and world_viewport.render_target_update_mode==SubViewport.UPDATE_ONCE and play_display.tandem_viewport.render_target_update_mode!=SubViewport.UPDATE_ALWAYS:
+				play_display.tandem_viewport.render_target_update_mode=SubViewport.UPDATE_ONCE
 			return _presentation_frontend
 	var same_motion_pixels := not pixels.is_empty() and pixels == _last_presentation_pixels
 	_presentation_key.clear()
@@ -388,6 +395,13 @@ func _complete_startup(directory: String, args: Array, paint_first: bool) -> voi
 		tactical_dynamics.reduced_motion=reduced_motion_preferred
 		if pc_audio: pc_audio.set_mix(audio_menu.settings)
 		root.add_child(audio_menu)
+		# Window controls can change fullscreen too; keep the menu checkmark true.
+		root.size_changed.connect(func():
+			var fullscreen: bool=root.mode==Window.MODE_FULLSCREEN or root.mode==Window.MODE_EXCLUSIVE_FULLSCREEN
+			if is_instance_valid(audio_menu) and fullscreen!=audio_menu.fullscreen_enabled:
+				audio_menu.fullscreen_enabled=fullscreen
+				audio_menu.refresh_controls()
+				if frontdoor: frontdoor.sync_settings())
 		audio_menu.graphics_selected.connect(_choose_graphics)
 		audio_menu.hud_style_selected.connect(_choose_hud_style)
 		audio_menu.quality_selected.connect(_choose_graphics_quality)
@@ -403,6 +417,9 @@ func _complete_startup(directory: String, args: Array, paint_first: bool) -> voi
 		_layout_audio_menu.call_deferred()
 	_load_cockpit_presentation(directory)
 	if play_mode:
+		if trace_mode and play_display:
+			play_display.resized.connect(func():
+				if not closing and not _frontdoor_blocked(): _reapply_pass_if_resized.call_deferred())
 		play_display.set_hud_style(audio_menu.hud_style)
 		tandem_frame.typography.set_hud_style(audio_menu.hud_style)
 		tandem_frame.frontend_art.set_hud_style(audio_menu.hud_style)
@@ -444,6 +461,9 @@ func _complete_startup(directory: String, args: Array, paint_first: bool) -> voi
 		_choose_graphics_quality(audio_menu.quality.msaa,audio_menu.quality.anisotropy)
 		audio_menu.frontdoor_active=true
 		audio_menu.hide()
+	if audio_menu:
+		audio_menu.settings_available=frontdoor!=null
+		audio_menu.refresh_controls()
 	var python := Bridge.default_python()
 	var state_path := "artifacts/pc-source-boot-01/mission-entry/reference.state" if trace_mode else "reference/pc-live/mission-entry/reference.state"
 	var startup_state := "" if boot_mode else directory.path_join(state_path)
@@ -516,7 +536,12 @@ func _set_frontdoor(active: bool) -> void:
 	audio_menu.shortcut_keys.clear()
 	_reset_live_clock()
 	if active and pc_audio:
+		if "music_source_program" in pc_audio: pc_audio.music_source_program=""
 		pc_audio.apply_music_context("menu",not pc_only or pc_audio.music_bank.independent)
+	elif not active and pc_audio and _decoded_image!=null:
+		_apply_frontend_music(_decoded_image,previous_program,previous_presentation,previous if not previous.is_empty() else null)
+	if not active:
+		_reapply_pass_if_resized()
 	if not active and not deferred_notice.is_empty():
 		_show_control_notice(deferred_notice)
 		deferred_notice=""
@@ -536,7 +561,7 @@ func _frontdoor_cancel() -> void:
 
 func _open_ingame_settings() -> void:
 	if frontdoor==null or _frontdoor_blocked() or closing or state_control_pending or not pending_state_command.is_empty(): return
-	if pc_audio: pc_audio.world_audio.stop()
+	if pc_audio: pc_audio.set_source_paused(true)
 	audio_menu.frontdoor_active=true
 	audio_menu.hide()
 	audio_menu.release_keys=true
@@ -546,12 +571,16 @@ func _open_ingame_settings() -> void:
 
 func _close_ingame_settings() -> void:
 	if frontdoor==null: return
+	if pc_audio: pc_audio.set_source_paused(false)
 	play_display.visible=true
 	audio_menu.visible=true
 	audio_menu.frontdoor_active=false
 	audio_menu.release_keys=true
 	audio_menu.shortcut_keys.clear()
 	_reset_live_clock()
+	_reapply_pass_if_resized()
+	if pc_audio and _decoded_image!=null:
+		_apply_frontend_music(_decoded_image,previous_program,previous_presentation,previous if not previous.is_empty() else null)
 	_sync_web_controls()
 
 func _set_fullscreen(enabled: bool) -> void:
@@ -564,6 +593,10 @@ func _set_fullscreen(enabled: bool) -> void:
 func _set_reduced_motion(enabled: bool) -> void:
 	reduced_motion_preferred=enabled
 	tactical_dynamics.reduced_motion=enabled
+	if enabled:
+		tactical_dynamics.clear_motion()
+		if tandem_frame:
+			tandem_frame.set_tactical_dynamics(Vector2.ZERO)
 	if tandem_frame and tandem_frame.frontend_art:
 		tandem_frame.frontend_art.splash_aftermath_art.motion_enabled=ending_motion_allowed(OS.get_cmdline_user_args(),enabled)
 	if frontdoor and is_instance_valid(frontdoor.main):
@@ -576,6 +609,9 @@ func _frontdoor_continue() -> void:
 
 func _advance_frontdoor() -> bool:
 	if frontdoor_route.phase in ["idle","fallback"]:return false
+	# In-game Settings also blocks the guest, but it is not a cover route: a
+	# route left in "playing" must not hand back and hide the open overlay.
+	if frontdoor.settings_overlay_open():return false
 	if Time.get_ticks_msec()-route_started>120000:
 		frontdoor_route._fail()
 	var step: Array=frontdoor_route.next_step()
@@ -676,6 +712,8 @@ func _build_play_ui() -> void:
 	_build_stage(world_viewport)
 
 func _show_control_notice(message: String) -> void:
+	if _web_control_polling:
+		_web_control_notice=message
 	if not is_instance_valid(control_notice):return
 	control_notice.text=message
 	# Keep overwrite warnings visible for the full 4 s confirmation window.
@@ -733,15 +771,20 @@ func _load_cockpit_presentation(directory: String) -> void:
 			if audio_menu: audio_menu.presentation_note=genesis_art_note
 	elif trace_mode and gunner_art_requested:
 		var art_path := directory.path_join("local-art/pc-ui-remastered/gunner-plate-v2.png")
-		if FileAccess.file_exists(art_path): tandem_frame.set_gunner_art(Image.load_from_file(art_path))
+		if FileAccess.file_exists(art_path):
+			# Pinned like every other donor; a changed file stays original.
+			if FileAccess.get_sha256(art_path)==GUNNER_PLATE_SHA256: tandem_frame.set_gunner_art(Image.load_from_file(art_path))
+			else: genesis_art_note="Gunner material art disabled: gunner-plate-v2.png hash mismatch"
 	if play_mode: tandem_frame.load_graphics_sources(directory)
 
 func _apply_frontend_music(source: Image, program: Dictionary, presentation: Dictionary, state: Variant=null) -> void:
-	pc_audio.supplemental.observe_frame(source, program,
-		func(): return not _frontdoor_blocked() and audio_menu.window_focused and root.has_focus() and audio_menu.open_menus.is_empty())
+	var supplemental: Variant = pc_audio.get("supplemental")
+	if supplemental != null:
+		supplemental.observe_frame(source, program,
+			func(): return not _frontdoor_blocked() and (audio_menu==null or (audio_menu.window_focused and audio_menu.open_menus.is_empty())) and root.has_focus())
 	# Independent score uses no Genesis import and never drives the guest.
 	var allowed: bool=not pc_only or pc_audio.music_bank.independent
-	var context: String=pc_audio.music_context_for_frame(source,program,presentation,state) if allowed else ""
+	var context: String=pc_audio.music_context_for_frame(source,program,presentation,state) if allowed and pc_audio.has_method("music_context_for_frame") else ""
 	pc_audio.apply_music_context(context,allowed)
 
 func _build_ui() -> void:
@@ -846,6 +889,7 @@ func _build_stage(viewport: SubViewport) -> void:
 	camera.look_at_from_position(Vector3(10, 8, 12), Vector3(0, 1.5, 0))
 	camera.make_current()
 	draw_view = DrawPass.new()
+	draw_view.record_source_points = false
 	# Primitives this pass's replay dropped fail closed to the source frame.
 	if tandem_frame: tandem_frame.world_replay = draw_view
 	draw_view.solid_enabled = trace_mode and not wire_mode
@@ -878,6 +922,8 @@ func _observe_intro(image: Image, program: Dictionary, presentation: Dictionary)
 	intro_shot_active=intro_active and frontdoor_route.proof.intro_phase.begins_with("flash-")
 	if not intro_active and intro_skip_step>=0:
 		intro_skip_step=-1
+		if pc_audio and pc_audio.has_method("set_transport_muted"):
+			pc_audio.set_transport_muted(_transport_mute())
 		# A held skip key must never also cancel/exit the menu we just reached.
 		if audio_menu: audio_menu.release_keys=true
 		_reset_live_clock()
@@ -960,7 +1006,47 @@ func _choose_graphics(mode: String) -> void:
 		play_display.set_hud_frame(previous_presentation,previous_program,tandem_frame._current_plate_mask,
 			not tandem_frame.dynamic_map_art.packet.is_empty(),
 			tandem_frame.cockpit_art_ids==[1])
+	_reapply_pass_if_resized()
+	_restore_tandem_update_mode()
 	audio_menu.refresh_controls()
+
+func _restore_tandem_update_mode() -> void:
+	if not play_display or not tandem_frame: return
+	var frontend_art: Variant = tandem_frame.get("frontend_art")
+	var frontend_visible_val: Variant = frontend_art.get("visible") if frontend_art != null else false
+	var frontend_visible: bool = frontend_visible_val is bool and frontend_visible_val
+	var retain_val: Variant = draw_view.get("retain_render_target") if draw_view != null else false
+	var world_val: Variant = tandem_frame.get("world_enabled")
+	var static_world: bool = retain_val is bool and retain_val and world_val is bool and world_val and not frontend_visible
+	play_display.tandem_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE if static_world else SubViewport.UPDATE_ALWAYS
+
+## A HUD or station change can resize world_viewport after apply_pass has sized
+## ownership and the light targets; replay the same paired drawing at the new
+## size so this frame's ownership, depth and light match the composited world.
+func _reapply_pass_if_resized() -> void:
+	if draw_view == null: return
+	var modern_active: Variant = draw_view.get("_modern_active")
+	var ownership: Variant = draw_view.get("ownership")
+	if not (modern_active is bool and modern_active) or ownership == null or world_viewport == null or ownership.size == world_viewport.size: return
+	var drawing = previous_presentation.get("draw_pass")
+	if not drawing is Dictionary: return
+	var displayed: Dictionary = drawing.duplicate(false)
+	if previous_presentation.get("palette_rgb") is Array:
+		displayed.palette_rgb = previous_presentation.palette_rgb
+	var light_node: Variant = draw_view.get("tactical_light")
+	var was_light_val: Variant = light_node.get("active") if light_node != null else false
+	var was_light: bool = was_light_val is bool and was_light_val
+	var was_clean: bool = draw_view.render_warnings.is_empty()
+	draw_view.apply_pass(displayed)
+	var now_light_val: Variant = light_node.get("active") if light_node != null else false
+	var now_light: bool = now_light_val is bool and now_light_val
+	var cached_source: Variant = tandem_frame.get("_cached_source") if tandem_frame != null else null
+	if tandem_frame != null and cached_source != null and (now_light != was_light or draw_view.render_warnings.is_empty() != was_clean):
+		tandem_frame.set_frame(tandem_frame._cached_source, tandem_frame._cached_presentation, tandem_frame._cached_world, tandem_frame._cached_program)
+	var tv: Variant = play_display.get("tandem_viewport") if play_display != null else null
+	if tv != null and tv.render_target_update_mode != SubViewport.UPDATE_ALWAYS:
+		tv.render_target_update_mode = SubViewport.UPDATE_ONCE
+	invalidate_presentation_cache()
 
 func _choose_hud_style(style: String) -> void:
 	if not play_display: return
@@ -983,6 +1069,8 @@ func _choose_hud_style(style: String) -> void:
 		play_display.set_hud_frame(previous_presentation,previous_program,tandem_frame._current_plate_mask,
 			not tandem_frame.dynamic_map_art.packet.is_empty(),
 			tandem_frame.cockpit_art_ids==[1])
+	_reapply_pass_if_resized()
+	_restore_tandem_update_mode()
 
 func _choose_graphics_quality(samples: int, anisotropy: int) -> void:
 	# Headless startup runs before the cover's _ready has built its stage.
@@ -996,7 +1084,7 @@ func _choose_graphics_quality(samples: int, anisotropy: int) -> void:
 func _choose_speed(multiplier: int) -> void:
 	fast_forward=multiplier
 	_reset_live_clock()
-	if pc_audio: pc_audio.set_transport_muted(multiplier>1 or inflight_fast or _state_load_muted())
+	if pc_audio: pc_audio.set_transport_muted(_transport_mute() or inflight_fast)
 	if play_mode:
 		var app_name := str(ProjectSettings.get_setting("application/config/name"))
 		root.title=app_name if multiplier==1 else "%s (%dx fast forward)"%[app_name,multiplier]
@@ -1040,6 +1128,7 @@ func _queue_web_sync() -> void:
 	_flush_web_sync.call_deferred()
 
 func _flush_web_sync() -> void:
+	if not web_sync_queued: return
 	web_sync_queued=false
 	_sync_web_controls()
 
@@ -1056,6 +1145,7 @@ func runtime_presentation_status() -> Dictionary:
 		"frontdoor_active":_frontdoor_blocked()}
 
 func _sync_web_controls(message: String = "") -> void:
+	web_sync_queued=false
 	if not OS.has_feature("web") or audio_menu == null or bridge.host == null: return
 	bridge.host.updateControls(JSON.stringify({"modes":audio_menu.available_graphics_modes(),
 		"graphics":audio_menu.graphics_mode,"hud_styles":audio_menu.HUD_STYLES,
@@ -1073,8 +1163,10 @@ static func _web_control_integer(value, maximum: int) -> int:
 	return int(value)
 
 func _poll_web_controls() -> void:
-	if not OS.has_feature("web") or audio_menu == null or bridge.host == null: return
+	if not OS.has_feature("web") or closing or _failure_latched or audio_menu == null or bridge.host == null: return
 	var handled := false
+	_web_control_polling = true
+	_web_control_notice = ""
 	for index in 8:
 		var raw := str(bridge.host.takeControl())
 		if raw.is_empty(): break
@@ -1082,13 +1174,17 @@ func _poll_web_controls() -> void:
 		if not action is Dictionary: continue
 		handled = true
 		_apply_web_control(action)
-	if handled: _sync_web_controls()
+	_web_control_polling = false
+	var notice := _web_control_notice
+	_web_control_notice = ""
+	if handled: _sync_web_controls(notice)
 
 ## One browser toolbar or chord action, under the same gates as its native control.
 func _apply_web_control(action: Dictionary) -> void:
 	match str(action.get("op", "")):
 		"save_state", "load_state", "load_previous":
-			audio_menu.request_state(str(action.op), int(action.get("slot", -1)))
+			var slot: int=_web_control_integer(action.get("slot"),5)
+			if slot>=0: audio_menu.request_state(str(action.op), slot)
 		# The shell's keyboard chords take the native shortcut path: an
 		# occupied slot 1 needs a confirming second press, and an open
 		# canvas menu or reader withholds the chord, as natively.
@@ -1102,7 +1198,8 @@ func _apply_web_control(action: Dictionary) -> void:
 		# As the native chord: not on the cover, nor under an open menu or reader.
 		"cycle_graphics":
 			if not audio_menu.frontdoor_active and audio_menu.open_menus.is_empty(): audio_menu.cycle_graphics()
-		"speed": audio_menu.choose_speed(1 if audio_menu.speed == 8 else 8)
+		"speed":
+			audio_menu.choose_speed(1 if audio_menu.speed == 8 else 8)
 		"quality":
 			var samples: int=_web_control_integer(action.get("samples"),16)
 			if samples>=0:audio_menu.choose_quality(str(action.get("setting","")),samples)
@@ -1166,23 +1263,31 @@ func _process_frame(delta: float) -> bool:
 		if message.type=="state_result": _state_result(message)
 		else: _apply_sample(message)
 	if not bridge.failure.is_empty():
-		if frontdoor:
-			frontdoor.set_active(false)
-			play_display.show()
-		# The browser page offers its own Reload; there is no window to close.
-		status.text = "Game stopped: " + bridge.failure + ("" if OS.has_feature("web") else "\nClose this window to exit.")
-		status.show()
-		if play_mode: startup_splash.show_error(status.text)
-		if capture: _close()
-		elif not closing:
-			# Keep actionable failures visible instead of making Play disappear.
-			bridge.close()
-			if pc_audio: pc_audio.stop_all()
+		if not _failure_latched:
+			_failure_latched = true
+			if frontdoor:
+				frontdoor.set_active(false)
+				play_display.show()
+			if audio_menu:
+				audio_menu.visible = false
+				audio_menu.set_process_input(false)
+			# The browser page offers its own Reload; there is no window to close.
+			status.text = "Game stopped: " + bridge.failure + ("" if OS.has_feature("web") else "\nClose this window to exit.")
+			status.show()
+			if play_mode: startup_splash.show_error(status.text)
+			if capture: _close()
+			elif not closing:
+				# Keep actionable failures visible instead of making Play disappear.
+				bridge.close()
+				if pc_audio: pc_audio.stop_all()
+		if not closing:
 			return false
 	if closing:
 		if close_after_save:
 			if not bridge.failure.is_empty(): pending_state_command.clear()
-			elif bridge.pending: return false
+			elif bridge.pending:
+				if not _close_expired(): return false
+				pending_state_command.clear()
 			elif not pending_state_command.is_empty():
 				# Sent outside the closing guard, so no presentation restarts.
 				state_control_pending=false
@@ -1190,6 +1295,7 @@ func _process_frame(delta: float) -> bool:
 				if not pending_state_command.is_empty(): pending_state_command.clear()
 				return false
 			close_after_save=false
+			close_deadline = Time.get_ticks_msec() + (5000 if not bridge.failure.is_empty() else 30000)
 			bridge.close()
 		if bridge.has_exited() and audio_drained: quit(0 if bridge.failure.is_empty() and bridge.exit_code() == 0 else 1)
 		elif _close_expired():
@@ -1271,8 +1377,8 @@ func _animate_ending(delta: float) -> void:
 func _animate_water(delta: float) -> void:
 	if capture or closing or state_control_pending or not pending_state_command.is_empty() or not play_mode or not trace_mode or play_display==null or tandem_frame==null or not tandem_frame.world_enabled or tandem_frame.graphics_mode!="tactical" or previous_program.get("name")!="SIM":return
 	if audio_menu and (not audio_menu.window_focused or not audio_menu.open_menus.is_empty()):return
-	# The original pause holds every explicit clock; fast forward rests it too.
-	if tactical_dynamics.paused or fast_forward>1:return
+	# The original pause holds every explicit clock; fast forward and reduced motion rest it too.
+	if tactical_dynamics.paused or fast_forward>1 or reduced_motion_preferred or tactical_dynamics.reduced_motion:return
 	if draw_view.advance_water(delta):
 		# The same world texture changed on the GPU. Refresh the final cockpit
 		# without decoding source pixels or rebuilding its source-owned masks.
@@ -1304,7 +1410,9 @@ func _animate_tactical_dynamics(delta: float) -> void:
 
 ## A load (or a restarted save worker) presents a new timeline.
 func _reset_timeline_presentation() -> void:
-	if tandem_frame: tandem_frame.frontend_art.splash_aftermath_art.reset_motion()
+	if tandem_frame:
+		tandem_frame.frontend_art.splash_aftermath_art.reset_motion()
+		tandem_frame.frontend_art.intro_art.reset_shot()
 	invalidate_presentation_cache()
 	draw_view.reset_water_animation()
 	_reset_tactical_dynamics()
@@ -1350,7 +1458,7 @@ func _apply_sample(message: Dictionary) -> void:
 	var web_rgb: bool = message.get("rgb_bytes") is PackedByteArray
 	var raw_rgb: PackedByteArray = message.rgb_bytes if web_rgb else PackedByteArray()
 	var source_encoding: String = "" if web_rgb else str(message.get("png", ""))
-	var changed: bool = image==null or (raw_rgb!=_decoded_rgb if web_rgb else source_encoding!=_decoded_png)
+	var changed: bool = image==null or (raw_rgb.size()!=320*200*3 or raw_rgb!=_decoded_rgb if web_rgb else (source_encoding.is_empty() or source_encoding!=_decoded_png))
 	if changed:
 		if web_rgb:
 			if raw_rgb.size() != 320 * 200 * 3:
@@ -1395,32 +1503,38 @@ func _apply_sample(message: Dictionary) -> void:
 			picture.texture = ImageTexture.create_from_image(image)
 	previous_program = message.get("program", {}) if message.get("program") is Dictionary else {}
 	# The intro's authored shot is timed by original frames, never by wall clock.
-	var frontend_layer = tandem_frame.get("frontend_art")
+	var frontend_layer = tandem_frame.get("frontend_art") if tandem_frame else null
 	if frontend_layer != null: frontend_layer.intro_art.source_frame = int(message.get("sequence", -1))
-	if pc_audio:
+	if pc_audio and not _frontdoor_blocked():
 		_apply_frontend_music(image,previous_program,message.get("presentation",{}),state)
 	if not state is Dictionary:
 		previous = {}
 		previous_presentation = message.get("presentation", {})
 		var preview = previous_presentation.get("draw_pass")
 		var preview_world: Texture2D = null
-		if previous_program.get("name")=="START" and preview is Dictionary and preview.get("frontend_scene")=="START/ANIM":
+		if previous_program.get("name")=="START" and preview is Dictionary and preview.get("frontend_scene")=="START/ANIM" and preview.get("camera") is Dictionary:
 			var displayed: Dictionary=preview.duplicate(false)
-			displayed.palette_rgb=previous_presentation.palette_rgb
-			draw_view.presentation_palette=genesis_style.for_original(displayed.palette_rgb) if genesis_colours_requested else []
-			var preview_camera: Dictionary=preview.camera.duplicate(true)
+			if previous_presentation.get("palette_rgb") is Array:
+				displayed.palette_rgb=previous_presentation.palette_rgb
+			var preview_palette: Variant=displayed.get("palette_rgb")
+			draw_view.presentation_palette=genesis_style.for_original(preview_palette) if genesis_colours_requested and preview_palette is Array else []
+			var preview_camera: Dictionary=preview.camera.duplicate(false)
 			preview_camera.matrix_q14_columns=[16384,0,0,0,16384,0,0,0,16384]
 			preview_camera.world_position_raw=[0,0,0]
 			var dimensions:=PcCamera.apply(camera,preview_camera,Vector3.ZERO)
-			if play_mode: play_display.set_camera_dimensions(dimensions)
-			else: world_viewport.size=dimensions*4
-			# Ownership and colour viewports must use the same extent on the
-			# first menu frame, before either mesh is built.
-			draw_view.apply_pass(displayed)
-			preview_world=world_viewport.get_texture()
+			if dimensions.x>0 and dimensions.y>0:
+				if play_mode: play_display.set_camera_dimensions(dimensions)
+				else: world_viewport.size=dimensions*4
+				# Ownership and colour viewports must use the same extent on the
+				# first menu frame, before either mesh is built.
+				draw_view.apply_pass(displayed)
+				preview_world=world_viewport.get_texture()
+			else:
+				draw_view.apply_pass({"objects": []})
 		else:
 			draw_view.apply_pass({"objects": []})
 		var frontend := _present_tandem(image, previous_presentation, preview_world, previous_program)
+		if play_mode and not frontend: _reapply_pass_if_resized()
 		_finish_startup_display()
 		if not play_mode:
 			status.text = "ORIGINAL PC: " + str(previous_program.get("name","STARTING"))
@@ -1439,15 +1553,18 @@ func _apply_sample(message: Dictionary) -> void:
 			if previous_presentation.get("palette_rgb") is Array:
 				displayed.palette_rgb = previous_presentation.palette_rgb
 			draw_view.presentation_palette = genesis_style.for_original(displayed.palette_rgb) if genesis_colours_requested else []
-			frame = drawing.camera.duplicate(true)
+			frame = drawing.camera.duplicate(false)
 			frame.matrix_q14_columns = [16384,0,0,0,16384,0,0,0,16384]
 			frame.world_position_raw = [0,0,0]
 			var dimensions: Vector2i = PcCamera.apply(camera, frame, Vector3.ZERO)
-			if play_mode: play_display.set_camera_dimensions(dimensions)
-			else: world_viewport.size = dimensions * 4
-			# As on the menu: ownership and colour viewports share this clip's
-			# extent, so a station switch never registers at the old aspect.
-			draw_view.apply_pass(displayed)
+			if dimensions.x > 0 and dimensions.y > 0:
+				if play_mode: play_display.set_camera_dimensions(dimensions)
+				else: world_viewport.size = dimensions * 4
+				# As on the menu: ownership and colour viewports share this clip's
+				# extent, so a station switch never registers at the old aspect.
+				draw_view.apply_pass(displayed)
+			else:
+				draw_view.apply_pass({"objects": []})
 			if capture_effect>=0 and not capture_effect_seen:
 				for object: Dictionary in displayed.objects:
 					if object.get("sprite_status","")=="observed" and int(object.get("bitmap_index",-1))==capture_effect:
@@ -1459,19 +1576,21 @@ func _apply_sample(message: Dictionary) -> void:
 		world_view.apply_state(state)
 		if frame is Dictionary:
 			var dimensions: Vector2i = PcCamera.apply(camera, frame, world_view.anchor)
-			if play_mode: play_display.set_camera_dimensions(dimensions)
-			else: world_viewport.size = dimensions * 4
-			# Source 320x200 pixels stretch to 4:3 outside the 3D projection.
-			world_aspect.ratio = float(dimensions.x) / (float(dimensions.y) * 1.2)
+			if dimensions.x > 0 and dimensions.y > 0:
+				if play_mode: play_display.set_camera_dimensions(dimensions)
+				else: world_viewport.size = dimensions * 4
+				# Source 320x200 pixels stretch to 4:3 outside the 3D projection.
+				world_aspect.ratio = float(dimensions.x) / (float(dimensions.y) * 1.2)
 	var frontend := false
 	if trace_mode:
 		frontend = _present_tandem(image, previous_presentation, world_viewport.get_texture(), previous_program)
+		if play_mode and not frontend: _reapply_pass_if_resized()
 		tandem_frame.set_tactical_dynamics(tactical_dynamics.shift if tactical_dynamics.enabled else Vector2.ZERO)
 		if pc_audio and dynamics_transport and tandem_frame.world_enabled and not frontend and draw_view._modern_active and draw_view.render_warnings.is_empty():
 			var world_drawing: Dictionary = previous_presentation.get("draw_pass", {})
 			var world_ui: Dictionary = previous_presentation.get("ui_overlay", {})
 			pc_audio.world_audio.observe(world_drawing, draw_view.ownership, tandem_frame._decoded_mask("ui", str(world_ui.get("mask_png", ""))), int(message.audio.frame), int(message.audio.epoch),
-				func(): return tandem_frame.world_enabled and draw_view.modern_enabled and not _frontdoor_blocked() and audio_menu.window_focused and root.has_focus() and audio_menu.open_menus.is_empty(),
+				func(): return tandem_frame.world_enabled and draw_view.modern_enabled and not _frontdoor_blocked() and (audio_menu==null or (audio_menu.window_focused and audio_menu.open_menus.is_empty())) and root.has_focus(),
 				{"view":draw_view.tactical_vehicle_view,"assets":draw_view.tactical_vehicle_assets,"world":world_viewport,"camera":camera,
 				"source":{"pass_sequence":world_drawing.get("sequence"),"start_ram_sha256":world_drawing.get("start_ram_sha256"),
 					"video_sha256":previous_presentation.get("video_sha256"),"ui_sha256":world_ui.get("mask_sha256")}})
@@ -1575,7 +1694,7 @@ func _capture() -> void:
 	_close()
 
 func _drain_audio() -> void:
-	if frontdoor and not await frontdoor.drain_for_shutdown(): bridge.failure="Practice audio did not drain"
+	if frontdoor and not await frontdoor.drain_for_shutdown(): bridge.failure="Cover menu audio did not drain"
 	if pc_audio and not await pc_audio.drain_for_shutdown(): bridge.failure = "Original-event audio did not drain"
 	audio_drained = true
 
@@ -1592,10 +1711,12 @@ func _close() -> void:
 	# A failed (possibly hung) host gets a short grace; a healthy one time to flush.
 	close_deadline = Time.get_ticks_msec() + (5000 if not bridge.failure.is_empty() else 30000)
 	closing = true
-	# A save the player chose but the bridge has not sent yet (a step was still
-	# outstanding) is written before the host quits. A queued load is dropped.
-	close_after_save = pending_state_command.get("op")=="save_state" and bridge.failure.is_empty()
-	if not close_after_save:
+	# A save the player chose (queued or already in flight) completes before
+	# the host quits. A queued load is dropped.
+	close_after_save = (pending_state_command.get("op")=="save_state" or (state_control_pending and state_control_op=="save_state")) and bridge.failure.is_empty()
+	if close_after_save:
+		close_deadline = Time.get_ticks_msec() + (300000 if OS.has_feature("web") else 120000)
+	else:
 		pending_state_command.clear()
 		bridge.close()
 

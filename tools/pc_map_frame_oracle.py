@@ -7,8 +7,13 @@ render timing or complete driver proof is implied.
 import argparse,json,struct
 from pathlib import Path
 from unicorn.x86_const import UC_X86_REG_CS,UC_X86_REG_DS,UC_X86_REG_SS,UC_X86_REG_SP,UC_X86_REG_EFLAGS
-from pc_bearing_oracle import ROOT,LOAD,cpu,original_unpack,set_registers,run_until,sha256
-from source_guard import inside_source
+try:
+    from tools.pc_bearing_oracle import ROOT,LOAD,cpu,original_unpack,set_registers,run_until,sha256
+    from tools.source_guard import inside_source
+except ModuleNotFoundError as error:
+    if error.name != 'tools': raise
+    from pc_bearing_oracle import ROOT,LOAD,cpu,original_unpack,set_registers,run_until,sha256
+    from source_guard import inside_source
 CASES=[('START',0x1505,0xbdd,0xbe1,0x2d0,0x760,0x7fa),('END',0xd22,0x2e0,0x2e4,0x3aa,0x477,0x802)]
 def run():
  rows=[]

@@ -4,9 +4,10 @@
 // bridge_worker hosts every core here and terminates it when it is replaced.
 // The worker is passive: it runs original frames only when the bridge asks.
 import createCore from './.generated/core.js';
-import {captureCheckpoint, restoreCheckpoint} from './checkpoint_core.mjs';
+import {captureCheckpoint, restoreCheckpoint, restoreObserver} from './checkpoint_core.mjs';
 
 const RAM_BYTES = 640 * 1024;
+const heap = instance => (instance.getValue?.(0, 'i8'), instance.HEAPU8);
 const node = typeof process !== 'undefined' && process.versions?.node;
 const port = node ? (await import('node:worker_threads')).parentPort : self;
 let core;
@@ -37,7 +38,7 @@ async function start({zip, catalog}) {
   const pointer = instance._malloc(catalog.length);
   if (!pointer) throw new Error('Cannot allocate source catalog');
   try {
-    instance.HEAPU8.set(catalog, pointer);
+    heap(instance).set(catalog, pointer);
     if (instance._abrams_web_set_claim_catalog(pointer, catalog.length) !== 1)
       throw new Error('The verified original source catalog was rejected');
   } finally { instance._free(pointer); }
@@ -57,7 +58,8 @@ function run({frames, failure}) {
 // The heap is a SharedArrayBuffer view: posting it shares, never copies. The
 // core stays paused until the bridge's next request, so pointers stay valid.
 function ram() {
-  return {heap: core.HEAPU8, ram: ramPointer()};
+  const ramPtr = ramPointer();
+  return {heap: heap(core), ram: ramPtr};
 }
 
 function keys({changes}) {
@@ -67,23 +69,38 @@ function keys({changes}) {
   return {};
 }
 
+function attach({mode, loadSegment, observer}) {
+  if (mode === 'frontend' && core._abrams_web_trace_frontend() !== 1)
+    throw new Error('Cannot attach the original frontend observer');
+  if (mode === 'sim' && core._abrams_web_trace_sim(loadSegment) !== 1)
+    throw new Error('Cannot attach the original SIM observer');
+  if (observer) {
+    if (mode !== 'frontend' && mode !== 'sim')
+      throw new Error('Cannot restore observer provenance without an active source observer');
+    restoreObserver(core, observer);
+  }
+  return {};
+}
+
 function advance({mode, loadSegment}) {
   if (mode === 'frontend' && core._abrams_web_trace_frontend() !== 1)
     throw new Error('Cannot attach the original frontend observer');
   if (mode === 'sim' && core._abrams_web_trace_sim(loadSegment) !== 1)
     throw new Error('Cannot attach the original SIM observer');
-  if (core._abrams_web_step() !== 1) throw new Error('The original PC game stopped');
+  const stepped = core._abrams_web_step();
+  // A claim fault also stops the step; name it rather than a generic stop.
   if (core._abrams_web_trace_overflow())
     throw new Error('The original source trace exceeded its 64 MiB per-frame limit');
   if (core._abrams_web_claim_fault())
     throw new Error('The original source ownership claim rejected this frame');
+  if (stepped !== 1) throw new Error('The original PC game stopped');
   // abrams_web_step copied RAM immediately before retro_run, which submits the
   // framebuffer completed at that boundary: desktop last_video_ram. Copy it
   // before abrams_web_ram_now() reuses the same native buffer for current RAM.
   const paired = core._abrams_web_paired_ram();
   if (!paired || core._abrams_web_paired_ram_size() !== RAM_BYTES)
     throw new Error('The original PC frame lost its paired source');
-  const pairedRam = core.HEAPU8.slice(paired, paired + RAM_BYTES);
+  const pairedRam = heap(core).slice(paired, paired + RAM_BYTES);
   const current = ramPointer();
   const video = core._abrams_web_video();
   const width = core._abrams_web_video_width();
@@ -95,7 +112,7 @@ function advance({mode, loadSegment}) {
   if (!video || width < 1 || height < 1 || width > 2048 || height > 2048 || pitch < width * 4)
     throw new Error('The original PC frame lost its paired source');
   return {transfer: [pairedRam.buffer], result: {
-    heap: core.HEAPU8, pairedRam, current,
+    heap: heap(core), pairedRam, current,
     trace: [core._abrams_web_trace_events(), core._abrams_web_trace_size()],
     claims: [core._abrams_web_claim_receipts(), core._abrams_web_claim_receipts_size()],
     video: [video, width, height, pitch]}};
@@ -103,7 +120,7 @@ function advance({mode, loadSegment}) {
 
 async function capture({frames}) {
   const checkpoint = await captureCheckpoint(core, frames);
-  return {transfer: [checkpoint.state.buffer, checkpoint.overlay.buffer], result: checkpoint};
+  return {transfer: [checkpoint.state.buffer, checkpoint.overlay.buffer, ...(checkpoint.observer ? [checkpoint.observer.buffer] : [])], result: checkpoint};
 }
 
 async function restore({checkpoint}) {
@@ -111,7 +128,7 @@ async function restore({checkpoint}) {
   return {frames, ...ram()};
 }
 
-const operations = {start, run, ram, keys, advance, capture, restore};
+const operations = {start, run, ram, keys, attach, advance, capture, restore};
 
 async function handle(message) {
   const {id, op} = message || {};

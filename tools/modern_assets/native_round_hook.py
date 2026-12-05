@@ -7,6 +7,7 @@ import ctypes as C
 import hashlib
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 
 ROOT=Path(__file__).resolve().parents[2]
@@ -54,12 +55,23 @@ extern "C" void observe(const Bit8u* ram,const Bit16u* registers,Bit16u load,Bit
 }
 '''
         self.temp=tempfile.TemporaryDirectory(prefix='abrams-round-hook-')
-        directory=Path(self.temp.name);(directory/'hook.cpp').write_text(prefix+first+last+suffix)
-        subprocess.run(['c++','-std=c++11','-shared','-fPIC',str(directory/'hook.cpp'),'-o',str(directory/'hook.dylib')],check=True)
-        self.lib=C.CDLL(str(directory/'hook.dylib'))
-        self.lib.observe.argtypes=[C.c_void_p,C.POINTER(C.c_uint16),C.c_uint16,C.c_uint32,CALLBACK]
-        self.lib.observe.restype=None
-        self.calls=0
+        self.lib=None
+        try:
+            lib_suffix='.dll' if sys.platform=='win32' else ('.dylib' if sys.platform=='darwin' else '.so')
+            directory=Path(self.temp.name);(directory/'hook.cpp').write_text(prefix+first+last+suffix)
+            binary=directory/f'hook{lib_suffix}'
+            cmd=['c++','-std=c++11','-shared',str(directory/'hook.cpp'),'-o',str(binary)]
+            if sys.platform!='win32':cmd.insert(3,'-fPIC')
+            subprocess.run(cmd,check=True)
+            self.lib=C.CDLL(str(binary))
+            self.lib.observe.argtypes=[C.c_void_p,C.POINTER(C.c_uint16),C.c_uint16,C.c_uint32,CALLBACK]
+            self.lib.observe.restype=None
+            self.calls=0
+        except BaseException:
+            self.close()
+            raise
+    def __enter__(self):return self
+    def __exit__(self,*_exc):self.close()
     def observe(self,memory,registers,load,ip):
         if len(memory)!=640*1024 or len(registers)!=12:raise ValueError('complete original CPU snapshot required')
         buffer=C.create_string_buffer(memory);regs=(C.c_uint16*12)(*registers);events=[]
@@ -70,4 +82,9 @@ extern "C" void observe(const Bit8u* ram,const Bit16u* registers,Bit16u load,Bit
         if buffer.raw[:-1]!=memory or list(regs)!=registers:raise ValueError('observer mutated original CPU snapshot')
         self.calls+=1
         return events
-    def close(self):self.temp.cleanup()
+    def close(self):
+        if self.lib is not None and sys.platform=='win32':
+            import _ctypes
+            _ctypes.FreeLibrary(self.lib._handle)
+            self.lib=None
+        self.temp.cleanup()

@@ -7,12 +7,12 @@ import json
 from pathlib import Path
 
 try:
-    from tools.pc_reference_core import PcReferenceCore, CORE_SHA256
+    from tools.pc_reference_core import PcReferenceCore, CORE_SHA256, core_suffix
     from tools.pc_live_state import SimStateReader
     from tools.source_guard import inside_source
 except ModuleNotFoundError as error:
     if error.name != 'tools': raise
-    from pc_reference_core import PcReferenceCore, CORE_SHA256
+    from pc_reference_core import PcReferenceCore, CORE_SHA256, core_suffix
     from pc_live_state import SimStateReader
     from source_guard import inside_source
 
@@ -39,10 +39,10 @@ def main():
     args.output.mkdir(parents=True, exist_ok=False)
     reader = SimStateReader(ROOT / "GAME/SIM.EXE")
     state_path = ROOT / "reference/pc-live/mission-entry/reference.state"
-    core = PcReferenceCore(ROOT / ".runtime/pc-core/dosbox_pure_libretro.dylib",
-                           ROOT / ".runtime/pc-core/abrams-ref.zip", args.output / "saves")
     report = {"core_sha256": CORE_SHA256, "start_state_sha256": hashlib.sha256(state_path.read_bytes()).hexdigest(),
               "sampling": "paired VGA boundary, not proven atomic logic tick", "captures": []}
+    core = PcReferenceCore(ROOT / ".runtime/pc-core" / ("dosbox_pure_libretro" + core_suffix()),
+                           ROOT / ".runtime/pc-core/abrams-ref.zip", args.output / "saves")
     try:
         core.run(240)
         core.restore(state_path)

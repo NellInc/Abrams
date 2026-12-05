@@ -26,13 +26,13 @@ export function sha256(bytes) {
 }
 
 export function buildStoredZip(entries) {
-  if (entries.length > 65535) throw new Error('Too many ZIP entries');
   const locals = [], central = [];
   let offset = 0;
   for (const [name, raw] of entries) {
+    if (central.length >= 0xffff) throw new Error('Too many ZIP entries');
     const filename = text.encode(name);
     const data = raw instanceof Uint8Array ? raw : new Uint8Array(raw);
-    if (!filename.length || filename.length > 65535 || data.length > 0xffffffff)
+    if (!filename.length || filename.length > 65535 || data.length >= 0xffffffff)
       throw new Error('Invalid ZIP entry');
     const checksum = crc32(data);
     const local = new Uint8Array(30 + filename.length);
@@ -64,14 +64,15 @@ export function buildStoredZip(entries) {
     record.set(filename, 46);
     central.push(record);
     offset += local.length + data.length;
-    if (offset > 0xffffffff) throw new Error('ZIP is too large');
+    if (offset >= 0xffffffff) throw new Error('ZIP is too large');
   }
   const centralSize = central.reduce((sum, part) => sum + part.length, 0);
+  if (centralSize >= 0xffffffff) throw new Error('ZIP is too large');
   const end = new Uint8Array(22);
   const e = new DataView(end.buffer);
   e.setUint32(0, 0x06054b50, true);
-  e.setUint16(8, entries.length, true);
-  e.setUint16(10, entries.length, true);
+  e.setUint16(8, central.length, true);
+  e.setUint16(10, central.length, true);
   e.setUint32(12, centralSize, true);
   e.setUint32(16, offset, true);
   const zip = new Uint8Array(offset + centralSize + end.length);
@@ -98,7 +99,7 @@ export async function packOriginals(files, manifest, progress = () => {}) {
   const selected = new Map();
   for (const file of files) {
     const path = file.webkitRelativePath || file.name;
-    if (typeof path !== 'string' || path.includes('\\')) throw new Error('Invalid original filename');
+    if (typeof path !== 'string' || path.includes('\\')) continue;
     const parts = path.split('/');
     if (parts.length > 2 || parts.some(part => !part || part === '.' || part === '..')) continue;
     const name = parts.at(-1).toUpperCase();

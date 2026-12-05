@@ -31,6 +31,7 @@ const audioControls = Object.fromEntries(['master', 'effects', 'voice', 'motors'
 const resetAudioButton = document.querySelector('#web-reset-audio');
 const resetQualityButton = document.querySelector('#web-reset-quality');
 let runtimeFailure = '';
+let runtimeFailureDetail = '';
 let started = false;
 let isolationReady = false;
 let isolationRetry = false;
@@ -41,19 +42,23 @@ let host;
 let engine;
 let startup;
 let lastControls;
+let quitTimer;
 const report = message => { if (status.textContent !== message) status.textContent = message; };
 const notice = message => { controlStatus.textContent = message; };
+const exitChordHint = 'Press Ctrl+Alt+B (or Cmd+B on macOS) to focus browser controls.';
+const formatStorageWarning = detail => detail ? `Checkpoint saving is unavailable in this session. ${detail}` : '';
 const descriptions = {
   ega: 'Exact original PC EGA artwork and palette.',
   ega_upscaled: 'EGA Upscaled: crisp original artwork, original palette and skin colours.',
   genesis: 'Original-resolution Genesis artwork. Unavailable in the Web edition: its captured Genesis screens are not published.',
   upscaled: 'Genesis Upscaled: generated high-resolution remaster artwork and lettering.',
-  modern: 'Modernized 3D: clean low-poly vehicles, buildings and trees with the restored HUD.',
+  modern: 'Modern 3D: clean low-poly vehicles, buildings and trees.',
   tactical: 'Tactical 3D: textured terrain, grounded vegetation and source-driven effects.',
 };
 // The render bitmap is exactly the canvas's CSS box: never larger (a squashed
 // picture), never a different aspect. fitCanvas keeps that box on screen.
 const syncCanvasSize = () => {
+  if (canvas.hidden) return;
   const bounds = canvas.getBoundingClientRect();
   const width = Math.max(1, Math.round(bounds.width));
   const height = Math.max(1, Math.round(bounds.height));
@@ -66,11 +71,14 @@ const syncCanvasSize = () => {
 new ResizeObserver(syncCanvasSize).observe(canvas);
 // While playing, the whole picture fits below the toolbar in the window: the
 // HUD's bottom rows and status line are never pushed below the fold.
+let collapsedCanvasTop;
 const fitCanvas = () => {
   const container = canvas.parentElement;
-  if (canvas.hidden || !container || !container.clientWidth || typeof window.innerHeight !== 'number') return;
+  if (canvas.hidden || !document.body?.classList?.contains?.('playing') || !container || !container.clientWidth || typeof window.innerHeight !== 'number') return;
   const aspect = canvas.classList.contains?.('tactical') ? 16 / 9 : 4 / 3;
-  const top = canvas.getBoundingClientRect().top + (window.scrollY || 0);
+  const currentTop = canvas.getBoundingClientRect().top + (window.scrollY || 0);
+  if (!extended?.open) collapsedCanvasTop = currentTop;
+  const top = extended?.open && typeof collapsedCanvasTop === 'number' ? collapsedCanvasTop : currentTop;
   const height = Math.max(120, window.innerHeight - top);
   const width = Math.floor(Math.min(container.clientWidth, height * aspect));
   canvas.style.width = `${width}px`;
@@ -78,19 +86,27 @@ const fitCanvas = () => {
 };
 window.addEventListener('resize', fitCanvas);
 if (toolbar) new ResizeObserver(fitCanvas).observe(toolbar);
-function deadline(promise, milliseconds, message, onTimeout) {
+function deadline(promise, milliseconds, message, onTimeout, signal) {
   let timer;
+  let onAbort;
   const timeout = new Promise((_, reject) => {
+    if (signal?.aborted) { reject(new Error(message)); return; }
+    onAbort = () => reject(new Error(message));
+    signal?.addEventListener('abort', onAbort, {once: true});
     timer = setTimeout(() => { onTimeout?.(); reject(new Error(message)); }, milliseconds);
   });
-  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+  return Promise.race([promise, timeout]).finally(() => {
+    clearTimeout(timer);
+    if (onAbort) signal?.removeEventListener('abort', onAbort);
+  });
 }
 // A hidden tab pauses Godot's frame loop: count only visible time, so a
 // background tab is not reported as a failed start.
-function visibleDeadline(promise, milliseconds, message) {
+function visibleDeadline(promise, milliseconds, message, signal) {
   let timer, remaining = milliseconds, since = 0;
   const visible = () => !document.hidden;
   return new Promise((resolve, reject) => {
+    const onAbort = () => { cleanup(); reject(new Error(message)); };
     const run = () => {
       clearTimeout(timer);
       if (!visible()) return;
@@ -98,7 +114,13 @@ function visibleDeadline(promise, milliseconds, message) {
       timer = setTimeout(() => { cleanup(); reject(new Error(message)); }, remaining);
     };
     const pause = () => { if (since) remaining -= Date.now() - since; since = 0; clearTimeout(timer); run(); };
-    const cleanup = () => { clearTimeout(timer); document.removeEventListener?.('visibilitychange', pause); };
+    const cleanup = () => {
+      clearTimeout(timer);
+      document.removeEventListener?.('visibilitychange', pause);
+      signal?.removeEventListener('abort', onAbort);
+    };
+    if (signal?.aborted) { promise.catch(() => {}); reject(new Error(message)); return; }
+    signal?.addEventListener('abort', onAbort, {once: true});
     document.addEventListener?.('visibilitychange', pause);
     run();
     promise.then(value => { cleanup(); resolve(value); }, error => { cleanup(); reject(error); });
@@ -132,7 +154,8 @@ reloadButton.addEventListener('click', () => {
   try { sessionStorage.removeItem('abrams-web-isolation-attempt'); } catch { /* Storage may be disabled. */ }
   const url = new URL(location.href);
   url.searchParams.delete('abrams-isolation');
-  location.replace(url);
+  if (url.href === location.href) location.reload();
+  else location.replace(url);
 });
 async function prepareIsolation() {
   const attempt = 'abrams-web-isolation-attempt';
@@ -169,16 +192,23 @@ async function prepareIsolation() {
     return;
   }
   report('Preparing the browser for the original game…');
+  let onControllerChange;
   try {
     await deadline((async () => {
       const registration = await navigator.serviceWorker.register('./remaster.service.worker.js', {scope: './'});
+      const hadActive = !!registration?.active;
       const installing = !!(registration?.installing || registration?.waiting);
       await navigator.serviceWorker.ready;
       // A hard reload bypasses an already active worker, which never claims
-      // again; a normal navigation is controlled. Wait only for a new worker.
-      if (!navigator.serviceWorker.controller && installing)
-        await new Promise(resolve => navigator.serviceWorker.addEventListener('controllerchange', resolve, {once: true}));
-    })(), 15000, 'The isolation worker did not become ready. Check site permissions, then reload.');
+      // again; a normal navigation is controlled. Wait only for a first install.
+      if (!navigator.serviceWorker.controller && !hadActive && installing)
+        await new Promise(resolve => {
+          onControllerChange = resolve;
+          navigator.serviceWorker.addEventListener('controllerchange', resolve, {once: true});
+        });
+    })(), 15000, 'The isolation worker did not become ready. Check site permissions, then reload.', () => {
+      if (onControllerChange) navigator.serviceWorker.removeEventListener?.('controllerchange', onControllerChange);
+    });
     // The marker bounds only this automatic navigation, never a failed registration.
     try { sessionStorage.setItem(attempt, '1'); } catch { /* Bounded by the URL marker. */ }
     url.searchParams.set('abrams-isolation', '1');
@@ -263,21 +293,22 @@ function updateToolbar(state, announce = true) {
   graphics.value = state.graphics;
   graphics.title = descriptions[graphics.value] || '';
   document.querySelector('#graphics-description').textContent = graphics.title;
-  const hudStyles = new Set(state.hud_styles || ['restored']);
+  const hudStyles = new Set(state.hud_styles || ['restored', 'tactical']);
   for (const option of hudStyle.options) option.disabled = !hudStyles.has(option.value);
-  hudStyle.value = state.hud_style || 'restored';
+  hudStyle.value = state.hud_style || (hudStyles.has('tactical') ? 'tactical' : 'restored');
   canvas.classList.toggle('tactical', hudStyle.value === 'tactical');
-  const available = new Set();
+  const available = new Set(), selectable = new Set();
   for (const option of loadSlot.options) {
     const row = state.slots.find(row => String(row.slot) === option.value);
     const valid = row?.exists && row.valid;
     if (valid) available.add(option.value);
+    if (valid || (Number(option.value) >= 1 && !!row?.previous_saved_at)) selectable.add(option.value);
     const label = option.value === '0' ? 'Undo last load' : `Slot ${option.value}`;
     let detail = row?.exists ? (valid ? row.program || 'saved' : 'incompatible') : 'empty';
     if (valid && row.saved_at && Number.isFinite(Date.parse(row.saved_at)))
       detail += `, ${new Date(row.saved_at).toLocaleString()}`;
     option.textContent = `${label} (${detail})`;
-    option.disabled = busy || !valid;
+    option.disabled = busy || !selectable.has(option.value);
   }
   // Saving over an occupied slot replaces it, so say what is there.
   for (const option of saveSlot.options) {
@@ -290,9 +321,9 @@ function updateToolbar(state, announce = true) {
     }
     option.textContent = `Slot ${option.value} (${detail})`;
   }
-  if (!available.has(loadSlot.value)) loadSlot.value = [...available][0] || '1';
+  if (!selectable.has(loadSlot.value)) loadSlot.value = [...available][0] || [...selectable][0] || '1';
   loadButton.disabled = busy || !!storageWarning || !available.has(loadSlot.value);
-  loadSlot.disabled = busy || !!storageWarning || !available.size;
+  loadSlot.disabled = busy || !!storageWarning || !selectable.size;
   if (loadPreviousButton) {
     const selectedRow = state.slots.find(row => String(row.slot) === loadSlot.value);
     const hasPrevious = Number(loadSlot.value) >= 1 && !!selectedRow?.previous_saved_at;
@@ -305,9 +336,11 @@ function updateToolbar(state, announce = true) {
   saveButton.disabled = saveSlot.disabled = busy || !!storageWarning;
   speedButton.disabled = busy;
   toolbar.setAttribute('aria-busy', String(busy));
-  speedButton.textContent = state.speed === 8 ? 'Normal speed' : '8× speed';
   speedButton.setAttribute('aria-pressed', String(state.speed === 8));
-  if (announce) notice(state.message || '');
+  if (announce && (state.message || !state.busy)) {
+    const next = state.message || (started && !toolbar.hidden ? exitChordHint : '');
+    if (next !== exitChordHint || controlStatus.textContent !== exitChordHint) notice(next);
+  }
   fitCanvas();
 }
 // A refused selection returns to the game's actual value; refreshing the
@@ -358,11 +391,15 @@ speedButton.addEventListener('click', () => act({op: 'speed'}));
 document.querySelector('#web-help').addEventListener('click', () => act({op: 'help'}));
 document.querySelector('#web-focus').addEventListener('click', () => {
   canvas.focus();
-  notice('Game keyboard active. Tab toggles fast forward; use the controls above for remaster settings.');
+  notice('Game keyboard active. Tab toggles fast forward; press Ctrl+Alt+B (or Cmd+B on macOS) to focus browser controls.');
+});
+canvas.addEventListener('focus', () => {
+  if (started && !toolbar.hidden && (!controlStatus.textContent || controlStatus.textContent.startsWith('Browser controls active.'))) {
+    notice(exitChordHint);
+  }
 });
 function syncFullscreen() {
   const active = !!document.fullscreenElement;
-  fullscreenButton.textContent = active ? 'Leave fullscreen' : 'Fullscreen';
   fullscreenButton.setAttribute('aria-pressed', String(active));
 }
 fullscreenButton.hidden = !document.fullscreenEnabled;
@@ -376,7 +413,7 @@ fullscreenButton.addEventListener('click', async () => {
 });
 document.addEventListener('fullscreenchange', () => { syncFullscreen(); fitCanvas(); });
 window.addEventListener('keydown', event => {
-  if (!started || toolbar.hidden || !['KeyS', 'KeyL', 'KeyG'].includes(event.code)) return;
+  if (!started || toolbar.hidden || !['KeyS', 'KeyL', 'KeyG', 'KeyB'].includes(event.code)) return;
   if (event.target?.closest?.('input, select, textarea, button, [contenteditable="true"]')) return;
   const modifier = (event.metaKey && !event.ctrlKey && !event.altKey) ||
     (event.ctrlKey && event.altKey && !event.metaKey);
@@ -385,10 +422,18 @@ window.addEventListener('keydown', event => {
   // character there (Polish AltGr+S is ś) is that character, not a chord.
   if (event.getModifierState?.('AltGraph')) return;
   const letter = event.code.slice(3).toLowerCase();
-  if (event.ctrlKey && typeof event.key === 'string' && event.key.length === 1 && event.key.toLowerCase() !== letter) return;
+  // On a Mac, Ctrl+Option composes a character (Option+S is ß) yet is still the
+  // documented chord; elsewhere a composed character means AltGr typing.
+  const mac = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform || globalThis.navigator?.userAgent || '');
+  if (!mac && event.ctrlKey && typeof event.key === 'string' && event.key.length === 1 && event.key.toLowerCase() !== letter) return;
   event.preventDefault();
   event.stopImmediatePropagation();
   if (event.repeat) return;
+  if (event.code === 'KeyB') {
+    document.querySelector('#web-graphics')?.focus();
+    notice('Browser controls active. Use Tab to move between controls, or choose Game keyboard to return to the game.');
+    return;
+  }
   // As the native chords: an occupied slot needs a confirming second press,
   // and an open canvas menu or reader withholds the chord.
   if (event.code === 'KeyG') command({op: 'cycle_graphics'});
@@ -401,6 +446,8 @@ function closeHost() {
   host = undefined;
 }
 function resetPlayer() {
+  clearTimeout(quitTimer);
+  quitTimer = undefined;
   closeHost();
   started = false;
   busy = false;
@@ -418,7 +465,7 @@ function resetPlayer() {
   player.hidden = true;
   document.body.classList.remove('playing');
   if (document.fullscreenElement) document.exitFullscreen?.().catch?.(() => {});
-  input.disabled = genesisInput.disabled = !isolationReady;
+  input.disabled = genesisInput.disabled = !isolationReady || reloadRequired;
   selectionChanged();
 }
 window.addEventListener('pagehide', () => { startup?.abort(); closeHost(); engine?.requestQuit(); });
@@ -475,6 +522,7 @@ startButton.addEventListener('click', async () => {
       catch (error) { console.error(`${label} recognition data could not be derived:`, error); }
     }
     rom = undefined;
+    startup.signal.throwIfAborted();
     report('Starting the original game and downloading the remaster…');
     host = createBridgeHost(zip, catalog, build.wasm_sha256, message => {
       if (message.type === 'progress') report(`Starting the original PC game ${message.frame}/${message.total}…`);
@@ -484,22 +532,24 @@ startButton.addEventListener('click', async () => {
       }
       if (message.type === 'ready' && message.storage_warning) {
         storageWarning = message.storage_warning;
-        document.querySelector('#web-storage-status').textContent = 'Checkpoint saving is unavailable in this session. ' + storageWarning;
+        document.querySelector('#web-storage-status').textContent = formatStorageWarning(storageWarning);
         if (lastControls) updateToolbar(lastControls);
       }
       if (message.type === 'error') {
-        runtimeFailure = `Original game stopped: ${String(message.message).replace(/\.\s*$/, '')}. Reload to restart; saved slots are retained.`;
-        notice(runtimeFailure);
+        runtimeFailureDetail = String(message.message).replace(/\.\s*$/, '');
         // During startup the toolbar is still hidden: end the start now, and
-        // its handler shows this reason instead of a later generic timeout.
+        // its handler formats the retry-or-reload message based on engine state.
         startup?.abort();
         if (!toolbar.hidden) {
+          runtimeFailure = `Original game stopped: ${runtimeFailureDetail}. Reload to restart; saved slots are retained.`;
+          notice(runtimeFailure);
           reloadRequired = true;
           reloadButton.hidden = false;
           startButton.disabled = true;
           report(runtimeFailure);
           // Let Godot receive the error before the page closes the bridge.
-          setTimeout(() => { engine?.requestQuit(); resetPlayer(); reloadButton.focus(); }, 250);
+          clearTimeout(quitTimer);
+          quitTimer = setTimeout(() => { quitTimer = undefined; engine?.requestQuit(); resetPlayer(); reloadButton.focus(); }, 250);
         }
       }
     }, updateToolbar);
@@ -507,50 +557,94 @@ startButton.addEventListener('click', async () => {
     canvas.hidden = false;
     player.hidden = false;
     syncCanvasSize();
+    startup.signal.throwIfAborted();
+    const bundleFetch = new AbortController();
+    const onStartupAbort = () => bundleFetch.abort(startup.signal.reason);
+    startup.signal.addEventListener('abort', onStartupAbort, {once: true});
+    const bundleInfo = await deadline(
+      fetch('./BUNDLE.json', {signal: bundleFetch.signal, cache: 'no-cache'})
+        .then(response => response.ok ? response.json() : null),
+      10000, 'Manifest progress timeout', () => bundleFetch.abort(), startup.signal
+    ).catch(() => null).finally(() => startup.signal.removeEventListener('abort', onStartupAbort));
+    startup.signal.throwIfAborted();
+    const fileSizes = {};
+    for (const [key, path] of [
+      ['./.generated/godot/index.wasm', '.generated/godot/index.wasm'],
+      ['./.generated/godot/index.pck', '.generated/godot/index.pck'],
+    ]) {
+      const bytes = bundleInfo?.files?.[path]?.bytes;
+      if (Number.isSafeInteger(bytes) && bytes > 0) fileSizes[key] = bytes;
+    }
+    const megabytes = bytes => (bytes / 1e6).toFixed(0);
     engine = new Engine({canvas, executable: 'index', canvasResizePolicy: 0,
-      focusCanvas: true, ensureCrossOriginIsolationHeaders: true,
+      focusCanvas: true, ensureCrossOriginIsolationHeaders: true, fileSizes,
       onProgress: (done, total) => {
         if (total) report(`Downloading remaster engine ${Math.min(100, Math.floor(done / total * 10) * 10)}%…`);
+        else if (done > 0) report(`Downloading remaster engine ${megabytes(done)} MB…`);
       },
       onExit: code => {
+        startup?.abort();
         engine = undefined;
         reloadRequired = true;
+        if (!runtimeFailure) {
+          runtimeFailure = `The game has closed${code ? ` (code ${code})` : ''}. Reload to start a fresh session. Saved slots are retained.`;
+        }
         resetPlayer();
         reloadButton.hidden = false;
         reloadButton.focus();
         startButton.disabled = true;
-        report(runtimeFailure || `The game has closed${code ? ` (code ${code})` : ''}. Reload to start a fresh session. Saved slots are retained.`);
+        report(runtimeFailure);
       },
       onPrintError: line => console.error('Godot:', line)});
     await deadline(Promise.all([
       host.first, engine.init('./.generated/godot/index'),
       engine.preloadFile('./.generated/godot/index.pck', 'index.pck'),
-    ]), 300000, 'The original game or remaster engine did not become ready. Reload to retry safely.', () => startup.abort());
+    ]), 300000, 'The original game or remaster engine did not become ready. Reload to retry safely.', () => startup.abort(), startup.signal);
     // Genesis-gated artwork downloads only for a verified ROM. The
     // loader fails on a stalled connection rather than a fixed deadline.
-    const megabytes = bytes => (bytes / 1e6).toFixed(0);
     await installRemasterAssets(engine, (done, total, received, size) =>
       report(`Loading remaster artwork ${megabytes(received)} of ${megabytes(size)} MB (${done}/${total} files)…`),
       {signal: startup.signal, sets: genesisEnabled ? ['common', 'genesis'] : ['common']});
+    startup.signal.throwIfAborted();
     for (const [name, bytes] of originalBytes) engine.copyToFS('/GAME/' + name, bytes);
     for (const [path, bytes] of derived) engine.copyToFS('/' + path, bytes);
+    startup.signal.throwIfAborted();
     report('Starting the remastered Godot presentation…');
     engineStarted = true;
     await visibleDeadline(engine.start({args: ['--main-pack', 'index.pck', '--', '--boot', '--play',
-      ...(genesisEnabled ? [] : ['--pc-only'])]}), 30000, 'The remaster could not start its viewer. Reload to retry safely.');
-    await visibleDeadline(host.viewerReady, 30000, 'The remastered viewer did not present an original game frame. Reload to retry safely.');
-    report('Original PC game running. Choose Game keyboard to return focus after using browser controls.');
+      ...(genesisEnabled ? [] : ['--pc-only'])]}), 30000, 'The remaster could not start its viewer. Reload to retry safely.', startup.signal);
+    await visibleDeadline(host.viewerReady, 30000, 'The remastered viewer did not present an original game frame. Reload to retry safely.', startup.signal);
+    startup.signal.throwIfAborted();
+    const storageNotice = formatStorageWarning(storageWarning);
+    report(
+      'Original PC game running. Press Ctrl+Alt+B (or Cmd+B on macOS) to focus browser controls, and choose Game keyboard to return.' +
+      (storageNotice ? ` ${storageNotice}` : '')
+    );
     toolbar.hidden = false;
+    if (!controlStatus.textContent) notice(exitChordHint);
+    if (storageNotice) {
+      const storageStatus = document.querySelector('#web-storage-status');
+      storageStatus.textContent = '';
+      storageStatus.textContent = storageNotice;
+    }
     document.body.classList.add('playing');
     fitCanvas();
     canvas.focus();
   } catch (error) {
     startup.abort();
-    const needsReload = !!engine || engineStarted;
+    const needsReload = !!engine || engineStarted || reloadRequired;
+    const workerFailure = runtimeFailureDetail
+      ? `Original game stopped: ${runtimeFailureDetail}.${needsReload ? ' Reload to restart; saved slots are retained.' : ' Correct the selection or connection, then try again.'}`
+      : '';
+    const detail = String(error?.message || error).trim();
+    const punctuated = detail && /[.!?]$/.test(detail) ? detail : `${detail}.`;
+    const failure = runtimeFailure || workerFailure || `The remaster could not start: ${punctuated}${needsReload ? ' Use Reload page to start a clean engine; saved slots are retained.' : ' Correct the selection or connection, then try again.'}`;
+    runtimeFailureDetail = '';
+    if (needsReload) { runtimeFailure = failure; reloadRequired = true; }
     engine?.requestQuit();
     resetPlayer();
-    if (needsReload) { reloadRequired = true; startButton.disabled = true; reloadButton.hidden = false; }
-    report(runtimeFailure || `The remaster could not start: ${error?.message || error}${needsReload ? ' Use Reload page to start a clean engine; saved slots are retained.' : ' Correct the selection or connection, then try again.'}`);
+    if (needsReload) { startButton.disabled = true; reloadButton.hidden = false; input.disabled = genesisInput.disabled = true; }
+    report(failure);
     (needsReload ? reloadButton : startButton).focus();
   } finally {
     document.querySelector('.setup').setAttribute('aria-busy', 'false');

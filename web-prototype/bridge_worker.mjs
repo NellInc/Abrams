@@ -124,23 +124,27 @@ function openDatabase() {
   return database;
 }
 
-async function storedSlot(operation, slot, value) {
-  const db = await openDatabase();
-  return new Promise((resolve, reject) => {
-    let transaction;
-    let request;
-    try {
-      transaction = db.transaction('checkpoints', operation === 'get' ? 'readonly' : 'readwrite');
-      const store = transaction.objectStore('checkpoints');
-      request = operation === 'get' ? store.get(slot) : store.put(value, slot);
-    } catch (error) {
-      reject(storageError('transaction could not start', error));
-      return;
+async function storedSlot(operation, slot, value, retried = false) {
+  const opening = openDatabase();
+  const db = await opening;
+  let transaction;
+  let request;
+  try {
+    transaction = db.transaction('checkpoints', operation === 'get' ? 'readonly' : 'readwrite');
+    const store = transaction.objectStore('checkpoints');
+    request = operation === 'get' ? store.get(slot) : store.put(value, slot);
+  } catch (error) {
+    if (!retried && error?.name === 'InvalidStateError') {
+      if (database === opening) database = undefined;
+      return storedSlot(operation, slot, value, true);
     }
+    throw storageError('transaction could not start', error);
+  }
+  return new Promise((resolve, reject) => {
     let result;
     request.onsuccess = () => { result = request.result; };
     transaction.oncomplete = () => resolve(result);
-    transaction.onerror = () => reject(storageError('transaction failed', transaction.error));
+    transaction.onerror = event => reject(storageError('transaction failed', transaction.error || event?.target?.error));
     transaction.onabort = () => reject(storageError('transaction aborted', transaction.error));
   });
 }
@@ -150,17 +154,30 @@ async function storedSlot(operation, slot, value) {
 // one booted, so the rows on disk, not this tab's copies, decide what is kept:
 // all rows are stored or none are, and a row this build cannot load never
 // replaces a previous row it can. Resolves to the previous row now stored.
-async function saveSlotRow(slot, saved) {
-  const db = await openDatabase();
+async function saveSlotRow(slot, saved, retried = false) {
+  const opening = openDatabase();
+  const db = await opening;
+  let transaction;
+  let current;
+  let previous;
+  let store;
+  try {
+    transaction = db.transaction('checkpoints', 'readwrite');
+    store = transaction.objectStore('checkpoints');
+    current = store.get(slot);
+    previous = store.get(previousKey(slot));
+  } catch (error) {
+    try { transaction?.abort(); } catch {}
+    if (!retried && error?.name === 'InvalidStateError') {
+      if (database === opening) database = undefined;
+      return saveSlotRow(slot, saved, true);
+    }
+    throw storageError('transaction could not start', error);
+  }
   return new Promise((resolve, reject) => {
-    let transaction;
     let kept;
-    try {
-      transaction = db.transaction('checkpoints', 'readwrite');
-      const store = transaction.objectStore('checkpoints');
-      const current = store.get(slot);
-      const previous = store.get(previousKey(slot));
-      previous.onsuccess = () => {
+    previous.onsuccess = () => {
+      try {
         const storedFallback = storedSlots.get(slot);
         const previousFallback = previousSlots.get(slot);
         const overwritten = current.result ?? (storedFallback?._metaOnly ? undefined : storedFallback);
@@ -170,14 +187,13 @@ async function saveSlotRow(slot, saved) {
           kept = overwritten;
         }
         store.put(saved, slot);
-      };
-    } catch (error) {
-      try { transaction?.abort(); } catch {}
-      reject(storageError('transaction could not start', error));
-      return;
-    }
+      } catch (error) {
+        try { transaction.abort(); } catch {}
+        reject(storageError('transaction failed', error));
+      }
+    };
     transaction.oncomplete = () => resolve(kept);
-    transaction.onerror = () => reject(storageError('transaction failed', transaction.error));
+    transaction.onerror = event => reject(storageError('transaction failed', transaction.error || event?.target?.error));
     transaction.onabort = () => reject(storageError('transaction aborted', transaction.error));
   });
 }
@@ -188,7 +204,11 @@ async function saveSlotRow(slot, saved) {
 async function currentRow(key, cached) {
   const fallback = cached?._metaOnly ? undefined : cached;
   let stored;
-  try { stored = await storedSlot('get', key); } catch { return fallback; }
+  try { stored = await storedSlot('get', key); }
+  catch (error) {
+    if (fallback !== undefined) return fallback;
+    throw new Error(`Local storage could not read this slot: ${error?.message || error}`);
+  }
   if (stored === undefined) return fallback;
   return stored.buildId === buildId ? stored : null;
 }
@@ -209,6 +229,7 @@ class CoreWorker {
     this.calls = new Map();
     this.nextId = 0;
     this.failure = null;
+    this.terminated = false;
     const receive = message => this.receive(message);
     const crash = error => this.crash(`Original PC core worker failed: ${error?.message || error}`);
     if (node) {
@@ -248,12 +269,14 @@ class CoreWorker {
     this.failure = reason;
     for (const call of this.calls.values()) call.reject(new Error(reason));
     this.calls.clear();
+    if (!node) this.worker.onmessage = this.worker.onerror = this.worker.onmessageerror = null;
+    if (!this.terminated) { this.terminated = true; this.worker.terminate(); }
   }
 
   // Releases the core's pthread pool and shared heap with its worker.
   terminate() {
     this.crash('Original PC core worker was terminated');
-    this.worker.terminate();
+    if (!this.terminated) { this.terminated = true; this.worker.terminate(); }
   }
 }
 
@@ -453,6 +476,23 @@ function checkpointRow(checkpoint) {
     sequence, savedAt: new Date().toISOString()};
 }
 
+// Reconcile the native observer attachment against post-frame RAM before
+// capturing a checkpoint or immediately after restoring one.
+async function settleObserver(targetCore, targetObserver, ram, savedObserver = undefined) {
+  const mode = targetObserver.beforeFrame(ram);
+  if (mode.mode === 'frontend' || mode.mode === 'sim') {
+    try {
+      await targetCore.call('attach', {
+        mode: mode.mode, loadSegment: mode.load_segment, observer: savedObserver});
+    } catch (error) {
+      targetObserver.resetMode?.();
+      throw error;
+    }
+  } else if (savedObserver) {
+    throw new Error('Cannot restore observer provenance without an active source observer');
+  }
+}
+
 async function state(message) {
   if (!Number.isSafeInteger(message.id) || message.id < 0 ||
       !Number.isInteger(message.slot) || message.slot < 0 || message.slot > 5 ||
@@ -461,14 +501,16 @@ async function state(message) {
   // Storage is read once at boot, so only a page reload can retry it.
   if (storageUnavailable) throw new Error(`Checkpoints are unavailable in this session: ${storageUnavailable} Reload the page to use checkpoints.`);
   if (message.op === 'save_state') {
+    await settleObserver(core, observer, nextRam);
     const saved = checkpointRow(await core.call('capture', {frames}));
     // One transaction: a failed save (quota) leaves the slot and its previous
     // row exactly as they were.
     const kept = await saveSlotRow(message.slot, saved);
-    if (kept?.buildId === buildId) previousSlots.set(message.slot, kept);
+    if (kept?.buildId === buildId) previousSlots.set(message.slot, slotMeta(kept));
     else previousSlots.delete(message.slot);
-    slots.set(message.slot, saved);
-    storedSlots.set(message.slot, saved);
+    const meta = slotMeta(saved);
+    slots.set(message.slot, meta);
+    storedSlots.set(message.slot, meta);
     postMessage({type: 'packet', packet: {type: 'state_result', id: message.id,
       success: true, slots: slotRows(), message: `Saved slot ${message.slot}`}});
     return;
@@ -476,16 +518,30 @@ async function state(message) {
   // load_previous never rewrites the slot; like any load it captures undo.
   const previousLoad = message.op === 'load_previous';
   const saved = previousLoad ? await currentRow(previousKey(message.slot), previousSlots.get(message.slot))
-    : message.slot === 0 ? (undo?._metaOnly ? await currentRow(0, undefined) : undo) : await currentRow(message.slot, slots.get(message.slot));
+    : message.slot === 0 ? await currentRow(0, undo) : await currentRow(message.slot, slots.get(message.slot));
   if (saved === null) {
     // The menu stops offering a row this version can never load.
-    if (previousLoad) previousSlots.delete(message.slot); else slots.delete(message.slot);
+    if (previousLoad) previousSlots.delete(message.slot);
+    else {
+      storedSlots.set(message.slot, {buildId: null, _metaOnly: true});
+      if (message.slot === 0) undo = undefined;
+      else slots.delete(message.slot);
+    }
     throw new Error(`Local ${previousLoad ? 'previous ' : ''}slot ${message.slot} was saved by a different version`);
   }
-  if (!saved) throw new Error(previousLoad ? `Local slot ${message.slot} has no previous save`
-    : `Local slot ${message.slot} is empty`);
-  if (message.slot && previousLoad) previousSlots.set(message.slot, saved);
-  else if (message.slot) { slots.set(message.slot, saved); storedSlots.set(message.slot, saved); }
+  if (!saved) {
+    if (previousLoad) previousSlots.delete(message.slot);
+    else {
+      storedSlots.delete(message.slot);
+      if (message.slot === 0) undo = undefined;
+      else slots.delete(message.slot);
+    }
+    throw new Error(previousLoad ? `Local slot ${message.slot} has no previous save`
+      : `Local slot ${message.slot} is empty`);
+  }
+  const cachedSaved = saved.buildId === buildId ? slotMeta(saved) : saved;
+  if (message.slot && previousLoad) previousSlots.set(message.slot, cachedSaved);
+  else if (message.slot) { slots.set(message.slot, cachedSaved); storedSlots.set(message.slot, cachedSaved); }
   if (!(saved.rgb instanceof Uint8Array)) throw new Error('Invalid local checkpoint presentation');
   const restoredSample = structuredClone(saved.sample);
   const restoredRgb = saved.rgb.slice();
@@ -496,12 +552,16 @@ async function state(message) {
   // good save: without it the load proceeds and keeps the old recovery slot.
   let previous;
   let undoProblem = '';
-  try { previous = checkpointRow(await core.call('capture', {frames})); }
+  try {
+    await settleObserver(core, observer, nextRam);
+    previous = checkpointRow(await core.call('capture', {frames}));
+  }
   catch (error) { undoProblem = String(error?.message || error); }
   // Prepare every fallible restore component before persisting undo or
   // swapping. A failure terminates the prepared core and keeps the session.
   let fresh;
   let freshObserver;
+  let freshRam;
   let restored;
   let response;
   let responseRgb;
@@ -510,6 +570,8 @@ async function state(message) {
     await fresh.call('run', {frames: 240, failure: 'The restore core could not boot'});
     restored = await fresh.call('restore', {checkpoint: saved.checkpoint});
     freshObserver = observerRuntime.createObserver(restored.frames);
+    freshRam = ramView(restored);
+    await settleObserver(fresh, freshObserver, freshRam, saved.checkpoint.observer);
     restoredSample.audio = {schema: 3, frame: restored.frames, epoch: 0, last_id: 0,
       events: [], active: false, enabled: false};
     responseRgb = restoredRgb.slice();
@@ -527,16 +589,16 @@ async function state(message) {
     fresh?.terminate();
     throw error;
   }
-  if (previous) storedSlots.set(0, previous);
+  if (previous) storedSlots.set(0, slotMeta(previous));
   const retiredCore = core;
   const retiredObserver = observer;
   core = fresh;
   observer = freshObserver;
-  nextRam = ramView(restored);
+  nextRam = freshRam;
   held = new Set();
   frames = restored.frames;
   sequence = saved.sequence;
-  if (previous) undo = previous;
+  if (previous) undo = slotMeta(previous);
   lastSample = JSON.stringify(restoredSample);
   lastProgram = restoredSample.program?.name ?? null;
   lastRgb = restoredRgb;

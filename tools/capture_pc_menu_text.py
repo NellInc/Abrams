@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 ROOT_FOR_IMPORT = Path(__file__).resolve().parents[1]
 if str(ROOT_FOR_IMPORT) not in sys.path: sys.path.insert(0, str(ROOT_FOR_IMPORT))
-from tools.pc_reference_core import PcReferenceCore
+from tools.pc_reference_core import PcReferenceCore, core_suffix
 from tools.pc_live_state import SimStateReader
 from tools.pc_session import PresentationSession
 from tools.inspect_scenarios import decode_resource
@@ -45,17 +45,20 @@ def main():
     if inside_source(args.output):parser.error('output must be outside original sources')
     args.output.mkdir(parents=True,exist_ok=False)
     manifest=json.loads((ROOT/'.runtime/pc-core/abrams-trace.json').read_text())
-    library='abrams-trace.dylib' if args.mode=='trace' else 'source-baseline.dylib'
+    library=('abrams-trace' if args.mode=='trace' else 'source-baseline')+core_suffix()
+    reader=SimStateReader(ROOT/'GAME/SIM.EXE')
+    shapes=decode_resource((ROOT/'GAME/SHAPE.TBL').read_bytes())
+    records=[];samples=[];session=None
     core=PcReferenceCore(ROOT/'.runtime/pc-core'/library,ROOT/'.runtime/pc-core/abrams-ref.zip',args.output/'saves',expected_sha256=manifest[args.mode+'_sha256'])
-    session=PresentationSession(core,SimStateReader(ROOT/'GAME/SIM.EXE'),decode_resource((ROOT/'GAME/SHAPE.TBL').read_bytes()),trace=args.mode=='trace')
-    records=[];samples=[]
     try:
+        session=PresentationSession(core,reader,shapes,trace=args.mode=='trace')
         # Arm before EXEC/unpacking to observe the first joystick prompt.
         session.step(240)
         core.screenshot().save(args.output/'cold-boot.png')
         cold=session.sample()
         # Shared neutral guest state removes independent-cold-boot RAM noise.
         # Preexisting candidates may survive only by exact current RGB matching.
+        session.close()
         core.restore(ROOT/'artifacts/pc-neutral-boot-01/neutral-boot/reference.state',expected_source_sha256=manifest['baseline_sha256'])
         session.step(1)
         route=menu_steps() if args.route=='menus' else information_steps() if args.route=='information' else steps()
@@ -71,6 +74,11 @@ def main():
         if args.route=='menus':checks['original_exit_reached']=samples[-1]['program'] is None
         if args.compare:
             other=json.loads(args.compare.read_text())
+            other_mode='baseline' if args.mode=='trace' else 'trace'
+            checks['compared_opposite_pinned_core']=(
+                other.get('mode')==other_mode and
+                other.get('core_sha256')==manifest[other_mode+'_sha256'] and
+                other.get('core_sha256')!=core.core_sha256)
             checks['same_record_count']=len(records)==len(other['records'])
             mismatches=[i for i,(a,b) in enumerate(zip(records,other['records'])) if a!=b]
             checks['identical_original_RAM_video_inputs']=not mismatches
@@ -83,5 +91,8 @@ def main():
               'cold_text':[r['text'] for r in cold['presentation'].get('text_runs',[])],
               'texts':{s['label']:[r['text'] for r in s['presentation'].get('text_runs',[])] for s in samples if not s['label'].endswith('-press')}},indent=2))
         if not all(checks.values()):raise SystemExit(1)
-    finally:session.close();core.close()
+    finally:
+        try:
+            if session is not None: session.close()
+        finally: core.close()
 if __name__=='__main__':main()

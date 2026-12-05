@@ -62,3 +62,16 @@ class AudioAuditTests(unittest.TestCase):
         calls=ast.literal_eval(calls);samples=ast.literal_eval(samples)
         mapped={(request,ip):samples[request] for request,ips in calls.items() for ip in ips}
         self.assertEqual(mapped,{key:value[0] for key,value in audit.SAMPLES.items()})
+
+    def test_missing_frontend_music_wav_is_reported(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp)
+            (root/'godot/assets/audio').mkdir(parents=True)
+            music=root/'local-audio/frontend-music-v1'
+            music.mkdir(parents=True)
+            tracks={name:{'file':f'{name}.wav','sha256':'0'*64} for name in ('intro','menu','briefing','debrief')}
+            (music/'manifest.json').write_text(json.dumps({'tracks':tracks}))
+            with patch.object(audit,'source_inventory',return_value={}):
+                report=audit.audit(root)
+            self.assertEqual(len(report['errors']),4)
+            self.assertTrue(all(e.startswith('Receipted audio missing: ') for e in report['errors']))

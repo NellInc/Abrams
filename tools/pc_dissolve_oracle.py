@@ -99,7 +99,7 @@ def verify(ram):
             errors = [[p,i,a,b] for p in range(4) for i,(a,b) in enumerate(zip(vga.planes[p],expected[p])) if a!=b]
             raise ValueError(f'dissolve copy differs: {errors[:12]}; mismatched plane bytes={len(errors)}; writes={vga.writes}; elapsed={elapsed:.3f}s')
         if vga.writes != 63999: raise ValueError('unexpected number of original dissolve pixel writes')
-        cases.append({'source':source,'dest':dest,'pixel_writes':vga.writes,'host_seconds':elapsed})
+        cases.append({'source':source,'dest':dest,'pixel_writes':vga.writes})
     return {'cases':cases,'rendered_pixels_checked':128000,'planar_bytes_checked_including_untouched':524288,
             'driver_sha256':DRIVER_SHA256,'sim_sha256':SIM_SHA256,
             'original_retained_destination_pixel':[312,199],
@@ -114,5 +114,6 @@ if __name__ == '__main__':
     args = parser.parse_args()
     if inside_source(args.output,ROOT): parser.error('output must be outside original sources')
     result = verify(args.capture.read_bytes())
+    args.output.parent.mkdir(parents=True,exist_ok=True)
     args.output.write_text(json.dumps(result,indent=2)+'\n')
     print(json.dumps(result,indent=2))

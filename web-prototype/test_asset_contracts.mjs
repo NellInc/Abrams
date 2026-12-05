@@ -69,7 +69,13 @@ try {
   assert.deepEqual(await fixture(valid, value => value, {signal: controller.signal}),
     {count: 1, progress: [[0, 1, valid.length, valid.length], [1, 1, valid.length, valid.length]]});
   assert.deepEqual(copies, [['/' + path, [1, 2, 3]]]);
-  assert.equal(calls[0].init.signal, controller.signal); assert.equal(calls[0].init.cache, 'no-cache');
+  assert.ok(calls[0].init.signal instanceof AbortSignal && !calls[0].init.signal.aborted); assert.equal(calls[0].init.cache, 'no-cache');
+  const cancelCatalog = new AbortController();
+  await assert.rejects(fixture(valid, value => value, {signal: cancelCatalog.signal}, (_url, init) => {
+    cancelCatalog.abort(new Error('caller cancelled'));
+    assert.equal(init.signal.aborted, true);
+    return new Promise(() => {});
+  }), /caller cancelled/);
   for (const mutate of [c => ({...c, files: null}), c => ({...c, files: Array(10001).fill(c.files[0])}),
     c => ({...c, files: [{...c.files[0], path: '../escape'}]}), c => ({...c, parts: [...c.parts, ...c.parts]}),
     c => ({...c, parts: [{...c.parts[0], bytes: 48_000_001}]}), c => ({...c, files: [{...c.files[0], sha256: 'bad'}]}),

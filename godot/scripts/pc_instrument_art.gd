@@ -42,6 +42,14 @@ var pc_rounds_enabled := true
 var pc_rounds: Dictionary = {}
 var gauges: Array[Dictionary] = []
 var plates: Dictionary = {}
+var _plate_bytes: Dictionary = {}
+var _plate_sources: Dictionary = {}
+var _source_plate_ref: Image
+var _source_plate_bytes := PackedByteArray()
+static var _outside_cache: Dictionary = {}
+# The previous call's complete inputs. Byte-identical inputs give byte-identical
+# verdicts, so the whole proof is skipped only for an exact repeat.
+var _memo_key: Array = []
 var orientation = OrientationArt.new()
 const PLATES = {
 	1:["gps-bin","cd54a3984a855a804a08a32833c2ca694e73f42bd643943d365ad5be710e66ed"],
@@ -98,9 +106,13 @@ func _init() -> void:
 func load_sources(root: String, art: Image, commander: Image = null) -> bool:
 	clear()
 	source_plate = null
+	_source_plate_ref = null
+	_source_plate_bytes.clear()
 	donor = null
 	commander_donor = null
 	plates.clear()
+	_plate_bytes.clear()
+	_plate_sources.clear()
 	if art==null or art.get_size()!=Vector2i(1586,992): return false
 	source_plate = load_plate(root.path_join("local-art/pc-ui-v2/gps-bin.png"),SOURCE_HASH)
 	if source_plate==null: return false
@@ -128,16 +140,26 @@ static func load_plate(path: String, pixel_sha256: String) -> Image:
 func load_pc_sources(root: String) -> bool:
 	# Tactical's geometry needs the original PC guards, never optional donor art.
 	clear()
+	donor = null
+	commander_donor = null
 	plates.clear()
+	_plate_bytes.clear()
+	_plate_sources.clear()
 	source_plate=null
+	_source_plate_ref=null
+	_source_plate_bytes.clear()
 	for id in PLATES:
 		var entry: Array=PLATES[id]
 		var plate:=load_plate(root.path_join("local-art/pc-ui-v2/"+entry[0]+".png"),entry[1])
 		if plate!=null: plates[id]=plate
 	source_plate=plates.get(1)
-	return source_plate!=null
+	if source_plate == null:
+		plates.clear()
+		return false
+	return true
 
 func clear() -> void:
+	_memo_key=[]
 	active.clear()
 	gauges.clear()
 	orientation.clear()
@@ -174,83 +196,198 @@ func _layout_pc_rounds() -> void:
 		icon.position=Vector2(item.source.position)*size/Vector2(320,200)
 		icon.size=Vector2(item.source.size)*size/Vector2(320,200)
 
-func set_frame(source: Image, ui: Image, tags: Image, diagram: Dictionary = {}) -> void:
+func _source_plate_rgb() -> PackedByteArray:
+	if source_plate == null or source_plate.get_format() != Image.FORMAT_RGB8:
+		return PackedByteArray()
+	if _source_plate_ref != source_plate or _source_plate_bytes.size() != 192000:
+		_source_plate_ref = source_plate
+		_source_plate_bytes = source_plate.get_data()
+	return _source_plate_bytes
+
+func _plate_rgb(id: int) -> PackedByteArray:
+	var plate: Image = plates.get(id)
+	if plate == null or plate.get_format() != Image.FORMAT_RGB8:
+		return PackedByteArray()
+	if _plate_sources.get(id) != plate or not _plate_bytes.has(id):
+		_plate_sources[id] = plate
+		_plate_bytes[id] = plate.get_data()
+	return _plate_bytes[id]
+
+static func _outside_cached(guard: Rect2i, inner: Rect2i) -> Array[Rect2i]:
+	var key := [guard, inner]
+	if _outside_cache.has(key):
+		return _outside_cache[key]
+	var regions := _outside(guard, inner)
+	_outside_cache[key] = regions
+	return regions
+
+static func _owned_region_fast(ui: Image, tags: Image, ui_bytes: PackedByteArray, tag_bytes: PackedByteArray, box: Rect2i, plate: int) -> bool:
+	var first := box.position.y * 320 + box.position.x
+	if ui_bytes[first] != 255 or tag_bytes[first] != plate:
+		return false
+	var count := box.size.x * box.size.y
+	return ui.get_region(box).get_data().count(255) == count and tags.get_region(box).get_data().count(plate) == count
+
+static func _same_region_fast(source: Image, original: Image, source_rgb: PackedByteArray, orig_rgb: PackedByteArray, box: Rect2i) -> bool:
+	var first3 := (box.position.y * 320 + box.position.x) * 3
+	if source_rgb[first3] != orig_rgb[first3] or source_rgb[first3 + 1] != orig_rgb[first3 + 1] or source_rgb[first3 + 2] != orig_rgb[first3 + 2]:
+		return false
+	return source.get_region(box).get_data() == original.get_region(box).get_data()
+
+func _guard_matches_fast(spec: Dictionary, source: Image, ui: Image, tags: Image, source_rgb: PackedByteArray, ui_bytes: PackedByteArray, tag_bytes: PackedByteArray) -> bool:
+	var orig_rgb := _plate_rgb(spec.plate)
+	if orig_rgb.is_empty(): return false
+	var original: Image = plates[spec.plate]
+	for box in _outside_cached(spec.guard, spec.source):
+		if not _owned_region_fast(ui, tags, ui_bytes, tag_bytes, box, spec.plate) or not _same_region_fast(source, original, source_rgb, orig_rgb, box):
+			return false
+	return true
+
+func set_frame(source: Image, ui: Image, tags: Image, diagram: Dictionary = {}, ui_bytes_in: PackedByteArray = PackedByteArray(), tag_bytes_in: PackedByteArray = PackedByteArray(), source_rgb_in: PackedByteArray = PackedByteArray()) -> void:
+	var memo_key: Array = [source_rgb_in, ui_bytes_in, tag_bytes_in, diagram, pc_rounds_enabled, source_plate] if source_rgb_in.size()==192000 and ui_bytes_in.size()==64000 and tag_bytes_in.size()==64000 else []
+	if not memo_key.is_empty() and memo_key==_memo_key: return
 	clear()
 	if source_plate==null: return
 	for image in [source,ui,tags]:
 		if image==null or image.get_size()!=Vector2i(320,200): return
+	var l8_masks := ui.get_format() == Image.FORMAT_L8 and tags.get_format() == Image.FORMAT_L8
+	var ui_bytes := ui_bytes_in if (l8_masks and ui_bytes_in.size() == 64000) else (ui.get_data() if l8_masks else PackedByteArray())
+	var tag_bytes := tag_bytes_in if (l8_masks and tag_bytes_in.size() == 64000) else (tags.get_data() if l8_masks else PackedByteArray())
+	var fast_rgb := l8_masks and source.get_format() == Image.FORMAT_RGB8
+	var source_rgb := source_rgb_in if (fast_rgb and source_rgb_in.size() == 192000) else (source.get_data() if fast_rgb else PackedByteArray())
+	var has_plate: Dictionary = {
+		1: (not l8_masks) or tag_bytes.find(1) >= 0,
+		2: (not l8_masks) or tag_bytes.find(2) >= 0,
+		4: (not l8_masks) or tag_bytes.find(4) >= 0,
+		5: (not l8_masks) or tag_bytes.find(5) >= 0,
+	}
 	orientation.set_frame(source,ui,tags,plates,diagram)
 	_layout_orientation()
-	for item in CELLS:
-		var box: Rect2i = item.source
-		if _owned_region(ui,tags,box,1) and _same_region(source,source_plate,box):
-			active.append(item)
-			if pc_rounds_enabled and pc_rounds.has(item.name): pc_rounds[item.name].show()
-	if commander_donor!=null and plates.has(2):
+	if has_plate[1]:
+		var sp_rgb := _source_plate_rgb() if fast_rgb else PackedByteArray()
+		for item in CELLS:
+			var box: Rect2i = item.source
+			var ok: bool = (_owned_region_fast(ui,tags,ui_bytes,tag_bytes,box,1) and _same_region_fast(source,source_plate,source_rgb,sp_rgb,box)) if (fast_rgb and not sp_rgb.is_empty()) else (_owned_region(ui,tags,box,1) and _same_region(source,source_plate,box))
+			if ok:
+				active.append(item)
+				if pc_rounds_enabled and pc_rounds.has(item.name): pc_rounds[item.name].show()
+	if commander_donor!=null and plates.has(2) and has_plate[2]:
+		var p2_rgb := _plate_rgb(2) if fast_rgb else PackedByteArray()
 		for item in COMMANDER_CELLS:
-			if _owned_region(ui,tags,item.source,2) and _same_region(source,plates[2],item.source): active.append(item)
-	if plates.has(4):
+			var ok: bool = (_owned_region_fast(ui,tags,ui_bytes,tag_bytes,item.source,2) and _same_region_fast(source,plates[2],source_rgb,p2_rgb,item.source)) if (fast_rgb and not p2_rgb.is_empty()) else (_owned_region(ui,tags,item.source,2) and _same_region(source,plates[2],item.source))
+			if ok: active.append(item)
+	if plates.has(4) and has_plate[4]:
+		var p4_rgb := _plate_rgb(4) if fast_rgb else PackedByteArray()
 		for item in DRIVER_FASTENERS:
-			if _owned_region(ui,tags,item.source,4) and _same_region(source,plates[4],item.source): active.append(item)
-	var l8_masks := ui.get_format() == Image.FORMAT_L8 and tags.get_format() == Image.FORMAT_L8
-	var ui_bytes := ui.get_data() if l8_masks else PackedByteArray()
-	var tag_bytes := tags.get_data() if l8_masks else PackedByteArray()
+			var ok: bool = (_owned_region_fast(ui,tags,ui_bytes,tag_bytes,item.source,4) and _same_region_fast(source,plates[4],source_rgb,p4_rgb,item.source)) if (fast_rgb and not p4_rgb.is_empty()) else (_owned_region(ui,tags,item.source,4) and _same_region(source,plates[4],item.source))
+			if ok: active.append(item)
 	for spec in BARS:
-		if not _guard_matches(spec,source,ui,tags): continue
+		var plate_id: int = int(spec.plate)
+		if not has_plate[plate_id]: continue
+		var guard_ok: bool = _guard_matches_fast(spec,source,ui,tags,source_rgb,ui_bytes,tag_bytes) if (fast_rgb and not _plate_rgb(plate_id).is_empty()) else _guard_matches(spec,source,ui,tags)
+		if not guard_ok: continue
 		var colors: Array[Color] = []
 		var valid := true
 		var inactive := false
 		var lit := 0
-		var plate_id: int = int(spec.plate)
-		for i in spec.count:
-			var x: int = spec.source.position.x+i*2
-			var color := source.get_pixel(x,186)
-			var color_rgba := color.to_rgba32()
-			var expected_rgba: int = RED_RGBA if i<spec.red else GREEN_RGBA
-			if color_rgba==INACTIVE_RGBA: inactive = true
-			elif inactive or color_rgba!=expected_rgba:
-				valid = false
-				break
-			else: lit += 1
-			# Every strip must come from a subsequent original draw. Gaps must
-			# remain the source plate's black, with no text/overlay corruption.
-			for y in range(186,192):
-				if l8_masks:
-					var idx := y*320+x
-					if ui_bytes[idx]!=255 or tag_bytes[idx]!=0 or source.get_pixel(x,y).to_rgba32()!=color_rgba:
+		var count: int = int(spec.count)
+		var red_count: int = int(spec.red)
+		var x_start: int = spec.source.position.x
+		for i in count:
+			var x: int = x_start+i*2
+			var color: Color
+			if fast_rgb:
+				var top3 := (186 * 320 + x) * 3
+				var cr := source_rgb[top3]
+				var cg := source_rgb[top3 + 1]
+				var cb := source_rgb[top3 + 2]
+				if cr == 85 and cg == 85 and cb == 85:
+					inactive = true
+					color = INACTIVE
+				elif inactive:
+					valid = false
+					break
+				elif i < red_count:
+					if cr != 170 or cg != 0 or cb != 0:
 						valid = false
 						break
-					if i<spec.count-1:
-						if ui_bytes[idx+1]!=255 or tag_bytes[idx+1]!=plate_id or source.get_pixel(x+1,y).to_rgba32()!=BLACK_RGBA:
-							valid = false
-							break
+					lit += 1
+					color = RED
 				else:
-					if not _dynamic_pixel(source,ui,tags,Vector2i(x,y),color):
+					if cr != 0 or cg != 170 or cb != 0:
 						valid = false
 						break
-					if i<spec.count-1:
-						if source.get_pixel(x+1,y).to_rgba32()!=BLACK_RGBA or ui.get_pixel(x+1,y).r!=1.0 or roundi(tags.get_pixel(x+1,y).r*255)!=plate_id:
+					lit += 1
+					color = GREEN
+				for y in range(186,192):
+					var idx := y*320+x
+					var p3 := idx*3
+					if ui_bytes[idx]!=255 or tag_bytes[idx]!=0 or source_rgb[p3]!=cr or source_rgb[p3+1]!=cg or source_rgb[p3+2]!=cb:
+						valid = false
+						break
+					if i<count-1:
+						if ui_bytes[idx+1]!=255 or tag_bytes[idx+1]!=plate_id or source_rgb[p3+3]!=0 or source_rgb[p3+4]!=0 or source_rgb[p3+5]!=0:
 							valid = false
 							break
+			else:
+				color = source.get_pixel(x,186)
+				var color_rgba := color.to_rgba32()
+				var expected_rgba: int = RED_RGBA if i<red_count else GREEN_RGBA
+				if color_rgba==INACTIVE_RGBA: inactive = true
+				elif inactive or color_rgba!=expected_rgba:
+					valid = false
+					break
+				else: lit += 1
+				# Every strip must come from a subsequent original draw. Gaps must
+				# remain the source plate's black, with no text/overlay corruption.
+				for y in range(186,192):
+					if l8_masks:
+						var idx := y*320+x
+						if ui_bytes[idx]!=255 or tag_bytes[idx]!=0 or source.get_pixel(x,y).to_rgba32()!=color_rgba:
+							valid = false
+							break
+						if i<count-1:
+							if ui_bytes[idx+1]!=255 or tag_bytes[idx+1]!=plate_id or source.get_pixel(x+1,y).to_rgba32()!=BLACK_RGBA:
+								valid = false
+								break
+					else:
+						if not _dynamic_pixel(source,ui,tags,Vector2i(x,y),color):
+							valid = false
+							break
+						if i<count-1:
+							if source.get_pixel(x+1,y).to_rgba32()!=BLACK_RGBA or ui.get_pixel(x+1,y).r!=1.0 or roundi(tags.get_pixel(x+1,y).r*255)!=plate_id:
+								valid = false
+								break
 			if not valid: break
 			colors.append(color)
 		if valid: gauges.append(spec.merged({"kind":"bar","colors":colors,"lit":lit}))
 	for spec in LAMPS+system_lamps():
-		if not _guard_matches(spec,source,ui,tags): continue
-		var color := source.get_pixelv(spec.source.position)
+		var plate_id: int = int(spec.plate)
+		if not has_plate[plate_id]: continue
+		var guard_ok: bool = _guard_matches_fast(spec,source,ui,tags,source_rgb,ui_bytes,tag_bytes) if (fast_rgb and not _plate_rgb(plate_id).is_empty()) else _guard_matches(spec,source,ui,tags)
+		if not guard_ok: continue
+		var pos: Vector2i = spec.source.position
+		var color: Color
+		if fast_rgb:
+			var p3 := (pos.y * 320 + pos.x) * 3
+			color = Color8(source_rgb[p3], source_rgb[p3 + 1], source_rgb[p3 + 2])
+		else:
+			color = source.get_pixelv(pos)
+		var color_rgba := color.to_rgba32()
 		var allowed := [GREEN_RGBA,RED_RGBA,YELLOW_RGBA]
 		if not spec.has("system"): allowed.append(BLACK_RGBA)
 		if spec.has("lock"): allowed = [RED_RGBA,BLACK_RGBA]
-		if color.to_rgba32() not in allowed: continue
+		if color_rgba not in allowed: continue
 		var valid := _dynamic_region(source,ui,tags,spec.source,color)
-		if valid and spec.plate==4:
+		if valid and plate_id==4:
 			# The driver readout frame is drawn after DRIVER.BIN. Its exact
 			# blue top, bottom and right edges are context, never repainted.
-			for border in _outside(Rect2i(233,189,20,9),spec.source):
+			for border in _outside_cached(Rect2i(233,189,20,9),spec.source):
 				if not _dynamic_region(source,ui,tags,border,Color8(85,85,255)):
 					valid = false
 					break
 		if valid: gauges.append(spec.merged({"kind":"lamp","color":color}))
+	_memo_key = [memo_key[0], memo_key[1], memo_key[2], diagram.duplicate(true), pc_rounds_enabled, source_plate] if not memo_key.is_empty() else []
 	queue_redraw()
 
 func _guard_matches(spec: Dictionary, source: Image, ui: Image, tags: Image) -> bool:
@@ -375,6 +512,7 @@ func _layout_orientation() -> void:
 func _driver_fastener(box:Rect2)->void:
 	# Tiny original instrument-pod heads: output-space circles, no live ink.
 	draw_rect(box,Color8(85,85,85))
+	if size.x<=0.0 or size.y<=0.0: return
 	if _fastener_circle_40.is_empty():
 		for i in 40:
 			var angle:=TAU*i/40.0

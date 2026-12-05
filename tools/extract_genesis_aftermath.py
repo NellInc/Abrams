@@ -107,38 +107,62 @@ def main():
     args = p.parse_args()
     if inside_source(args.output, ROOT, ('GAME','GENESIS')):
         p.error('output must stay outside original input directories')
+    out_dir = args.output.resolve()
+    def checked_resource(rel):
+        if not isinstance(rel, str): raise ValueError('invalid resource file path')
+        path = out_dir / rel
+        if path.is_symlink(): raise ValueError('resource path must not be a symlink')
+        resolved = path.resolve()
+        if resolved == out_dir or not resolved.is_relative_to(out_dir):
+            raise ValueError('resource path escapes output directory')
+        return path
+    def checked_target(path):
+        if path.is_symlink() or inside_source(path, ROOT, ('GAME', 'GENESIS')):
+            raise ValueError(f'unsafe output path: {path}')
+        resolved = path.resolve()
+        if resolved == out_dir or not resolved.is_relative_to(out_dir):
+            raise ValueError(f'output path escapes output directory: {path}')
+        return path
     rom = (ROOT / 'GENESIS/M-1 Abrams Battle Tank (USA, Europe).md').read_bytes()
     if hashlib.sha256(rom).hexdigest() != ROM_SHA: raise ValueError('unsupported ROM')
     if args.render:
-        manifest = json.loads((args.output / 'manifest.json').read_text())
-        for name, entry in manifest['entries'].items():
+        manifest = json.loads(checked_target(out_dir / 'manifest.json').read_text())
+        if manifest.get('rom_sha256') != ROM_SHA: raise ValueError('manifest ROM pin differs')
+        entries = manifest.get('entries')
+        if not isinstance(entries, dict) or not set(entries) <= set(SCENES):
+            raise ValueError('unexpected manifest entries')
+        for name, entry in entries.items():
+            if not isinstance(entry, dict) or not isinstance(entry.get('resources'), dict):
+                raise ValueError('invalid manifest entry')
             data = []
             for kind in ['tiles', 'map']:
                 resource = entry['resources'][kind]
-                value = (args.output / resource['file']).read_bytes()
+                if not isinstance(resource, dict): raise ValueError('invalid manifest resource')
+                value = checked_resource(resource.get('file')).read_bytes()
                 if hashlib.sha256(value).hexdigest() != resource['sha256']: raise ValueError('changed decoded resource')
                 data.append(value)
             palette = colours(rom, entry['palette_command'])
             image = render(*data, palette)
             if name == 'scene2':
                 resource = entry['resources']['smoke_map']
-                smoke = (args.output / resource['file']).read_bytes()
+                if not isinstance(resource, dict): raise ValueError('invalid smoke resource')
+                smoke = checked_resource(resource.get('file')).read_bytes()
                 if hashlib.sha256(smoke).hexdigest() != resource['sha256']: raise ValueError('changed smoke map')
                 image = composite_smoke(image, data[0], smoke, palette)
                 entry['overlay'] = {'map': 23, 'rect': [160, 16, 32, 128], 'transparent_index': 0}
-            path = args.output / (name + '-original.png'); image.save(path)
+            path = checked_target(out_dir / (name + '-original.png')); image.save(path)
             entry['image'] = path.name; entry['image_sha256'] = hashlib.sha256(path.read_bytes()).hexdigest()
     else:
         args.output.mkdir(parents=True, exist_ok=False)
         entries = decode(rom)
         for name, entry in entries.items():
             for kind, resource in entry['resources'].items():
-                path = args.output / (name + '-' + kind + '.bin')
+                path = checked_target(out_dir / (name + '-' + kind + '.bin'))
                 path.write_bytes(resource.pop('data')); resource['file'] = path.name
         manifest = {'schema': 1, 'rom_sha256': ROM_SHA, 'unicorn': pinned_unicorn(), 'entries': entries,
                     'source_sequence': 'DA50 selects script0; DA5E selects script1 through9354; original waits unchanged',
                     'scope': __doc__}
-    (args.output / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
+    checked_target(out_dir / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
     print('GENESIS_AFTERMATH:', len(manifest['entries']), 'rendered' if args.render else 'decoded')
 
 

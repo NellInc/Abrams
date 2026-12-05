@@ -23,9 +23,18 @@ func _init() -> void:
 	contexts=SCORE_CONTEXTS.duplicate()
 	contexts.append_array(["intro","debrief"])
 	independent=true
-	damage_cues=JSON.parse_string(FileAccess.get_file_as_string("res://data/pc_damage_voice_script.json")).cues
+	damage_cues=JSON.parse_string(FileAccess.get_file_as_string("res://data/pc_damage_voice_script.json")).cues.duplicate()
+	var crew_script = JSON.parse_string(FileAccess.get_file_as_string("res://data/pc_crew_voice_script.json"))
+	if crew_script is Dictionary and crew_script.get("cues") is Dictionary:
+		for key in crew_script.cues:
+			if not str(key).begins_with("pc_hit_"):
+				damage_cues[key] = crew_script.cues[key]
 
 func get_stream(context: String) -> AudioStreamWAV:
+	if not failure.is_empty(): return null
+	if manifest.is_empty():
+		prewarm()
+		if manifest.is_empty() or not failure.is_empty(): return null
 	return super.get_stream({"intro":"menu","debrief":"briefing"}.get(context,context))
 
 func track_for_context(context: String) -> String:
@@ -38,17 +47,36 @@ func followup_track(track: String) -> String:
 	return ""
 
 func prewarm() -> void:
-	super.prewarm()
-	if manifest.get("kind")!="independent Suno score" or not manifest.get("classification_sources") is Dictionary or not manifest.get("fingerprints") is Array:
+	var manifest_path := directory.path_join("manifest.json")
+	if not FileAccess.file_exists(manifest_path):
+		return
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(manifest_path))
+	if not data is Dictionary or data.get("schema")!=1 or not data.get("tracks") is Dictionary or data.get("kind")!="independent Suno score" or not data.get("classification_sources") is Dictionary or data.classification_sources.is_empty() or not data.get("fingerprints") is Array:
 		failure="Invalid independent Suno score manifest"
+		streams.clear(); manifest.clear(); fingerprints.clear()
 		return
 	var root_path:=directory.get_base_dir().get_base_dir()
-	for name in manifest.classification_sources:
-		var path:=root_path.path_join("GAME/"+str(name))
-		if not FileAccess.file_exists(path) or FileAccess.get_sha256(path)!=manifest.classification_sources[name]:
-			failure="Suno scene recognition source differs: "+str(name)
+	for raw_name: Variant in data.classification_sources:
+		if not raw_name is String:
+			failure="Invalid Suno scene recognition source: "+str(raw_name)
+			streams.clear(); manifest.clear(); fingerprints.clear()
 			return
-	fingerprints=manifest.fingerprints
+		var name: String = raw_name
+		if name.is_empty() or name == "." or name != name.get_file() or name.contains("..") or name.contains(":") or name.contains("\\"):
+			failure="Invalid Suno scene recognition source: "+name
+			streams.clear(); manifest.clear(); fingerprints.clear()
+			return
+		var expected_hash: Variant = data.classification_sources[name]
+		var path:=root_path.path_join("GAME/"+name)
+		if not expected_hash is String or not FileAccess.file_exists(path) or FileAccess.get_sha256(path)!=expected_hash:
+			failure="Suno scene recognition source differs: "+name
+			streams.clear(); manifest.clear(); fingerprints.clear()
+			return
+	manifest=data
+	fingerprints=data.fingerprints
+	super.prewarm()
+	if not failure.is_empty():
+		streams.clear(); fingerprints.clear()
 
 func update_source(packet: Dictionary) -> void:
 	# Original pause/F5 stop playback and freeze its held musical context.
@@ -85,7 +113,7 @@ func reset_score() -> void:
 	_screen_bytes.clear();_screen_program="";_screen_context=""
 
 func gameplay_context(state: Variant, program: Dictionary) -> String:
-	if not state is Dictionary or state.get("basis")!="original-PC-SIM-read-only" or state.get("load_segment")!=program.get("load_segment") or state.get("station") not in ["gunner","commander","cupola","driver"]: return ""
+	if not failure.is_empty() or not state is Dictionary or state.get("basis")!="original-PC-SIM-read-only" or state.get("load_segment")==null or state.get("load_segment")!=program.get("load_segment") or state.get("station") not in ["gunner","commander","cupola","driver"]: return ""
 	if not result.is_empty(): return result
 	if source_frame<crisis_until: return "crisis"
 	if source_frame<battle_until: return BATTLE_TRACKS[maxi(0,battle_index)]
@@ -129,7 +157,7 @@ func _fingerprint(source: Image, program: String) -> String:
 	for row in fingerprints:
 		if not row is Dictionary or row.get("program")!=program or row.get("context") not in SCORE_CONTEXTS: continue
 		var height:=int(row.get("height",0))
-		if height not in [72,80,200]: continue
+		if height not in [72,80,175,200]: continue
 		if not hashes.has(height):
 			var hash:=HashingContext.new();hash.start(HashingContext.HASH_SHA256)
 			hash.update(bytes.slice(0,320*height*3));hashes[height]=hash.finish().hex_encode()

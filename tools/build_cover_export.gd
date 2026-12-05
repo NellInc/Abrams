@@ -38,7 +38,12 @@ func run() -> void:
 			if uvs != null:
 				for p in uvs: uv.append_array([p.x,p.y])
 			batches.append({"id":hash.finish().hex_encode(),"frame":role,"vertices":v,"normals":n,"uv":uv,"indices":Array(indices) if indices != null else [],"colour":[colour.r,colour.g,colour.b],"kind":kind})
-	var file := FileAccess.open("res://../local-art/cover-blender-v1/source.json",FileAccess.WRITE)
+	var folder := ProjectSettings.globalize_path("res://").path_join("../local-art/cover-blender-v1").simplify_path()
+	DirAccess.make_dir_recursive_absolute(folder)
+	var file := FileAccess.open(folder.path_join("source.json"),FileAccess.WRITE)
+	if file==null:
+		printerr("COVER_EXPORT: cannot write ",folder.path_join("source.json"))
+		quit(1);return
 	file.store_string(JSON.stringify({"schema":1,"batches":batches}))
 	print("COVER_EXPORT batches=",batches.size())
 	quit()

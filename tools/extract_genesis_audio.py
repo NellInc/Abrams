@@ -68,6 +68,8 @@ def audio_metrics(filename: Path):
         if reader.getnchannels() != 2 or reader.getsampwidth() != 2:
             raise ValueError("Expected stereo signed 16-bit PCM")
         sample_rate, frames = reader.getframerate(), reader.getnframes()
+        if sample_rate <= 0:
+            raise ValueError("Invalid sample rate in reference recording")
         while raw := reader.readframes(65536):
             values = array("h", raw)
             if sys.byteorder == "big":
@@ -136,7 +138,8 @@ def capture(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rom", type=Path, default=ROOT / "GENESIS/M-1 Abrams Battle Tank (USA, Europe).md")
-    parser.add_argument("--core", type=Path, default=ROOT / ".runtime/genesis/genesis_plus_gx_libretro.dylib")
+    suffix = ".dylib" if sys.platform == "darwin" else ".dll" if sys.platform == "win32" else ".so"
+    parser.add_argument("--core", type=Path, default=ROOT / ".runtime/genesis" / ("genesis_plus_gx_libretro" + suffix))
     parser.add_argument("--restore", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--sequence", default="1800", help="Comma-separated frames[+button] steps")

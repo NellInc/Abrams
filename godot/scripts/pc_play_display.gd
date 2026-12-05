@@ -27,8 +27,11 @@ var _wide_mask_safe := false
 var _wide_mask_station := 0
 var _fallback_pair_verified := false
 # Last plate overlay verdict, keyed by the exact encoded mask and plate sources.
-var _source_mask_key: Array = []
+var _source_mask_encoded := ""
+var _source_mask_ui := ""
+var _source_mask_plates: Dictionary = {}
 var _source_mask_bytes := PackedByteArray()
+var _chrome_redraw_state: Array = []
 var source_dimensions := Vector2i(256,97)
 var graphics_mode := "upscaled"
 var msaa_samples := 4
@@ -132,11 +135,14 @@ func set_hud_style(style: String) -> bool:
 		_panel_mask_station=0
 		_panel_mask_texture=null
 		_panel_mask_image=null
-		_wide_panel_mask_bytes.clear()
+		_wide_panel_mask_bytes=PackedByteArray()
 		_wide_mask_safe=false
 		_wide_mask_station=0
-		_source_mask_key.clear()
-		_source_mask_bytes.clear()
+		_source_mask_encoded=""
+		_source_mask_ui=""
+		_source_mask_plates.clear()
+		_source_mask_bytes=PackedByteArray()
+		_chrome_redraw_state.clear()
 	_set_wide_station(0)
 	_update_hud_material()
 	return true
@@ -144,28 +150,33 @@ func set_hud_style(style: String) -> bool:
 func set_hud_frame(presentation: Dictionary, program: Dictionary, verified_panel_mask: Image=null, verified_map: bool=false, _verified_gunner: bool=false) -> void:
 	# Program identity, paired binary UI mask and the compositor's verified
 	# plate mask gate this treatment. Malformed provenance restores source.
-	_fallback_pair_verified=program.get("name")=="SIM" and tandem_frame._cached_program.get("name")=="SIM" and tandem_frame.world_enabled and tandem_frame._cached_presentation==presentation
+	var is_sim: bool = program.get("name")=="SIM"
+	_fallback_pair_verified=is_sim and tandem_frame._cached_program.get("name")=="SIM" and tandem_frame.world_enabled and tandem_frame._cached_presentation==presentation
+	var source_panel_bytes: PackedByteArray = _source_cockpit_mask_bytes(presentation) if is_sim else PackedByteArray()
+	if not is_sim or source_panel_bytes.is_empty():
+		verified_panel_mask=null
+	elif verified_panel_mask==null:
+		verified_panel_mask=Image.create_from_data(320,200,false,Image.FORMAT_L8,source_panel_bytes)
+	elif verified_panel_mask.is_empty() or verified_panel_mask.get_size()!=Vector2i(320,200) or verified_panel_mask.get_format()!=Image.FORMAT_L8 or verified_panel_mask.has_mipmaps() or verified_panel_mask.get_data()!=source_panel_bytes:
+		verified_panel_mask=null
 	if verified_panel_mask==null:
-		verified_panel_mask=_source_cockpit_mask(presentation)
-	if verified_panel_mask==null:
-		_panel_mask_bytes.clear()
+		_panel_mask_bytes=PackedByteArray()
 		_panel_mask_station=0
 		_panel_mask_texture=null
 		_panel_mask_image=null
 	else:
-		var panel_bytes:=verified_panel_mask.get_data()
+		var panel_bytes: PackedByteArray = source_panel_bytes
 		if panel_bytes!=_panel_mask_bytes or _panel_mask_texture==null:
-			if _panel_mask_texture is ImageTexture and DisplayServer.get_name()!="headless" and Vector2i(_panel_mask_texture.get_size())==verified_panel_mask.get_size() and _panel_mask_texture.get_format()==verified_panel_mask.get_format():
+			if _panel_mask_texture is ImageTexture and DisplayServer.get_name()!="headless" and Vector2i(_panel_mask_texture.get_size())==verified_panel_mask.get_size() and (_panel_mask_texture as ImageTexture).get_format()==verified_panel_mask.get_format():
 				(_panel_mask_texture as ImageTexture).update(verified_panel_mask)
 			else:
 				_panel_mask_texture=ImageTexture.create_from_image(verified_panel_mask)
-			_panel_mask_image=verified_panel_mask.duplicate() if verified_panel_mask.get_size()==Vector2i(320,200) and verified_panel_mask.get_format()==Image.FORMAT_L8 and not verified_panel_mask.has_mipmaps() else null
+			_panel_mask_image=verified_panel_mask.duplicate()
 			_panel_mask_bytes=panel_bytes
 			_panel_mask_station=_detect_station(panel_bytes)
 	if _fallback_pair_verified:
-		var same_frame_bytes := _source_cockpit_mask_bytes(presentation)
-		_fallback_pair_verified = not same_frame_bytes.is_empty() and same_frame_bytes == _panel_mask_bytes
-	_station=_source_station() if program.get("name")=="SIM" else 0
+		_fallback_pair_verified = not source_panel_bytes.is_empty() and source_panel_bytes == _panel_mask_bytes
+	_station=_source_station() if is_sim else 0
 	tactical_chrome.station=_station
 	var bounds:=Vector4.ZERO
 	var drawing=presentation.get("draw_pass")
@@ -228,11 +239,16 @@ func _source_cockpit_mask_bytes(presentation: Dictionary) -> PackedByteArray:
 	if not overlay is Dictionary or overlay.get("width")!=320 or overlay.get("height")!=200: return PackedByteArray()
 	if not overlay.get("plates") is Dictionary or not overlay.get("mask_png") is String: return PackedByteArray()
 	# The verdict depends only on the exact encoded mask and its plate sources.
-	var key:=[overlay.mask_png,overlay.plates]
-	if key==_source_mask_key:
+	var encoded: String = overlay.mask_png
+	var plates: Dictionary = overlay.plates
+	var ui_overlay = presentation.get("ui_overlay")
+	var ui_encoded: String = str(ui_overlay.get("mask_png","")) if ui_overlay is Dictionary else ""
+	if encoded == _source_mask_encoded and ui_encoded == _source_mask_ui and plates == _source_mask_plates:
 		return _source_mask_bytes
-	_source_mask_key=key.duplicate(true)
-	_source_mask_bytes=PackedByteArray()
+	_source_mask_encoded = encoded
+	_source_mask_ui = ui_encoded
+	_source_mask_plates = plates.duplicate(true)
+	_source_mask_bytes = PackedByteArray()
 	var cached_plate: Dictionary = tandem_frame._mask_cache.get("plate", {})
 	var bits: PackedByteArray
 	if cached_plate.get("encoded") == overlay.mask_png and cached_plate.get("bytes") != null and cached_plate.get("format") == Image.FORMAT_L8:
@@ -250,7 +266,25 @@ func _source_cockpit_mask_bytes(presentation: Dictionary) -> PackedByteArray:
 		if not plate is Dictionary or plate.get("source")!=expected[0] or plate.get("source_sha256")!=expected[1]: return PackedByteArray()
 		recognised+=count
 	if recognised!=64000 or bits.count(0)==64000: return PackedByteArray()
-	_source_mask_bytes=bits
+	# As in the compositor, a plate tag counts only on a pixel the paired
+	# original UI mask owns; any tag outside it rejects the whole mask.
+	var cached_ui: Dictionary = tandem_frame._mask_cache.get("ui", {})
+	var ui_bits: PackedByteArray
+	if not ui_encoded.is_empty() and cached_ui.get("encoded") == ui_encoded and cached_ui.get("bytes") != null and cached_ui.get("format") == Image.FORMAT_L8:
+		ui_bits = cached_ui.bytes
+	else:
+		var ui_mask := Image.new()
+		if ui_encoded.is_empty() or ui_mask.load_png_from_buffer(Marshalls.base64_to_raw(ui_encoded)) != OK or ui_mask.get_size() != Vector2i(320,200) or ui_mask.get_format() != Image.FORMAT_L8: return PackedByteArray()
+		ui_bits = ui_mask.get_data()
+	if ui_bits.size() != 64000: return PackedByteArray()
+	for y in 200:
+		var row := bits.slice(y*320, y*320+320)
+		if row.count(0) == 320: continue
+		var owned := ui_bits.slice(y*320, y*320+320)
+		if owned.count(255) == 320: continue
+		for x in 320:
+			if row[x] != 0 and owned[x] != 255: return PackedByteArray()
+	_source_mask_bytes=bits.duplicate()
 	return _source_mask_bytes
 
 func _source_cockpit_mask(presentation: Dictionary) -> Image:
@@ -317,6 +351,8 @@ static func source_gunner_corners(source: Image, ui: PackedByteArray, tags: Pack
 
 func _update_hud_material() -> void:
 	tactical_material.set_shader_parameter("source_gunner_corners",_wide_station==1 and _fallback_pair_verified and not tandem_frame.genesis_art_enabled and source_gunner_corners(tandem_frame._cached_source,_hud_mask_data,_panel_mask_bytes))
+	var cupola_deck_authored: bool = (tandem_frame._upscaled_material.get_shader_parameter("tactical_interior") == true or tandem_frame.genesis_art_enabled) and 3 in tandem_frame.cockpit_art_ids and tandem_frame._upscaled_material.get_shader_parameter("cupola_art") != null
+	tactical_material.set_shader_parameter("cupola_deck_authored",cupola_deck_authored)
 	tactical_material.set_shader_parameter("hud_mask",_hud_mask_texture)
 	tactical_material.set_shader_parameter("panel_mask",_panel_mask_texture)
 	tactical_material.set_shader_parameter("panels_verified",_panel_mask_texture!=null)
@@ -349,7 +385,12 @@ func _update_hud_material() -> void:
 	# non-map station or leaving Tactical restores it at once. Hidden before the
 	# deferred redraw runs, the covered layer issues no draw calls this frame.
 	tandem_frame.dynamic_map_art.visible=not map_covered and _tactical_graphics() and not tandem_frame.dynamic_map_art.packet.is_empty()
-	tactical_chrome.queue_redraw()
+	var chrome_state := [tactical_chrome.wide_station, tactical_chrome.station, tactical_chrome.fallback_tactical,
+		tactical_chrome.frame_rect, tactical_chrome.instruments.panels, not tactical_chrome.map_art.packet.is_empty(),
+		tactical_chrome.map_art.map_box]
+	if chrome_state != _chrome_redraw_state:
+		_chrome_redraw_state = chrome_state.duplicate(true)
+		tactical_chrome.queue_redraw()
 	if tandem_viewport.render_target_update_mode!=SubViewport.UPDATE_ALWAYS:
 		tandem_viewport.render_target_update_mode=SubViewport.UPDATE_ONCE
 

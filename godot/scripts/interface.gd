@@ -18,17 +18,20 @@ var bottom_veil: GradientTexture2D
 var vignette: GradientTexture2D
 var reload_seen := 0
 var reload_span := 0
+var selected_mission := 0
+var _mission_entries: Array = []
+var _missions_loaded := false
 const STATIONS := ["GUNNER", "COMMANDER", "CUPOLA", "DRIVER"]
 const WEAPONS := ["HEAT", "SABOT", "AX", "M240"]
 const MISSIONS := [
-	["NUREMBERG HIGHWAY", "Clear the highway and reopen the supply route."],
-	["MASS DESTRUCTION", "Find and destroy three enemy bases."],
-	["THE ROAD TO BONN", "Destroy the Mainz bridge. Eliminate the recon team."],
-	["HANNOVER PUSH", "Strike the Soviet base and communications fort."],
-	["CONVOY", "Bring five supply trucks safely to Weller base."],
-	["THE MOSSEL INTERCEPT", "Reach the disabled Allied tanks and escort them home."],
-	["THE MOSSEL DEFENSE", "Hold the defensive position against the attacking force."],
-	["SIEGEN INFILTRATION", "Locate and destroy the concealed enemy base."],
+	{"name":"The Mossel Defense","description":"Soviet forces have broken Allied defenses and approach the Mossel River in successive waves.","primary_objective":"Survive and destroy every attacking Soviet vehicle."},
+	{"name":"Siegen Infiltration","description":"Supply convoys from Essen have disappeared near hilly Siegen. Intelligence suggests one or possibly two Soviet bases; Hind sightings remain unconfirmed in the briefing.","primary_objective":"Find and destroy the Soviet base or bases.","hazards":["Hilly terrain permits ground and air ambushes.","Possible Hind helicopters."]},
+	{"name":"Nuremberg Highway","description":"An Allied base has lost resupply; two convoys failed to arrive. Intelligence reports heavy ATGW activity in roadside hills.","primary_objective":"Clear all Soviet forces along the highway and reopen the supply route."},
+	{"name":"Mass Destruction","description":"Soviet troops approach from north and west, threatening the M1 base near the Emes River.","primary_objective":"Destroy all three nearby enemy bases."},
+	{"name":"The Road to Bonn","description":"After Frankfurt falls, Soviet armor moves toward Bonn. The Mainz bridge offers passage across the Rhine around Allied forces at Koblenz.","primary_objective":"Destroy the Mainz bridge.","secondary_objective":"Destroy as much of the Soviet reconnaissance team as possible."},
+	{"name":"Hannover Push","description":"Soviet forces have overrun Hannover and amassed weapons and vehicles for an attack toward Cologne. A communications fort lies east of their base.","primary_objective":"Destroy the Soviet base.","secondary_objective":"Find and eliminate the communications fort."},
+	{"name":"Convoy","description":"Soviet attacks threaten civilian relief supplies moving through Siegen toward Weller.","primary_objective":"Escort and protect the five-truck convoy until it reaches Allied Base Weller across the Rhine.","restriction":"Protect all five trucks throughout the journey."},
+	{"name":"The Mossel Intercept","description":"Damaged Allied vehicles lie west of the player, across the Mossel, after defeating a Soviet reconnaissance group. A powerful Soviet patrol approaches southward along the river.","primary_objective":"Reach the damaged Allied vehicles before the Soviet patrol, then escort them to your base."},
 ]
 
 func _ready() -> void:
@@ -64,7 +67,7 @@ func rect(r: Rect2, color: Color, outline := false) -> void:
 	else:
 		draw_rect(r,color)
 
-func rebuild_buttons() -> void:
+func rebuild_buttons(focus_index: int = 0) -> void:
 	for entry in buttons:
 		remove_child(entry.node)
 		entry.node.queue_free()
@@ -78,36 +81,68 @@ func rebuild_buttons() -> void:
 		button("SETTINGS",Rect2(90,689,420,50),func(): main.settings_selected.emit())
 		button("EXTRAS",Rect2(90,747,420,50),func(): main.set_screen("extras"))
 		button("QUIT",Rect2(90,805,420,50),main.request_quit)
+	elif main.screen == "extras" and main.embedded:
+		button("COMPARE ARTWORK",Rect2(90,573,420,54),main.open_artwork)
+		button("MISSION GUIDE",Rect2(90,635,420,54),main.open_mission_guide)
+		button("MAIN MENU",Rect2(90,697,420,54),func(): main.set_screen("menu"))
 	elif main.screen in ["menu","extras"]:
 		button("PRACTICE RANGE",Rect2(90,515,420,54),main.start_range)
 		button("COMPARE ARTWORK",Rect2(90,577,420,54),main.open_artwork)
 		button("PRACTICE CONTROLS",Rect2(90,639,420,54),func(): main.set_screen("manual"))
-		button("MISSION GUIDE",Rect2(90,701,420,54),func(): main.set_screen("record"))
+		button("MISSION GUIDE",Rect2(90,701,420,54),main.open_mission_guide)
 		if main.embedded: button("MAIN MENU",Rect2(90,763,420,54),func(): main.set_screen("menu"))
-	elif main.screen in ["manual","record"]:
-		button("EXTRAS    [ESC]",Rect2(90,780,420,54),func(): main.set_screen("extras" if main.embedded else "menu"))
+	elif main.screen == "manual":
+		button("EXTRAS  [ESC]",Rect2(90,780,420,54),func(): main.set_screen("extras" if main.embedded else "menu"))
+	elif main.screen == "record":
+		var missions := _missions()
+		selected_mission = clampi(selected_mission,0,maxi(missions.size()-1,0))
+		for i in range(missions.size()):
+			var idx := i
+			var title := "%02d  %s" % [i+1, str(missions[i].get("name","")).to_upper()]
+			button(title,Rect2(90,260+i*58,420,48),func(): selected_mission = idx; queue_redraw(),true,16)
+		button("EXTRAS  [ESC]",Rect2(90,780,420,54),func(): main.set_screen("extras" if main.embedded else "menu"))
 	elif main.paused:
-		button("RESUME",Rect2(588,263,424,52),func(): main.paused=false; rebuild_buttons())
-		button("SAVE RANGE STATE",Rect2(588,325,424,52),main.save_range)
-		button("RESTORE RANGE STATE",Rect2(588,387,424,52),main.load_range)
-		button("VOICE   " + ("ON" if main.sound.voice_enabled else "OFF"),Rect2(588,449,204,48),func(): main.sound.voice_enabled = not main.sound.voice_enabled; main.sound.voice.stop(); rebuild_buttons())
-		button("CAPTIONS   " + ("ON" if main.subtitles else "OFF"),Rect2(808,449,204,48),func(): main.subtitles = not main.subtitles; rebuild_buttons())
-		button("CAMERA MOTION   " + ("OFF" if main.reduced_motion else "ON"),Rect2(588,507,424,48),func(): main.reduced_motion = not main.reduced_motion; rebuild_buttons())
-		button("SOUND   " + ("OFF" if main.sound.muted else "ON"),Rect2(588,565,424,48),func(): main.sound.muted = not main.sound.muted; main.sound.stop_all(); rebuild_buttons())
-		button("EXTRAS",Rect2(588,638,424,52),func(): main.set_screen("extras" if main.embedded else "menu"))
+		button("RESUME",Rect2(556,236,488,50),func(): main.paused=false; rebuild_buttons())
+		button("SAVE RANGE STATE",Rect2(556,296,488,50),main.save_range)
+		button("RESTORE RANGE STATE",Rect2(556,356,488,50),main.load_range)
+		button("VOICE: " + ("ON" if main.sound.voice_enabled else "OFF"),Rect2(556,416,238,48),func(): main.sound.voice_enabled = not main.sound.voice_enabled; main.sound.voice.stop(); rebuild_buttons(3))
+		button("CAPTIONS: " + ("ON" if main.subtitles else "OFF"),Rect2(806,416,238,48),func(): main.subtitles = not main.subtitles; rebuild_buttons(4))
+		button("CAMERA MOTION: " + ("OFF" if main.reduced_motion else "ON"),Rect2(556,474,488,48),func(): main.reduced_motion = not main.reduced_motion; rebuild_buttons(5))
+		button("SOUND: " + ("OFF" if main.sound.muted else "ON"),Rect2(556,532,488,48),func(): main.sound.muted = not main.sound.muted; main.sound.stop_all(); rebuild_buttons(6))
+		if main.embedded:
+			button("EXTRAS",Rect2(556,608,238,52),func(): main.set_screen("extras"))
+			button("MAIN MENU",Rect2(806,608,238,52),func(): main.set_screen("menu"))
+		else:
+			button("MAIN MENU",Rect2(556,608,488,52),func(): main.set_screen("menu"))
 	elif main.sim.status != "active":
-		button("RESTART RANGE",Rect2(580,540,440,58),main.start_range)
-		button("EXTRAS",Rect2(580,612,440,58),func(): main.set_screen("extras" if main.embedded else "menu"))
+		button("RESTART RANGE",Rect2(556,540,488,56),main.start_range)
+		if main.embedded:
+			button("EXTRAS",Rect2(556,610,238,56),func(): main.set_screen("extras"))
+			button("MAIN MENU",Rect2(806,610,238,56),func(): main.set_screen("menu"))
+		else:
+			button("MAIN MENU",Rect2(556,610,488,56),func(): main.set_screen("menu"))
+	elif main.screen == "range":
+		# Non-focusable HUD controls keep Space/Enter free for gunnery while giving
+		# an immediate clickable path to the controls overlay and pause/exit menu.
+		button("CONTROLS [H]",Rect2(1214,22,162,44),func(): main.show_help = not main.show_help,false,14)
+		button("MENU [ESC]",Rect2(1388,22,160,44),func(): main.paused = true; main.commands.clear(); main.sound.stop_all(); rebuild_buttons(),false,14)
 	_layout_buttons()
-	if not buttons.is_empty():
-		buttons[0].node.grab_focus()
+	if focus_index >= 0 and focus_index < buttons.size() and buttons[focus_index].node.focus_mode != Control.FOCUS_NONE:
+		buttons[focus_index].node.grab_focus()
+	else:
+		for entry in buttons:
+			if entry.node.focus_mode != Control.FOCUS_NONE:
+				entry.node.grab_focus()
+				break
 
-func button(label: String, area: Rect2, action: Callable) -> void:
+func button(label: String, area: Rect2, action: Callable, focusable := true, font_size := 18) -> void:
 	var b := Button.new()
 	b.text = label
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	if not focusable:
+		b.focus_mode = Control.FOCUS_NONE
 	b.add_theme_font_override("font",mono)
-	b.add_theme_font_size_override("font_size",18)
+	b.add_theme_font_size_override("font_size",font_size)
 	b.add_theme_color_override("font_color",cream)
 	b.add_theme_color_override("font_hover_color",amber)
 	b.add_theme_color_override("font_pressed_color",Color("0c160e"))
@@ -121,7 +156,8 @@ func button(label: String, area: Rect2, action: Callable) -> void:
 			style.border_color = Color(0.54,0.6,0.47,0.32)
 			style.border_width_bottom = 1
 			style.border_width_left = 2
-			style.content_margin_left = 20
+			style.content_margin_left = 18
+			style.content_margin_right = 16
 			style.corner_radius_top_right = 2
 			style.corner_radius_bottom_right = 2
 			if state == "hover":
@@ -138,21 +174,31 @@ func button(label: String, area: Rect2, action: Callable) -> void:
 				style.set_border_width_all(1)
 				style.border_width_left = 4
 			_button_styles[state] = style
+		# Held under the pointer keeps the pressed amber, matching its dark text.
+		_button_styles["hover_pressed"] = _button_styles["pressed"]
 	for state in _button_styles:
 		b.add_theme_stylebox_override(state,_button_styles[state])
 	b.pressed.connect(action)
 	b.mouse_entered.connect(func(): main.sound.play("switch"))
 	add_child(b)
-	buttons.append({"node":b,"rect":area})
+	buttons.append({"node":b,"rect":area,"font_size":font_size})
 
 func _layout_buttons() -> void:
 	var factor := size / Vector2(1600,900)
+	var uniform := minf(factor.x,factor.y)
 	for entry in buttons:
-		entry.node.position = entry.rect.position*factor
-		entry.node.size = entry.rect.size*factor
-		entry.node.add_theme_font_size_override("font_size",maxi(12,int(18*factor.y)))
+		var b: Button = entry.node
+		b.position = entry.rect.position*factor
+		b.size = entry.rect.size*factor
+		var base_size: int = int(entry.get("font_size",18))
+		var fs := maxi(10,int(floor(float(base_size)*uniform)))
+		var pad: float = b.get_theme_stylebox("normal").get_minimum_size().x
+		while fs > 10 and mono.get_string_size(b.text,HORIZONTAL_ALIGNMENT_LEFT,-1,fs).x + pad > b.size.x:
+			fs -= 1
+		b.add_theme_font_size_override("font_size",fs)
 
 func _draw() -> void:
+	if size.x <= 0.0 or size.y <= 0.0: return
 	draw_set_transform(Vector2.ZERO,0,size/Vector2(1600,900))
 	match main.screen:
 		"menu", "extras": _menu()
@@ -160,8 +206,9 @@ func _draw() -> void:
 		"record": _record()
 		"range": _instruments()
 	if main.notice_time > 0:
-		rect(Rect2(430,740,740,46),panel)
-		text(Vector2(452,770),main.notice,16,amber)
+		var notice_y := 610.0 if (main.screen == "range" and not main.paused and main.sim.status == "active" and main.subtitles and main.subtitle_time > 0) else (668.0 if (main.screen == "range" and not main.paused and main.sim.status == "active") else 740.0)
+		rect(Rect2(430,notice_y,740,46),panel)
+		text(Vector2(452,notice_y+30.0),main.notice,16,amber)
 
 func _page_header(kicker: String, title: String, description: String) -> void:
 	rect(Rect2(0,0,1600,900),Color(0.034,0.051,0.04,0.96))
@@ -211,17 +258,79 @@ func _manual() -> void:
 	line(Vector2(90,710),Vector2(1510,710))
 	text(Vector2(90,745),"RANGE DRILL: Enter, L, Space. Select the next target and choose the appropriate ammunition.",16,green)
 
+func _missions() -> Array:
+	if not _missions_loaded:
+		_missions_loaded = true
+		var base := "/" if OS.has_feature("web") else ProjectSettings.globalize_path("res://").trim_suffix("/").get_base_dir()
+		var path := base.path_join("docs/player-reference/manual-content.json")
+		if FileAccess.file_exists(path):
+			var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+			if parsed is Dictionary and parsed.get("missions") is Array:
+				var filtered: Array = []
+				for item in parsed.missions:
+					if item is Dictionary: filtered.append(item)
+				if not filtered.is_empty():
+					_mission_entries = filtered
+	return _mission_entries if not _mission_entries.is_empty() else MISSIONS
+
+func _wrapped_text(at: Vector2, value: String, max_width: float, font_size: int, color: Color, line_height: float) -> float:
+	var y := at.y
+	var words := value.split(" ",false)
+	var line_text := ""
+	for word in words:
+		var candidate := word if line_text.is_empty() else line_text + " " + word
+		if mono.get_string_size(candidate,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x > max_width and not line_text.is_empty():
+			text(Vector2(at.x,y),line_text,font_size,color)
+			y += line_height
+			line_text = word
+		else:
+			line_text = candidate
+	if not line_text.is_empty():
+		text(Vector2(at.x,y),line_text,font_size,color)
+		y += line_height
+	return y
+
 func _record() -> void:
-	_page_header("MISSION GUIDE","ORIGINAL MISSIONS","")
-	for i in range(MISSIONS.size()):
-		var col := i/4
-		var row := i%4
-		var x := 90 + col*770
-		var y := 295 + row*108
-		text(Vector2(x,y),"%02d" % (i+1),25,amber,true)
-		text(Vector2(x+56,y),MISSIONS[i][0],28,cream,true)
-		text(Vector2(x+56,y+29),MISSIONS[i][1],13,muted)
-		line(Vector2(x,y+53),Vector2(x+680,y+53))
+	_page_header("MISSION GUIDE","ORIGINAL MISSIONS","Select a mission to inspect its original DOS manual briefing, objectives and hazards.")
+	var missions := _missions()
+	if missions.is_empty(): return
+	var idx := clampi(selected_mission,0,missions.size()-1)
+	var entry: Dictionary = missions[idx]
+	rect(Rect2(556,260,954,574),panel)
+	rect(Rect2(556,260,954,574),Color(0.54,0.6,0.47,0.32),true)
+	text(Vector2(592,312),"MISSION %02d" % (idx+1),16,amber)
+	var pages: PackedStringArray = []
+	var page_refs: Variant = entry.get("page_refs",[])
+	if page_refs is Array:
+		for p in page_refs:
+			if p is Dictionary:
+				var printed: Variant = p.get("printed_page")
+				if printed is int or (printed is float and is_finite(printed)):
+					pages.append(str(int(printed)))
+	if not pages.is_empty():
+		text(Vector2(1290,312),"MANUAL P. " + ", ".join(pages),14,muted)
+	text(Vector2(592,366),str(entry.get("name","")).to_upper(),44,cream,true)
+	line(Vector2(592,384),Vector2(1474,384),amber)
+	var y := 424.0
+	text(Vector2(592,y),"SITUATION",15,amber)
+	y = _wrapped_text(Vector2(592,y+26),str(entry.get("description","")),880.0,16,cream,25.0) + 18.0
+	if entry.has("primary_objective"):
+		text(Vector2(592,y),"PRIMARY OBJECTIVE",15,amber)
+		y = _wrapped_text(Vector2(592,y+26),str(entry.primary_objective),880.0,16,green,25.0) + 18.0
+	if entry.has("secondary_objective") and entry.secondary_objective != null:
+		text(Vector2(592,y),"SECONDARY OBJECTIVE",15,amber)
+		y = _wrapped_text(Vector2(592,y+26),str(entry.secondary_objective),880.0,16,cream,25.0) + 18.0
+	if entry.has("restriction") and entry.restriction != null:
+		text(Vector2(592,y),"RESTRICTION",15,amber)
+		y = _wrapped_text(Vector2(592,y+26),str(entry.restriction),880.0,16,amber,25.0) + 18.0
+	if entry.has("hazards") and entry.hazards is Array and not entry.hazards.is_empty():
+		text(Vector2(592,y),"HAZARDS",15,amber)
+		var hazards: PackedStringArray = []
+		for h in entry.hazards: hazards.append(str(h))
+		y = _wrapped_text(Vector2(592,y+26)," ".join(hazards),880.0,16,cream,25.0) + 18.0
+	if entry.has("loadout") and entry.loadout != null and y < 760.0:
+		text(Vector2(592,y),"LOADOUT",15,amber)
+		_wrapped_text(Vector2(592,y+26),str(entry.loadout),880.0,14,muted,22.0)
 
 func _instruments() -> void:
 	var sim = main.sim
@@ -238,8 +347,7 @@ func _instruments() -> void:
 	line(Vector2(52,730),Vector2(1548,730),muted)
 	text(Vector2(80,39),"M1A1  /  " + STATIONS[sim.station],23,cream,true)
 	text(Vector2(80,66),"PRACTICE RANGE",13,amber)
-	text(Vector2(1260,39),"%02d:%02d" % [sim.elapsed_ticks/3600,(sim.elapsed_ticks/60)%60],24,cream)
-	text(Vector2(1260,65),"H  CONTROLS   ESC  PAUSE",13,muted)
+	text(Vector2(1134,52),"%02d:%02d" % [sim.elapsed_ticks/3600,(sim.elapsed_ticks/60)%60],24,cream)
 	_compass()
 	if optic:
 		_reticle(tint)
@@ -294,6 +402,8 @@ func _instruments() -> void:
 	line(Vector2(80,846),Vector2(1520,846))
 	text(Vector2(80,879),"F1 GUNNER    F2 COMMANDER    F3 CUPOLA    F4 DRIVER",13,muted)
 	text(Vector2(929,879),"ENTER SELECT   L LOCK   SPACE FIRE   Z ZOOM",13,amber)
+	if sim.station == 1:
+		_commander_map()
 	if main.subtitles and main.subtitle_time > 0:
 		rect(Rect2(280,663,1040,45),Color(0.025,0.04,0.025,0.88))
 		text(Vector2(302,693),main.subtitle,17,cream)
@@ -304,8 +414,6 @@ func _instruments() -> void:
 		text(Vector2(128,244),"FUEL             %03d GAL" % int(sim.fuel),16,cream)
 		text(Vector2(128,277),"Practice targets do not return fire.",13,muted)
 		text(Vector2(128,310),"D  CLOSE",13,amber)
-	if sim.station == 1:
-		_commander_map()
 	if main.show_help:
 		rect(Rect2(980,115,535,302),panel)
 		text(Vector2(1004,154),"RANGE CONTROLS",29,amber,true)
@@ -338,7 +446,7 @@ func _compass() -> void:
 		line(Vector2(x,48),Vector2(x,57),muted)
 		text(Vector2(x-13,35),"%03d" % posmod(degrees,360),13,muted)
 	draw_colored_polygon(PackedVector2Array([Vector2(793,66),Vector2(807,66),Vector2(800,56)]),amber)
-	text(Vector2(772,81),"%03d" % int(bearing),16,amber)
+	text(Vector2(772,81),"%03d" % posmod(int(bearing),360),16,amber)
 
 func _reticle(tint: Color) -> void:
 	var center := Vector2(800,450)
@@ -407,9 +515,10 @@ static func map_point(world: Vector2, inner: Rect2, extent: Rect2) -> Vector2:
 
 func _pause() -> void:
 	rect(Rect2(0,0,1600,900),Color(0.01,0.018,0.012,0.80))
-	rect(Rect2(550,150,500,572),panel)
-	text(Vector2(588,224),"EXERCISE PAUSED",47,cream,true)
-	line(Vector2(588,240),Vector2(1012,240),amber)
+	rect(Rect2(516,128,568,566),panel)
+	rect(Rect2(516,128,568,566),Color(0.54,0.6,0.47,0.32),true)
+	text(Vector2(556,198),"EXERCISE PAUSED",47,cream,true)
+	line(Vector2(556,214),Vector2(1044,214),amber)
 
 func _debrief() -> void:
 	rect(Rect2(0,0,1600,900),Color(0.01,0.018,0.012,0.86))

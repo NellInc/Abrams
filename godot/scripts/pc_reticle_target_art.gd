@@ -29,7 +29,7 @@ static func target_geometry(cx: int,cy: int) -> Array[Rect2i]:
 			result.append(Rect2i(x1,y1 if y2>=y1 else y2+1,1,maxi(absi(y2-y1),1)))
 	return result
 
-func set_frame(source: Image, ui: Image, presentation: Dictionary) -> bool:
+func set_frame(source: Image, ui: Image, presentation: Dictionary, ui_bytes_in: PackedByteArray = PackedByteArray(), source_rgb_in: PackedByteArray = PackedByteArray()) -> bool:
 	clear()
 	var item = presentation.get("target_box")
 	if not item is Dictionary or item.get("schema")!=1 or item.get("source_sha256")!=SIM_SHA: return false
@@ -49,12 +49,14 @@ func set_frame(source: Image, ui: Image, presentation: Dictionary) -> bool:
 			if not integer(item.lines[i][j]) or int(item.lines[i][j])!=expected[i][j]: return false
 	for image in [source,ui]:
 		if image==null or image.get_size()!=Vector2i(320,200): return false
-	var clip = presentation.get("draw_pass",{}).get("camera",{}).get("clip")
+	var draw_pass_dict: Variant = presentation.get("draw_pass")
+	var cam_dict: Variant = draw_pass_dict.get("camera") if draw_pass_dict is Dictionary else null
+	var clip: Variant = cam_dict.get("clip") if cam_dict is Dictionary else null
 	if not clip is Array or clip.size()!=4: return false
 	for i in 4:
 		if not integer(clip[i]) or int(clip[i])!=[32,13,287,109][i]: return false
 	var crop := source.get_region(TARGET_BOX)
-	crop.convert(Image.FORMAT_RGB8)
+	if crop.get_format()!=Image.FORMAT_RGB8: crop.convert(Image.FORMAT_RGB8)
 	var crop_bytes := crop.get_data()
 	if crop_bytes != _last_target_crop_bytes:
 		var hash := HashingContext.new()
@@ -69,12 +71,19 @@ func set_frame(source: Image, ui: Image, presentation: Dictionary) -> bool:
 	var color := Color.BLACK if item.color==0 else Color.WHITE
 	var color_rgba := color.to_rgba32()
 	var l8_ui := ui.get_format() == Image.FORMAT_L8
-	var ui_bytes := ui.get_data() if l8_ui else PackedByteArray()
+	var ui_bytes := ui_bytes_in if (l8_ui and ui_bytes_in.size()==64000) else (ui.get_data() if l8_ui else PackedByteArray())
+	var fast_rgb := l8_ui and source.get_format() == Image.FORMAT_RGB8 and source_rgb_in.size() == 192000
+	var want_c := 0 if item.color == 0 else 255
 	for rect in shape:
 		for y in range(rect.position.y,rect.end.y):
 			var row_offset := y * 320
 			for x in range(rect.position.x,rect.end.x):
-				if (ui_bytes[row_offset + x] != 255 if l8_ui else ui.get_pixel(x,y).r!=1.0) or source.get_pixel(x,y).to_rgba32()!=color_rgba: return false
+				if fast_rgb:
+					var idx := row_offset + x
+					var p3 := idx * 3
+					if ui_bytes[idx] != 255 or source_rgb_in[p3] != want_c or source_rgb_in[p3+1] != want_c or source_rgb_in[p3+2] != want_c: return false
+				else:
+					if (ui_bytes[row_offset + x] != 255 if l8_ui else ui.get_pixel(x,y).r!=1.0) or source.get_pixel(x,y).to_rgba32()!=color_rgba: return false
 				points[Vector2i(x,y)]=true
 	ink.assign(points.keys())
 	rectangles=shape

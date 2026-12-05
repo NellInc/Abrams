@@ -14,10 +14,10 @@ export async function loadObserverRuntime(gameZip) {
   const pyodide = await loadPyodide(node ? {} : {indexURL: runtime.href});
   await pyodide.loadPackage('pillow');
   const [source, manifestResponse, buildResponse] = await Promise.all([
-    fetch(new URL('./.generated/python-source.zip', import.meta.url)),
-    fetch(new URL('./.generated/game-inputs.json', import.meta.url)),
+    fetch(new URL('./.generated/python-source.zip', import.meta.url), {cache: 'no-cache'}),
+    fetch(new URL('./.generated/game-inputs.json', import.meta.url), {cache: 'no-cache'}),
     // Declares the core's SIM event packet format (full RAM or window bundles).
-    fetch(new URL('./.generated/build-info.json', import.meta.url)),
+    fetch(new URL('./.generated/build-info.json', import.meta.url), {cache: 'no-cache'}),
   ]);
   if (!source.ok || !manifestResponse.ok || !buildResponse.ok)
     throw new Error('Browser source observer package is incomplete');
@@ -51,6 +51,9 @@ class ObserverSession:
     def before(self, ram):
         return json.dumps(self.observer.before_frame(ram.to_bytes()))
 
+    def reset_mode(self):
+        self.observer.reset_mode()
+
     def after(self, packet, receipts, paired_ram, current_ram, video, width, height, pitch, final):
         sample = self.observer.after_frame(
             packet.to_bytes(), receipts.to_bytes(), paired_ram.to_bytes(),
@@ -69,9 +72,13 @@ class ObserverSession:
       // Bind the per-frame methods once; destroy() releases every proxy.
       let before = session.before;
       let after = session.after;
+      let resetModeFn = session.reset_mode;
       return {
         beforeFrame(ram) {
           return JSON.parse(before(ram));
+        },
+        resetMode() {
+          resetModeFn?.();
         },
         // Returns the sample JSON text on a final frame, otherwise undefined;
         // audio events of non-final frames stay queued for the next sample.
@@ -84,8 +91,9 @@ class ObserverSession:
           if (!session) return;
           before.destroy();
           after.destroy();
+          resetModeFn.destroy();
           session.destroy();
-          session = before = after = null;
+          session = before = after = resetModeFn = null;
         },
       };
     },

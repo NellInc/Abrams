@@ -12,7 +12,12 @@ import json
 import sys
 from pathlib import Path
 
-from PIL import Image
+try:
+    from PIL import Image
+except ModuleNotFoundError as _pil_error:
+    if _pil_error.name != "PIL":
+        raise
+    Image = None
 
 try:
     from tools.genesis_capture import AVInfo, GameInfo, Variable
@@ -76,8 +81,10 @@ class PcReferenceCore:
         self.last_video = None
         self.last_video_ram = None
         self.frame = 0
+        self.restore_epoch = 0
         self.callback_error = None
         self.shutdown = False
+        self._closed = False
         bindings = [
             ("environment", C.CFUNCTYPE(C.c_bool, C.c_uint, C.c_void_p), self._environment),
             ("video_refresh", C.CFUNCTYPE(None, C.c_void_p, C.c_uint, C.c_uint, C.c_size_t), self._video),
@@ -107,8 +114,14 @@ class PcReferenceCore:
         if not self.core.retro_load_game(C.byref(info)):
             self.core.retro_deinit()
             raise RuntimeError("DOSBox Pure rejected reference ZIP")
-        self._check()
-        self.pause_at_frame_end()
+        try:
+            self._check()
+            self.pause_at_frame_end()
+        except BaseException:
+            # A loaded game that fails its first checks is unloaded, not leaked.
+            self.core.retro_unload_game()
+            self.core.retro_deinit()
+            raise
 
     def _check(self):
         if self.callback_error:
@@ -134,7 +147,7 @@ class PcReferenceCore:
                 for i in range(512):
                     if not entries[i].key:
                         return True
-                    self.variables[entries[i].key] = entries[i].value.split(b"; ")[-1].split(b"|")[0]
+                    self.variables[entries[i].key] = (entries[i].value or b"").split(b"; ", 1)[-1].split(b"|")[0]
                 raise ValueError("unterminated core option list")
             if command == 15:
                 entry = C.cast(data, C.POINTER(Variable)).contents
@@ -179,13 +192,14 @@ class PcReferenceCore:
         except Exception as error:
             self.callback_error = error
 
-    def pause_at_frame_end(self):
+    def pause_at_frame_end(self, *, check: bool = True):
         # In this pinned core, AV-info calls TCM_FINISH_FRAME and leaves the
         # emulation worker paused. retro_run alone returns with it running.
         # Never read shared RAM without this fence.
         info = AVInfo()
         self.core.retro_get_system_av_info(C.byref(info))
-        self._check()
+        if check:
+            self._check()
         self._last_av_info = info
         return info
 
@@ -243,8 +257,11 @@ class PcReferenceCore:
     def screenshot(self):
         if self.last_video is None:
             raise RuntimeError("no software framebuffer received")
+        image_module = Image
+        if image_module is None:
+            from PIL import Image as image_module
         raw, width, height, pitch = self.last_video
-        return Image.frombytes("RGB", (width, height), raw, "raw", "BGRX", pitch)
+        return image_module.frombytes("RGB", (width, height), raw, "raw", "BGRX", pitch)
 
     def dump(self, directory: Path):
         # RAM is from the next completed VGA frame relative to last_video.
@@ -291,10 +308,11 @@ class PcReferenceCore:
             raise ValueError("saved-state fingerprint mismatch")
         self.set_keys(())
         self.pause_at_frame_end()
-        buffer = C.create_string_buffer(raw)
+        buffer = C.create_string_buffer(raw, len(raw))
         if not self.core.retro_unserialize(buffer, len(raw)):
             raise ValueError("DOS core rejected saved state")
         self.pressed.clear()
+        self.restore_epoch = getattr(self, "restore_epoch", 0) + 1
         self.last_video = self.last_video_ram = None
         self.pause_at_frame_end()
 
@@ -351,20 +369,25 @@ class PcReferenceCore:
         """
         if not 0 < len(raw) <= 128 * 1024 * 1024:
             raise ValueError("invalid saved-state size")
-        if (not isinstance(keys, list) or len(keys) > 16 or len(set(keys)) != len(keys)
-                or any(key not in KEYS for key in keys)):
+        if (not isinstance(keys, list) or len(keys) > 16
+                or any(not isinstance(key, str) or key not in KEYS for key in keys)
+                or len(set(keys)) != len(keys)):
             raise ValueError("invalid checkpoint keyboard set")
         self.set_keys(keys)
         self.pause_at_frame_end()
-        buffer = C.create_string_buffer(raw)
+        buffer = C.create_string_buffer(raw, len(raw))
         if not self.core.retro_unserialize(buffer, len(raw)):
             raise ValueError("DOS core rejected checkpoint")
+        self.restore_epoch = getattr(self, "restore_epoch", 0) + 1
+        self.last_video = self.last_video_ram = None
         self.pause_at_frame_end()
         if hashlib.sha256(self.conventional_memory()).hexdigest() != ram_sha256:
             raise ValueError("Restored RAM does not match the checkpoint")
         self.frame = frame
-        self.last_video = self.last_video_ram = None
 
     def close(self):
+        if self._closed:
+            return
+        self._closed = True
         self.core.retro_unload_game()
         self.core.retro_deinit()

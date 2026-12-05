@@ -166,6 +166,7 @@
     "godot/scripts/pc_tactical_groundlight.gdshaderinc",
     "godot/scripts/pc_tactical_light.gd",
     "godot/scripts/pc_tactical_light.gdshader",
+    "godot/scripts/pc_tactical_light_upsample.gdshader",
     "godot/scripts/pc_tactical_light.gdshaderinc",
     "godot/scripts/pc_tactical_depth.gdshader",
     "godot/scripts/pc_tactical_grade.gdshaderinc",
@@ -302,6 +303,7 @@
     "godot/tests/test_pc_terrain_style.gd",
     "godot/tests/test_pc_typography.gd",
     "godot/tests/test_pc_vehicle_art.gd",
+    "godot/tests/test_pc_vehicle_studies.gd",
     "godot/tests/test_pc_warning_bridge.gd",
     "godot/tests/test_pc_wilson_completion.gd",
     "godot/tests/test_pc_world_bearing.gd",
@@ -529,6 +531,7 @@
     "tools/pc_trace_windows.py",
     "tools/pc_vehicle_catalog.py",
     "tools/pc_vehicle_math.py",
+    "tools/pc_vehicle_catalog_oracle.py",
     "tools/pc_vehicle_oracle.py",
     "tools/pc_warning_voice_oracle.py",
     "tools/pc_world.py",
@@ -563,6 +566,8 @@
     "tools/verify_pc_strut_coverage.py",
     "tools/verify_pc_text_trace.py",
     "tools/verify_pc_ui_ownership.py",
+    "web-prototype/browser_observer.py",
+    "web-prototype/build_observer.py",
     "web-prototype/build_remaster.py",
     "web-prototype/build_remaster_assets.py",
     "web-prototype/package_site.py",
@@ -614,6 +619,7 @@
     "tools/build_tactical_world_blender.py",
     "tools/refine_pc_tactical_exports.py",
     "tools/sculpt_pc_tactical_crews.py",
+    "tools/sculpt_pc_tactical_ground_crews.py",
     "tools/pc_tactical_ground_crews.py"
   ],
   "private": [
@@ -1575,7 +1581,7 @@
     "local-art/pc-tactical-vehicles-v1/manifest.json",
     "local-art/pc-tactical-vehicles-v1/normal.png",
     "local-art/pc-tactical-vehicles-v1/orm.png",
-    "local-art/pc-tactical-crew-sculpt-v1/geometry.json.gz",
+    "local-art/pc-tactical-crew-ground-v1/geometry.json.gz",
     "tools/audio/switch-approved-master.wav"
   ]
 }

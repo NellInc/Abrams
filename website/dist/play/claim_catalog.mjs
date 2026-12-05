@@ -4,7 +4,10 @@
 const word = (bytes, at) => bytes[at] | bytes[at + 1] << 8;
 
 export function decodeResource(bytes) {
-  if (bytes.length < 5 || bytes[0] !== 2) throw new Error('Unsupported original resource header');
+  if (!(bytes instanceof Uint8Array) || bytes.length < 5 || bytes[0] !== 2)
+    throw new Error('Unsupported original resource header');
+  if (bytes.length > 16 * 1024 * 1024)
+    throw new Error('Original resource exceeds safety bound');
   const expected = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(1, true);
   if (expected > 16 * 1024 * 1024) throw new Error('Original resource exceeds safety bound');
   const payload = bytes.subarray(5), output = new Uint8Array(expected);
@@ -12,7 +15,7 @@ export function decodeResource(bytes) {
   let nextCode = 257, width = 9, bitpos = 0, blockStart = 0, previous = null, written = 0;
   while (written < expected) {
     if (bitpos + width > payload.length * 8) throw new Error('Truncated original resource');
-    const at = bitpos >>> 3;
+    const at = Math.floor(bitpos / 8);
     const bits = payload[at] | (payload[at + 1] || 0) << 8 | (payload[at + 2] || 0) << 16;
     const code = bits >>> (bitpos & 7) & ((1 << width) - 1);
     bitpos += width;

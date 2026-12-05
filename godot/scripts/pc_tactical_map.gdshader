@@ -96,7 +96,8 @@ vec3 edged(vec3 raw,float distance_to_edge,float width,float grain) {
 void fragment() {
 	vec2 p=UV*vec2(144.0,96.0);
 	vec4 footprint=vec4(min(marker_0.xy,marker_1.xy),max(marker_0.zw,marker_1.zw));
-	vec2 q=(p-(footprint.xy+footprint.zw)*0.5)/((footprint.zw-footprint.xy)*0.5);
+	vec2 half_extent=max((footprint.zw-footprint.xy)*0.5,vec2(1e-4));
+	vec2 q=(p-(footprint.xy+footprint.zw)*0.5)/half_extent;
 	float radius=length(q);
 	// Evaluate derivatives before varying branches, keeping marker edges
 	// independent of neighbouring terrain shading in compact WebGL views.
@@ -153,7 +154,8 @@ void fragment() {
 	// exact current source texels rather than the cache's transparent sentinel.
 	if (local_map && inside(p,vec4(69.0,45.0,75.0,51.0))) colour=original;
 	vec2 grid=abs(fract(p/24.0+0.5)-0.5)*24.0;
-	float rule=1.0-smoothstep(0.0,max(fwidth(p).x,fwidth(p).y)*(material_owned?0.85:0.55),min(grid.x,grid.y));
+	float rule_width=max(max(fwidth(p).x,fwidth(p).y)*(material_owned?0.85:0.55),1e-4);
+	float rule=1.0-smoothstep(0.0,rule_width,min(grid.x,grid.y));
 	colour=mix(colour,colour*(material_owned?1.12:1.075),rule*(material_owned?0.32:0.4));
 	COLOR=vec4(colour,1.0);
 	// Only the observed player primitive has a proven identity. Its modern

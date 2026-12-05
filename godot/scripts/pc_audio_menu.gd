@@ -1,6 +1,7 @@
 extends MenuBar
 signal mix_changed
 signal focus_mute_changed(enabled: bool)
+signal focus_mute_state_changed(muted: bool)
 ## Presentation-only gains. No bridge, source state, key binding or pause command.
 const Keyboard = preload("res://scripts/pc_keyboard.gd")
 const DEFAULTS := {"master":100,"effects":100,"voice":100,"motors":100,"music":70,
@@ -55,6 +56,8 @@ func _ready() -> void:
 	popup.add_item("",1002)
 	popup.set_item_disabled(popup.get_item_index(1002),true)
 	refresh()
+	if DisplayServer.get_name() != "headless" and not get_window().has_focus():
+		_focus_exited()
 
 func _watch(menu: PopupMenu) -> void:
 	menu.allow_search=false
@@ -68,11 +71,13 @@ func _focus_exited() -> void:
 	focus_release_keys=true
 	if audio and mute_when_unfocused and audio.has_method("set_focus_muted"):
 		audio.set_focus_muted(true)
+	focus_mute_state_changed.emit(mute_when_unfocused)
 
 func _focus_entered() -> void:
 	window_focused=true
 	if audio and audio.has_method("set_focus_muted"):
 		audio.set_focus_muted(false)
+	focus_mute_state_changed.emit(false)
 
 func game_keys(held: Array) -> Array:
 	# Menu navigation must not also steer/fire in the original game. Closing
@@ -111,6 +116,7 @@ func key_passes(name: String) -> bool:
 
 func load_settings() -> bool:
 	settings=DEFAULTS.duplicate()
+	mute_when_unfocused=false
 	save_error=""
 	if config_path.is_empty(): return true # deterministic diagnostics, no writes
 	var file := ConfigFile.new()
@@ -119,13 +125,18 @@ func load_settings() -> bool:
 	if error!=OK:
 		save_error="Could not read saved mix; using defaults"
 		return false
+	var saved_focus_mute: Variant = file.get_value("preferences","mute_when_unfocused",false)
+	if not saved_focus_mute is bool:
+		save_error="Invalid saved mix; using defaults"
+		return false
 	var loaded := {}
 	for key: String in DEFAULTS:
-		var value=file.get_value("audio",key,DEFAULTS[key])
-		if not (value is int or value is float) or not is_finite(float(value)) or float(value)!=floorf(float(value)) or value<0 or value>100:
+		var value: Variant = file.get_value("audio",key,DEFAULTS[key])
+		if not (value is int or value is float) or not is_finite(float(value)) or float(value)!=floorf(float(value)) or float(value)<0.0 or float(value)>100.0:
 			save_error="Invalid saved mix; using defaults"
 			return false
 		loaded[key]=int(value)
+	mute_when_unfocused=saved_focus_mute
 	# Existing T72s used the generic tank gain. Preserve that saved balance until
 	# the player makes a separate T72 choice, including a deliberate Off.
 	# Working if: validated legacy tank gains inherit only when t72 is absent.
@@ -142,8 +153,6 @@ func load_settings() -> bool:
 		if file.has_section_key("audio",donor) and not file.has_section_key("audio",cue):
 			loaded[cue] = loaded[donor]
 	settings=loaded
-	var saved_focus_mute = file.get_value("preferences","mute_when_unfocused",false)
-	mute_when_unfocused=saved_focus_mute if saved_focus_mute is bool else false
 	return true
 
 func choose_focus_mute(enabled: bool) -> bool:
@@ -152,6 +161,7 @@ func choose_focus_mute(enabled: bool) -> bool:
 		audio.set_focus_muted(enabled and not window_focused)
 	_commit(true)
 	focus_mute_changed.emit(enabled)
+	focus_mute_state_changed.emit(enabled and not window_focused)
 	return true
 
 ## persist=false applies the gain live (a slider drag) without writing the

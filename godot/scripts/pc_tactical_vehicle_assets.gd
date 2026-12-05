@@ -35,8 +35,9 @@ func clear_detail() -> void:
 	ready=false;models.clear();gpu_faces.clear();gpu_groups.clear();gpu_heads.clear();gpu_poses.clear();grounding_bounds.clear()
 	cow_proof_groups.clear();cow_proof_status="cow proof unavailable"
 	clear_position_cache();texture_banks.clear();shape_banks.clear();protected_lines.clear();protected_surfaces.clear()
-	colour_texture=null;colour_indices.clear();terrain_shapes.clear()
+	colour_texture=null;colour_indices.clear();colour_packed_indices.clear();terrain_shapes.clear()
 	albedo_atlas=null;normal_atlas=null;orm_atlas=null;decoded_texture_bytes=0
+	detail_status="Tactical vehicles unavailable";status="Modern assets unavailable"
 
 static func face_has_geometry(face:Dictionary) -> bool:
 	return bool(face.has_authored_triangles) if face.has("has_authored_triangles") else not face.triangles.is_empty()
@@ -122,16 +123,19 @@ func load_candidate(directory:String,base:Dictionary,roster:bool) -> bool:
 		if not model is Dictionary or not model.get("triangles") is Array:return reject_detail("model triangles")
 		if model.triangles.is_empty() or model.triangles.size()>8192 or model.get("status") not in ["authored_mesh","partial_opaque"]:return reject_detail("authored triangle budget")
 		var id:Variant=model.get("shape_index")
-		if not (id is int or id is float) or float(id)!=floor(float(id)):return reject_detail("integer shape id")
+		if not (id is int or id is float) or not is_finite(float(id)) or float(id)!=floor(float(id)):return reject_detail("integer shape id")
 		var shape:=int(id)
 		if shape not in expected or shape in accepted:return reject_detail("unique approved shape")
 		var bank:Variant=model.get("texture_bank","pair" if not roster else "")
 		if not bank is String or bank not in bank_specs:return reject_detail("model texture bank")
 		selected_banks[shape]=bank
+		if shape < 0 or shape >= base.models.size() or not base.models[shape] is Dictionary:return reject_detail("missing source model")
 		var source:Dictionary=base.models[shape]
 		if model.has("command_head"):
 			if not validate_command_head(model.command_head,source,model.triangles.size()):return reject_detail("command head schema")
 			heads[shape]={"data":model.command_head,"roots":source.roots.filter(func(r):return r.command_pointers.any(func(v):return float(v)==float(model.command_head.command_offset))).map(func(r):return int(r.offset))}
+		var source_bounds:Variant=source.get("source_bounds")
+		if not source_bounds is Dictionary or not vector_ok(source_bounds.get("min")) or not vector_ok(source_bounds.get("max")):return reject_detail("source bounds schema")
 		if model.has("presentation_pose") and not CrewPose.validate(model.presentation_pose,source,model.get("command_head")):return reject_detail("presentation pose schema and bounds")
 		var expected_status:String="partial_opaque" if source.get("status")=="partial_opaque" else "authored_mesh"
 		if model.get("status")!=expected_status:return reject_detail("partial source status")
@@ -147,13 +151,29 @@ func load_candidate(directory:String,base:Dictionary,roster:bool) -> bool:
 			model[field]=source[field]
 		# Published bridge colour annotations omit their decoded endpoints and
 		# prefix. Rejoin only the pinned incumbent records, as Modern does.
-		if shape in BRIDGE_SHAPES:model.source_lines=source.source_lines.duplicate(true)
+		if shape in BRIDGE_SHAPES:
+			var bridge_lines:Variant=source.get("source_lines",[])
+			if not bridge_lines is Array:return reject_detail("bridge source lines")
+			model.source_lines=bridge_lines.duplicate(true)
 		for triangle in model.triangles:
 			if not triangle is Dictionary or not triangle.get("uvs") is Array:return reject_detail("triangle UVs")
-			for point in triangle.get("vertices",[]):
+			var vertices:Variant=triangle.get("vertices")
+			if not vertices is Array or vertices.size()!=3:return reject_detail("triangle vertices")
+			if not _nonneg_int_ok(triangle.get("source_primitive")):return reject_detail("triangle source primitive")
+			for point in vertices:
 				if not vector_ok(point):return reject_detail("finite vertex")
 				for axis in 3:
-					if point[axis]<source.source_bounds.min[axis]-0.00001 or point[axis]>source.source_bounds.max[axis]+0.00001:return reject_detail("source bounded vertex")
+					var lo_a:float=float(source.source_bounds.min[axis])
+					var hi_a:float=float(source.source_bounds.max[axis])
+					# True 1:1 Mi-24D/V main rotor sweep (17.30m rotor / 17.51m hull -> R=352u) on
+					# paired rotor-spin states (163/164): presentation-only; source_bounds stay exact.
+					if (shape==163 or shape==164) and (axis==0 or axis==1):
+						lo_a=minf(lo_a,-356.0 if axis==0 else -365.0)
+						hi_a=maxf(hi_a,356.0)
+					# 90%-scale port tail rotor (R=72u) sweep aft and above; presentation-only.
+					if (shape==163 or shape==164) and axis==1:lo_a=minf(lo_a,-450.0)
+					if (shape==163 or shape==164) and axis==2:hi_a=maxf(hi_a,205.0)
+					if point[axis]<lo_a-0.00001 or point[axis]>hi_a+0.00001:return reject_detail("source bounded vertex")
 		# These exact two flag primitives always use incumbent authored facets.
 		# Their subpixel/collinear stars have no useful texture UV area. Exclude
 		# them before UV compilation, retaining the ordinary body UV gate intact.
@@ -169,8 +189,8 @@ func load_candidate(directory:String,base:Dictionary,roster:bool) -> bool:
 			pixels.generate_mipmaps();bytes+=pixels.get_data_size()
 			textures.append(ImageTexture.create_from_image(pixels))
 		loaded_banks[bank]=textures
-	if not configure(data):return reject_detail("geometry and UV schema")
-	if models.size()!=expected.size():return reject_detail("configured model count")
+	if not configure(data):clear_detail();return reject_detail("geometry and UV schema")
+	if models.size()!=expected.size():clear_detail();return reject_detail("configured model count")
 	for shape in accepted:
 		if scene and shape in SURFACE_PASSTHROUGH:
 			protected_surfaces[shape]={}
@@ -195,7 +215,7 @@ func load_candidate(directory:String,base:Dictionary,roster:bool) -> bool:
 	compile_gpu_poses(data)
 	for shape in models:
 		for primitive in models[shape].faces:
-			if primitive not in protected_surfaces.get(shape,{}) and not models[shape].faces[primitive].triangles.is_empty() and primitive not in gpu_faces[shape]:return reject_detail("compiled GPU face")
+			if primitive not in protected_surfaces.get(shape,{}) and not models[shape].faces[primitive].triangles.is_empty() and primitive not in gpu_faces[shape]:clear_detail();return reject_detail("compiled GPU face")
 	for shape in models:
 		var lines:Dictionary={}
 		for primitive in models[shape].faces:
@@ -243,8 +263,9 @@ func bank_for_shape(shape:int) -> Array:
 	return texture_banks.get(shape_banks.get(shape,""),[])
 
 func grounding_height(shape:int,point:Vector3) -> float:
-	# Independently observed scene pieces and aircraft keep neutral grounding.
-	if shape in PER_FACE_SHAPES or shape in [163,164]:return 1.0
+	# Independently observed bridges, flat crews, and aircraft keep neutral grounding;
+	# ground-resting Hangar 47 receives base contact AO along its meadow footing.
+	if (shape in PER_FACE_SHAPES and shape != 47) or shape in [163,164]:return 1.0
 	var extent:Vector2=grounding_bounds.get(shape,Vector2.ZERO)
 	return clampf((point.z-extent.x)/(extent.y-extent.x),0.0,1.0) if extent.y-extent.x>0.00001 else 1.0
 
@@ -288,11 +309,16 @@ func compile_gpu_groups(data:Dictionary) -> void:
 
 static func cow_proof_plan(model:Dictionary) -> Dictionary:
 	var result:Dictionary={"ok":false,"reason":"invalid cow component labels","records":{}}
-	if int(model.get("shape_index",-1))!=157 or not model.get("triangles") is Array:return result
+	var raw_shape:Variant=model.get("shape_index")
+	if not _nonneg_int_ok(raw_shape) or int(raw_shape)!=157 or not model.get("triangles") is Array:return result
 	var cows:=0
 	for i in model.triangles.size():
-		var triangle:Dictionary=model.triangles[i]
-		var pid:=int(triangle.get("source_primitive",-1))
+		var raw_triangle:Variant=model.triangles[i]
+		if not raw_triangle is Dictionary:return result
+		var triangle:Dictionary=raw_triangle
+		var raw_pid:Variant=triangle.get("source_primitive")
+		if not _nonneg_int_ok(raw_pid):return result
+		var pid:int=int(raw_pid)
 		var cow:bool=str(triangle.get("component","")).begins_with("architecture_cow_")
 		if cow and (pid!=28751 or not str(triangle.get("material","")).begins_with("architecture_cow_")):return result
 		if pid not in result.records:result.records[pid]=[]

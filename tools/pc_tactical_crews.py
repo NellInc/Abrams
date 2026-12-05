@@ -1,10 +1,10 @@
-"""Shallow volumetric Tactical crews, constrained by source X/Z footprints.
+"""Sculpted kneeling Tactical ATGM ground crews loaded with presentation_pose.
 
-The original round/head command remains authoritative. Individual source sheets
-become rounded lofts, with integrated garment/kit relief and no sheet-face caps.
-Source registry metadata and primitive attribution remain immutable.
-Redundant disconnected sheet lobes are intentional empty presentation faces;
-the original ownership raster still occludes actors behind every such face.
+The original round/head command remains authoritative via command_head. Body
+geometry is authored in Blender by tools/sculpt_pc_tactical_ground_crews.py and
+loaded from local-art/pc-tactical-crew-ground-v1/geometry.json.gz with whole-
+object presentation_pose and single-primitive (source_primitives[0]) attribution.
+Source registry metadata and original visibility ownership remain immutable.
 """
 import copy
 import math
@@ -15,23 +15,23 @@ from tools.build_pc_modern_assets import (
 )
 
 FINISHES = {
-    'crew_cloth': ('cloth', (87, 101, 65), None),
-    'crew_cloth_light': ('cloth_light', (102, 116, 76), None),
-    'crew_cloth_shadow': ('cloth_shadow', (85, 99, 68), None),
-    'crew_seam': ('cloth_shadow', (67, 80, 55), None),
-    'crew_webbing': ('webbing', (130, 126, 89), None),
-    'crew_webbing_edge': ('webbing', (90, 94, 61), None),
-    'crew_boot': ('leather', (42, 45, 39), None),
-    'crew_boot_light': ('leather', (79, 72, 53), None),
-    'crew_sole': ('tyre', (35, 37, 32), None),
+    'crew_cloth': ('cloth', (112, 102, 68), None),
+    'crew_cloth_light': ('cloth_light', (128, 117, 79), None),
+    'crew_cloth_shadow': ('cloth_shadow', (84, 77, 52), None),
+    'crew_seam': ('cloth_shadow', (66, 61, 41), None),
+    'crew_webbing': ('webbing', (118, 105, 72), None),
+    'crew_webbing_edge': ('leather', (78, 57, 38), None),
+    'crew_boot': ('leather', (36, 34, 31), None),
+    'crew_boot_light': ('leather', (68, 56, 42), None),
+    'crew_sole': ('tyre', (28, 27, 25), None),
     'crew_skin': ('skin', (187, 143, 107), None),
     'crew_skin_shadow': ('skin', (158, 114, 82), None),
     'crew_skin_light': ('skin', (217, 174, 131), None),
-    'crew_equipment': ('equipment', (98, 114, 75), None),
-    'crew_equipment_light': ('equipment', (130, 140, 97), None),
-    'crew_equipment_edge': ('equipment_edge', (59, 73, 52), None),
-    'crew_metal': ('steel', (120, 124, 107), None),
-    'crew_optic': ('optic', (42, 65, 65), None),
+    'crew_equipment': ('equipment', (72, 88, 54), None),
+    'crew_equipment_light': ('equipment', (98, 114, 75), None),
+    'crew_equipment_edge': ('equipment_edge', (48, 60, 41), None),
+    'crew_metal': ('steel', (128, 132, 118), None),
+    'crew_optic': ('optic', (32, 58, 64), None),
 }
 MATERIALS.update({name: list(spec[1]) for name, spec in FINISHES.items()})
 
@@ -398,7 +398,7 @@ SCULPT_PATH = Path(__file__).resolve().parents[1]/'local-art/pc-tactical-crew-gr
 
 
 def geometry(base, master=False):
-    """Load the Blender sculpt with its original per-primitive attribution."""
+    """Load the ground-atgm-v1 kneeling Blender sculpt with presentation_pose and single-primitive attribution."""
     import gzip,json,hashlib
     generator=SCULPT_PATH.parents[1].parent/'tools/sculpt_pc_tactical_ground_crews.py'
     with gzip.open(SCULPT_PATH,'rt',encoding='utf-8') as f:data=json.load(f)

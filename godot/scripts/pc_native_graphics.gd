@@ -48,18 +48,31 @@ func _init() -> void:
 	newspaper_art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	visible=false
 
-func load_sources(root: String) -> bool:
-	load_count+=1
-	newspaper_art.load_sources(root)
-	splash_aftermath_art.load_sources(root)
+func _clear_loaded() -> void:
 	loaded=false;catalog.clear();catalogs.clear();images.clear();fonts.clear()
 	mask_keys=["",""];mask_valid=false;mask_values.clear();mask_bits.clear();mask_textures.clear()
 	status_tags_pristine=false;expected_status_bytes.clear()
+	last_source_bytes.clear();last_program="";cached_frontend=null;cached_active.clear();portrait_templates.clear()
+	newspaper_art.clear();newspaper_art.entries.clear();newspaper_art.images.clear()
+	splash_aftermath_art.clear();splash_aftermath_art.entries.clear();splash_aftermath_art.textures.clear();splash_aftermath_art.native_images.clear()
+	material.set_shader_parameter("plate_donors",null)
+	material.set_shader_parameter("plate_originals",null)
+	material.set_shader_parameter("plate_tags",null)
+	material.set_shader_parameter("ui_mask",null)
+	material.set_shader_parameter("plates_enabled",false)
+	material.set_shader_parameter("enabled_bits",0)
+
+func load_sources(root: String) -> bool:
+	load_count+=1
+	_clear_loaded()
 	var path:=root.path_join("local-art/pc-graphics-native-v1/graphics.json")
 	if not FileAccess.file_exists(path) or FileAccess.get_sha256(path)!=CATALOG_SHA:return false
-	var data:Dictionary=JSON.parse_string(FileAccess.get_file_as_string(path))
+	var parsed_data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if not parsed_data is Dictionary:return false
+	var data: Dictionary = parsed_data
+	var staged_images: Dictionary = {}
 	for name in data.donors:
-		var item:Dictionary=data.donors[name]
+		var item: Dictionary = data.donors[name]
 		path=root.path_join(item.path)
 		if not FileAccess.file_exists(path):return false
 		# expected.png is decoded from the player's GAME plates at import time;
@@ -70,43 +83,54 @@ func load_sources(root: String) -> bool:
 		if name=="expected":
 			im.convert(Image.FORMAT_RGB8)
 			if fingerprint(im.get_data())!=EXPECTED_PIXELS_SHA:return false
-		images[name]=im
+		staged_images[name]=im
+	var staged_catalogs: Dictionary = {}
 	for name in data.catalogs:
-		var item:Dictionary=data.catalogs[name]
+		var item: Dictionary = data.catalogs[name]
 		path=root.path_join(item.path)
 		if not FileAccess.file_exists(path) or FileAccess.get_sha256(path)!=item.sha256:return false
-		var definition:Dictionary=JSON.parse_string(FileAccess.get_file_as_string(path))
+		var parsed_def: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+		if not parsed_def is Dictionary:return false
+		var definition: Dictionary = parsed_def
 		for source in definition.get("sources",{}):
 			path=root.path_join("GAME/"+source)
 			if not FileAccess.file_exists(path) or FileAccess.get_sha256(path)!=definition.sources[source]:return false
-		catalogs[name]=definition
+		staged_catalogs[name]=definition
+	var staged_fonts: Dictionary = {}
 	for name in ["6X6.FNT","8X8.FNT"]:
 		path=root.path_join("GAME/"+name)
-		if FileAccess.get_sha256(path)!=Typography.FONT_SOURCES[name]:return false
-		fonts[name]=FileAccess.get_file_as_bytes(path)
-	var faces:Dictionary=catalogs.portraits
+		if not FileAccess.file_exists(path) or FileAccess.get_sha256(path)!=Typography.FONT_SOURCES[name]:return false
+		staged_fonts[name]=FileAccess.get_file_as_bytes(path)
+	var faces: Dictionary = staged_catalogs.portraits
 	path=root.path_join("GAME/"+faces.source)
 	if not FileAccess.file_exists(path) or FileAccess.get_sha256(path)!=faces.source_sha256:return false
-	portrait_templates.clear()
+	var staged_templates: Array = []
 	for id in 4:
-		var face:Dictionary=faces.images[id]
-		var points:=[]
+		var face: Dictionary = faces.images[id]
+		var points: Array = []
 		var width:=0
 		for i in face.pixels.size():
 			if int(face.pixels[i])==0:continue
-			var x:int=i%int(face.width)
-			var y:int=i/int(face.width)
+			var x: int = i%int(face.width)
+			var y: int = i/int(face.width)
 			width=maxi(width,x+1)
-			var rgb:Array=faces.palette_rgb[int(face.pixels[i])]
+			var rgb: Array = faces.palette_rgb[int(face.pixels[i])]
 			points.append([x,y,Color8(rgb[0],rgb[1],rgb[2])])
-		var native:Image=images["crew-"+["commander","gunner","driver","loader"][id]].duplicate()
+		var native: Image = staged_images["crew-"+["commander","gunner","driver","loader"][id]].duplicate()
 		native.resize(width,int(face.height),Image.INTERPOLATE_NEAREST)
 		for point in points:
 			point.append(native.get_pixel(point[0],point[1]))
-		portrait_templates.append({"points":points,"donor":native,"name":["commander","gunner","driver","loader"][id]})
-	# images.expected is RGB8 (pinned above), matching the RGB8 source frame.
-	expected_status_bytes=images.expected.get_region(Rect2i(STATUS_RECT.position+Vector2i(0,800),STATUS_RECT.size)).get_data()
+		staged_templates.append({"points":points,"donor":native,"name":["commander","gunner","driver","loader"][id]})
+	# staged_images.expected is RGB8 (pinned above), matching the RGB8 source frame.
+	var staged_status_bytes: PackedByteArray = staged_images.expected.get_region(Rect2i(STATUS_RECT.position+Vector2i(0,800),STATUS_RECT.size)).get_data()
 	catalog=data
+	catalogs=staged_catalogs
+	images=staged_images
+	fonts=staged_fonts
+	portrait_templates=staged_templates
+	expected_status_bytes=staged_status_bytes
+	newspaper_art.load_sources(root)
+	splash_aftermath_art.load_sources(root)
 	material.set_shader_parameter("plate_donors",ImageTexture.create_from_image(images.plates))
 	material.set_shader_parameter("plate_originals",ImageTexture.create_from_image(images.expected))
 	loaded=true
@@ -193,7 +217,12 @@ func set_frame(source: Image, presentation: Dictionary, program: Dictionary) -> 
 		texture=null
 		return
 	if not loaded or source.get_size()!=Vector2i(320,200) or source.get_format()!=Image.FORMAT_RGB8:
-		texture=ImageTexture.create_from_image(source);return
+		if _composed_texture==null or DisplayServer.get_name()=="headless" or Vector2i(_composed_texture.get_size())!=source.get_size() or _composed_texture.get_format()!=source.get_format():
+			_composed_texture=ImageTexture.create_from_image(source)
+		else:
+			_composed_texture.update(source)
+		texture=_composed_texture
+		return
 	var composed:Image=_frontend(source,str(program.get("name",""))).duplicate()
 	var aftermath:Image=splash_aftermath_art.native_frame(source,program)
 	if aftermath!=source:
@@ -229,9 +258,12 @@ func set_frame(source: Image, presentation: Dictionary, program: Dictionary) -> 
 			active.donors.append("portrait:"+item.name)
 			break
 	var enabled:=0
+	var claimed_plates = plate.get("plates",{})
+	if not claimed_plates is Dictionary: claimed_plates={}
 	for slot in catalog.plates:
 		var id:=8 if slot=="6" else int(slot)
-		var claimed:Dictionary=plate.get("plates",{}).get(str(id),{})
+		var claimed_value = claimed_plates.get(str(id),{})
+		var claimed:Dictionary=claimed_value if claimed_value is Dictionary else {}
 		var expected:Dictionary=catalog.plates[slot]
 		if claimed.get("source")==expected.source and claimed.get("source_sha256")==expected.source_sha256:
 			if id==5 and not (status_tags_pristine and source.get_region(STATUS_RECT).get_data()==expected_status_bytes):continue

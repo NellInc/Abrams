@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 import struct
 try:
-    from tools.pc_reference_core import PcReferenceCore
+    from tools.pc_reference_core import PcReferenceCore, core_suffix
     from tools.pc_live_state import SimStateReader, active_program
     from tools.pc_session import PresentationSession
     from tools.pc_render_trace import Collector
@@ -20,7 +20,7 @@ try:
     from tools.source_guard import inside_source
 except ModuleNotFoundError as error:
     if error.name != 'tools': raise
-    from pc_reference_core import PcReferenceCore
+    from pc_reference_core import PcReferenceCore, core_suffix
     from pc_live_state import SimStateReader, active_program
     from pc_session import PresentationSession
     from pc_render_trace import Collector
@@ -32,9 +32,11 @@ ROOT=Path(__file__).resolve().parents[1]
 
 def queued_dialogue(ram,load):
     ds=(load+0x19E0)*16
+    if load < 0 or ds + 0x6472 > len(ram):
+        raise ValueError('RAM buffer too short for SIM dialogue segment')
     def string(pointer):
-        if not pointer: return None
-        end=ram.find(b'\0',ds+pointer,min(ds+65536,ds+pointer+256))
+        if not pointer or ds + pointer >= len(ram): return None
+        end=ram.find(b'\0',ds+pointer,min(len(ram),ds+65536,ds+pointer+256))
         return ram[ds+pointer:end].decode('cp437') if end>=0 else None
     def word(at): return struct.unpack_from('<H',ram,ds+at)[0]
     return {'crew':string(word(0x094C)),'secondary':string(word(0x646A)),
@@ -60,21 +62,23 @@ def main():
         p.error('output must be outside original sources')
     a.output.mkdir(parents=True,exist_ok=False)
     manifest=json.loads((ROOT/'.runtime/pc-core/abrams-trace.json').read_text())
-    lib='abrams-trace.dylib' if a.mode=='trace' else 'source-baseline.dylib'
-    core=PcReferenceCore(ROOT/'.runtime/pc-core'/lib,ROOT/'.runtime/pc-core/abrams-ref.zip',
-                         a.output/'saves',expected_sha256=manifest[a.mode+'_sha256'])
+    lib=('abrams-trace' if a.mode=='trace' else 'source-baseline')+core_suffix()
     reader=SimStateReader(ROOT/'GAME/SIM.EXE')
+    shapes=decode_resource((ROOT/'GAME/SHAPE.TBL').read_bytes())
     collectors=[]
     def factory(*args,**kwargs):
         collector=Collector(*args,**kwargs);collectors.append(collector);return collector
-    session=PresentationSession(core,reader,decode_resource((ROOT/'GAME/SHAPE.TBL').read_bytes()),trace=a.mode=='trace',collector_factory=factory)
     records=[];changes=[];audio=[];seen=set();prior=None;final=None;ui_presentations=[]
     route_keys=[]
     if a.warnings or a.radio:
         fixture='pc_warning_steps.json' if a.warnings else 'pc_radio_steps.json'
         for count,keys in json.loads((ROOT/'godot/tests/fixtures'/fixture).read_text()):
             route_keys.extend([keys]*count)
+    session=None
+    core=PcReferenceCore(ROOT/'.runtime/pc-core'/lib,ROOT/'.runtime/pc-core/abrams-ref.zip',
+                         a.output/'saves',expected_sha256=manifest[a.mode+'_sha256'])
     try:
+        session=PresentationSession(core,reader,shapes,trace=a.mode=='trace',collector_factory=factory)
         core.run(240);core.restore(a.state,expected_source_sha256=manifest['baseline_sha256']);core.run(1)
         if not reader.read(core.conventional_memory()):raise ValueError('missing original SIM')
         for i in range(min(a.frames,len(route_keys)) if route_keys else a.frames):
@@ -134,7 +138,9 @@ def main():
         print(json.dumps({'frames':len(records),'changes':len(changes),'unique_visible_runs':len(seen),
                           'final_program':final['program']}),flush=True)
     finally:
-        session.close();core.close()
+        try:
+            if session is not None: session.close()
+        finally: core.close()
 
 
 if __name__=='__main__':main()

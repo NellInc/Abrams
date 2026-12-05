@@ -15,12 +15,13 @@
     .setup h1 { font-size: clamp(2.5rem, 5vw, 4.5rem); }
     .player { margin-top: 24px; box-shadow: none; }
     #game-canvas { display: block; width: 100%; max-width: 100%; height: auto; margin-inline: auto; aspect-ratio: 4 / 3; background: #050705; }
+    #game-canvas:focus-visible { outline: 3px solid var(--yellow); outline-offset: -3px; }
     #game-canvas.tactical { aspect-ratio: 16 / 9; }
     #game-canvas[hidden], .player[hidden] { display: none; }
     body.playing .setup { position: absolute; width: 1px; height: 1px; padding: 0;
       overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     body.playing main { max-width: none; padding: 0; }
-    body.playing .player { margin: 0; padding: 0; border: 0; box-shadow: none; }
+    body.playing .player { max-width: none; margin: 0; padding: 0; border: 0; box-shadow: none; }
     .web-controls { position: relative; z-index: 10; margin: 8px 12px;
       display: flex; flex-wrap: wrap; align-items: center; gap: 7px; padding: 7px 10px;
       width: max-content; max-width: calc(100% - 24px); background: #111713ee;
@@ -28,14 +29,17 @@
     .web-controls[hidden] { display: none; }
     .web-controls .control-group { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; min-width: 0; }
     .web-controls .control-group + .control-group { padding-inline-start: 12px; border-inline-start: 1px solid var(--line); }
-    .web-controls select { color: var(--paper); background: #202820; border: 1px solid var(--line);
+    .web-controls select { color: var(--paper); background: #202820; border: 1px solid var(--line-strong);
       border-radius: 4px; padding: 7px 5px; font: inherit; }
+    .web-controls select:disabled { opacity: .5; cursor: default; }
     .web-controls button { padding: 7px 10px; min-height: 40px; }
+    .web-controls button[aria-pressed="true"] { background: var(--yellow); color: var(--ink); border-color: var(--yellow); font-weight: 700; }
+    @media (forced-colors: active) { .web-controls button[aria-pressed="true"] { background: Highlight; color: HighlightText; border-color: Highlight; } }
     .web-controls select { max-width: min(100%, 25rem); min-width: 0; min-height: 40px; }
     .web-controls .control-feedback { flex-basis: 100%; min-width: 0; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
     .web-controls .control-feedback:empty { display: none; }
     #graphics-description { color: var(--muted); }
-    .setup input[type="file"] { position: static; display: block; width: 100%; height: auto; overflow: visible; clip-path: none; margin: 8px 0; padding: 8px; border: 1px solid var(--line); border-radius: 4px; }
+    .setup input[type="file"] { position: static; display: block; width: 100%; height: auto; overflow: visible; clip-path: none; margin: 8px 0; padding: 8px; border: 1px solid var(--line-strong); border-radius: 4px; }
     .setup .file-choice { max-width: 48rem; margin-block: 20px; }
     .setup .file-choice label { display: block; font-weight: 700; }
     .setup .file-detail { color: var(--muted); font-size: .9rem; margin: 0; overflow-wrap: anywhere; }
@@ -64,9 +68,9 @@
   <nav id="web-controls" class="web-controls" aria-label="Remaster controls" hidden>
     <div class="control-group">
     <label for="web-graphics">Graphics</label>
-    <select id="web-graphics"><option value="ega">EGA</option><option value="ega_upscaled">EGA Upscaled (original colours)</option><option value="genesis">Genesis</option><option value="upscaled">Genesis Upscaled</option><option value="modern">Modernized</option><option value="tactical">Tactical</option></select>
+    <select id="web-graphics"><option value="ega">EGA</option><option value="ega_upscaled">EGA Upscaled (original colours)</option><option value="genesis">Genesis</option><option value="upscaled">Genesis Upscaled</option><option value="modern">Modern</option><option value="tactical" selected>Tactical</option></select>
     <label for="web-hud-style">HUD Style</label>
-    <select id="web-hud-style"><option value="restored">Restored</option><option value="tactical">Tactical</option></select>
+    <select id="web-hud-style"><option value="restored">Restored</option><option value="tactical" selected>Tactical</option></select>
     </div>
     <div class="control-group">
     <label for="web-save-slot">Save</label><select id="web-save-slot" aria-label="Save slot"><option value="1">Slot 1</option><option value="2">Slot 2</option><option value="3">Slot 3</option><option value="4">Slot 4</option><option value="5">Slot 5</option></select>
@@ -74,7 +78,7 @@
     <label for="web-load-slot">Load</label><select id="web-load-slot" aria-label="Load slot"><option value="1">Slot 1</option><option value="2">Slot 2</option><option value="3">Slot 3</option><option value="4">Slot 4</option><option value="5">Slot 5</option><option value="0">Undo last load</option></select>
     <button id="web-load" type="button" disabled>Load state</button>
     <button id="web-load-previous" type="button" hidden>Restore overwritten</button>
-    <button id="web-speed" type="button">8× speed</button>
+    <button id="web-speed" type="button" aria-pressed="false">8× speed</button>
     </div>
     <div class="control-group">
     <button id="web-help" type="button">Controls</button>
@@ -100,8 +104,10 @@
         <label>Radio <select id="web-audio-radio" aria-label="Radio"><option value="0">Off</option><option value="10">10%</option><option value="20">20%</option><option value="30">30%</option><option value="40">40%</option><option value="50">50%</option><option value="60">60%</option><option value="70">70%</option><option value="80">80%</option><option value="90">90%</option><option value="100">100%</option></select></label>
         <label>Cockpit switches <select id="web-audio-switch" aria-label="Cockpit switches"><option value="0">Off</option><option value="10">10%</option><option value="20">20%</option><option value="30">30%</option><option value="40">40%</option><option value="50">50%</option><option value="60">60%</option><option value="70">70%</option><option value="80">80%</option><option value="90">90%</option><option value="100">100%</option></select></label>
       </div>
+      <div class="control-group">
       <button id="web-reset-audio" type="button">Restore default mix</button>
       <button id="web-reset-quality" type="button">Restore full-quality defaults</button>
+      </div>
       <p id="web-audio-note" class="control-feedback">Presentation mix. Original F5 and pause still control sound.</p>
       <p class="control-feedback">Antialiasing smooths scenery edges. Anisotropic filtering keeps angled textures clearer. Quality stays at your chosen level.</p>
       <output id="web-settings-status" class="control-feedback" aria-live="polite"></output>
@@ -135,7 +141,7 @@
       <p id="status" class="status" role="status" aria-live="polite">Waiting for your original PC game.</p>
     </section>
     <section class="player" aria-label="Abrams remaster player" hidden>
-      <canvas id="game-canvas" hidden width="1280" height="960" tabindex="0" aria-label="Abrams Fan Remaster game display"></canvas>
+      <canvas id="game-canvas" hidden width="1280" height="960" tabindex="0" aria-label="Abrams Fan Remaster game display. Press Ctrl+Alt+B (or Cmd+B on macOS) to focus browser controls."></canvas>
     </section>
   </main>
   <footer>

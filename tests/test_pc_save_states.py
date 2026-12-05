@@ -710,6 +710,26 @@ class SupervisorCheckpointTests(unittest.TestCase):
         self.assertFalse(self.store.path(0).exists())
         self.assertEqual(self.store.disk.read_bytes(), self.disk.getvalue())
 
+    def test_failed_load_with_a_damaged_overlay_rolls_back_to_the_live_pairing(self):
+        # The capture carries no overlay copy here, so the damaged live bytes
+        # must come back with the live RAM instead of the selected slot's overlay.
+        self.store.write(1, self.capture)
+        damaged = b'not a campaign archive'
+        self.store.disk.write_bytes(damaged)
+        requests = []
+        def reply(worker, message):
+            requests.append(message)
+            return self.captured(message)
+        load = {'op': 'load_state', 'id': 9, 'slot': 1}
+        lines, made, _, raised = self.session(reply, [load, self.QUIT], base=self.failing_resume('.restore-'))
+        self.assertIsNone(raised)
+        self.assertFalse(lines[1]['success'])
+        self.assertTrue(lines[1]['restored'])
+        self.assertTrue(requests[0].get('skip_overlay'))
+        self.assertEqual(self.store.disk.read_bytes(), damaged)
+        self.assertEqual(list(self.store.disk.parent.glob('.*.damaged')), [])
+        self.assertFalse(self.store.path(0).exists())
+
     def test_load_previous_without_an_archive_keeps_the_live_worker(self):
         requests = []
         lines, made, _, raised = self.session(lambda worker, message: requests.append(message),

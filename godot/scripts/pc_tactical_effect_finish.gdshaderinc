@@ -25,7 +25,7 @@ vec3 tactical_plume_finish(vec2 q, float coarse, float detail, float density, fl
 vec3 tactical_hot_finish(vec2 q, float coarse, float detail, float filtered, float motor) {
     float radius=clamp(length(q),0.0,1.0);
     float warmth=clamp(1.0-radius+(coarse-0.5)*0.16*(1.0-radius),0.0,1.0);
-    float heat=pow(warmth,mix(1.45,2.15,clamp(motor,0.0,1.0)));
+    float heat=warmth>0.0 ? pow(warmth,mix(1.45,2.15,clamp(motor,0.0,1.0))) : 0.0;
     vec3 colour=mix(vec3(0.37,0.075,0.025),vec3(0.94,0.30,0.045),smoothstep(0.0,0.42,heat));
     colour=mix(colour,vec3(0.99,0.66,0.18),smoothstep(0.25,0.72,heat));
     colour=mix(colour,vec3(1.0,0.93,0.72),smoothstep(0.65,0.98,heat));

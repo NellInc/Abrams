@@ -74,7 +74,7 @@ boundaries are recorded in `artifacts/finish-20260928/map-report.md`.
 
 `pc_dynamic_map.py` observes the original overview clear and line calls at
 `0F73`, `1011`, `102C`, the overview player dot at `1197`, and the local player
-mark at `1263` and `1279`. `abrams_trace.h` events 43–45 carry those visible draw
+mark at `1263` and `1279`. `abrams_trace.h` events 43 to 45 carry those visible draw
 arguments and a completed 144×96 map readback. These hooks read the original
 stack, rendering mode, page and planar framebuffer only. They introduce no guest
 writes, new simulation, hidden object lists, or checkpoint fields.

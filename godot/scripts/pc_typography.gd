@@ -27,6 +27,10 @@ var tactical_font: Font = TacticalFont
 # of the expected-byte key, never inherited from an earlier source packet.
 var _expected_text: Dictionary = {}
 const EXPECTED_TEXT_LIMIT := 64
+var _frame_ui_ref: Image
+var _frame_source_ref: Image
+var _frame_ui_bytes := PackedByteArray()
+var _frame_source_rgb := PackedByteArray()
 # These words are confirmed in the source screens. Each candidate still has to
 # match every original font bit and every UI pixel before it may be redrawn.
 const FIXED_LABELS = [
@@ -184,7 +188,7 @@ func clear_runs() -> void:
 	queue_redraw()
 
 func _draw() -> void:
-	if hud_style!="tactical" or _crew_rect.size==Vector2i.ZERO: return
+	if hud_style!="tactical" or _crew_rect.size==Vector2i.ZERO or size.x<=0.0 or size.y<=0.0: return
 	var box:=Rect2(Vector2(_crew_rect.position)*size/Vector2(320,200),Vector2(_crew_rect.size)*size/Vector2(320,200))
 	draw_rect(box,Color("15251b"))
 	# Inset stroke: even its antialias fringe stays inside the original panel.
@@ -333,6 +337,7 @@ func _status_number(source: Image, y: int) -> Dictionary:
 
 func set_motor_pool_menu(source: Image, ui: Image, tags: Image) -> void:
 	clear_runs()
+	if source == null or source.get_size() != Vector2i(320, 200) or tags == null or tags.get_size() != Vector2i(320, 200): return
 	if not fonts.has(FONT_SOURCES["6X6.FNT"]): return
 	var bytes: PackedByteArray=fonts[FONT_SOURCES["6X6.FNT"]]
 	var fields: Array=[[257,113,"SELECT",Color.WHITE],[245,123,"ARMING MIX",Color.WHITE],
@@ -423,7 +428,7 @@ func _expected_pixels(words: String, bytes: PackedByteArray, foreground: Color, 
 	if not cached.is_empty() and cached.font==bytes: return cached
 	var cell := Vector2i(bytes[0],bytes[1])
 	var stride := (cell.x+7)/8
-	var expected := Image.create_empty(words.length()*cell.x,cell.y,false,Image.FORMAT_RGBA8)
+	var expected := Image.create_empty(words.length()*cell.x,cell.y,false,Image.FORMAT_RGB8)
 	expected.fill(background)
 	var visible_ink := false
 	for i in words.length():
@@ -435,13 +440,21 @@ func _expected_pixels(words: String, bytes: PackedByteArray, foreground: Color, 
 				if (int(bytes[at])&(128>>(x%8)))!=0:
 					expected.set_pixel(i*cell.x+x,y,foreground)
 					visible_ink=true
+	var pixels_rgb8 := expected.get_data()
+	var hash := HashingContext.new()
+	hash.start(HashingContext.HASH_SHA256)
+	hash.update(pixels_rgb8)
+	var sha := hash.finish().hex_encode()
+	expected.convert(Image.FORMAT_RGBA8)
 	if _expected_text.size()>=EXPECTED_TEXT_LIMIT and not _expected_text.has(key):
 		_expected_text.erase(_expected_text.keys()[0])
-	cached={"font":bytes.duplicate(),"pixels":expected.get_data(),"visible_ink":visible_ink}
+	cached={"font":bytes.duplicate(),"pixels":expected.get_data(),"pixels_rgb8":pixels_rgb8,"sha256":sha,"visible_ink":visible_ink}
 	_expected_text[key]=cached
 	return cached
 
 func verified_run(item: Variant, source: Image, ui: Image, palette: Array, cursor_mask: Image=null) -> Dictionary:
+	var ui_bytes := _frame_ui_bytes if _frame_ui_ref == ui else PackedByteArray()
+	var source_rgb := _frame_source_rgb if _frame_source_ref == source else PackedByteArray()
 	if not item is Dictionary or not item.get("text") is String: return {}
 	var words: String = item.text
 	if words.is_empty() or words.length()>53 or not fonts.has(item.get("font_sha256")): return {}
@@ -459,18 +472,38 @@ func verified_run(item: Variant, source: Image, ui: Image, palette: Array, curso
 	if foreground==background: return {}
 	var stride := (cell.x+7)/8
 	var visible_ink := false
+	if cursor_mask!=null and cursor_mask.get_size()!=Vector2i(320,200): return {}
+	var matched_expected_sha := ""
 	# A cursor proof that exempts no pixel of this box (no L8 255 inside it) makes
 	# the masked predicate identical to the region compare, so only runs under
 	# the visible cursor take the per-pixel path.
-	var exempt := cursor_mask!=null and (cursor_mask.get_format()!=Image.FORMAT_L8 or cursor_mask.get_size()!=Vector2i(320,200) or cursor_mask.get_region(box).get_data().count(255)!=0)
+	var exempt := cursor_mask!=null and (cursor_mask.get_format()!=Image.FORMAT_L8 or cursor_mask.get_region(box).get_data().count(255)!=0)
 	if not exempt and ui.get_format()==Image.FORMAT_L8 and source.get_format() in [Image.FORMAT_RGB8,Image.FORMAT_RGBA8]:
-		if ui.get_region(box).get_data().count(255)!=box.size.x*box.size.y: return {}
-		var expected := _expected_pixels(words,bytes,foreground,background,item.font_sha256)
-		if expected.is_empty() or not expected.visible_ink: return {}
-		var actual := source.get_region(box)
-		actual.convert(Image.FORMAT_RGBA8)
-		if actual.get_data()!=expected.pixels: return {}
-		visible_ink=true
+		var fast_bytes := not ui_bytes.is_empty() and ui_bytes.size()==64000 and source.get_format()==Image.FORMAT_RGB8 and source_rgb.size()==192000
+		if fast_bytes:
+			var first_px := box.position.y * 320 + box.position.x
+			if ui_bytes[first_px] != 255: return {}
+			var expected := _expected_pixels(words,bytes,foreground,background,item.font_sha256)
+			if expected.is_empty() or not expected.visible_ink: return {}
+			var exp_rgb: PackedByteArray = expected.pixels_rgb8
+			var first_rgb := first_px * 3
+			if source_rgb[first_rgb]!=exp_rgb[0] or source_rgb[first_rgb+1]!=exp_rgb[1] or source_rgb[first_rgb+2]!=exp_rgb[2]: return {}
+			if ui.get_region(box).get_data().count(255)!=box.size.x*box.size.y: return {}
+			if source.get_region(box).get_data()!=exp_rgb: return {}
+			matched_expected_sha = expected.sha256
+			visible_ink = true
+		else:
+			if ui.get_region(box).get_data().count(255)!=box.size.x*box.size.y: return {}
+			var expected := _expected_pixels(words,bytes,foreground,background,item.font_sha256)
+			if expected.is_empty() or not expected.visible_ink: return {}
+			if source.get_format()==Image.FORMAT_RGB8:
+				if source.get_region(box).get_data()!=expected.pixels_rgb8: return {}
+			else:
+				var actual := source.get_region(box)
+				actual.convert(Image.FORMAT_RGBA8)
+				if actual.get_data()!=expected.pixels: return {}
+			matched_expected_sha = expected.sha256
+			visible_ink=true
 	else:
 		# Cursor exclusions and other pixel formats retain the original predicate.
 		for i in words.length():
@@ -490,18 +523,21 @@ func verified_run(item: Variant, source: Image, ui: Image, palette: Array, curso
 	# Fixed-cell candidates created locally against this exact Image object were
 	# just verified pixel-by-pixel above; skip redundant self-hashing.
 	if item.get("_local_fixed_source") != source:
-		var crop := source.get_region(box)
-		crop.convert(Image.FORMAT_RGB8)
-		var hash := HashingContext.new()
-		hash.start(HashingContext.HASH_SHA256)
-		hash.update(crop.get_data())
-		if hash.finish().hex_encode()!=item.get("pixel_sha256"): return {}
+		if not matched_expected_sha.is_empty():
+			if matched_expected_sha != item.get("pixel_sha256"): return {}
+		else:
+			var crop := source.get_region(box)
+			crop.convert(Image.FORMAT_RGB8)
+			var hash := HashingContext.new()
+			hash.start(HashingContext.HASH_SHA256)
+			hash.update(crop.get_data())
+			if hash.finish().hex_encode()!=item.get("pixel_sha256"): return {}
 	return {"text":words,"rect":Rect2(box),"foreground":foreground,"background":background,
 		"font_sha256":item.font_sha256,"cell_size":cell,"glyphs":font_geometry[item.font_sha256],
 		"outline_font":outline_fonts.fonts.get(item.font_sha256),
 		"kind":item.get("kind",""),"draw_sequence":item.get("draw_sequence",0)}
 
-func verified_world_bearing(item: Variant, source: Image, ui: Image, presentation: Dictionary, camera: Rect2i) -> Dictionary:
+func verified_world_bearing(item: Variant, source: Image, ui: Image, presentation: Dictionary, camera: Rect2i, ui_bytes: PackedByteArray=PackedByteArray(), source_rgb: PackedByteArray=PackedByteArray()) -> Dictionary:
 	# Only original 5728 bearing calls. Each glyph bit must be UI-owned and
 	# every non-ink bit world-owned, with the entire RGB crop matched to scanout.
 	if camera.size==Vector2i.ZERO or not item is Dictionary: return {}
@@ -526,23 +562,44 @@ func verified_world_bearing(item: Variant, source: Image, ui: Image, presentatio
 	var palette: Array = presentation.palette_rgb
 	if palette.size()!=16 or not integers(palette[int(item.foreground)],3,0,255): return {}
 	var color: Array = palette[int(item.foreground)]
-	var foreground := Color8(color[0],color[1],color[2])
+	var fg_r := int(color[0]); var fg_g := int(color[1]); var fg_b := int(color[2])
+	var foreground := Color8(fg_r,fg_g,fg_b)
 	var bytes: PackedByteArray = fonts[item.font_sha256]
 	var ink_points: Array[Vector2i] = []
 	var contrast := false
-	for i in words.length():
-		for y in 6:
-			for x in 6:
-				var ink := (int(bytes[4+(words.unicode_at(i)-32)*6+y])&(128>>x))!=0
-				var p := box.position+Vector2i(i*6+x,y)
-				if ui.get_pixelv(p).r!=(1.0 if ink else 0.0): return {}
-				if ink:
-					if source.get_pixelv(p).to_rgba32()!=foreground.to_rgba32(): return {}
-					ink_points.append(p)
-				else: contrast = contrast or source.get_pixelv(p).to_rgba32()!=foreground.to_rgba32()
+	var fast_bytes := ui_bytes.size()==64000 and source_rgb.size()==192000
+	if fast_bytes:
+		for i in words.length():
+			var base := 4+(words.unicode_at(i)-32)*6
+			var bx := box.position.x + i * 6
+			for y in 6:
+				var row_byte := int(bytes[base+y])
+				var py := box.position.y + y
+				var row_off := py * 320 + bx
+				for x in 6:
+					var ink := (row_byte & (128>>x))!=0
+					var idx := row_off + x
+					if ui_bytes[idx]!=(255 if ink else 0): return {}
+					var r3 := idx * 3
+					var same := source_rgb[r3]==fg_r and source_rgb[r3+1]==fg_g and source_rgb[r3+2]==fg_b
+					if ink:
+						if not same: return {}
+						ink_points.append(Vector2i(bx+x,py))
+					elif not same: contrast = true
+	else:
+		for i in words.length():
+			for y in 6:
+				for x in 6:
+					var ink := (int(bytes[4+(words.unicode_at(i)-32)*6+y])&(128>>x))!=0
+					var p := box.position+Vector2i(i*6+x,y)
+					if ui.get_pixelv(p).r!=(1.0 if ink else 0.0): return {}
+					if ink:
+						if source.get_pixelv(p).to_rgba32()!=foreground.to_rgba32(): return {}
+						ink_points.append(p)
+					else: contrast = contrast or source.get_pixelv(p).to_rgba32()!=foreground.to_rgba32()
 	if ink_points.is_empty() or not contrast: return {}
 	var crop := source.get_region(box)
-	crop.convert(Image.FORMAT_RGB8)
+	if crop.get_format()!=Image.FORMAT_RGB8: crop.convert(Image.FORMAT_RGB8)
 	var hash := HashingContext.new()
 	hash.start(HashingContext.HASH_SHA256)
 	hash.update(crop.get_data())
@@ -553,14 +610,17 @@ func verified_world_bearing(item: Variant, source: Image, ui: Image, presentatio
 		"glyphs":font_geometry[item.font_sha256],"outline_font":outline_fonts.fonts[item.font_sha256],
 		"kind":"world_bearing","ink_points":ink_points,"draw_sequence":item.get("draw_sequence",0)}
 
-func set_frame(source: Image, ui: Image, presentation: Dictionary, cursor_mask: Image=null, world_camera: Rect2i=Rect2i()) -> void:
+func set_frame(source: Image, ui: Image, presentation: Dictionary, cursor_mask: Image=null, world_camera: Rect2i=Rect2i(), ui_bytes_in: PackedByteArray=PackedByteArray(), source_rgb_in: PackedByteArray=PackedByteArray()) -> void:
 	clear_runs()
 	if fonts.is_empty() or not presentation.get("text_runs") is Array or not presentation.get("palette_rgb") is Array: return
 	if source==null or source.get_size()!=Vector2i(320,200) or ui==null or ui.get_size()!=Vector2i(320,200) or ui.get_format()!=Image.FORMAT_L8: return
 	var candidates: Array = presentation.text_runs.duplicate()
 	if candidates.size()>256: return
+	var ui_bytes := ui_bytes_in if ui_bytes_in.size()==64000 else ui.get_data()
+	var source_rgb := source_rgb_in if (source.get_format()==Image.FORMAT_RGB8 and source_rgb_in.size()==192000) else (source.get_data() if source.get_format()==Image.FORMAT_RGB8 else PackedByteArray())
 	if fixed_labels_enabled:
 		for entry in FIXED_LABELS:
+			if ui_bytes[int(entry[2]) * 320 + int(entry[1])] != 255: continue
 			candidates.push_front(_fixed_candidate(entry[0],Vector2i(entry[1],entry[2]),source))
 	if status_numbers_enabled:
 		for y in [52,60,68,76,84,92]:
@@ -568,10 +628,14 @@ func set_frame(source: Image, ui: Image, presentation: Dictionary, cursor_mask: 
 			if not candidate.is_empty(): candidates.push_front(candidate)
 	# Latest completed writes win when identical surviving candidates overlap.
 	candidates.reverse()
+	_frame_ui_ref = ui
+	_frame_source_ref = source
+	_frame_ui_bytes = ui_bytes
+	_frame_source_rgb = source_rgb
 	for item in candidates:
 		var run := verified_run(item,source,ui,presentation.palette_rgb,cursor_mask)
 		if run.is_empty() and cursor_mask==null:
-			run = verified_world_bearing(item,source,ui,presentation,world_camera)
+			run = verified_world_bearing(item,source,ui,presentation,world_camera,ui_bytes,source_rgb)
 		if run.is_empty(): continue
 		var overlaps := false
 		for old in runs:
@@ -586,12 +650,17 @@ func set_frame(source: Image, ui: Image, presentation: Dictionary, cursor_mask: 
 			label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			add_child(label)
 			labels.append(label)
+	_frame_ui_ref = null
+	_frame_source_ref = null
+	_frame_ui_bytes = PackedByteArray()
+	_frame_source_rgb = PackedByteArray()
 	_crew_rect=verified_crew_panel(source,ui,runs)
 	_layout()
 
 func merge_frontend_runs(source: Image, ui: Image) -> void:
 	# Only already verified source glyphs and completely blank, UI-owned gaps.
 	# No text is inferred from RAM, metadata alone, or an unknown/cursor pixel.
+	if source==null or ui==null or source.get_size()!=Vector2i(320,200) or ui.get_size()!=Vector2i(320,200): return
 	var ordered: Array = runs.duplicate()
 	ordered.sort_custom(func(a,b):return a.rect.position.y<b.rect.position.y if a.rect.position.y!=b.rect.position.y else a.rect.position.x<b.rect.position.x)
 	var joined: Array[Dictionary]=[]
@@ -605,10 +674,24 @@ func merge_frontend_runs(source: Image, ui: Image) -> void:
 			var compatible: bool=prior.kind==run.kind and prior.rect.position.y==run.rect.position.y and prior.rect.size.y==run.rect.size.y and prior.font_sha256==run.font_sha256 and prior.foreground==run.foreground and prior.background==run.background and gap>=0 and gap<=run.cell_size.x*2 and gap%run.cell_size.x==0
 			if compatible and gap>0:
 				var box:=Rect2i(int(prior.rect.end.x),int(run.rect.position.y),gap,int(run.rect.size.y))
-				compatible=ui.get_region(box).get_data().count(255)==box.size.x*box.size.y
+				if not Rect2i(0,0,320,200).encloses(box):
+					compatible=false
+				elif ui.get_format()==Image.FORMAT_L8:
+					compatible=ui.get_region(box).get_data().count(255)==box.size.x*box.size.y
+				else:
+					for y in range(box.position.y,box.end.y):
+						for x in range(box.position.x,box.end.x):
+							if ui.get_pixel(x,y).r!=1.0: compatible=false; break
+						if not compatible: break
 				if compatible:
-					var empty:=Image.create_empty(box.size.x,box.size.y,false,source.get_format());empty.fill(run.background)
-					compatible=source.get_region(box).get_data()==empty.get_data()
+					if source.get_format() in [Image.FORMAT_RGB8,Image.FORMAT_RGBA8]:
+						var empty:=Image.create_empty(box.size.x,box.size.y,false,source.get_format());empty.fill(run.background)
+						compatible=source.get_region(box).get_data()==empty.get_data()
+					else:
+						for y in range(box.position.y,box.end.y):
+							for x in range(box.position.x,box.end.x):
+								if source.get_pixel(x,y)!=run.background: compatible=false; break
+							if not compatible: break
 			if compatible:
 				prior.text+=" ".repeat(gap/run.cell_size.x)+run.text
 				prior.rect.size.x=run.rect.end.x-prior.rect.position.x
@@ -639,7 +722,8 @@ func merge_frontend_runs(source: Image, ui: Image) -> void:
 
 func _layout() -> void:
 	var scale_to_view := size/Vector2(320,200)
-	for i in runs.size():
+	var limit := mini(runs.size(), labels.size())
+	for i in limit:
 		var label: Control = labels[i]
 		label.run = runs[i]
 		label.crew_styled=_crew_rect.size!=Vector2i.ZERO and runs[i].kind in ["crew_primary","crew_secondary"]
@@ -647,4 +731,6 @@ func _layout() -> void:
 		label.size = runs[i].rect.size*scale_to_view
 		label.show()
 		label.queue_redraw()
+	for i in range(limit, labels.size()):
+		labels[i].hide()
 	queue_redraw()

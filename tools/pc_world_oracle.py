@@ -26,7 +26,7 @@ try:
     from tools.pc_world import read_objects, world_position, STATIC_START, STATIC_STRIDE
     from tools.inspect_scenarios import decode_resource, parse_world, parse_shape_table
     from tools.inspect_shapes import inspect_shapes, primitive_vertices
-    from tools.source_guard import inside_source
+    from tools.source_guard import inside_source, recorded
 except ModuleNotFoundError as error:
     if error.name != 'tools': raise
     from pc_bearing_oracle import cpu, set_registers, run_until, original_unpack, LOAD, DATA_SEGMENT
@@ -34,7 +34,7 @@ except ModuleNotFoundError as error:
     from pc_world import read_objects, world_position, STATIC_START, STATIC_STRIDE
     from inspect_scenarios import decode_resource, parse_world, parse_shape_table
     from inspect_shapes import inspect_shapes, primitive_vertices
-    from source_guard import inside_source
+    from source_guard import inside_source, recorded
 
 ROOT = Path(__file__).resolve().parents[1]
 CODE_SEGMENT = LOAD + 0xB4D
@@ -232,7 +232,7 @@ def run(root: Path, capture: Path) -> dict:
     return {"schema": 1, "engine": "unicorn-2.1.4/x86-16", "unpacker": original.unpack_receipt,
             "routines": ["0b4d:0088", "0b4d:00cc", "0b4d:1a5c", "0b4d:2af2", "0b4d:2bd0",
                          "0b4d:2dac", "0b4d:2e48", "0b4d:2eea", "0b4d:2f7e"],
-            "checks": checks, "worlds": worlds, "live_capture": str(capture),
+            "checks": checks, "worlds": worlds, "live_capture": recorded(capture, ROOT),
             "live_ram_sha256": hashlib.sha256(capture.read_bytes()).hexdigest(), "live": live,
             "scope": "static world placement and streaming coordinates; visibility/materials/physical units unresolved"}
 

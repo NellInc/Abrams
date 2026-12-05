@@ -76,6 +76,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var aboutWindow: NSWindow?
     var referencePane: NSView?
     var referenceNavigation: LocalReferenceNavigation?
+    private var hiddenForReference: [NSView] = []
     var running: Process?
     var busy = false
     var pcReady = false
@@ -103,7 +104,9 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     var setupArgs: [String] {
         let args = CommandLine.arguments
-        if let index = args.firstIndex(of: "--data-home"), index+1 < args.count { return ["--data-home", args[index+1]] }
+        if let index = args.firstIndex(of: "--data-home") {
+            return ["--data-home", index+1 < args.count ? args[index+1] : ""]
+        }
         // The --data-home=/path spelling too: a tester must never land in the real profile.
         if let joined = args.first(where: { $0.hasPrefix("--data-home=") }) { return ["--data-home", String(joined.dropFirst("--data-home=".count))] }
         return []
@@ -264,7 +267,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     // Always drain the pipe, retaining only a bounded tail, including for setup failures.
     // A game session also appends everything it reads to the profile's game log.
-    static func readOutput(_ pipe: Pipe, limit: Int, log: FileHandle? = nil) -> Data {
+    static func readOutput(_ pipe: Pipe, limit: Int, log: FileHandle? = nil, onUpdate: ((Data) -> Void)? = nil) -> Data {
         var tail = Data()
         while true {
             let data = pipe.fileHandleForReading.availableData
@@ -272,6 +275,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
             try? log?.write(contentsOf: data)
             tail.append(data)
             if tail.count > limit { tail = Data(tail.suffix(limit)) }
+            onUpdate?(tail)
         }
         return tail
     }
@@ -280,23 +284,30 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     static func gameLog(home: String?) -> FileHandle? {
         guard let home, !home.isEmpty else { return nil }
         let logs = URL(fileURLWithPath: home).appendingPathComponent("logs", isDirectory: true)
-        let url = logs.appendingPathComponent("game.log")
         let manager = FileManager.default
         if (try? manager.destinationOfSymbolicLink(atPath: logs.path)) != nil { return nil }
         try? manager.createDirectory(at: logs, withIntermediateDirectories: true)
-        if (try? manager.destinationOfSymbolicLink(atPath: url.path)) != nil { return nil }
-        if !manager.fileExists(atPath: url.path) { manager.createFile(atPath: url.path, contents: nil) }
-        guard let handle = try? FileHandle(forWritingTo: url) else { return nil }
-        _ = try? handle.seekToEnd()
+        let dirFd = Darwin.open(logs.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+        guard dirFd >= 0 else { return nil }
+        defer { Darwin.close(dirFd) }
+        let fd = Darwin.openat(dirFd, "game.log", O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW, mode_t(0o644))
+        guard fd >= 0 else { return nil }
+        var st = stat()
+        if fstat(fd, &st) != 0 || (st.st_mode & S_IFMT) != S_IFREG {
+            Darwin.close(fd)
+            return nil
+        }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         try? handle.write(contentsOf: Data("\n== game session ==\n".utf8))
         return handle
     }
     static let setupTimeout: TimeInterval = 300
     static let timeoutMessage = "Verification took longer than five minutes. Choose your folder again; your originals and saves are unchanged."
+    static let statusTimeoutMessage = "Checking the installation took longer than five minutes. Quit and reopen Abrams; your originals and saves are unchanged."
     // Success replies are JSON on stdout; failures explain themselves on stderr
     // (as {"error": ...} or plain text). A stray stderr line on success is ignored.
-    static func outcome(status: Int32, stdout: Data, stderr: Data, timedOut: Bool) -> (result: [String: Any]?, error: String?) {
-        if timedOut { return (nil, timeoutMessage) }
+    static func outcome(status: Int32, stdout: Data, stderr: Data, timedOut: Bool, statusCheck: Bool = false) -> (result: [String: Any]?, error: String?) {
+        if timedOut { return (nil, statusCheck ? statusTimeoutMessage : timeoutMessage) }
         let reply = (try? JSONSerialization.jsonObject(with: stdout)) as? [String: Any]
         if status == 0, let reply, reply["error"] == nil { return (reply, nil) }
         for data in [stderr, stdout] {
@@ -305,25 +316,69 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let text = String(decoding: stderr.isEmpty ? stdout : stderr, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         return (nil, text.isEmpty ? "The runtime could not complete this operation." : String(text.suffix(1799)))
     }
+    static func cleanEnvironment() -> [String: String] {
+        var env = ProcessInfo.processInfo.environment
+        for key in ["PYTHONHOME", "PYTHONPATH", "GODOT_BIN", "ABRAMS_BUNDLE", "ABRAMS_KIT_DIR", "ABRAMS_PAYLOAD_VERIFIED"] {
+            env.removeValue(forKey: key)
+        }
+        return env
+    }
     func call(_ arguments: [String], heldError: String? = nil, completion: @escaping ([String: Any]) -> Void) {
         if busy || running != nil { return }
         busy = true; updateControls()
         let process = Process(); process.executableURL = runtime; process.arguments = setupArgs + arguments
+        process.environment = Self.cleanEnvironment()
         let out = Pipe(), err = Pipe(); process.standardOutput = out; process.standardError = err
         DispatchQueue.global().async {
             do {
                 try process.run()
                 // A setup request on a stalled disk or share must not hold the launcher forever.
+                let stateLock = NSLock()
                 var timedOut = false
-                let deadline = DispatchWorkItem { if process.isRunning { timedOut = true; process.terminate() } }
+                var finished = false
+                let deadline = DispatchWorkItem {
+                    stateLock.lock()
+                    let shouldStop = !finished && process.isRunning
+                    if shouldStop { timedOut = true }
+                    stateLock.unlock()
+                    if shouldStop {
+                        process.terminate()
+                        Thread.sleep(forTimeInterval: 1.0)
+                        stateLock.lock()
+                        if !finished && process.isRunning {
+                            let pid = process.processIdentifier
+                            if pid > 0 { kill(pid, SIGKILL) }
+                        }
+                        stateLock.unlock()
+                    }
+                }
                 DispatchQueue.global().asyncAfter(deadline: .now() + Self.setupTimeout, execute: deadline)
-                // Drain both pipes at once: a full stderr pipe would otherwise stall the runtime.
+                // Drain stdout and stderr concurrently so neither pipe can stall the runtime or deadlock on a grandchild holding the pipe open.
+                var data = Data()
                 var errors = Data()
                 let drained = DispatchGroup()
-                DispatchQueue.global().async(group: drained) { errors = Self.readOutput(err, limit: 65536) }
-                let data = Self.readOutput(out, limit: 65536)
-                drained.wait(); process.waitUntilExit(); deadline.cancel()
-                let (result, error) = Self.outcome(status: process.terminationStatus, stdout: data, stderr: errors, timedOut: timedOut)
+                DispatchQueue.global().async(group: drained) {
+                    _ = Self.readOutput(err, limit: 65536) { tail in
+                        stateLock.lock(); errors = tail; stateLock.unlock()
+                    }
+                }
+                drained.enter()
+                Thread.detachNewThread {
+                    _ = Self.readOutput(out, limit: 65536) { tail in
+                        stateLock.lock(); data = tail; stateLock.unlock()
+                    }
+                    drained.leave()
+                }
+                process.waitUntilExit()
+                stateLock.lock(); finished = true; stateLock.unlock()
+                deadline.cancel()
+                _ = drained.wait(timeout: .now() + 2.0)
+                stateLock.lock()
+                let didTimeout = timedOut
+                let stdoutData = data
+                let stderrData = errors
+                stateLock.unlock()
+                let (result, error) = Self.outcome(status: process.terminationStatus, stdout: stdoutData, stderr: stderrData, timedOut: didTimeout, statusCheck: arguments == ["--status"])
                 DispatchQueue.main.async {
                     self.busy = false
                     if let result { completion(result); return }
@@ -375,6 +430,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         status.stringValue = "Starting the simulation…"
         detail.stringValue = "The game opens in a separate window. Close the game window to return here and finish saving safely."
         let process = Process(); process.executableURL = runtime; process.arguments = setupArgs + ["--play"]
+        process.environment = Self.cleanEnvironment()
         let pipe = Pipe(); process.standardOutput = pipe; process.standardError = pipe
         running = process; updateControls()
         let home = dataHome
@@ -411,7 +467,9 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return
         }
         let directory = url.deletingLastPathComponent()
-        guard directory.resolvingSymlinksInPath().standardizedFileURL == directory.standardizedFileURL else {
+        let expectedDirectory = Bundle.main.bundleURL.resolvingSymlinksInPath()
+            .appendingPathComponent("Contents/Resources/kit/docs/player-reference").standardizedFileURL
+        guard directory.resolvingSymlinksInPath().standardizedFileURL == expectedDirectory else {
             showError("The offline reference directory is invalid. Reinstall the complete application."); return
         }
         let navigation = LocalReferenceNavigation(directory: directory)
@@ -420,6 +478,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         closeReference()
         guard let host = window.contentView else { return }
+        hiddenForReference = host.subviews.filter { !($0 is LauncherBackdrop) && !$0.isHidden }
+        for subview in hiddenForReference { subview.isHidden = true }
         let pane = GlassPanel(frame: host.bounds)
         pane.autoresizingMask = [.width, .height]
         host.addSubview(pane)
@@ -444,6 +504,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         referencePane?.removeFromSuperview()
         referencePane = nil
         referenceNavigation = nil
+        for subview in hiddenForReference { subview.isHidden = false }
+        hiddenForReference.removeAll()
         if pcReady { window.makeFirstResponder(playButton) }
     }
     func originalCredits() -> String {

@@ -86,7 +86,7 @@ and shape-base115 are required. The current final painter-owner/UI mask then
 requires the same separated four-source-pixel witnesses. No rectangles, authored
 glow alpha, hidden allocation lifetimes, count/direction or distance select sound.
 Small unqualified sprites stay silent. Mask loss, mute, pause and restored epochs
-stop it immediately. Native Missile flight volume/Off is independently saved;
+stop it immediately. Native Missiles volume/Off is independently saved;
 other gains, pitch/amplitude authority, timing and limiter remain unchanged.
 
 Root checks pass911world/647mix with clean engine logs,86native source/mixer
@@ -253,7 +253,9 @@ only that cue; restoring its gain cannot replay a consumed shot. Motor gains
 multiply the original source amplitude without changing source pitch, events
 or clocks. Only a source-active motor can resume, and original/transport mute
 still wins. Motor unmute restarts the sample, as the existing group mute did.
-The practice range uses the same individual settings.
+The tank-cover menu and Extras inside Play use the same individual settings.
+The standalone calibration range (`Calibration Range.command`) does not read
+them and plays at its built-in levels.
 
 Focused checks: PC_AUDIO 924, PC_AUDIO_MIX 262, PC_AUDIO_LIMITER 33,
 PC_PLAY_MENU 326 and PC_FRONTDOOR 63, all passing. Base audio samples load,

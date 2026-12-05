@@ -86,7 +86,10 @@ export function decodeBitmaps(data) {
 // Deterministic 8-bit RGB PNG: unfiltered rows in stored zlib blocks. Godot
 // compares decoded pixels, so no particular deflate implementation is needed.
 export function encodeRgbPng(width, height, rgb) {
-  if (!(width > 0 && height > 0) || rgb.length !== width * height * 3) throw new Error('Invalid derived image');
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 ||
+      width > 0x7fffffff || height > 0x7fffffff || !(rgb instanceof Uint8Array) ||
+      rgb.length !== width * height * 3)
+    throw new Error('Invalid derived image');
   const stride = width * 3 + 1, raw = new Uint8Array(stride * height);
   for (let y = 0; y < height; y++) raw.set(rgb.subarray(y * width * 3, (y + 1) * width * 3), y * stride + 1);
   const blocks = Math.max(1, Math.ceil(raw.length / 65535));

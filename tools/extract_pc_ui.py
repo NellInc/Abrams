@@ -33,11 +33,16 @@ def screen_pixels(data):
 
 
 def loaded_struts(ram, ds, sources):
+    if ds < 0 or ds + 65536 > len(ram):
+        raise ValueError('struts segment outside RAM')
     table, = struct.unpack_from('<H', ram, ds + 0x798E)
     if not table: raise ValueError('original cockpit struts are not loaded')
     images = []
     for source in sources:
-        descriptor, = struct.unpack_from('<H', ram, ds + table + source['index'] * 2)
+        entry = table + source['index'] * 2
+        if source['index'] < 0 or entry + 2 > 65536:
+            raise ValueError('original struts table outside DS')
+        descriptor, = struct.unpack_from('<H', ram, ds + entry)
         loaded = read_ega_bitmap(ram, ds, descriptor)
         if any(loaded[k] != source[k] for k in ('width', 'height', 'pixels')):
             raise ValueError('source strut differs from original loaded bitmap')

@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import struct
 import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 from pathlib import Path
@@ -13,6 +14,124 @@ from urllib.parse import unquote, urlsplit
 ROOT = Path(__file__).resolve().parent
 DIST = ROOT / "dist"
 LOCAL_BROWSER_LOCK = ".generated/.abrams-build.lock"
+
+
+def read_pck_member(pck_path: Path, member: str) -> bytes:
+    """Read a single unencrypted file from a Godot GDPC v2/v3/v4 pack."""
+    target = member[6:] if member.startswith("res://") else member
+    target = target.lstrip("/")
+    total_size = pck_path.stat().st_size
+    with pck_path.open("rb") as fh:
+        header = fh.read(24)
+        if len(header) < 24:
+            raise ValueError(f"Truncated Godot PCK header: {pck_path.name}")
+        magic, fmt_ver, _maj, _min, _patch, flags = struct.unpack("<4s5I", header)
+        if magic != b"GDPC":
+            raise ValueError(f"Invalid Godot PCK magic: {pck_path.name}")
+        if flags & 1:
+            raise ValueError(f"Encrypted Godot PCK directory is not supported: {pck_path.name}")
+        if fmt_ver == 2:
+            raw_base = fh.read(8)
+            if len(raw_base) < 8:
+                raise ValueError(f"Truncated Godot PCK v2 header: {pck_path.name}")
+            (file_base,) = struct.unpack("<Q", raw_base)
+            dir_offset = 96
+        elif fmt_ver in (3, 4):
+            raw_offsets = fh.read(16)
+            if len(raw_offsets) < 16:
+                raise ValueError(f"Truncated Godot PCK v{fmt_ver} header: {pck_path.name}")
+            file_base, dir_offset = struct.unpack("<QQ", raw_offsets)
+        else:
+            raise ValueError(f"Unsupported Godot PCK format version {fmt_ver}: {pck_path.name}")
+        if dir_offset > total_size - 4:
+            raise ValueError(f"Out-of-bounds Godot PCK directory offset: {pck_path.name}")
+        fh.seek(dir_offset)
+        raw_count = fh.read(4)
+        if len(raw_count) < 4:
+            raise ValueError(f"Truncated Godot PCK file count: {pck_path.name}")
+        (file_count,) = struct.unpack("<I", raw_count)
+        rel_base = bool(flags & 2)
+        for _ in range(file_count):
+            raw_len = fh.read(4)
+            if len(raw_len) < 4:
+                raise ValueError(f"Truncated Godot PCK entry path length: {pck_path.name}")
+            (path_len,) = struct.unpack("<I", raw_len)
+            raw_path = fh.read(path_len)
+            if len(raw_path) < path_len:
+                raise ValueError(f"Truncated Godot PCK entry path: {pck_path.name}")
+            entry_meta = fh.read(36)
+            if len(entry_meta) < 36:
+                raise ValueError(f"Truncated Godot PCK entry metadata: {pck_path.name}")
+            offset, size, _md5, entry_flags = struct.unpack("<QQ16sI", entry_meta)
+            entry_path = raw_path.rstrip(b"\x00").decode("utf-8")
+            if entry_path.startswith("res://"):
+                entry_path = entry_path[6:]
+            entry_path = entry_path.lstrip("/")
+            if entry_path == target:
+                if entry_flags & 1:
+                    raise ValueError(f"Encrypted Godot PCK member: {target}")
+                if entry_flags & 2:
+                    raise ValueError(f"Deleted Godot PCK member: {target}")
+                actual_offset = file_base + offset if rel_base else offset
+                if actual_offset > total_size or size > total_size - actual_offset:
+                    raise ValueError(f"Out-of-bounds Godot PCK member: {target}")
+                fh.seek(actual_offset)
+                payload = fh.read(size)
+                if len(payload) != size:
+                    raise ValueError(f"Truncated Godot PCK member: {target}")
+                return payload
+    raise KeyError(f"Missing Godot PCK member: {target}")
+
+
+def verify_tactical_and_menu_provenance(provenance: dict, browser: Path, repo_root: Path) -> list[str]:
+    """Verify tactical_hud, tactical_roster and animated_menu provenance entries."""
+    errors: list[str] = []
+    hud_files = provenance.get("tactical_hud", {}).get("files") if isinstance(provenance.get("tactical_hud"), dict) else None
+    roster_files = provenance.get("tactical_roster", {}).get("files") if isinstance(provenance.get("tactical_roster"), dict) else None
+    if not isinstance(hud_files, dict) or not hud_files:
+        errors.append("Asset provenance must list non-empty tactical_hud files")
+    if not isinstance(roster_files, dict) or not roster_files:
+        errors.append("Asset provenance must list non-empty tactical_roster files")
+    pub_path = repo_root / "tools/package/web-publication.json"
+    if not pub_path.is_file():
+        if "tactical_hud" in provenance or "tactical_roster" in provenance:
+            errors.append("Missing tools/package/web-publication.json for tactical provenance verification")
+    else:
+        pub_files = json.loads(pub_path.read_text()).get("files", {})
+        for section, section_files in (("tactical_hud", hud_files), ("tactical_roster", roster_files)):
+            if not isinstance(section_files, dict):
+                continue
+            for rel_path, record in section_files.items():
+                published = pub_files.get(rel_path)
+                if (not isinstance(record, dict) or not isinstance(published, dict) or
+                        not record.get("set") or not record.get("sha256") or
+                        published.get("set") != record.get("set") or
+                        published.get("sha256") != record.get("sha256")):
+                    errors.append(f"Provenance {section} entry differs from web-publication.json: {rel_path}")
+    menu_prov = provenance.get("animated_menu")
+    expected_pack = "dist/play/.generated/godot/index.pck"
+    if not isinstance(menu_prov, dict) or menu_prov.get("packaged_in") != expected_pack:
+        errors.append(f"Asset provenance animated_menu must point at {expected_pack}")
+    else:
+        mesh_sha = menu_prov.get("mesh_sha256")
+        if not isinstance(mesh_sha, str) or not re.fullmatch(r"[0-9a-f]{64}", mesh_sha):
+            errors.append("Asset provenance animated_menu mesh_sha256 must be a 64-hex SHA-256")
+        else:
+            pck_path = browser / ".generated/godot/index.pck"
+            if not pck_path.is_file():
+                errors.append("Missing browser bundle Godot pack: .generated/godot/index.pck")
+            else:
+                try:
+                    pck_mesh = read_pck_member(pck_path, "assets/cover_blender_v1.json")
+                except (KeyError, ValueError, OSError) as error:
+                    errors.append(f"Failed to read animated_menu mesh from index.pck: {error}")
+                else:
+                    if hashlib.sha256(pck_mesh).hexdigest() != mesh_sha:
+                        errors.append("Animated menu mesh in index.pck differs from recorded mesh_sha256")
+            source_mesh = repo_root / "godot/assets/cover_blender_v1.json"
+            if source_mesh.is_file() and hashlib.sha256(source_mesh.read_bytes()).hexdigest() != mesh_sha:
+                errors.append("Source godot/assets/cover_blender_v1.json differs from recorded mesh_sha256")
+    return errors
 
 
 def browser_publication_files(browser: Path) -> set[str]:
@@ -118,8 +237,14 @@ def dist_file(url):
 
 def token_matches(url):
     """A ?v= cache token must be the first 12 hex digits of the referenced file's SHA-256."""
-    file = dist_file(url.removeprefix("https://abramsremastered.com"))
-    token = dict(part.split("=", 1) for part in urlsplit(url).query.split("&") if "=" in part).get("v")
+    parts = urlsplit(url)
+    if parts.scheme or parts.netloc:
+        if parts.scheme != "https" or parts.netloc != "abramsremastered.com":
+            return False
+    file = dist_file(parts.path)
+    if not file.is_relative_to(DIST):
+        return False
+    token = dict(part.split("=", 1) for part in parts.query.split("&") if "=" in part).get("v")
     return file.is_file() and token == hashlib.sha256(file.read_bytes()).hexdigest()[:12]
 
 
@@ -155,9 +280,11 @@ def main():
                 errors.append(f"Unexpected external scheme: {ref}")
             continue
         if url.path:
-            path = (DIST / unquote(url.path)).resolve()
+            path = dist_file(ref)
             if not path.is_relative_to(DIST) or not path.is_file():
                 errors.append(f"Missing or out-of-bound asset: {ref}")
+            elif path == (DIST / "index.html").resolve() and url.fragment and url.fragment not in page.ids:
+                errors.append(f"Missing section: {ref}")
         elif url.fragment and url.fragment not in page.ids:
             errors.append(f"Missing section: {ref}")
     # The page holds the only copy of the mission content: app.js reads each name
@@ -205,12 +332,15 @@ def main():
             errors.append(f"Symbolic link in publication artifact: {path.name}")
         elif path.is_file() and path.suffix not in permitted and path.name != "CNAME":
             errors.append(f"Unexpected publication file: {path.name}")
-    for forbidden in ("ABRAMS.COM", "SIM.EXE", "<iframe", "<audio"):
-        if forbidden.startswith("<") and forbidden in html.lower():
+    for forbidden in ("<iframe", "<audio"):
+        if forbidden in html.lower():
             errors.append(f"Unexpected embedded media: {forbidden}")
-        elif (DIST / forbidden).exists():
-            errors.append(f"Original game must not be bundled: {forbidden}")
+    for path in DIST.rglob("*"):
+        if path.name.upper() in {"ABRAMS.COM", "SIM.EXE"}:
+            errors.append(f"Original game must not be bundled: {path.relative_to(DIST).as_posix()}")
     web_modes = set()
+    if browser.is_symlink():
+        errors.append("Symbolic link in browser bundle")
     bundle_path = browser / "BUNDLE.json"
     if not bundle_path.is_file():
         errors.append("The linked Web remaster bundle is missing")
@@ -225,12 +355,14 @@ def main():
         if bundle.get("schema") != 1 or bundle.get("original_pc_files_included") is not False or actual != set(files) | {"BUNDLE.json"}:
             errors.append("The browser bundle differs from its publication inventory")
         for name, record in files.items():
-            path = (browser / name).resolve()
-            if not path.is_relative_to(browser) or not path.is_file() or path.is_symlink() or path.stat().st_size >= 100_000_000:
+            rel = Path(name)
+            candidate = browser / rel
+            path = candidate.resolve()
+            if rel.is_absolute() or ".." in rel.parts or candidate.is_symlink() or not path.is_relative_to(browser) or not path.is_file() or path.is_symlink() or path.stat().st_size >= 100_000_000:
                 errors.append(f"Unsafe browser bundle file: {name}")
             elif record != {"bytes": path.stat().st_size, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}:
                 errors.append(f"Browser bundle hash mismatch: {name}")
-            if name.startswith(("GAME/", "GENESIS/")) or Path(name).name.upper() in {"ABRAMS.COM", "SIM.EXE"}:
+            if any(part.lower() in {"game", "genesis"} for part in rel.parts[:-1]) or rel.name.upper() in {"ABRAMS.COM", "SIM.EXE"}:
                 errors.append(f"Original game file in browser bundle: {name}")
         if any(p.is_symlink() for p in browser.rglob("*")):
             errors.append("Symbolic link in browser bundle")
@@ -245,6 +377,7 @@ def main():
             parts = json.loads((browser / manifest_name).read_text()).get("parts", [])
             if not parts or any(files.get(f".generated/{part.get('name')}") != {"bytes": part.get("bytes"), "sha256": part.get("sha256")} for part in parts):
                 errors.append("Remaster asset parts differ from the browser bundle inventory")
+        errors.extend(verify_tactical_and_menu_provenance(provenance, browser, ROOT.parent))
         remaster_page = (browser / "remaster.html").read_text()
         if 'id="game-folder"' not in remaster_page or 'webkitdirectory' not in remaster_page:
             errors.append("Browser remaster must require a local PC game folder")
@@ -315,18 +448,27 @@ def main():
         expected_links = {"assets/guides/field-guide.pdf", "assets/guides/keyboard-controls.pdf"}
         if len(references.refs) != 2 or {urlsplit(r).path for r in references.refs} != expected_links or reference_block[0].count('download=') != 2:
             errors.append("Reference buttons must download the two authored PDFs")
-    # A refreshed PDF needs a new cache token, or browsers keep serving the old sheet.
+    # Refreshed PDFs and trailer media need a new cache token, or browsers keep serving stale files.
     for ref in page.refs:
-        if urlsplit(ref).path.endswith(".pdf") and not token_matches(ref):
-            errors.append(f"PDF cache token must be the file's own hash: {ref}")
+        parts = urlsplit(ref)
+        is_local = (not parts.scheme and not parts.netloc) or (parts.scheme == "https" and parts.netloc == "abramsremastered.com")
+        if is_local and parts.path.lower().endswith((".pdf", ".vtt", ".mp4")) and not token_matches(ref):
+            errors.append(f"Asset cache token must be the file's own hash: {ref}")
     # Stated field-guide size and page count must follow the published file.
     guide = (DIST / "assets/guides/field-guide.pdf").read_bytes()
     size_label = f"{len(guide) / 1e6:.1f}"
-    for stated in re.findall(r"(\d+\.\d)(?:&nbsp;|\s)MB", html):
+    guide_links = re.findall(r'<a\b[^>]*\bhref="assets/guides/field-guide\.pdf(?:\?[^"]*)?"[^>]*>.*?</a>', html, re.S)
+    stated_sizes = [m for link in guide_links for m in re.findall(r"(\d+\.\d)(?:&nbsp;|\s)MB", link)]
+    if not stated_sizes:
+        errors.append("Missing field guide size label")
+    for stated in stated_sizes:
         if stated != size_label:
             errors.append(f"Field guide size label {stated} MB must read {size_label} MB")
     pages = len(re.findall(rb"/Type\s*/Page[^s]", guide))
-    for stated in re.findall(r"(\d+) illustrated pages", html):
+    stated_pages = re.findall(r"(\d+) illustrated pages", html)
+    if not stated_pages:
+        errors.append("Missing field guide page count")
+    for stated in stated_pages:
         if int(stated) != pages:
             errors.append(f"Field guide page count {stated} must read {pages}")
     for favicon in ('href="favicon.svg"', 'href="favicon-32.png"', 'href="apple-touch-icon.png"'):
@@ -347,7 +489,7 @@ def main():
         video_schema = next(r for r in graph if r["@type"] == "VideoObject")
         movie = next(r for r in provenance["media"] if r["file"].endswith(".mp4"))
         expected_url = canonical + "assets/video/abrams-fan-remaster-trailer.mp4?v=" + movie["output_sha256"][:12]
-        if video_schema["duration"] != f"PT{movie['duration_seconds']:g}S" or video_schema["contentUrl"] != expected_url:
+        if video_schema["duration"] != f"PT{movie['duration_seconds']:g}S" or video_schema["contentUrl"] != expected_url or page.metas.get("og:video") != expected_url:
             errors.append("Trailer metadata does not match the accepted media")
         if "aggregateRating" in blocks[0] or "review" in blocks[0]: errors.append("Unsubstantiated ratings in metadata")
         node_ids = {node.get("@id") for node in graph}
@@ -359,7 +501,8 @@ def main():
     if sitemap.findtext(f".//{sm}loc") != canonical:
         errors.append("Sitemap URL mismatch")
     for loc in [e.text for e in sitemap.iter(f"{sm}loc")] + [e.text for e in sitemap.iter(f"{smi}loc")]:
-        if urlsplit(loc).netloc == "abramsremastered.com" and not dist_file(loc).is_file():
+        target = dist_file(loc)
+        if urlsplit(loc).netloc == "abramsremastered.com" and (not target.is_relative_to(DIST) or not target.is_file()):
             errors.append(f"Sitemap lists a missing file: {loc}")
     if len(blocks) == 1:
         sitemap_video = {key: sitemap.findtext(f".//{smv}{key}") for key in ("thumbnail_loc", "content_loc", "publication_date", "description")}

@@ -75,6 +75,34 @@ class FrontendSceneTests(unittest.TestCase):
         wrong=copy.deepcopy(runs);wrong[0]['rect'][0]+=1
         self.assertIsNone(self.scene.paired(raw,palette,wrong,None))
 
+    def test_campaign_and_info_dropdowns_pair_exposed_background_and_exclude_exact_boxes(self):
+        raw,palette,_=self.ready()
+        root=[{'text':s,'rect':r} for s,r in [('SCENARIO',[20,12,64,8]),
+              ('CAMPAIGN',[104,12,64,8]),('M1-INFO',[188,12,56,8]),('EXIT',[264,12,32,8])]]
+        cases=[
+            ('menu_campaign',root+[{'text':'BEGIN','rect':[116,24,40,8]}],(94,22,84,12)),
+            ('menu_campaign_saved',root+[{'text':'BEGIN','rect':[116,24,40,8]},
+                {'text':'CONTINUE','rect':[104,36,64,8]},{'text':'REVIEW','rect':[112,48,48,8]}],(93,22,86,37)),
+            ('menu_campaign_name',root+[{'text':'NAME:','rect':[84,24,40,8]}],(73,22,126,13)),
+            ('menu_info',root+[{'text':'CREW','rect':[200,24,32,8]},
+                {'text':'AMMO','rect':[200,36,32,8]},{'text':'ARMAMENT','rect':[184,48,64,8]}],(177,22,78,37)),
+        ]
+        for view,runs,box in cases:
+            changed=bytearray(raw)
+            ex,ey,ew,eh=box
+            # Mutate pixels inside the verified dropdown box: must still pair.
+            changed[(ey*320+ex)*4]^=1
+            changed[((ey+eh-1)*320+ex+ew-1)*4]^=1
+            paired=self.scene.paired(changed,palette,runs,None)
+            self.assertIsNotNone(paired,view)
+            self.assertEqual(paired['frontend_view'],view)
+            self.assertEqual(paired['preview_rect'],list(MENU_PREVIEW))
+            self.assertEqual(paired['excluded_rects'],[list(box)])
+            # One changed pixel immediately outside the box must fail closed.
+            outside=bytearray(changed)
+            outside[((ey+eh)*320+ex)*4]^=1
+            self.assertIsNone(self.scene.paired(outside,palette,runs,None),view)
+
     def test_one_changed_pixel_at_each_boundary_rejects_stale_preview(self):
         raw,palette,runs=self.ready()
         for x,y in [(10,78),(309,78),(10,175),(309,175),(160,100)]:

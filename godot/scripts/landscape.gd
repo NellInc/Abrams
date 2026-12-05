@@ -2,6 +2,14 @@ extends Node3D
 ## Presentation-only range landscape. Seed isolated from gameplay state.
 
 var materials: Array[StandardMaterial3D] = []
+var grass_material: ShaderMaterial
+var grass_sway_time := 0.0
+
+func advance_grass(delta: float) -> void:
+	if grass_material == null or not is_finite(delta) or delta <= 0.0:
+		return
+	grass_sway_time += delta
+	grass_material.set_shader_parameter("sway_time", grass_sway_time)
 
 const NOISE := """
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
@@ -40,7 +48,7 @@ void fragment(){
  vec3 dry=mix(vec3(0.22,0.21,0.10),vec3(0.36,0.32,0.16),patch);
  vec3 grass=mix(lush,dry,smoothstep(0.52,0.78,macro));
  grass*=0.85+0.3*noise(ground.xz*2.3);
- float rut=(1.0-smoothstep(0.55,0.85,abs(abs(ground.x)-1.72)))*(1.0-smoothstep(20.0,40.0,ground.z));
+ float rut=(1.0-smoothstep(0.55,0.85,abs(abs(ground.x)-1.72)))*(1.0-smoothstep(200.0,220.0,ground.z));
  ALBEDO=mix(grass,vec3(0.19,0.17,0.12)*(0.7+patch*0.5),rut);
  ROUGHNESS=0.97;
  SPECULAR=0.15;
@@ -85,20 +93,36 @@ void fragment(){
 			p = Vector2(side*rng.randf_range(1320,2100),rng.randf_range(-2600,900))
 		if absf(p.x) < 450:
 			continue
-		var at := Vector3(p.x,height_at(p.x,p.y),p.y)
+		var at := Vector3(p.x,height_at(p.x,p.y)-0.05,p.y)
 		if rng.randf() < 0.36:
 			conifer.append(at)
 		else:
 			broadleaf.append(at)
+	var broadleaf_scales: Array[float] = []
+	var broadleaf_yaws: Array[float] = []
+	for i in range(broadleaf.size()):
+		broadleaf_scales.append(rng.randf_range(0.8,1.3))
+		broadleaf_yaws.append(rng.randf()*TAU)
+	var conifer_scales: Array[float] = []
+	var conifer_yaws: Array[float] = []
+	for i in range(conifer.size()):
+		conifer_scales.append(rng.randf_range(0.8,1.3))
+		conifer_yaws.append(rng.randf()*TAU)
 	var trunks: Array[Vector3] = []
 	trunks.append_array(broadleaf)
 	trunks.append_array(conifer)
+	var trunk_scales: Array[float] = []
+	trunk_scales.append_array(broadleaf_scales)
+	trunk_scales.append_array(conifer_scales)
+	var trunk_yaws: Array[float] = []
+	trunk_yaws.append_array(broadleaf_yaws)
+	trunk_yaws.append_array(conifer_yaws)
 	var trunk := CylinderMesh.new()
 	trunk.top_radius = 0.17
 	trunk.bottom_radius = 0.28
 	trunk.height = 5.0
 	trunk.radial_segments = 6
-	instances(trunk,mat(Color("2f2a20")),trunks,Vector3(0,2.5,0),rng)
+	_instances_fixed(trunk,mat(Color("2f2a20")),trunks,Vector3(0,2.5,0),trunk_scales,trunk_yaws)
 	var foliage := shader_material("""shader_type spatial;
 uniform vec3 shade_color;
 uniform vec3 light_color;
@@ -121,22 +145,23 @@ void fragment(){
 }""")
 	foliage.set_shader_parameter("shade_color",Vector3(0.10,0.15,0.06))
 	foliage.set_shader_parameter("light_color",Vector3(0.27,0.33,0.12))
-	instances(_broadleaf_crown(),foliage,broadleaf,Vector3(0,7.0,0),rng)
-	# Near-field meadow: swaying grass clumps with dry tips and patch variation.
+	_instances_fixed(_broadleaf_crown(),foliage,broadleaf,Vector3(0,7.0,0),broadleaf_scales,broadleaf_yaws)
+	# Near-field meadow: swaying grass clumps covering both cover (z = 0) and range spawn (z = 180).
 	var grass_positions: Array[Vector3] = []
 	for i in range(30000):
-		# Bias density towards the vehicle so the foreground reads as a meadow, thinning outward.
+		# Bias density towards the cover and spawn corridor, thinning outward.
 		var radius := pow(rng.randf(),0.85)*130.0
 		var p := Vector3.ZERO
 		var angle := rng.randf()*TAU
 		p.x = cos(angle)*radius
-		p.z = sin(angle)*radius*1.15 - 10.0
+		p.z = sin(angle)*radius*1.65 + 40.0
 		if absf(p.x)<3.0 and p.z > -60.0:
 			continue
-		p.y = height_at(p.x,p.z)
+		p.y = height_at(p.x,p.z)-0.05
 		grass_positions.append(p)
 	var grass := shader_material("""shader_type spatial;
 render_mode cull_disabled;
+uniform float sway_time = 0.0;
 varying float tip;
 varying float dryness;
 varying float shade;
@@ -144,8 +169,8 @@ varying float shade;
 void vertex(){
  vec3 origin=MODEL_MATRIX[3].xyz;
  tip=UV.y;
- float gust=sin(TIME*1.3+origin.x*0.09+origin.z*0.05)*0.5+0.5;
- float sway=sin(TIME*2.1+origin.x*0.43+origin.z*0.31)*(0.5+gust);
+ float gust=sin(sway_time*1.3+origin.x*0.09+origin.z*0.05)*0.5+0.5;
+ float sway=sin(sway_time*2.1+origin.x*0.43+origin.z*0.31)*(0.5+gust);
  VERTEX.xz+=vec2(0.03,0.016)*sway*tip*tip;
  // Light grass as a canopy so blade backsides never read as black slivers.
  NORMAL=vec3(0.0,1.0,0.0);
@@ -161,19 +186,20 @@ void fragment(){
  ROUGHNESS=0.85;
  SPECULAR=0.25;
 }""")
+	grass_material = grass
 	instances(_grass_clump(),grass,grass_positions,Vector3.ZERO,rng)
 	var needles := foliage.duplicate()
 	needles.set_shader_parameter("shade_color",Vector3(0.05,0.09,0.06))
 	needles.set_shader_parameter("light_color",Vector3(0.13,0.21,0.11))
-	instances(_conifer_crown(),needles,conifer,Vector3(0,3.2,0),rng)
+	_instances_fixed(_conifer_crown(),needles,conifer,Vector3(0,3.2,0),conifer_scales,conifer_yaws)
 	# Wildflower heads sit inside the grass so they read as blooms, not floating dots.
 	for colour in [Color("c9a23a"),Color("b9b49c"),Color("94667c")]:
 		var heads: Array[Vector3] = []
 		for i in range(900):
-			var p := Vector3(rng.randf_range(-70,70),0,rng.randf_range(-90,60))
+			var p := Vector3(rng.randf_range(-70,70),0,rng.randf_range(-90,210))
 			if absf(p.x)<3.5 and p.z > -60.0:
 				continue
-			p.y = height_at(p.x,p.z)+rng.randf_range(0.12,0.26)
+			p.y = height_at(p.x,p.z)-0.05+rng.randf_range(0.12,0.26)
 			heads.append(p)
 		var head := SphereMesh.new()
 		head.radius = 0.028
@@ -186,7 +212,7 @@ void fragment(){
 	# Weathered boulders give the foreground scale and shadow detail.
 	var rocks: Array[Vector3] = []
 	for i in range(90):
-		var p := Vector3(rng.randf_range(-160,160),0,rng.randf_range(-260,80))
+		var p := Vector3(rng.randf_range(-160,160),0,rng.randf_range(-260,220))
 		if absf(p.x) < 8.0:
 			continue
 		p.y = height_at(p.x,p.z)-0.15
@@ -207,7 +233,7 @@ void fragment(){
 			b.size = Vector3(0.18,1.8,0.18)
 			stake.mesh = b
 			stake.material_override = mat(Color("c2b58b"))
-			stake.position = Vector3(x,0.9,z)
+			stake.position = Vector3(x,0.85,z)
 			add_child(stake)
 
 # Seven to nine tapered blades fanned around the root, each leaning outward.
@@ -265,6 +291,20 @@ func _conifer_crown() -> ArrayMesh:
 		cone.height = spec[2]
 		st.append_from(cone,0,Transform3D(Basis(),Vector3(0,spec[0]+spec[2]*0.5,0)))
 	return st.commit()
+
+func _instances_fixed(mesh: Mesh, material: Material, points: Array[Vector3], offset: Vector3, scales: Array[float], yaws: Array[float]) -> void:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = points.size()
+	for i in range(points.size()):
+		var scale_factor := scales[i]
+		var basis := Basis(Vector3.UP,yaws[i]).scaled(Vector3.ONE*scale_factor)
+		mm.set_instance_transform(i,Transform3D(basis,points[i]+offset*scale_factor))
+	var node := MultiMeshInstance3D.new()
+	node.multimesh = mm
+	node.material_override = material
+	add_child(node)
 
 func instances(mesh: Mesh, material: Material, points: Array[Vector3], offset: Vector3, rng: RandomNumberGenerator) -> void:
 	var mm := MultiMesh.new()

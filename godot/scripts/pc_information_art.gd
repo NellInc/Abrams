@@ -53,6 +53,7 @@ func load_sources(root_path: String) -> bool:
 		overlays[entry.name]=items
 	if not load_completion(root_path,data,loaded):
 		overlays.clear()
+		caption_fonts.clear()
 		return false
 	catalog = data; textures = loaded
 	return true
@@ -78,6 +79,7 @@ func load_completion(root_path: String, data: Dictionary, loaded: Dictionary) ->
 		var matches: Array=data.entries.filter(func(e):return e.name==frame.name and e.rgb_sha256==frame.rgb_sha256)
 		if matches.size()!=1: return false
 		matches[0].page_frame=frame
+	var loaded_fonts: Dictionary = {}
 	for caption in supplement.crew_captions+supplement.overhead_captions:
 		path=root_path.path_join("local-art/genesis/remastered/"+caption.art)
 		if not FileAccess.file_exists(path) or FileAccess.get_sha256(path)!=caption.art_sha256: return false
@@ -86,7 +88,8 @@ func load_completion(root_path: String, data: Dictionary, loaded: Dictionary) ->
 		font.antialiasing=TextServer.FONT_ANTIALIASING_GRAY
 		font.hinting=TextServer.HINTING_NONE
 		font.subpixel_positioning=TextServer.SUBPIXEL_POSITIONING_DISABLED
-		caption_fonts[caption.art_sha256]=font
+		loaded_fonts[caption.art_sha256]=font
+	caption_fonts = loaded_fonts
 	for entry in data.entries:
 		if entry.name=="crew":
 			entry.captions=supplement.crew_captions

@@ -20,11 +20,12 @@ func _ready() -> void:
 	engine = AudioStreamPlayer.new()
 	add_child(engine)
 	var stream := load("res://assets/audio/engine.wav") as AudioStreamWAV
-	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	stream.loop_begin = 0
-	# Imported WAV data can be QOA, so byte count is not a PCM frame count.
-	stream.loop_end = roundi(stream.get_length()*stream.mix_rate)
-	engine.stream = stream
+	if stream != null:
+		stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		stream.loop_begin = 0
+		# Imported WAV data can be QOA, so byte count is not a PCM frame count.
+		stream.loop_end = roundi(stream.get_length()*stream.mix_rate)
+		engine.stream = stream
 	engine.volume_db = -28
 	voice = AudioStreamPlayer.new()
 	add_child(voice)
@@ -43,12 +44,14 @@ func get_stream(cue: String) -> AudioStream:
 
 func play(cue: String, override_stream: AudioStream = null) -> void:
 	var level := effect_gain(cue)
-	if muted or level<=0:
+	if muted or level<=0 or effects.is_empty():
 		return
 	var stream := override_stream if override_stream != null else get_stream(cue)
 	if stream == null:
 		return
 	var p := effects[_effect_slot()]
+	if not is_instance_valid(p):
+		return
 	p.stream = stream
 	p.set_meta("effect_cue",cue)
 	p.volume_db = linear_to_db(level)
@@ -64,11 +67,13 @@ func effect_gain(cue: String) -> float:
 func refresh_effect_gains() -> void:
 	# A mix change reaches a line already being spoken; 0% silences it.
 	var spoken := volume*voice_volume*0.8
-	voice.volume_db=linear_to_db(maxf(0.00001,spoken))
-	if spoken<=0 and voice.playing:
-		_remember_playback(voice)
-		voice.stop()
+	if is_instance_valid(voice):
+		voice.volume_db=linear_to_db(maxf(0.00001,spoken))
+		if spoken<=0 and voice.playing:
+			_remember_playback(voice)
+			voice.stop()
 	for player in effects:
+		if not is_instance_valid(player): continue
 		var level := effect_gain(str(player.get_meta("effect_cue","")))
 		player.volume_db=linear_to_db(maxf(0.00001,level))
 		if level<=0:
@@ -99,7 +104,7 @@ func _effect_slot() -> int:
 
 func speak(cue: String) -> void:
 	last_voice = cue
-	if muted or not voice_enabled or volume*voice_volume<=0:
+	if muted or not voice_enabled or volume*voice_volume<=0 or not is_instance_valid(voice):
 		return
 	var stream := get_stream("voice_"+cue)
 	if stream == null:
@@ -110,6 +115,8 @@ func speak(cue: String) -> void:
 	_remember_playback(voice)
 
 func update_engine(speed: float, active: bool) -> void:
+	if not is_instance_valid(engine):
+		return
 	if muted or not active or volume*engine_volume*cue_gain("engine")<=0:
 		engine.stop()
 		return
@@ -121,20 +128,21 @@ func update_engine(speed: float, active: bool) -> void:
 
 func _remember_playback(player: AudioStreamPlayer) -> void:
 	playback_lifetimes = playback_lifetimes.filter(func(reference): return reference.get_ref() != null)
-	if player.has_stream_playback():
+	if is_instance_valid(player) and player.has_stream_playback():
 		playback_lifetimes.append(weakref(player.get_stream_playback()))
 
 func stop_all() -> void:
 	for p in [engine, voice] + effects:
+		if not is_instance_valid(p): continue
 		_remember_playback(p)
 		p.stop()
 
 func release_streams() -> void:
 	stop_all()
-	engine.stream = null
-	voice.stream = null
+	if is_instance_valid(engine): engine.stream = null
+	if is_instance_valid(voice): voice.stream = null
 	for p in effects:
-		p.stream = null
+		if is_instance_valid(p): p.stream = null
 	cache.clear()
 
 func drain_for_shutdown() -> bool:
@@ -142,12 +150,16 @@ func drain_for_shutdown() -> bool:
 	# actual playback lifetime instead of relying on one fast scene-tree frame.
 	muted = true
 	release_streams()
+	var tree := get_tree()
+	if tree == null:
+		playback_lifetimes.clear()
+		return true
 	var deadline := Time.get_ticks_msec() + 1000
 	while playback_lifetimes.any(func(reference): return reference.get_ref() != null):
 		if Time.get_ticks_msec() >= deadline:
 			push_error("Audio playback did not drain before the shutdown deadline")
 			return false
-		await get_tree().create_timer(0.01, true, false, true).timeout
+		await tree.create_timer(0.01, true, false, true).timeout
 	playback_lifetimes.clear()
 	return true
 

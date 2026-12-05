@@ -82,9 +82,11 @@ def sim_event_windows(event, ram, regs):
     contiguous four EGA planes plus mask from its DS descriptor.
     """
     ds, stack = regs['ds'] * 16, regs['ss'] * 16 + regs['sp']
+    if ds < 0 or stack < 0: raise ValueError('invalid native event segments')
     windows = [(ds, 65536), (stack, 10)]
-    def word(at): return struct.unpack_from('<H', ram, at)[0] if at + 2 <= len(ram) else 0
-    if event == 26 and ds + 0x36A0 <= len(ram):
+    def word(at): return struct.unpack_from('<H', ram, at)[0] if 0 <= at and at + 2 <= len(ram) else 0
+    if event == 26:
+        if ds + 0x36A0 > len(ram): return []
         width, height, count = (ram[ds + at] for at in FONT_FIELDS[:3])
         segment = word(ds + FONT_FIELDS[3])
         if segment: windows.append((segment * 16, ((width + 7) // 8) * height * count))
@@ -101,9 +103,12 @@ def sim_event_windows(event, ram, regs):
 def window_bundle_schemas(manifest):
     """True when a trace manifest declares bundled SIM text/message/strut events,
     False for the full-snapshot schemas; any other combination is a broken build."""
+    if not isinstance(manifest, dict):
+        raise ValueError('Rebuild the local trace core for original text, message and strut events')
     schemas = tuple(manifest.get(k) for k in ('text_event_schema', 'message_event_schema', 'strut_event_schema'))
-    if schemas == WINDOW_BUNDLE_SCHEMAS: return True
-    if schemas == FULL_RAM_SCHEMAS: return False
+    if all(type(v) is int for v in schemas):
+        if schemas == WINDOW_BUNDLE_SCHEMAS: return True
+        if schemas == FULL_RAM_SCHEMAS: return False
     raise ValueError('Rebuild the local trace core for original text, message and strut events')
 
 
@@ -114,11 +119,14 @@ def receipt_window_bundles(core_sha256, directory):
     superseded core under previous/<sha256>/. A core without its receipt is
     treated as full-snapshot, so its bundles are refused rather than guessed.
     """
-    if not core_sha256: return False
+    if not isinstance(core_sha256, str) or len(core_sha256) != 64 or any(c not in '0123456789abcdef' for c in core_sha256):
+        return False
     for path in (directory / 'abrams-trace.json', directory / 'previous' / core_sha256 / 'abrams-trace.json'):
         if path.is_file():
-            receipt = json.loads(path.read_text())
-            if receipt.get('trace_sha256') == core_sha256: return window_bundle_schemas(receipt)
+            try: receipt = json.loads(path.read_text())
+            except (OSError, ValueError): continue
+            if isinstance(receipt, dict) and receipt.get('trace_sha256') == core_sha256:
+                return window_bundle_schemas(receipt)
     return False
 
 
@@ -135,7 +143,7 @@ def event_ram(raw, window_bundles):
     format its trace core declares: a bundle core never sends full RAM for
     these events and a full-snapshot core never sends a bundle."""
     if window_bundles:
-        if not is_window_bundle(raw): raise ValueError('native SIM event lacks its RAM window bundle')
+        if bytes(raw[:4]) != MAGIC: raise ValueError('native SIM event lacks its RAM window bundle')
         return expand_window_bundle(raw)
     if is_window_bundle(raw): raise ValueError('RAM window bundle from a full-snapshot trace core')
     return raw

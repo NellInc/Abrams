@@ -576,21 +576,58 @@ func groundlight_gpu_contract() -> void:
 		[Vector3.UP,Vector3(240,380,160),Vector3(0.25,0.5,0.65),Vector2.ONE,1.15],
 		[Vector3.RIGHT,Vector3(240,380,160),Vector3(0.25,0.5,0.65),Vector2.ZERO,1.0],
 		[Vector3(0.8,0,0.6),Vector3(3500,-4200,390),Vector3(0.5,0.4,0.6),Vector2(0.3,0.7),1.08],
+		[Vector3(0,0.578,0.816),Vector3(1200,-1800,900),Vector3(0.52,0.44,0.48),Vector2(0.4,0.9),1.04],
+		[Vector3(0,0.448,0.894),Vector3(-900,1400,240),Vector3(0.48,0.46,0.46),Vector2(0.5,0.85),1.00],
 		[Vector3.RIGHT,Vector3.ZERO,Vector3.ZERO,Vector2.ONE,0.82],
 		[Vector3.RIGHT,Vector3.ZERO,Vector3.ONE,Vector2.ONE,1.18],
 		[Vector3.RIGHT,Vector3.ZERO,Vector3.ONE*0.46,Vector2(9,-2),1.0]]:
 		var face_value:Vector3=row[0];var point_value:Vector3=row[1];var samples:Vector3=row[2]
 		var filters:Vector2=row[3].clamp(Vector2.ZERO,Vector2.ONE);var gain:float=row[4]
-		var steep:float=1.0-smoothstep(0.25,0.82,absf(face_value.z))
-		var patch:float=clampf(0.5+(samples.x-0.46)*1.35+(samples.y-0.46)*0.70*filters.x,0,1)
-		var earth:=Vector3(0.30,0.248,0.177).lerp(Vector3(0.50,0.416,0.296),patch)
-		var rock:=Vector3(0.36,0.335,0.28).lerp(Vector3(0.55,0.52,0.435),patch)
-		earth=earth.lerp(rock,smoothstep(0.015,0.12,maxf(gain-1.0,0))*(0.16+0.58*steep))
-		var strata:float=sin(point_value.z/52.0+sin(point_value.x/360.0+point_value.y/430.0)*1.2+(samples.x-0.46)*2.0)
-		earth*=1.0+strata*0.09*steep*filters.y
-		earth*=1.0+(samples.z-0.46)*0.18*filters.x
+		var steep:float=1.0-smoothstep(0.76,0.96,absf(face_value.z))
+		var gentle:float=1.0-steep
+		var foot:float=1.0-smoothstep(60.0,660.0,maxf(point_value.z,0.0))
+		var patch:float=clampf(0.50+(samples.x-0.46)*1.45+(samples.y-0.46)*0.85*filters.x,0.0,1.0)
+		var macro_w:float=0.5+0.30*sin(point_value.x/640.0+sin(point_value.y/480.0)*1.2)*cos(point_value.y/700.0-sin(point_value.x/420.0)*1.0)+0.20*sin(point_value.x/230.0-point_value.y/270.0+sin(point_value.z/140.0))
+		var loam:float=clampf(patch*0.64+macro_w*0.36,0.0,1.0)
+		var earth:=Vector3(0.27,0.220,0.155).lerp(Vector3(0.47,0.388,0.272),loam)
+		var warp_xy:float=sin(point_value.x/460.0+point_value.y/540.0)*1.15+cos(point_value.x/240.0-point_value.y/290.0)*0.65+(samples.x-0.46)*2.4
+		var strata_broad:float=sin(point_value.z/96.0+warp_xy)
+		var strata_bed:float=sin(point_value.z/40.0+warp_xy*1.65+sin(point_value.x/180.0)*0.55)
+		var strata:float=strata_broad*0.58+strata_bed*0.42
+		earth=earth.lerp(Vector3(0.53,0.425,0.285),smoothstep(0.32,0.88,strata)*(0.15+0.15*steep)*filters.y)
+		earth*=1.0+strata*(0.11+0.12*steep)*filters.y
+		var rock:=Vector3(0.35,0.335,0.29).lerp(Vector3(0.54,0.515,0.445),clampf(patch*0.55+strata_bed*0.22+0.25,0.0,1.0))
+		var mineral:float=smoothstep(0.015,0.12,maxf(gain-1.0,0.0))
+		var rock_grain:float=0.50+0.32*strata_bed+0.28*sin(point_value.x/260.0-point_value.y/310.0+sin(point_value.z/110.0)*1.3)+0.22*cos(point_value.x/145.0+point_value.y/175.0)+(samples.x-0.46)*1.5+(samples.y-0.46)*0.9*filters.x
+		var outcrop:float=smoothstep(0.56,0.86,rock_grain)*filters.y
+		var rock_mask:float=clampf(mineral*(0.18+0.55*steep)+outcrop*steep*0.64,0.0,0.76)
+		earth=earth.lerp(rock,rock_mask)
+		var h_axis:=Vector2(face_value.y,-face_value.x)
+		var h_len:float=h_axis.length()
+		var across:float=Vector2(point_value.x,point_value.y).dot(h_axis/h_len) if h_len>0.001 else point_value.x
+		var rill_a:float=sin(across/74.0+sin(point_value.z/190.0+across/280.0)*0.90)
+		var rill_b:float=cos(across/165.0-sin(point_value.z/290.0)*0.65)
+		var rill:float=smoothstep(0.58,0.93,0.5+0.5*rill_a*rill_b)*steep*filters.y
+		earth*=1.0-rill*0.26
+		var scrub_f:float=0.50+0.26*sin(point_value.x/420.0+cos(point_value.y/360.0)*1.2)+0.22*cos(point_value.y/260.0-sin(point_value.x/310.0)*1.1)+0.16*sin(point_value.x/135.0+point_value.y/155.0)*filters.y+(samples.x-0.46)*1.35+(samples.y-0.46)*0.70*filters.x
+		var scrub_patch:float=smoothstep(0.46,0.78,scrub_f)
+		var veg_zone:float=clampf(gentle*0.62+foot*(0.56-0.16*steep),0.0,0.74)
+		var scrub_col:=Vector3(0.24,0.285,0.145).lerp(Vector3(0.35,0.390,0.195),clampf(loam,0.0,1.0))
+		earth=earth.lerp(scrub_col,scrub_patch*veg_zone*(1.0-rock_mask*0.70)*(0.25+0.75*filters.y))
+		earth*=1.0+(samples.z-0.46)*0.24*filters.x
 		earth=earth.clamp(Vector3.ONE*0.08,Vector3.ONE*0.72)
-		cases.append(["tactical_hill_earth(vec3(%f,%f,%f),vec3(%f,%f,%f),vec3(%f,%f,%f),vec2(%f,%f),%f,0.46)"%[face_value.x,face_value.y,face_value.z,point_value.x,point_value.y,point_value.z,samples.x,samples.y,samples.z,row[3].x,row[3].y,gain],earth,"continuous brown-hill earth, filtered minerals and world-height strata"])
+		cases.append(["tactical_hill_earth(vec3(%f,%f,%f),vec3(%f,%f,%f),vec3(%f,%f,%f),vec2(%f,%f),%f,0.46)"%[face_value.x,face_value.y,face_value.z,point_value.x,point_value.y,point_value.z,samples.x,samples.y,samples.z,row[3].x,row[3].y,gain],earth,"continuous brown-hill earth, grass/scrub, outcrops, erosion streaks and soil strata"])
+	# High-res 5-octave hill texture & analytical normal relief converge cleanly at distant/coarse footprints.
+	cases.append(["tactical_hill_highres(vec3(0.40,0.33,0.23),vec3(0.0,0.578,0.816),vec3(1200.0,-1800.0,900.0),500.0,50000.0)",Vector3(0.40,0.33,0.23),"high-res hill texture fades cleanly to base earth beyond Nyquist"])
+	cases.append(["tactical_hill_normal(vec3(0.0,0.578,0.816),vec3(0.0,0.578,0.816),vec3(1200.0,-1800.0,900.0),500.0,50000.0)*0.5+0.5",Vector3(0.0,0.578,0.816)*0.5+Vector3.ONE*0.5,"high-res hill normal fades cleanly to broad normal beyond Nyquist"])
+	cases.append(["vec3(length(tactical_hill_normal(vec3(0.0,0.578,0.816),vec3(0.0,0.578,0.816),vec3(1200.0,-1800.0,900.0),8.0,4000.0))*0.5,clamp(dot(tactical_hill_normal(vec3(0.0,0.578,0.816),vec3(0.0,0.578,0.816),vec3(1200.0,-1800.0,900.0),8.0,4000.0),vec3(0.0,0.578,0.816)),0.75,1.0)>0.75 ? 1.0 : 0.0,1.0)",Vector3(0.5,1.0,1.0),"high-res hill normal stays unit length and positive hemisphere at fine pixel footprint"])
+	# High-res Tactical road & meadow shaders converge cleanly to base colour beyond Nyquist.
+	cases.append(["tactical_road_highres(vec3(0.34,0.33,0.31),vec2(1200.0,-800.0),vec2(-1.0,-1.0),vec2(500.0,500.0),50000.0,0.05)",Vector3(0.34,0.33,0.31),"high-res road texture fades cleanly to base asphalt beyond Nyquist"])
+	cases.append(["tactical_meadow_highres(vec3(0.38,0.44,0.20),vec2(1200.0,-800.0),vec2(800.0,800.0),50000.0,0.05,false)",Vector3(0.38,0.44,0.20),"high-res meadow texture fades cleanly to base grass beyond Nyquist"])
+	cases.append(["vec3(all(greaterThanEqual(tactical_road_highres(vec3(0.34,0.33,0.31),vec2(320.0,480.0),vec2(120.0,120.0),vec2(8.0,12.0),1200.0,0.004),vec3(0.06))) ? 1.0 : 0.0,all(lessThanEqual(tactical_meadow_highres(vec3(0.38,0.44,0.20),vec2(320.0,480.0),vec2(12.0,16.0),1500.0,0.004,true),vec3(0.78))) ? 1.0 : 0.0,1.0)",Vector3(1.0,1.0,1.0),"high-res road and meadow stay cleanly bounded at fine near-range footprints"])
+	# Building grounding AO and corrugated/roof weathering converge cleanly at extreme distance and stay bounded near-range.
+	cases.append(["tactical_structure_weathering_tint(vec2(120.0,80.0),vec2(400.0,400.0),20.375,800000.0,0.05)",Vector3(1.0,1.0,1.0),"building weathering tint fades cleanly to neutral beyond distance rolloff"])
+	cases.append(["vec3(tactical_structure_weathering_tint(vec2(64.0,2.0),vec2(4.0,4.0),20.375,2000.0,0.004).r<0.86 ? 1.0 : 0.0,all(greaterThanEqual(tactical_structure_weathering_tint(vec2(64.0,12.0),vec2(4.0,4.0),20.4375,2000.0,0.004),vec3(0.62))) ? 1.0 : 0.0,all(lessThanEqual(tactical_structure_weathering_tint(vec2(64.0,12.0),vec2(4.0,4.0),20.46875,2000.0,0.004),vec3(1.16))) ? 1.0 : 0.0)",Vector3(1.0,1.0,1.0),"building base contact AO darkens wall foot and roof weathering stays cleanly bounded"])
 	for row:Array in [[8.0,Vector3(1.2,0.16,0)],[10.0,Vector3(1.65,0.22,0)],[11.0,Vector3(0.65,0.09,0.018)],[0.0,Vector3.ZERO],[9.0,Vector3.ZERO],[12.0,Vector3.ZERO]]:
 		cases.append(["tactical_terrain_profile(%f)/2.0"%row[0],row[1]/2.0,"ground material profile"])
 	var uv:=Vector2(0.3,0.7);var gradient:=Vector2(0.2,-0.1)
@@ -819,7 +856,9 @@ func arbor_gpu_contract() -> void:
 	var functions:=source.substr(begin,source.find("vec3 tactical_bark(",begin)-begin)
 	source=FileAccess.get_file_as_string("res://scripts/pc_tactical_foliage.gdshader")
 	begin=source.find("float tactical_leaf_highlight(")
-	functions+=source.substr(begin,source.find("void vertex()",begin)-begin)
+	var stop:=source.find("bool grass_at(",begin)
+	if stop<0:stop=source.find("void vertex()",begin)
+	functions+=source.substr(begin,stop-begin)
 	var shared:=FileAccess.get_file_as_string("res://scripts/pc_tactical_materials.gdshaderinc")
 	var shared_begin:=shared.find("vec3 tactical_environment_tint(")
 	shared=shared.substr(shared_begin,shared.find("vec3 tactical_horizon_palette(",shared_begin)-shared_begin)
@@ -973,7 +1012,7 @@ func radiance_gpu_contract() -> void:
 	var material:=ShaderMaterial.new();face.material=material
 	var include:=FileAccess.get_file_as_string("res://scripts/pc_tactical_materials.gdshaderinc").replace("OUTPUT_IS_SRGB","true")
 	var source:=FileAccess.get_file_as_string("res://scripts/pc_surface.gdshader")
-	var a:=source.find("float ground_hash(");var helpers:=source.substr(a,source.find("float ground_grain(",a)-a)
+	var a:=source.find("float ground_hash(");var helpers:=source.substr(a,source.find("float ground_grain",a)-a)
 	a=source.find("vec3 tactical_coherent_sky(");helpers+=source.substr(a,source.find("bool tactical_daylight_observed(",a)-a)
 	a=source.find("vec3 tactical_trunk_fill(");helpers+=source.substr(a,source.find("// Differentiate",a)-a)
 	var prefix:="shader_type canvas_item;render_mode unshaded;uniform bool modern_environment_polish=true;uniform vec3 source_horizon_line=vec3(0,1,0);uniform mat3 camera_to_local;\n"+include+helpers+"\n#include \"res://tests/pc_radiance_preceding_sky.gdshaderinc\"\n"

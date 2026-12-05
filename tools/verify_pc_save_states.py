@@ -2,6 +2,7 @@
 """Native end-to-end checkpoint checks using original keyboard routes only."""
 from __future__ import annotations
 import argparse
+import errno
 import hashlib
 import io
 import json
@@ -20,13 +21,23 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def sha(raw): return hashlib.sha256(raw).hexdigest()
 
+def source_hashes():
+    return {str(p.relative_to(ROOT)): sha(p.read_bytes())
+            for d in ('GAME', 'GENESIS') for p in (ROOT / d).rglob('*') if p.is_file()}
+
 class Client:
     def __init__(self, directory, log):
         self.process = subprocess.Popen([sys.executable,str(ROOT/'tools/pc_bridge_host.py'),
             '--backend','trace','--saves',str(directory),'--frame-audit'],
             stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=log,text=True)
         self.counter = 0
-        self.ready = self.read()
+        self._closed = False
+        try:
+            self.ready = self.read()
+        except BaseException:
+            try: self.close()
+            except Exception: pass
+            raise
     def read(self):
         line = self.process.stdout.readline()
         if not line: raise RuntimeError('host exited without response')
@@ -43,12 +54,26 @@ class Client:
         return value
     def step(self, frames, keys=()): return self.request('step',frames=frames,keys=list(keys))
     def close(self):
+        if getattr(self, '_closed', False): return
+        self._closed = True
         try:
             if self.process.poll() is None:
                 try: self.process.stdin.write('{"op":"quit"}\n'); self.process.stdin.flush()
-                except BrokenPipeError: pass
-            code = self.process.wait()
+                except OSError as error:
+                    if not isinstance(error, BrokenPipeError) and error.errno != errno.EINVAL: raise
+            try:
+                code = self.process.wait(timeout=30)
+            except subprocess.TimeoutExpired as error:
+                self.process.kill()
+                self.process.wait(timeout=10)
+                raise RuntimeError(f'host PID {self.process.pid} did not finish cooperative quit') from error
         finally:
+            if self.process.poll() is None:
+                try:
+                    self.process.kill()
+                    self.process.wait(timeout=10)
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
             for stream in (self.process.stdin, self.process.stdout):
                 try: stream.close()
                 except OSError: pass
@@ -73,7 +98,7 @@ def main():
     if inside_source(args.output, ROOT): parser.error('output must be outside original sources')
     args.output.mkdir(parents=True,exist_ok=False)
     saves = args.output/'saves'; saves.mkdir()
-    sources = {str(p.relative_to(ROOT)):sha(p.read_bytes()) for d in ('GAME','GENESIS') for p in (ROOT/d).rglob('*') if p.is_file()}
+    sources = source_hashes()
     checks = {}
     completed = False; error = None; client = None
     log = (args.output/'native.log').open('w')
@@ -200,7 +225,7 @@ def main():
                 checks['recovery_preserves_newer_disk']=overlay.read('SENTINEL.TXT')==b'newer overlay'
         checks['campaign_restore_playable']=client.step(30)['type']=='sample'
         client.close();client=None
-        checks['original_sources_unchanged']=all(sha((ROOT/name).read_bytes())==digest for name,digest in sources.items())
+        checks['original_sources_unchanged'] = source_hashes() == sources
         completed = True
     except BaseException as exc:
         error = repr(exc); raise

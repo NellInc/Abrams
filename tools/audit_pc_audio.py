@@ -110,7 +110,7 @@ def pcm_metrics(path):
     with wave.open(io.BytesIO(data), 'rb') as wav:
         channels,width,rate,frames,*_=wav.getparams()
         raw=wav.readframes(frames)
-    if width != 2 or channels not in (1,2) or not frames or len(raw)!=frames*channels*width:
+    if width != 2 or channels not in (1,2) or rate <= 0 or not frames or len(raw)!=frames*channels*width:
         raise ValueError('Invalid complete 16-bit PCM: '+str(path))
     values=array('h',raw)
     if sys.byteorder!='little': values.byteswap()
@@ -131,10 +131,16 @@ def pcm_metrics(path):
             'boundary_delta':max(abs(values[c]-values[-channels+c]) for c in range(channels))/32768}
 
 
+def _is_plain_filename(rel):
+    return (isinstance(rel, str) and bool(rel) and Path(rel).name == rel
+            and rel not in {'.', '..'} and '/' not in rel and '\\' not in rel and '\x00' not in rel)
+
+
 def audit(root=ROOT):
     inventory=source_inventory(root)
     folder=root/'godot/assets/audio'
     receipts={}
+    assets=[];errors=[];warnings=[]
     for path in sorted(folder.glob('*provenance.json')):
         data=json.loads(path.read_text())
         for group,prefix in [('voices','voice_'),('samples',''),('effects','')]:
@@ -142,20 +148,53 @@ def audit(root=ROOT):
             if isinstance(entries,dict):
                 for name,entry in entries.items():
                     if isinstance(entry,dict) and 'sha256' in entry:
-                        receipts[prefix+name+'.wav']=entry
-    assets=[];errors=[];warnings=[]
-    paths=list(sorted(folder.glob('*.wav')))
+                        if not _is_plain_filename(name):
+                            errors.append('Unsafe audio provenance filename: '+str(name))
+                            continue
+                        p=folder/(prefix+name+'.wav')
+                        if p.is_symlink():
+                            errors.append('Symlinked audio provenance target: '+str(p.relative_to(root)))
+                            continue
+                        key=str(p)
+                        if key in receipts:
+                            errors.append('Duplicate audio provenance receipt: '+str(p.relative_to(root)))
+                        else:
+                            receipts[key]=entry
+    paths=[]
+    for p in sorted(folder.glob('*.wav')):
+        if p.is_symlink():
+            errors.append('Symlinked audio file: '+str(p.relative_to(root)))
+        else:
+            paths.append(p)
     music=root/'local-audio/frontend-music-v1'
     if (music/'manifest.json').exists():
         tracks=json.loads((music/'manifest.json').read_text())['tracks']
         if set(tracks)!={'intro','menu','briefing','debrief'}: errors.append('Incomplete frontend arrangements')
         for track in tracks.values():
-            p=music/track['file'];paths.append(p);receipts[str(p)]=track
+            rel=track.get('file') if isinstance(track,dict) else None
+            if not _is_plain_filename(rel):
+                errors.append('Unsafe frontend music filename: '+str(rel))
+                continue
+            p=music/rel
+            if p.is_symlink():
+                errors.append('Symlinked frontend music file: '+str(p.relative_to(root)))
+                continue
+            key=str(p)
+            if key in receipts:
+                errors.append('Duplicate audio provenance receipt: '+str(p.relative_to(root)))
+            else:
+                receipts[key]=track
+                paths.append(p)
     else: errors.append('Local frontend music missing')
+    # A receipted WAV that disappeared is a custody failure, not a silent pass.
+    paths=[path for path in paths if path.is_file() and not path.is_symlink()]
+    present={str(path) for path in paths}
+    for name in receipts:
+        if name not in present: errors.append('Receipted audio missing: '+name)
     for path in paths:
-        metrics=pcm_metrics(path);entry=receipts.get(str(path),receipts.get(path.name))
+        metrics=pcm_metrics(path);entry=receipts.get(str(path))
         label=str(path.relative_to(root))
-        if not entry or entry['sha256']!=metrics['sha256']: errors.append('Custody mismatch: '+label)
+        if not entry or entry.get('sha256')!=metrics['sha256']: errors.append('Custody mismatch: '+label)
         if entry and entry.get('source_master'):
             master=Path(entry['source_master'])
             if not master.is_absolute(): master=root/master

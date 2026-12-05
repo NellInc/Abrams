@@ -12,7 +12,11 @@ import shutil
 import subprocess
 import sys
 import wave
-from tools.source_guard import inside_source
+try:
+    from tools.source_guard import inside_source
+except ModuleNotFoundError as error:
+    if error.name != 'tools': raise
+    from source_guard import inside_source
 
 
 # --- clone-first copies: APFS clones on macOS, plain shutil elsewhere (rule: "Reference inputs; clone, never copy") ---
@@ -121,8 +125,9 @@ def bindings():
                                  context={'victory':'ending_victory','defeat':'ending_defeat','stalemate':'aftermath'}[row['name']]))
     d = catalog('local-art/pc-information-v3/information.json',
                 'godot/scripts/pc_information_art.gd', 'CATALOG_SHA')
+    info_height = int(d.get('recognition_height', 175))
     for row in d['entries']:
-        fingerprints.append(dict(program='START',height=200,sha256=row['rgb_sha256'],context='menu'))
+        fingerprints.append(dict(program='START',height=info_height,sha256=row['rgb_sha256'],context='menu'))
     d = catalog('local-art/pc-motor-pool-v1/motor-pool.json',
                 'godot/scripts/pc_frontend_art.gd', 'MOTOR_CATALOG_SHA')
     palette = [[0,0,0],[255,255,255],[170,170,170],[85,85,85],[85,85,255],[85,255,255],
@@ -141,20 +146,23 @@ def render(source, output, loop):
     frames = len(pcm)//2
     # Remove digital near-silence only, preserving the musical attack and decay.
     active = [i for i in range(frames) if max(abs(pcm[2*i]),abs(pcm[2*i+1]))>33]
-    if not active or frames < RATE*10: raise ValueError(f'Empty or short master: {source}')
+    if not active: raise ValueError(f'Empty or short master: {source}')
     first, last = max(0,active[0]-RATE//50), min(frames,active[-1]+RATE//5)
     pcm = pcm[first*2:last*2]; frames = len(pcm)//2
+    if frames < (RATE*12 if loop else RATE):
+        raise ValueError(f'Empty or short master after silence trim: {source}')
     begin = 0
     if loop:
         # Cold playback retains the original opening. The last two seconds
         # crossfade into seconds 8..10, then the engine loops to second 10.
         # This proves sample continuity; rhythmic fit still needs listening.
         cross = RATE*2; begin = RATE*10
+        snapshot = array('h', pcm)
         for i in range(cross):
             weight = (i+1)/cross
             for channel in range(2):
                 at = (frames-cross+i)*2+channel
-                pcm[at] = round(pcm[at]*(1-weight)+pcm[(begin-cross+i)*2+channel]*weight)
+                pcm[at] = round(snapshot[at]*(1-weight)+snapshot[(begin-cross+i)*2+channel]*weight)
     else:
         for i in range(min(RATE//100,frames//2)):
             for channel in range(2):
@@ -181,12 +189,14 @@ def build(exports, output):
     rows = {x['id']:x for x in json.loads(exports.read_text()) if x['path'].endswith('.wav')}
     score = json.loads((ROOT/'godot/data/pc_suno_score.json').read_text())
     if set(rows)!={x['id'] for x in score['tracks']}: raise ValueError('Twelve WAV exports are required')
+    for cue in score['tracks']:
+        if inside_source(Path(rows[cue['id']]['path']), ROOT):
+            raise ValueError('A game input is not a Suno master')
     fingerprints, sources = bindings()
     output.mkdir(parents=True); (output/'masters').mkdir()
     tracks = {}
     for cue in score['tracks']:
         row = rows[cue['id']]; original = Path(row['path'])
-        if inside_source(original,ROOT): raise ValueError('A game input is not a Suno master')
         master = output/'masters'/(cue['id']+'.wav')
         _cc_copyfile(original, master)
         tracks[cue['id']] = render(master,output/(cue['id']+'.wav'),cue['loop']) | {
@@ -292,8 +302,60 @@ def polish(directory, output):
     if output.exists():raise FileExistsError(f'Refusing to replace existing edits: {output}')
     old=json.loads((directory/'manifest.json').read_text())
     score=json.loads((ROOT/'godot/data/pc_suno_score.json').read_text())
+    dir_root = directory.resolve()
+    out_root = output.resolve()
+    def has_symlink(base, rel):
+        cur = base
+        for part in rel.parts:
+            cur = cur / part
+            if cur.is_symlink():
+                return True
+        return False
+    masters_to_copy = []
+    seen_masters = set()
+    for key, row in old['tracks'].items():
+        master_rel = row.get('master_file')
+        if not isinstance(master_rel, str) or not master_rel or Path(master_rel).is_absolute():
+            raise ValueError('Missing or invalid master path: ' + key)
+        rel_path = Path(master_rel)
+        src_master = (directory / rel_path).resolve()
+        dst_master = (output / rel_path).resolve()
+        if (has_symlink(directory, rel_path) or not src_master.is_relative_to(dir_root)
+                or src_master == dir_root or not dst_master.is_relative_to(out_root)
+                or dst_master == out_root):
+            raise ValueError('Unsafe master path: ' + key)
+        if digest(src_master) != row['master_sha256']:
+            raise ValueError('Preserved master changed: ' + key)
+        if dst_master not in seen_masters:
+            seen_masters.add(dst_master)
+            masters_to_copy.append((src_master, dst_master))
+    unchanged_to_copy = []
+    for cue in score['tracks']:
+        if not cue['loop']:
+            row = old['tracks'][cue['id']]
+            file_rel = row.get('file')
+            if not isinstance(file_rel, str) or not file_rel or Path(file_rel).is_absolute():
+                raise ValueError('Unsafe unchanged track path: ' + cue['id'])
+            rel_path = Path(file_rel)
+            src_wav = (directory / rel_path).resolve()
+            dst_wav = (output / rel_path).resolve()
+            if (has_symlink(directory, rel_path) or not src_wav.is_relative_to(dir_root)
+                    or src_wav == dir_root or not dst_wav.is_relative_to(out_root)
+                    or dst_wav == out_root):
+                raise ValueError('Unsafe unchanged track path: ' + cue['id'])
+            if digest(src_wav) != row['sha256']:
+                raise ValueError('Unchanged track differs from manifest: ' + cue['id'])
+            unchanged_to_copy.append((src_wav, dst_wav))
+    fingerprints, sources = bindings()
     output.mkdir(parents=True)
+    (output/'masters').mkdir()
     decoded={}; analyses={}; tracks=dict(old['tracks'])
+    for src_master, dst_master in masters_to_copy:
+        dst_master.parent.mkdir(parents=True, exist_ok=True)
+        _cc_copyfile(src_master, dst_master)
+    for src_wav, dst_wav in unchanged_to_copy:
+        dst_wav.parent.mkdir(parents=True, exist_ok=True)
+        _cc_copyfile(src_wav, dst_wav)
     def source(key):
         if key not in decoded:
             row=old['tracks'][key];path=directory/row['master_file']
@@ -322,7 +384,8 @@ def polish(directory, output):
         if edit['loop'] and delta>1:raise ValueError('Loop wrap is discontinuous: '+key)
         print(key,round(len(data)/RATE,2),{k:round(v,3) if isinstance(v,float) else v for k,v in edit.items()},flush=True)
     for cue in score['tracks']:
-        if not cue['loop']:continue
+        if not cue['loop']:
+            continue
         pcm,a=source(cue['id']);edited,meta=phrase_loop(pcm,a)
         save(cue['id'],edited,meta,cue['id'])
     for cue in score['edits']:
@@ -330,12 +393,16 @@ def polish(directory, output):
         if cue['kind']=='stinger':
             # Start on a measured attack in the opening statement; retain decay.
             eligible=np.where((a['times'][1:]>.15)&(a['times'][1:]<8))[0]
+            if len(eligible)==0: raise ValueError('No eligible stinger attack window: '+key)
             attack=int(eligible[np.argmax(a['flux'][eligible])])
             begin=max(0,round((a['times'][attack+1]-.025)*RATE))
             duration=min(5.8,max(2.4,4*a['beat']+.7))
             edited=pcm[begin:begin+round(duration*RATE)].copy()
-            edited[:240]*=np.linspace(0,1,240)[:,None]
-            fade=round(.9*RATE);edited[-fade:]*=np.linspace(1,0,fade)[:,None]**1.5
+            if len(edited)==0: raise ValueError('Empty stinger slice: '+key)
+            fade_in=min(240,len(edited))
+            edited[:fade_in]*=np.linspace(0,1,fade_in)[:,None]
+            fade=min(round(.9*RATE),len(edited))
+            edited[-fade:]*=np.linspace(1,0,fade)[:,None]**1.5
             meta=dict(loop=False,loop_begin=0,source_begin_seconds=begin/RATE,
                 source_end_seconds=(begin+len(edited))/RATE,edit_method='opening attack; one-bar statement and shaped decay')
         else:
@@ -352,7 +419,6 @@ def polish(directory, output):
                     edited[-64:]+=np.linspace(0,1,64)[:,None]**2*(edited[0]-edited[-1])
             meta['arrangement']=cue['arrangement']
         save(key,edited,meta,master)
-    fingerprints,sources=bindings()
     manifest=old|dict(tracks=tracks,revision=2,fingerprints=fingerprints,classification_sources=sources,
         authoring_sha256=digest(ROOT/'godot/data/pc_suno_score.json'),
         builder_sha256=digest(Path(__file__)),listening_acceptance='pending',

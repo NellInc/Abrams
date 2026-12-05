@@ -50,7 +50,8 @@ jobs:
           root=pathlib.Path.cwd().resolve()
           trusted=json.loads((root/'tools/package/game-inputs.json').read_bytes())
           derived=json.loads((root/'tools/standalone/import-derived.json').read_bytes())
-          banned={r['sha256'] for r in trusted['files']}
+          empty_sha256=hashlib.sha256(b'').hexdigest()
+          banned={r['sha256'] for r in trusted['files'] if r['sha256'] != empty_sha256}
           assert banned,'Checkout original-input inventory is empty'
           # Native apps derive these on the player's machine; the input never carries them.
           banned|={r['sha256'] for r in derived['derived']}
@@ -59,33 +60,46 @@ jobs:
           prefixes=tuple(prefix.lower() for prefix in derived['excluded_prefixes'])
           assert prefixes,'Checkout native exclusion table is empty'
           with zipfile.ZipFile(archive) as z:
-              names=set()
+              names=set();folded=set()
               for member in z.infolist():
                   name=member.filename;p=pathlib.PurePosixPath(name)
-                  assert name and not p.is_absolute() and '..' not in p.parts and '\\' not in name and name not in names,'Unsafe ZIP member'
-                  names.add(name)
+                  assert name and not p.is_absolute() and '..' not in p.parts and '\\' not in name and ':' not in name and name not in names,'Unsafe ZIP member'
+                  # Canonical POSIX names only (no ./ or doubled slashes), and no two
+                  # members that collide on a case-insensitive Windows or macOS volume.
+                  canonical=name[:-1] if (member.is_dir() and name.endswith('/')) else name
+                  assert p.parts and str(p)==canonical and str(p).lower() not in folded,'Non-canonical or case-colliding ZIP member: '+name
+                  names.add(name);folded.add(str(p).lower())
                   assert not stat.S_ISLNK(member.external_attr>>16),'ZIP symlink forbidden'
                   parts=[part.lower() for part in p.parts]
+                  dir_parts=parts if member.is_dir() else parts[:-1]
                   # Every component, not only the first: original folders,
                   # reference captures and raw Genesis extracts at any depth.
-                  assert parts[0] not in ('game','genesis') and '.git' not in parts,'Original/private directory forbidden: '+name
-                  assert 'reference' not in parts[:-1],'Reference capture directory forbidden: '+name
+                  assert parts[0] not in ('game','genesis') and 'game' not in dir_parts and '.git' not in parts,'Original/private directory forbidden: '+name
+                  assert 'reference' not in dir_parts,'Reference capture directory forbidden: '+name
                   assert not any(parts[i:i+2]==['genesis','source'] for i in range(len(parts))),'Raw Genesis extract forbidden: '+name
                   lowered=name.lower()
                   assert not lowered.startswith(prefixes) and lowered.rstrip('/') not in excluded,'Original-derived data forbidden: '+name
                   assert p.name.lower() != 'abrams-ref.zip','Original content archive forbidden'
-                  assert not any(part.endswith('.env') or part=='.env' for part in parts),'Secrets forbidden'
+                  assert not any(part.startswith('.env') or part.endswith('.env') for part in parts),'Secrets forbidden'
                   assert (root/pathlib.Path(*p.parts)).resolve().is_relative_to(root),'Escaping ZIP member'
-                  # The build job extracts over its checkout. Workflows, the
-                  # native builders, launchers and the hash-locked build
-                  # requirements always come from the dispatched ref.
+                  # The build job extracts over its checkout. Workflows and any
+                  # file already tracked in the dispatched checkout stay authoritative
+                  # (a matching copy in port-input.zip must be byte-identical).
                   assert parts[0] != '.github','Workflow files forbidden: '+name
-                  if parts[:2]==['tools','standalone'] and not member.is_dir():
+                  if member.is_dir():
+                      assert member.file_size == 0 and ((member.compress_type == zipfile.ZIP_STORED and member.compress_size == 0) or (member.compress_type == zipfile.ZIP_DEFLATED and member.compress_size <= 2)) and z.read(member) == b'','Directory ZIP member carries data: '+name
+                  else:
                       local=root/pathlib.Path(*p.parts)
-                      assert local.is_file() and local.read_bytes()==z.read(member),'Native build file differs from checkout: '+name
-              if 'tools/package/game-inputs.json' in names:assert json.loads(z.read('tools/package/game-inputs.json'))==trusted,'Input inventory differs from checkout'
+                      if parts[:2]==['tools','standalone']:
+                          assert local.is_file() and local.read_bytes()==z.read(member),'Native build file differs from checkout: '+name
+                      elif local.is_file():
+                          assert local.read_bytes()==z.read(member),'Checkout file differs from dispatched ref: '+name
+              inventory=[n for n in names if n.lower()=='tools/package/game-inputs.json']
+              if inventory:assert json.loads(z.read(inventory[0]))==trusted,'Input inventory differs from checkout'
               for member in z.infolist():
-                  if not member.is_dir():assert hashlib.sha256(z.read(member)).hexdigest() not in banned,'Original bytes forbidden: '+member.filename
+                  if not member.is_dir():
+                      data=z.read(member)
+                      assert not data or hashlib.sha256(data).hexdigest() not in banned,'Original bytes forbidden: '+member.filename
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -112,6 +126,11 @@ jobs:
       PYTHONUTF8: '1'
       INPUT_SHA256: ${{ inputs.input_sha256 }}
     steps:
+      - name: Preserve LF line endings on Windows checkout
+        if: runner.os == 'Windows'
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.eol lf
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
@@ -147,7 +166,12 @@ jobs:
           root=pathlib.Path.cwd().resolve()
           with zipfile.ZipFile(archive) as z:
               for member in z.infolist():
-                  assert (root/pathlib.PurePosixPath(member.filename)).resolve().is_relative_to(root),'Escaping ZIP member'
+                  name=member.filename
+                  assert name and '\\' not in name and ':' not in name,'Unsafe ZIP member: '+name
+                  target=(root/pathlib.PurePosixPath(name)).resolve()
+                  assert target.is_relative_to(root),'Escaping ZIP member: '+name
+                  if not member.is_dir() and target.exists():
+                      assert target.is_file() and not target.is_symlink() and target.read_bytes()==z.read(member),'ZIP member differs from tracked checkout file: '+name
               z.extractall(root)
           PY
       - name: Build pinned upstream baseline and reviewed trace core
@@ -198,13 +222,14 @@ jobs:
           fi
       - name: Godot pipe framing and setup request contracts
         run: |
+          set -o pipefail
           LOG="$RUNNER_TEMP/godot-contracts.log"
           "$GODOT_PORTABLE" --headless --audio-driver Dummy --path godot --editor --import 2>&1 | tee "$LOG"
-          "$GODOT_PORTABLE" --headless --path godot --script res://tests/test_pc_bridge_transport.gd 2>&1 | tee -a "$LOG"
+          "$GODOT_PORTABLE" --headless --audio-driver Dummy --path godot --script res://tests/test_pc_bridge_transport.gd 2>&1 | tee -a "$LOG"
           "$GODOT_PORTABLE" --headless --audio-driver Dummy --path godot --script res://tests/test_portable_setup.gd 2>&1 | tee -a "$LOG"
           # Godot exits 0 after script parse errors; require the receipts.
-          if grep -Eq 'SCRIPT ERROR:|Parse Error:' "$LOG"; then echo 'Godot contract reported a script error' >&2; exit 1; fi
-          grep -q 'PC_BRIDGE_TRANSPORT: [0-9]* checks, 0 errors' "$LOG"
+          if grep -Eq 'SCRIPT ERROR:|Parse Error:|SHADER ERROR:|^ERROR:' "$LOG"; then echo 'Godot contract reported a script error' >&2; exit 1; fi
+          grep -Eq '^PC_BRIDGE_TRANSPORT: [1-9][0-9]* checks, 0 errors' "$LOG"
           grep -q 'PORTABLE_SETUP_RECOVERY: PASS' "$LOG"
       - name: Assemble self-contained app
         run: |
@@ -214,6 +239,7 @@ jobs:
           python -m tools.standalone.source_bundle --core-suffix "$SUFFIX" --source "$RUNNER_TEMP/dosbox-pure" --output "builds/dosbox-pure-abrams-source-$RUNNER_OS-x86_64.tar.gz"
       - name: Frozen setup and About smoke, audio disabled
         run: |
+          set -o pipefail
           APP="$GITHUB_WORKSPACE/builds/Abrams-$RUNNER_OS-x86_64"
           if [[ "$RUNNER_OS" == Windows ]]; then
             RUNTIME="$APP/runtime/AbramsRuntime/AbramsRuntime.exe"
@@ -243,12 +269,21 @@ jobs:
           assert manifest['derived'] and not (bundle / 'kit/reference').exists() and not (bundle / 'kit/local-art/genesis/source').exists()
           PY
           CHECK_LOG="$RUNNER_TEMP/portable-setup-check.log" SMOKE_LOG="$RUNNER_TEMP/portable-setup-smoke.log" IMPORT_LOG="$RUNNER_TEMP/portable-setup-import.log"
-          # As the launcher does on first setup: a fresh kit has no import cache,
-          # and the setup theme preloads imported fonts. The ZIP is already sealed.
-          "$RENDERER" --headless --audio-driver Dummy --path "$APP/kit/godot" --editor --import 2>&1 | tee "$IMPORT_LOG"
-          if grep -Eq 'SCRIPT ERROR:|Parse Error:' "$IMPORT_LOG"; then echo 'Portable kit import reported a script error' >&2; exit 1; fi
-          "$RENDERER" --headless --audio-driver Dummy --path "$APP/kit/godot" --script res://scripts/portable_setup.gd --check-only 2>&1 | tee "$CHECK_LOG"
-          "$RENDERER" --headless --audio-driver Dummy --path "$APP/kit/godot" --script res://scripts/portable_setup.gd -- --setup-smoke --no-audio 2>&1 | tee "$SMOKE_LOG"
+          # Mirror portable_launcher.py's writable setup staging (read-only install dirs stay untouched).
+          STAGED_SETUP="$RUNNER_TEMP/staged-setup"
+          rm -rf "$STAGED_SETUP"
+          mkdir -p "$STAGED_SETUP/scripts" "$STAGED_SETUP/assets/fonts"
+          cp "$APP/kit/godot/project.godot" "$STAGED_SETUP/project.godot"
+          cp "$APP/kit/godot/scripts/portable_setup.gd" "$APP/kit/godot/scripts/pc_interface_theme.gd" "$APP/kit/godot/scripts/pc_reference_library.gd" "$STAGED_SETUP/scripts/"
+          cp "$APP/kit/godot/assets/fonts/BarlowCondensed-SemiBold.ttf" "$STAGED_SETUP/assets/fonts/"
+          if [[ -f "$APP/kit/godot/assets/fonts/BarlowCondensed-SemiBold.ttf.import" ]]; then
+            cp "$APP/kit/godot/assets/fonts/BarlowCondensed-SemiBold.ttf.import" "$STAGED_SETUP/assets/fonts/"
+          fi
+          export ABRAMS_KIT_DIR="$APP/kit"
+          "$RENDERER" --headless --audio-driver Dummy --path "$STAGED_SETUP" --editor --import 2>&1 | tee "$IMPORT_LOG"
+          if grep -Eq 'SCRIPT ERROR:|Parse Error:|SHADER ERROR:|^ERROR:' "$IMPORT_LOG"; then echo 'Portable kit import reported a script error' >&2; exit 1; fi
+          "$RENDERER" --headless --audio-driver Dummy --path "$STAGED_SETUP" --script res://scripts/portable_setup.gd --check-only 2>&1 | tee "$CHECK_LOG"
+          "$RENDERER" --headless --audio-driver Dummy --path "$STAGED_SETUP" --script res://scripts/portable_setup.gd -- --setup-smoke --no-audio 2>&1 | tee "$SMOKE_LOG"
           # Godot exits 0 after script parse errors; apply the validate.sh log check.
           if grep -Eq 'SCRIPT ERROR:|Parse Error:|^ERROR:' "$CHECK_LOG" "$SMOKE_LOG"; then echo 'Portable setup reported a script error' >&2; exit 1; fi
           if ! grep -q 'PORTABLE_SETUP_SMOKE: PASS' "$SMOKE_LOG"; then echo 'Portable setup smoke receipt missing' >&2; exit 1; fi

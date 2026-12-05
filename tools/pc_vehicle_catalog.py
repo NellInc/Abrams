@@ -66,6 +66,7 @@ def verify_live(ram, catalog, source=ROOT/'GAME'):
     state=SimStateReader(source/'SIM.EXE').read(ram)
     if not state: raise ValueError('missing fingerprinted original SIM')
     ds=(state['load_segment']+0x19E0)*16
+    if ds<0 or ds+65536>len(ram): raise ValueError('live SIM data outside RAM')
     def word(offset):
         if not 0<=offset<=65534: raise ValueError('invalid DS pointer')
         return struct.unpack_from('<H',ram,ds+offset)[0]
@@ -77,8 +78,10 @@ def verify_live(ram, catalog, source=ROOT/'GAME'):
         if at!=row['table_offset'] or word(at)!=row['name_pointer']: raise ValueError('live class pointer differs')
         expected=[255 if row['shapes'][v] is None else row['shapes'][v] for v in VARIANTS]
         if list(ram[ds+at+6:ds+at+9])!=expected: raise ValueError('live relocated shape fields differ')
-        name=ram[ds+word(at):ram.find(b'\0',ds+word(at))].decode('ascii')
-        if name!=row['name']: raise ValueError('live model name differs')
+        name_at=ds+row['name_pointer']
+        end=ram.find(b'\0',name_at,min(ds+65536,name_at+32))
+        if end<0 or bytes(ram[name_at:end])!=row['name'].encode('ascii'):
+            raise ValueError('live model name differs')
     controls,count=word(0x6F54),word(0xA08)
     scenario,scenario_count=word(0x8DC4),word(0x798A)
     if controls+count*17>65536 or scenario+scenario_count*42>65536: raise ValueError('invalid original instance array')

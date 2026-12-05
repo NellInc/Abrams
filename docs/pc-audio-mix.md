@@ -1,21 +1,24 @@
 # Presentation audio controls
 
-## Current saved controls, 28 October 2026
+## Current saved controls
 
-Native Settings and Audio expose 29 saved controls: five groups (Master volume,
-Sound effects, Crew voices, Engine and turret, Music) and 24 individual controls.
+Native Settings and Audio expose 37 saved controls: five groups (Master volume,
+Sound effects, Crew voices, Engine and turret, Music) and 32 individual controls.
 These cover Cannons, Machine gun, Impacts, Smoke, Engine, Turret, Rivers, Hind
-engine, Radio alerts, Switches, Field air, Animals, T-80 engine, T-72 engine, Other tank engines,
-M113 engine, Bradley engine, Woodland air, Truck engines, Track texture,
-Mechanical detail, Interface tones, Visible fire and Missile flight. Every control supports Off
-through 100%. Existing group defaults and individual 100% defaults are retained.
+engine, Radio alerts, Switches, Field air, Animals, T-80 engine, T-72 engine,
+BRDM engine, BTR-70 engine, T-64 engine, BMP-1/2 engine, M60A3 engine, T-62 engine,
+Other tank engines, M113 engine, Bradley engine, Woodland air, Truck engines,
+Track texture, Mechanical detail, Interface tones, Visible fire, Missiles, Other
+tracked vehicles and Other wheeled vehicles. Every control supports Off through
+100%. Existing group defaults and individual 100% defaults are retained. Settings
+lists the five groups first and the individual controls under Combat & Cockpit
+Cues and Battlefield & World Beds, showing only channels whose banks are installed.
 
-The sixteen optional world/detail controls stay native-only because their local
-banks are excluded from browser discovery and packaging. Current Web source
-supports thirteen controls; the previously published game pack supplies five.
-The shell deployed at `6a19ea9` displays only capabilities reported by that
-runtime and retains a working Restore default mix. More source controls require
-a matching future game-pack build; the shell update did not rebuild that pack.
+The 24 optional world/detail controls stay native-only because their local
+banks are excluded from browser discovery and packaging. Current Web source and
+the packaged `website/dist/play/` runtime both support all thirteen controls
+(5 groups plus 8 combat/cockpit cues) and retain Restore default mix, displaying
+only capabilities reported by the running pack.
 
 Accepted Hind/tank/crew/cow/field levels and source-owned motor pitch/amplitude
 remain unchanged. The generic tank fallback, M113 and Bradley are installed;
@@ -429,7 +432,7 @@ finite nonzero signed16 movement can become a candidate. Stationary engine-on
 state is unproven; stationary objects and wreck122 remain silent. The existing
 postdraw owner/original-UI, mesh/camera, frame/epoch and transport guards decide
 audibility. One centred fixed-pitch bed uses factor0.30 through Effects and its
-independent saved Off–100% T-80 control. Missing or invalid new assets cannot
+independent saved T-80 control (Off through 100%). Missing or invalid new assets cannot
 disable accepted world/environment banks. Requests7/9/10/15/16 remain unknown.
 
 Accepted cow0.80, field0.08, Hind0.30, own engine0.08, turret0.10, river0.20,

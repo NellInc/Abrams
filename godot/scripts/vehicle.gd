@@ -33,6 +33,9 @@ static var _shared_cloth_shader: Shader
 static var _shared_skin_shader: Shader
 var _last_hull_transform := Transform3D()
 var _last_turret_transform := Transform3D()
+var _last_cover_time := NAN
+var _last_cover_distance := NAN
+var _cover_motion_dirty := true
 var _transforms_initialized := false
 const CREW_HIPS := [Vector3(0.7,0.98,0.48),Vector3(-0.72,0.96,0.56)]
 const CREW_NECKS := [Vector3(0.77,1.49,0.39),Vector3(-0.68,1.26,-0.04)]
@@ -121,20 +124,23 @@ uniform vec3 camo_a : source_color = vec3(0.6,0.5,0.36);
 uniform vec3 camo_b : source_color = vec3(0.46,0.36,0.25);
 uniform float camo = 0.0;
 uniform float surface_roughness = 0.94;
+uniform float use_bind_pos = 0.0;
 varying vec3 wp;
+varying mat3 obj_to_view;
 float hash(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
 float noise(vec3 p){vec3 i=floor(p);vec3 f=fract(p);f=f*f*(3.0-2.0*f);
  return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),
   mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);}
-void vertex(){wp=VERTEX;}
+void vertex(){wp=mix(VERTEX,CUSTOM0.xyz,use_bind_pos);obj_to_view=mat3(MODELVIEW_MATRIX);}
 void fragment(){
  vec3 colour=base_color;
  // Large soft camouflage blotches.
  float blot=noise(wp*11.0)*0.65+noise(wp*24.0+3.1)*0.35;
  colour=mix(colour,camo_a,camo*0.8*smoothstep(0.44,0.52,blot));
  colour=mix(colour,camo_b,camo*0.7*smoothstep(0.64,0.72,blot));
- // Tailored folds are modelled into the sleeves; the fabric carries quiet tonal variation.
- float fold=noise(wp*vec3(26.0,12.0,26.0));
+ // Tailored folds are modelled into the sleeves; multi-scale creases and warm field dust keep light shirts from clipping.
+ float fold=noise(wp*vec3(26.0,12.0,26.0))*0.65+noise(wp*vec3(54.0,26.0,54.0)+4.1)*0.35;
+ float light_shirt=smoothstep(0.55,0.75,dot(base_color,vec3(0.299,0.587,0.114)))*(1.0-camo);
  vec3 q=wp*220.0;
  // Fade sub-pixel fibres instead of letting them sparkle in the full menu view.
  float resolved=1.0-smoothstep(0.25,1.2,length(fwidth(q)));
@@ -142,12 +148,13 @@ void fragment(){
  vec3 grain=vec3(noise(q+vec3(0.17,0,0))-noise(q-vec3(0.17,0,0)),
   noise(q+vec3(0,0.17,0))-noise(q-vec3(0,0.17,0)),
   noise(q+vec3(0,0,0.17))-noise(q-vec3(0,0,0.17)));
- NORMAL=normalize(NORMAL-mat3(VIEW_MATRIX)*grain*(0.025*resolved));
- colour*=0.91+0.12*fold+0.025*weave;
+ NORMAL=normalize(NORMAL-obj_to_view*grain*(0.032*resolved));
+ colour=mix(colour,colour*vec3(0.84,0.81,0.75),light_shirt);
+ colour*=mix(0.87,0.76,light_shirt)+mix(0.18,0.28,light_shirt)*fold+0.03*weave;
  ALBEDO=colour;
  ROUGHNESS=clamp(surface_roughness+0.045*(weave-0.5),0.0,1.0);
- SPECULAR=0.24;
- RIM=0.035;
+ SPECULAR=mix(0.24,0.15,light_shirt);
+ RIM=mix(0.035,0.018,light_shirt);
  RIM_TINT=0.85;
 }"""
 
@@ -166,12 +173,14 @@ func cloth_material(base: Color, camouflage := false, roughness := 0.94) -> Shad
 # Pores fade below pixel size; the face's authored vertex colours supply lips and stubble.
 const SKIN_SHADER := """shader_type spatial;
 uniform vec3 base_color : source_color = vec3(0.64,0.49,0.39);
+uniform float use_bind_pos = 0.0;
 varying vec3 wp;
+varying mat3 obj_to_view;
 float hash(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
 float noise(vec3 p){vec3 i=floor(p);vec3 f=fract(p);f=f*f*(3.0-2.0*f);
  return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),
   mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);}
-void vertex(){wp=VERTEX;}
+void vertex(){wp=mix(VERTEX,CUSTOM0.xyz,use_bind_pos);obj_to_view=mat3(MODELVIEW_MATRIX);}
 void fragment(){
  float variation=noise(wp*38.0);
  vec3 q=wp*460.0;
@@ -180,7 +189,7 @@ void fragment(){
  vec3 grain=vec3(noise(q+vec3(0.15,0,0))-noise(q-vec3(0.15,0,0)),
   noise(q+vec3(0,0.15,0))-noise(q-vec3(0,0.15,0)),
   noise(q+vec3(0,0,0.15))-noise(q-vec3(0,0,0.15)));
- NORMAL=normalize(NORMAL-mat3(VIEW_MATRIX)*grain*(0.055*resolved));
+ NORMAL=normalize(NORMAL-obj_to_view*grain*(0.055*resolved));
  ALBEDO=base_color*COLOR.rgb*(0.97+0.06*variation);
  ROUGHNESS=0.65+0.08*pore+0.035*variation;
  SPECULAR=0.32;
@@ -332,19 +341,35 @@ func _commit() -> void:
 			var source: PackedVector3Array = original.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 			var bones := PackedInt32Array()
 			var weights := PackedFloat32Array()
+			var bind_pos := PackedFloat32Array()
+			if entry.anatomy:
+				bind_pos.resize(source.size()*3)
+			var idx := 0
 			for point in source:
 				if entry.anatomy:
 					var person := 0 if point.x > 0.0 else 1
 					var blend := crew_weights(point,person)
 					bones.append_array(PackedInt32Array([0,1+person*2,2+person*2,0]))
 					weights.append_array(PackedFloat32Array([1.0-blend.x,blend.x*(1.0-blend.y),blend.x*blend.y,0.0]))
+					bind_pos[idx*3] = point.x
+					bind_pos[idx*3+1] = point.y
+					bind_pos[idx*3+2] = point.z
 				else:
 					bones.append_array(PackedInt32Array([entry.moving.get(point.snapped(Vector3.ONE*0.00001),0),0,0,0]))
 					weights.append_array(PackedFloat32Array([1.0,0.0,0.0,0.0]))
+				idx += 1
 			arrays[Mesh.ARRAY_BONES] = bones
 			arrays[Mesh.ARRAY_WEIGHTS] = weights
+			var surface_flags := 0
+			if entry.anatomy:
+				arrays[Mesh.ARRAY_CUSTOM0] = bind_pos
+				surface_flags = Mesh.ARRAY_CUSTOM_RGB_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
+				if node.material_override is ShaderMaterial:
+					var sm: ShaderMaterial = node.material_override
+					if sm.shader == _shared_cloth_shader or sm.shader == _shared_skin_shader:
+						sm.set_shader_parameter("use_bind_pos",1.0)
 			var skinned := ArrayMesh.new()
-			skinned.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+			skinned.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays,[],{},surface_flags)
 			node.mesh = skinned
 			node.skin = rig.create_skin_from_rest_transforms()
 			node.skeleton = node.get_path_to(rig)
@@ -384,13 +409,20 @@ static func crew_weights(point: Vector3, person: int) -> Vector2:
 
 func update_cover_motion(time: float, distance: float) -> void:
 	if running_rig == null: return
+	if not is_visible_in_tree():
+		_cover_motion_dirty = true
+		return
+	if not _cover_motion_dirty and time == _last_cover_time and distance == _last_cover_distance:
+		return
+	_last_cover_time = time
+	_last_cover_distance = distance
+	_cover_motion_dirty = false
 	for part in _running_parts:
 		if part.has("radius"):
 			running_rig.set_bone_pose_rotation(part.bone,Quaternion(Vector3.RIGHT,-distance/part.radius))
 		else:
 			var along := fposmod(part.station+distance,_shoe_length)
-			var at := 0
-			while at+1 < _shoe_stations.size() and _shoe_stations[at+1] <= along: at += 1
+			var at := clampi(_shoe_stations.bsearch(along,false)-1,0,_shoe_stations.size()-1)
 			var next := (at+1)%_shoe_path.size()
 			var end: float = _shoe_stations[next] if next > 0 else _shoe_length
 			var mix_at := (along-_shoe_stations[at])/(end-_shoe_stations[at])
@@ -424,6 +456,7 @@ func _chamfer_box(size: Vector3, bevel: float) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	st.set_smooth_group(-1)
+	st.set_uv(Vector2.ZERO)
 	var h := size*0.5
 	var inner := h-Vector3.ONE*bevel
 	for axis in range(3):
@@ -456,6 +489,7 @@ func _chamfer_box(size: Vector3, bevel: float) -> ArrayMesh:
 			for sz in [-1.0,1.0]:
 				var sign_at := Vector3(sx,sy,sz)
 				_tri(st,Vector3(h.x,inner.y,inner.z)*sign_at,Vector3(inner.x,h.y,inner.z)*sign_at,Vector3(inner.x,inner.y,h.z)*sign_at,sign_at)
+	st.index()
 	st.generate_normals()
 	return st.commit()
 
@@ -481,6 +515,7 @@ func loft(frame: Node3D, bottom: Array, top: Array, mat: Material, xform := Tran
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	st.set_smooth_group(-1)
+	st.set_uv(Vector2.ZERO)
 	var n := bottom.size()
 	var centre_b := Vector3.ZERO
 	var centre_t := Vector3.ZERO
@@ -510,6 +545,7 @@ func extrude_x(frame: Node3D, profile: Array, x0: float, x1: float, mat: Materia
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	st.set_smooth_group(-1)
+	st.set_uv(Vector2.ZERO)
 	var n := profile.size()
 	var centre := Vector3.ZERO
 	for p in bottom:
@@ -538,6 +574,7 @@ func _bevel_plate(frame: Node3D, profile: Array, x0: float, x1: float, mat: Mate
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	st.set_smooth_group(-1)
+	st.set_uv(Vector2.ZERO)
 	for i in range(outline.size()):
 		var j := (i+1)%outline.size()
 		var a := Vector3(0,outline[i].y,outline[i].x)
@@ -657,16 +694,24 @@ func _hull(rubber: Material, lamp: Material) -> void:
 
 func _headlight(side: float, lamp: Material) -> void:
 	# Armoured headlight cluster on the glacis, tucked against the inside of each fender:
-	# a dark housing, one amber lamp, a sloped hood and a bar guard.
+	# recessed dark housing, amber lamp with bezel ring, sloped hood and crisp brush-guard cage.
 	# The cover shows the right-hand cluster set further outboard than the left one.
 	var lx: float = 0.885*side+(0.07 if side > 0.0 else 0.0)
-	box(self,Vector3(0.35,0.15,0.3),Vector3(lx,1.24,-3.72),dark)
-	sphere(self,0.048,Vector3(1,1,0.5),Vector3(lx-0.02*side,1.26,NOSE-0.01),lamp)
-	box(self,Vector3(0.17,0.1,0.22),Vector3(lx+0.06*side,1.37,-3.74),dark,Vector3(-0.35,0,0))
-	box(self,Vector3(0.4,0.022,0.022),Vector3(lx,1.325,NOSE-0.04),metal)
+	_add(self,_chamfer_box(Vector3(0.35,0.15,0.30),0.012),Transform3D(Basis(),Vector3(lx,1.24,-3.72)),dark)
+	# Recessed lamp bezel ring and warm amber dome matching the cover photograph.
+	cylinder(self,0.058,0.028,Vector3(lx-0.02*side,1.255,NOSE-0.008),metal,Vector3(PI/2,0,0),18)
+	sphere(self,0.048,Vector3(1,1,0.48),Vector3(lx-0.02*side,1.255,NOSE-0.014),lamp)
+	# Secondary blackout marker lamp inboard/outboard of the main beam.
+	cylinder(self,0.026,0.024,Vector3(lx+0.105*side,1.255,NOSE-0.006),dark,Vector3(PI/2,0,0),12)
+	_add(self,_chamfer_box(Vector3(0.20,0.08,0.24),0.008),Transform3D(Basis(Vector3.RIGHT,-0.32),Vector3(lx+0.05*side,1.355,-3.74)),dark)
+	# Crisp tubular brush-guard cage around the cluster.
+	for gy in [1.322,1.162]:
+		cylinder(self,0.009,0.40,Vector3(lx,gy,NOSE-0.042),metal,Vector3(0,0,PI/2),10)
+	for gx in [-0.19,0.05*side,0.19]:
+		cylinder(self,0.009,0.165,Vector3(lx+gx,1.242,NOSE-0.042),metal,Vector3.ZERO,10)
 	for gx in [-0.19,0.19]:
-		box(self,Vector3(0.022,0.17,0.022),Vector3(lx+gx,1.24,NOSE-0.04),metal)
-	box(self,Vector3(0.4,0.022,0.022),Vector3(lx,1.16,NOSE-0.04),metal)
+		for gy in [1.322,1.162]:
+			cylinder(self,0.009,0.07,Vector3(lx+gx,gy,NOSE-0.01),metal,Vector3(PI/2,0,0),8)
 
 func _running_gear(side: float, rubber: Material) -> void:
 	# Mud-caked steel shoes and charcoal rubber pads, catching dust light under the fenders.
@@ -698,11 +743,11 @@ func _running_gear(side: float, rubber: Material) -> void:
 	# Track: shoes along the ground run, up and over the idler and sprocket, and the top run.
 	var path: Array = []
 	path.append_array(_track_line(Vector2(-2.9,0.07),Vector2(2.9,0.07),15))
-	path.append_array(_track_line(Vector2(2.9,0.07),Vector2(3.72,0.44),3))
-	path.append_array(_track_arc(Vector2(3.5,0.56),0.42,-0.75,1.75,5))
+	path.append_array(_track_line(Vector2(2.9,0.07),Vector2(3.5469,0.1426),3))
+	path.append_array(_track_arc(Vector2(3.5,0.56),0.42,-1.4590,1.75,5))
 	path.append_array(_track_line(Vector2(3.3,0.96),Vector2(-3.1,0.92),16))
-	path.append_array(_track_arc(Vector2(-3.3,0.55),0.39,1.75,4.2,6))
-	path.append_array(_track_line(Vector2(-3.55,0.38),Vector2(-2.9,0.07),3))
+	path.append_array(_track_arc(Vector2(-3.3,0.55),0.39,1.75,4.5104,6))
+	path.append_array(_track_line(Vector2(-3.3782,0.1679),Vector2(-2.9,0.07),3))
 	if running_rig != null and _shoe_path.is_empty():
 		_shoe_path = path
 		for i in path.size():
@@ -841,29 +886,72 @@ func _turret(rubber: Material, glass: Material) -> void:
 	box(t,Vector3(0.06,0.06,0.26),Vector3(0,1.27,1.4),metal)
 
 func _loader_weapon(t: Node3D) -> void:
-	# One mounted assembly. The old low receiver disappeared behind the cheek
-	# while its independently positioned barrel remained against the sky.
-	# Working if the title view shows a continuous barrel, receiver and cradle.
+	# Sculpted M240 loader's machine gun on its skate-ring pintle cradle.
+	# Single material assembly, continuous axial silhouette, exact mount and open muzzle bore.
 	var steel := material(Color("242620"),0.63,0.35)
+	var segs := 24 if cover_detail else 12
 	# Forward of the loader's braced hand, with the foot on the turret roof.
 	var pivot := Vector3(-0.98,1.25,-0.40)
-	cylinder(t,0.072,0.07,Vector3(pivot.x,0.865,pivot.z),steel,Vector3.ZERO,12)
-	cylinder(t,0.038,0.38,Vector3(pivot.x,1.06,pivot.z),steel,Vector3.ZERO,12)
-	cylinder(t,0.06,0.19,pivot,steel,Vector3(0,0,PI/2),12)
-	var gun := Transform3D(Basis(Vector3.RIGHT,0.45),pivot)
-	_add(t,_box_mesh(Vector3(0.12,0.15,0.46)),gun.translated_local(Vector3(0,0.055,-0.13)),steel)
-	_add(t,_box_mesh(Vector3(0.14,0.035,0.31)),gun.translated_local(Vector3(0,0.145,-0.12)),steel)
+	cylinder(t,0.072,0.055,Vector3(pivot.x,0.858,pivot.z),steel,Vector3.ZERO,segs)
+	cylinder(t,0.050,0.04,Vector3(pivot.x,0.895,pivot.z),steel,Vector3.ZERO,segs)
+	cylinder(t,0.032,0.35,Vector3(pivot.x,1.07,pivot.z),steel,Vector3.ZERO,segs)
+	# Forked pintle yoke and elevation trunnion.
+	cylinder(t,0.048,0.16,pivot,steel,Vector3(0,0,PI/2),segs)
 	for side in [-1.0,1.0]:
-		_add(t,_box_mesh(Vector3(0.035,0.13,0.16)),gun.translated_local(Vector3(side*0.075,0.025,0.0)),steel)
-	for section in [[-0.37,0.15,0.043],[-0.67,0.52,0.025],[-0.945,0.07,0.034]]:
+		_add(t,_chamfer_box(Vector3(0.020,0.135,0.095),0.005),Transform3D(Basis(),pivot+Vector3(side*0.068,0.035,0.0)),steel)
+	var gun := Transform3D(Basis(Vector3.RIGHT,0.45),pivot)
+	# Chamfered M240 receiver body, hinged feed tray cover and rear sight frame.
+	_add(t,_chamfer_box(Vector3(0.096,0.118,0.45),0.011),gun.translated_local(Vector3(0,0.062,-0.12)),steel)
+	_add(t,_chamfer_box(Vector3(0.104,0.026,0.27),0.006),gun.translated_local(Vector3(0,0.130,-0.11)),steel)
+	# Rear sight protective ears and elevation leaf on top of receiver.
+	for side in [-1.0,1.0]:
+		_add(t,_chamfer_box(Vector3(0.012,0.036,0.045),0.002),gun.translated_local(Vector3(side*0.036,0.152,0.045)),steel)
+	# Cradle side plates and 200-round ammunition box hanging outboard with feed tray.
+	for side in [-1.0,1.0]:
+		_add(t,_chamfer_box(Vector3(0.024,0.11,0.15),0.005),gun.translated_local(Vector3(side*0.062,0.022,-0.01)),steel)
+	_add(t,_chamfer_box(Vector3(0.088,0.135,0.165),0.008),gun.translated_local(Vector3(-0.112,0.008,-0.12)),steel)
+	_add(t,_chamfer_box(Vector3(0.055,0.024,0.085),0.004),gun.translated_local(Vector3(-0.072,0.095,-0.12)),steel)
+	# Rear buffer housing, angled buttstock/spade grip frame and trigger guard.
+	_add(t,_chamfer_box(Vector3(0.076,0.086,0.135),0.009),gun.translated_local(Vector3(0,0.048,0.145)),steel)
+	for side in [-1.0,1.0]:
+		var grip := CylinderMesh.new()
+		grip.top_radius = 0.012
+		grip.bottom_radius = 0.012
+		grip.height = 0.095
+		grip.radial_segments = 10
+		_add(t,grip,gun.translated_local(Vector3(side*0.038,0.055,0.215)),steel)
+	# Barrel shroud collar, fluted heavy barrel, lower gas cylinder, front sight and flash hider.
+	for section in [[-0.365,0.13,0.040,0.036],[-0.555,0.28,0.025,0.023],[-0.795,0.26,0.021,0.020],[-0.945,0.07,0.034,0.034]]:
 		var tube := CylinderMesh.new()
 		tube.top_radius = section[2]
-		tube.bottom_radius = section[2]
+		tube.bottom_radius = section[3]
 		tube.height = section[1]
-		tube.radial_segments = 24 if cover_detail else 12
+		tube.radial_segments = segs
 		if section[0] == -0.945: tube.cap_bottom = false
 		_add(t,tube,gun*Transform3D(Basis(Vector3.RIGHT,PI/2),Vector3(0,0.075,section[0])),steel)
-	_add(t,_box_mesh(Vector3(0.09,0.09,0.13)),gun.translated_local(Vector3(0,0.025,0.145)),steel)
+	# Lower gas tube + gas regulator block + front sight post.
+	var gas := CylinderMesh.new()
+	gas.top_radius = 0.014
+	gas.bottom_radius = 0.014
+	gas.height = 0.34
+	gas.radial_segments = 12
+	_add(t,gas,gun*Transform3D(Basis(Vector3.RIGHT,PI/2),Vector3(0,0.036,-0.51)),steel)
+	_add(t,_chamfer_box(Vector3(0.036,0.068,0.046),0.004),gun.translated_local(Vector3(0,0.056,-0.675)),steel)
+	_add(t,_chamfer_box(Vector3(0.024,0.055,0.028),0.003),gun.translated_local(Vector3(0,0.105,-0.845)),steel)
+	# Quick-change barrel carry handle arch.
+	for z_leg in [-0.36,-0.48]:
+		var leg := CylinderMesh.new()
+		leg.top_radius = 0.007
+		leg.bottom_radius = 0.007
+		leg.height = 0.068
+		leg.radial_segments = 8
+		_add(t,leg,gun.translated_local(Vector3(0.018,0.125,z_leg)),steel)
+	var handle := CylinderMesh.new()
+	handle.top_radius = 0.011
+	handle.bottom_radius = 0.011
+	handle.height = 0.135
+	handle.radial_segments = 10
+	_add(t,handle,gun*Transform3D(Basis(Vector3.RIGHT,PI/2),Vector3(0.018,0.158,-0.42)),steel)
 	# Machined muzzle lip and recessed bore replace the visible solid end cap.
 	# Working if the centre is open at the lip and the original mount is exact.
 	var bore := SurfaceTool.new()
@@ -954,6 +1042,11 @@ func _hero_hardware() -> void:
 			cylinder(turret_root,0.022,0.1,Vector3(side*1.644,0.70,z),worn,Vector3(PI/2,0,0),8)
 		# Straps around the commander's pack, following its rounded silhouette.
 		box(turret_root,Vector3(0.027,0.54,0.025),Vector3(0.98+side*0.13,1.38,0.62),dark,Vector3(-0.12,0,0))
+	# Mantlet coax port and bolt ring around the M256 gun boot.
+	cylinder(turret_root,0.036,0.06,Vector3(-0.34,0.59,-1.79),dark,Vector3(PI/2,0,0),12)
+	for i in range(8):
+		var a := TAU*float(i)/8.0
+		cylinder(turret_root,0.016,0.022,Vector3(cos(a)*0.24,0.59+sin(a)*0.14,-1.79),worn,Vector3(PI/2,0,0),6)
 
 func _crew() -> void:
 	var c := crew
@@ -978,28 +1071,60 @@ func _crew() -> void:
 		_limb(c,hand-Vector3.UP*0.038,hand+Vector3.UP*0.038,0.013,grip_steel)
 	box(c,Vector3(0.1,0.14,0.08),Vector3(0.86,1.35,0.16),material(Color("121311"),0.5,0.4),Vector3(0,0.85,0))
 	# Weapon-station housing at chest height ahead of him, under the gun.
-	box(c,Vector3(0.62,0.3,0.42),Vector3(0.82,1.06,0.0),dark,Vector3(0,-0.5,0))
-	# M2 .50 cal pointed high, with its sight box and ammunition belt.
+	_add(c,_chamfer_box(Vector3(0.62,0.29,0.42),0.018),Transform3D(Basis(Vector3.UP,-0.5),Vector3(0.82,1.06,0.0)),dark)
+	# M2HB .50 cal pointed high, with sculpted receiver, perforated barrel jacket, sight hood and ammunition belt.
 	# Swung toward the camera so its receiver side and ammunition belt show, as on the cover.
 	var gun := Transform3D(Basis(Vector3.UP,-0.35)*Basis(Vector3.RIGHT,1.38),Vector3(0.75,1.2,-0.33))
-	var receiver := material(Color("121311"),0.5,0.4)
-	# Receiver with its feed cover, the perforated barrel jacket, barrel and flash hider.
-	_add(c,_box_mesh(Vector3(0.2,0.26,0.66)),gun.translated_local(Vector3(0,0,-0.12)),receiver)
-	_add(c,_box_mesh(Vector3(0.17,0.05,0.3)),gun.translated_local(Vector3(0,0.13,-0.05)),receiver)
+	var receiver := material(Color("171815"),0.48,0.42)
+	var parker := material(Color("22241f"),0.56,0.36)
+	# Chamfered M2 receiver with hinged top feed cover, rear sight frame, charging handle and buffer tube.
+	_add(c,_chamfer_box(Vector3(0.165,0.205,0.64),0.014),gun.translated_local(Vector3(0,0,-0.12)),receiver)
+	_add(c,_chamfer_box(Vector3(0.148,0.042,0.34),0.008),gun.translated_local(Vector3(0,0.118,-0.06)),parker)
+	# Rear sight folding leaf and protective ears on top of receiver.
+	for side in [-1.0,1.0]:
+		_add(c,_chamfer_box(Vector3(0.014,0.065,0.045),0.003),gun.translated_local(Vector3(side*0.048,0.155,0.10)),parker)
+	_add(c,_chamfer_box(Vector3(0.072,0.016,0.024),0.003),gun.translated_local(Vector3(0,0.178,0.10)),parker)
+	# Side cocking handle and recoil buffer cylinder at receiver backplate.
+	var knob := CylinderMesh.new()
+	knob.top_radius = 0.016
+	knob.bottom_radius = 0.016
+	knob.height = 0.065
+	knob.radial_segments = 12
+	_add(c,knob,gun*Transform3D(Basis(Vector3.FORWARD,PI/2),Vector3(0.105,-0.01,-0.04)),parker)
+	var buffer := CylinderMesh.new()
+	buffer.top_radius = 0.032
+	buffer.bottom_radius = 0.032
+	buffer.height = 0.11
+	buffer.radial_segments = 16
+	_add(c,buffer,gun*Transform3D(Basis(Vector3.RIGHT,PI/2),Vector3(0,-0.03,0.23)),parker)
+	# Perforated barrel support jacket with recessed cooling bands, heavy barrel and cylindrical flash hider.
 	var tube := CylinderMesh.new()
-	tube.top_radius = 0.048
-	tube.bottom_radius = 0.048
-	tube.height = 0.32
-	tube.radial_segments = 10
-	_add(c,tube,gun*Transform3D(Basis(Vector3.RIGHT,PI/2),Vector3(0,0,-0.55)),receiver)
+	tube.top_radius = 0.046
+	tube.bottom_radius = 0.046
+	tube.height = 0.34
+	tube.radial_segments = 24
+	_add(c,tube,gun*Transform3D(Basis(Vector3.RIGHT,PI/2),Vector3(0,0.01,-0.56)),parker)
+	for i in range(4):
+		var ring_band := CylinderMesh.new()
+		ring_band.top_radius = 0.0485
+		ring_band.bottom_radius = 0.0485
+		ring_band.height = 0.016
+		ring_band.radial_segments = 24
+		_add(c,ring_band,gun*Transform3D(Basis(Vector3.RIGHT,PI/2),Vector3(0,0.01,-0.44-float(i)*0.075)),receiver)
 	var muzzle := CylinderMesh.new()
-	muzzle.top_radius = 0.022
-	muzzle.bottom_radius = 0.022
-	muzzle.height = 0.18
-	muzzle.radial_segments = 8
-	_add(c,muzzle,gun*Transform3D(Basis(Vector3.RIGHT,PI/2),Vector3(0,0,-0.8)),receiver)
-	_add(c,_box_mesh(Vector3(0.05,0.05,0.07)),gun.translated_local(Vector3(0,0,-0.9)),receiver)
-	_add(c,_box_mesh(Vector3(0.025,0.04,0.42)),gun.translated_local(Vector3(-0.1,0.02,-0.2)),material(Color("b08a3a"),0.4,0.6))
+	muzzle.top_radius = 0.024
+	muzzle.bottom_radius = 0.027
+	muzzle.height = 0.24
+	muzzle.radial_segments = 20
+	_add(c,muzzle,gun*Transform3D(Basis(Vector3.RIGHT,PI/2),Vector3(0,0.01,-0.82)),receiver)
+	var flash := CylinderMesh.new()
+	flash.top_radius = 0.031
+	flash.bottom_radius = 0.026
+	flash.height = 0.085
+	flash.radial_segments = 20
+	_add(c,flash,gun*Transform3D(Basis(Vector3.RIGHT,PI/2),Vector3(0,0.01,-0.96)),parker)
+	# Feed belt guide and brass .50 cal cartridge belt.
+	_add(c,_chamfer_box(Vector3(0.024,0.036,0.40),0.004),gun.translated_local(Vector3(-0.092,0.02,-0.19)),material(Color("b08a3a"),0.4,0.6))
 	if cover_detail:
 		# Individual cartridges follow the feed belt, with tips at the receiver.
 		var brass := material(Color("86704b"),0.48,0.55)
@@ -1008,15 +1133,18 @@ func _crew() -> void:
 			round_mesh.top_radius = 0.006
 			round_mesh.bottom_radius = 0.011
 			round_mesh.height = 0.075
-			round_mesh.radial_segments = 8
-			_add(c,round_mesh,gun*Transform3D(Basis(Vector3.FORWARD,PI/2),Vector3(-0.13,0.025,-0.37+float(i)*0.039)),brass)
-	# The sight box turns its glass toward the cover's right, so it reads as a lit side face.
+			round_mesh.radial_segments = 10
+			_add(c,round_mesh,gun*Transform3D(Basis(Vector3.FORWARD,PI/2),Vector3(-0.125,0.025,-0.37+float(i)*0.039)),brass)
+	# Sculpted CWS sight head with chamfered housing, overhanging glare hood and recessed lit objective glass.
 	var sight := Basis(Vector3.UP,0.15)
-	_add(c,_box_mesh(Vector3(0.3,0.24,0.3)),Transform3D(sight,Vector3(0.64,1.62,-0.66)),material(Color("2c2e2f"),0.5,0.3))
-	_add(c,_box_mesh(Vector3(0.24,0.18,0.02)),Transform3D(sight,Vector3(0.64,1.62,-0.66)+sight*Vector3(0,0,-0.155)),_glow(Color("53675b"),0.08))
+	var sight_at := Vector3(0.64,1.62,-0.66)
+	_add(c,_chamfer_box(Vector3(0.28,0.23,0.29),0.018),Transform3D(sight,sight_at),material(Color("2c2e2f"),0.5,0.3))
+	_add(c,_chamfer_box(Vector3(0.29,0.032,0.09),0.006),Transform3D(sight,sight_at+sight*Vector3(0,0.10,-0.175)),parker)
+	_add(c,_chamfer_box(Vector3(0.26,0.20,0.028),0.006),Transform3D(sight,sight_at+sight*Vector3(0,0,-0.145)),receiver)
+	_add(c,_box_mesh(Vector3(0.22,0.16,0.018)),Transform3D(sight,sight_at+sight*Vector3(0,0,-0.156)),_glow(Color("53675b"),0.08))
 	# Bracket carrying the sight box off the gun cradle.
-	_limb(c,Vector3(0.74,1.3,-0.4),Vector3(0.66,1.5,-0.62),0.025,metal)
-	_add(c,_box_mesh(Vector3(0.12,0.18,0.28)),Transform3D(Basis(),Vector3(0.93,1.2,-0.3)),material(Color("1d1e1a")))
+	_limb(c,Vector3(0.74,1.3,-0.4),Vector3(0.66,1.5,-0.62),0.024,metal)
+	_add(c,_chamfer_box(Vector3(0.12,0.18,0.28),0.010),Transform3D(Basis(),Vector3(0.93,1.2,-0.3)),material(Color("1d1e1a")))
 	# Loader leans from the hips, with the neck extending naturally above the lowered
 	# shoulder line. Bent elbows carry his weight into the existing hatch contacts.
 	_man(c,{"hip":Vector3(-0.72,0.96,0.56),"sh_l":Vector3(-0.49,1.265,0.04),"sh_r":Vector3(-0.88,1.235,0.10),
@@ -1369,7 +1497,7 @@ func _neck(c: Node3D, shoulders: Vector3, head: Vector3, body_up: Vector3, look:
 	var base := shoulders-body_up*0.055
 	var top := head-head_up*0.086-face_forward*0.020
 	var rings: Array = []
-	for r in [[0.0,0.080,0.061],[0.2,0.067,0.054],[0.43,0.051,0.044],[0.68,0.049,0.043],[1.0,0.057,0.050]]:
+	for r in [[0.0,0.084,0.065],[0.2,0.072,0.058],[0.43,0.058,0.050],[0.68,0.056,0.049],[1.0,0.061,0.053]]:
 		var centre: Vector3 = base.lerp(top,r[0])
 		var ring: Array = []
 		for i in range(32):
@@ -1623,12 +1751,13 @@ func _head(c: Node3D, at: Vector3, up: Vector3, look: Vector3, skin: Material, h
 		put.call(cup,Vector3(0.025,0.056,0.045),Vector3(sign_at*0.130,-0.023,-0.015)*helmet_fit,padding)
 		put.call(cup,Vector3(0.025,0.047,0.038),Vector3(sign_at*0.144,-0.021,-0.017)*helmet_fit,helmet)
 		_limb(c,place.call(Vector3(sign_at*0.124,0.08,-0.016)*helmet_fit),place.call(Vector3(sign_at*0.15,-0.01,-0.016)*helmet_fit),0.009,padding)
-	# Flat chin webbing follows the jaw and meets below the chin on both crewmen.
+	# Contoured chin webbing hugs the jawline cleanly beneath the chin, with a soft chin-cup tab.
 	for sign_at in [-1.0,1.0]:
 		var points: Array = []
-		for point in [Vector3(sign_at*0.13,-0.065,-0.015)*helmet_fit,Vector3(sign_at*0.07,-0.101,0.018),Vector3(sign_at*0.028,-0.126,0.030),Vector3(0,-0.128,0.030)]:
+		for point in [Vector3(sign_at*0.118,-0.056,-0.015)*helmet_fit,Vector3(sign_at*0.082,-0.078,-0.004),Vector3(sign_at*0.062,-0.098,0.011),Vector3(sign_at*0.044,-0.114,0.024),Vector3(sign_at*0.022,-0.124,0.031),Vector3(0,-0.126,0.033)]:
 			points.append(place.call(point))
-		_crew_webbing(c,points,0.008,0.002,basis*Vector3(sign_at,0,0),padding)
+		_crew_webbing(c,points,0.0075,0.002,basis*Vector3(sign_at*0.85,-0.35,0.38).normalized(),padding)
+	put.call(feature,Vector3(0.017,0.006,0.011),Vector3(0,-0.126,0.034),padding)
 	if cover_detail:
 		var wire := material(Color("24251f"),0.64,0.2)
 		_crew_tube(c,[place.call(Vector3(0.15,-0.04,0.02)*helmet_fit),place.call(Vector3(0.10,-0.065,0.10)),place.call(Vector3(0.027,-0.071,0.113))],[0.0035,0.0035,0.003],wire)
@@ -1680,6 +1809,7 @@ func _flat(frame: Node3D, pts: Array, outward: Vector3, mat: Material) -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	st.set_smooth_group(-1)
+	st.set_uv(Vector2.ZERO)
 	for i in range(1,pts.size()-1):
 		_tri(st,pts[0],pts[i],pts[i+1],outward)
 	st.generate_normals()
@@ -1700,5 +1830,5 @@ func _box_mesh(size: Vector3) -> BoxMesh:
 func update_pose(relative_turret: float, delta: float, elevation := 0.0, gun_yaw := 0.0) -> void:
 	turret_root.rotation.y = relative_turret
 	recoil = move_toward(recoil, 0.0, delta*1.8)
-	barrel.position = GUN_ROOT + barrel.basis.z*recoil
 	barrel.rotation = Vector3(elevation,gun_yaw,0)
+	barrel.position = GUN_ROOT + barrel.basis.z*recoil

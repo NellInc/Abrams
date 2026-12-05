@@ -540,7 +540,7 @@
   },
   "local-art/pc-modern/catalog.json": {
    "set": "common",
-   "sha256": "438dfe2349e2eaa5686d1aa4e9b154ba3467774afc88415bb75b6ba81a4149b6"
+   "sha256": "917fae46535999990ea1352e427a5521fd6d39f6a112df655b106b07d65cc31f"
   },
   "local-art/pc-modern/tree.json": {
    "set": "common",
@@ -576,7 +576,7 @@
   },
   "local-art/pc-splash-aftermath-v1/catalog.json": {
    "set": "common",
-   "sha256": "7b5384a974959aded00990135682599c69e00f27ed629a0405c04f32211f6f6f"
+   "sha256": "233d9c5c44c22ae4f66923dd4df1ce7a47dbfba8b35b14ecb6b89df71e9a9cd4"
   },
   "local-art/pc-splash-aftermath-v1/publisher-v1.png": {
    "set": "common",
@@ -672,7 +672,7 @@
   },
   "local-audio/suno-score-v1/manifest.json": {
    "set": "common",
-   "sha256": "92cfc70e000b67326c0a34388f04c8a617792411b044edc03647a3a9626c2f19"
+   "sha256": "59734fa7a4c2a6a6009171702a3df52da868ceb75d83d4230e7a26380016ab9f"
   },
   "local-audio/suno-score-v1/menu.wav": {
    "set": "common",
@@ -764,71 +764,71 @@
   },
   "local-art/pc-tactical-roster-v1/bridge-albedo.png": {
    "set": "common",
-   "sha256": "93b3419bc07515df14ded9651a887efdddd16a670c6070eb027bfae4792f1b18"
+   "sha256": "2b3373941bc74cf0071b935581b8a829e3ea53a3f8d82e95f3c498593d22b27c"
   },
   "local-art/pc-tactical-roster-v1/pair-albedo.png": {
    "set": "common",
-   "sha256": "9253d58d820d9d8290b762d0f00efbd55da08dcfe6cffb142395711f6dd70463"
+   "sha256": "b0cc8b1b3841bf00c49c7f9cee7c13e102fcc39d8a5ed94fe4a1da7749771451"
   },
   "local-art/pc-tactical-roster-v1/wreck-normal.png": {
    "set": "common",
-   "sha256": "2fbf61988780f9bbcdd96b279b3d6c4f62f21b2bebde602a470b4a1b74bbe49a"
+   "sha256": "8ab36752b634b4bdab6ce504836948af1890cc42b5aee4e4fc5c57bc52d6a311"
   },
   "local-art/pc-tactical-roster-v1/intact-normal.png": {
    "set": "common",
-   "sha256": "faa771835b69b06b39176db6221c00c267d925c99cee038c1c0a422f96e79f84"
+   "sha256": "1207a23bf8f5123e251d4d30a4b508043e9a778a63ce410d8681075e1e1c16de"
   },
   "local-art/pc-tactical-roster-v1/scene-normal.png": {
    "set": "common",
-   "sha256": "30a2a579465ca414cb9d4235dcd84d397bc0a27012de8922f99bcf2fad3a7b49"
+   "sha256": "3c8b8a5e89d0738810ceec63d3ec9419e2b71a2086a463796896709278035eb6"
   },
   "local-art/pc-tactical-roster-v1/bridge-orm.png": {
    "set": "common",
-   "sha256": "ebe1dbe631a2973994bb7d3aa19697d2a5ca846bc98e131876662566f9d6d6ee"
+   "sha256": "f1dfbf5147fcc184c4fe004f76e7ac140b6e256da016ac164a30778ec84866f8"
   },
   "local-art/pc-tactical-roster-v1/scene-orm.png": {
    "set": "common",
-   "sha256": "a1d914e842e69fbb5c2433fb505cce9fb989611a5baf3694032637d3e58f96ba"
+   "sha256": "49202c117ae4489a9e67081a281bbfa1479e2f58924120c5afdef7a8ed093566"
   },
   "local-art/pc-tactical-roster-v1/intact-orm.png": {
    "set": "common",
-   "sha256": "80bb3fb443962ca3b90d234c7f57b1a6fff23be8a894a8553b6a46da817fe592"
+   "sha256": "93e8957f3c5b495f6b065e808e712b065e2264e9e484b94cf3a218e7505b08e8"
   },
   "local-art/pc-tactical-roster-v1/bridge-normal.png": {
    "set": "common",
-   "sha256": "c6e96c73c2becdc0d6957c5c6540ec66993c8f1483fb02d11386eac88164d551"
+   "sha256": "4caae2099dc022808888903ab1ef7b54a5cd35780f874fff7044dced867f18dd"
   },
   "local-art/pc-tactical-roster-v1/manifest.json": {
    "set": "common",
-   "sha256": "b9ff5bf821cb3a30a42ae01b59df04d004f4cd361dcbb9c42677f242060d4910"
+   "sha256": "99168740831319e30dd527b95a1af26a7400ed7bf33de6b8086b9da3cb6e3d83"
   },
   "local-art/pc-tactical-roster-v1/wreck-orm.png": {
    "set": "common",
-   "sha256": "67adf713b5c6e216fd960ecddbd490e990c29fd14aaf17869221b76e7dbb4493"
+   "sha256": "de0d34e3681a82c6a9b09885292d74619cdca6d7cabb47fc984bd8f4405cb209"
   },
   "local-art/pc-tactical-roster-v1/pair-normal.png": {
    "set": "common",
-   "sha256": "828c89e4009f695d86b481a3ba590f28295ff3d4facc7148c6ba61252e4c69c4"
+   "sha256": "eda0669b9db7416165bcad8c1b471a427bf27e58826a4ab91f41cd9e22909aa4"
   },
   "local-art/pc-tactical-roster-v1/catalog.json": {
    "set": "common",
-   "sha256": "e63c4af861a7d7febc2af3a28e839bc3e9baede92d40ed49911b17b55293ef2c"
+   "sha256": "cc8abcae5a61373674ab612ba3d1b8bc8b9ee0ab04fdad433e5fa8065beb04d5"
   },
   "local-art/pc-tactical-roster-v1/wreck-albedo.png": {
    "set": "common",
-   "sha256": "7ace94d32870614bfc73acaab9aefa3d49d69a21d4abf81c1a1f9b90d1583df2"
+   "sha256": "015df37223ba9a52cce29508ad378322f8a9277bf51b51a153b49c79db00a3e3"
   },
   "local-art/pc-tactical-roster-v1/intact-albedo.png": {
    "set": "common",
-   "sha256": "900d3ecc7bfe9532d1d37b88628eebb507a33626d435113f2888376c56d73454"
+   "sha256": "90f015648b472dde7522522cc6a9aafb2394837c1fee2d3ac3aa058a410e7eb6"
   },
   "local-art/pc-tactical-roster-v1/scene-albedo.png": {
    "set": "common",
-   "sha256": "38fa3578a3c8d66970c4d6f798d58cbd77793416ec980fb01ca81310254a54c1"
+   "sha256": "45299b6ea12db39f4e407d6ab3a0066beed59c56c6c4bf90b90d122de0d5b80d"
   },
   "local-art/pc-tactical-roster-v1/pair-orm.png": {
    "set": "common",
-   "sha256": "deb48899ad036183f716348f4514f486413e9811e74d2228f212c6515f830542"
+   "sha256": "a08f157aea94362683145b9c8d5f5f4c470f4505b79a2d766e40ee6b5ec73a99"
   },
   "local-art/pc-tactical-vehicles-v1/catalog.json": {
    "set": "common",

@@ -12,6 +12,10 @@ var phase := "idle"
 var destination := ""
 var steps: Array = []
 var _paused_boot_steps: Array = []
+var _paused_settle_steps: Array = []
+var _boot_inflight := false
+var _awaiting_boot_finish := false
+var _step_inflight := false
 var _boot_total := 0
 var _boot_done := 0
 var booted := false
@@ -51,7 +55,13 @@ func classify(source: Image, program: Dictionary, presentation: Dictionary) -> D
 	return result
 
 func observe(source: Image, program: Dictionary, presentation: Dictionary, sequence: int) -> void:
+	var was_awaiting_boot := _awaiting_boot_finish
+	_boot_inflight=false
+	_awaiting_boot_finish=false
+	_step_inflight=false
 	var view := classify(source,program,presentation)
+	if was_awaiting_boot and view.selected<0 and view.submenu.is_empty() and _paused_settle_steps.is_empty():
+		_paused_settle_steps=[[60,[]]]
 	# A load can restore an earlier sequence; the dwell restarts from it.
 	if view.selected<0 or view.selected!=selected or sequence<root_since: root_since=-1
 	selected=view.selected
@@ -64,13 +74,34 @@ func observe(source: Image, program: Dictionary, presentation: Dictionary, seque
 func begin(choice: String) -> bool:
 	if phase not in ["idle","playing"] or not TARGETS.has(choice): return false
 	destination=choice;failure="";moves=0;return_ready=false
-	if selected>=0:
+	if not _paused_settle_steps.is_empty():
+		steps=_paused_settle_steps.duplicate(true)
+		_paused_settle_steps.clear()
+		phase="select"
+	elif selected>=0 and not _step_inflight:
 		_paused_boot_steps.clear()
+		_paused_settle_steps.clear()
+		_boot_inflight=false
+		_awaiting_boot_finish=false
 		phase="select"
 	elif not _paused_boot_steps.is_empty():
 		steps=_paused_boot_steps.duplicate(true)
 		_paused_boot_steps.clear()
 		phase="boot"
+	elif _awaiting_boot_finish:
+		_awaiting_boot_finish=false
+		steps.clear()
+		phase="boot"
+	elif not submenu.is_empty() and not _step_inflight:
+		_paused_settle_steps.clear()
+		if submenu==choice:
+			phase="playing"
+		else:
+			steps=[[3,["escape"]],[60,[]]]
+			phase="select"
+	elif _step_inflight:
+		steps=[[60,[]]]
+		phase="select"
 	elif not booted:
 		booted=true;phase="boot";_boot_total=0;_boot_done=0
 		for step in BOOT_STEPS:
@@ -86,6 +117,17 @@ func begin(choice: String) -> bool:
 func cancel() -> void:
 	if phase=="boot":
 		_paused_boot_steps=steps.duplicate(true)
+		if _paused_boot_steps.is_empty() and _boot_inflight:
+			_awaiting_boot_finish=true
+	elif phase in ["select","open"]:
+		# Keep only neutral settle frames (no keys) so cancelling mid-transition
+		# never re-sends a key and never strands the cover in permanent fallback.
+		_paused_settle_steps=[]
+		for pending in steps:
+			if pending is Array and pending.size()>=2 and (pending[1] as Array).is_empty():
+				_paused_settle_steps.append(pending.duplicate(true))
+		if _paused_settle_steps.is_empty() and ((selected<0 and submenu.is_empty()) or _step_inflight):
+			_paused_settle_steps=[[60,[]]]
 	steps.clear()
 	phase="idle"
 	return_ready=false
@@ -101,11 +143,24 @@ func progress() -> float:
 func next_step() -> Array:
 	if not steps.is_empty():
 		var next: Array=steps.pop_front()
-		if phase=="boot": _boot_done+=int(next[0])
+		_step_inflight=true
+		if phase=="boot":
+			_boot_inflight=true
+			_boot_done+=int(next[0])
 		return next
+	_boot_inflight=false
 	if phase=="boot":phase="select"
 	if phase=="select":
-		if selected<0:_fail();return []
+		if selected<0:
+			if not submenu.is_empty():
+				if submenu==destination:
+					phase="playing";return []
+				if moves<3:
+					moves+=1
+					steps=[[3,["escape"]],[60,[]]]
+					_step_inflight=true
+					return steps.pop_front()
+			_fail();return []
 		var target:int=TARGETS[destination]
 		if selected==target:
 			phase="open";steps=[[3,["return"]],[60,[]]]
@@ -113,6 +168,7 @@ func next_step() -> Array:
 			moves+=1
 			steps=[[3,["left" if selected>target else "right"]],[30,[]]]
 		else:_fail();return []
+		_step_inflight=true
 		return steps.pop_front()
 	if phase=="open":
 		if submenu==destination:phase="playing"
@@ -128,4 +184,5 @@ func rest() -> void:
 
 ## A loaded or restored timeline is a new observation; its root dwell starts again.
 func reset_observation() -> void:
-	selected=-1;root_since=-1;return_ready=false
+	selected=-1;submenu="";root_since=-1;return_ready=false
+	_boot_inflight=false;_awaiting_boot_finish=false;_step_inflight=false;_paused_settle_steps.clear()

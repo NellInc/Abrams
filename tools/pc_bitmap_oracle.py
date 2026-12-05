@@ -131,6 +131,7 @@ def main():
     raw = args.capture.read_bytes()
     result = verify(raw) | {'sim_sha256': SIM_SHA256, 'capture_sha256': hashlib.sha256(raw).hexdigest(),
         'scope': 'original bitmap instructions and loaded pixels/masks; bounded mode-0/mode-2 VGA observer'}
+    args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2) + '\n')
     print(json.dumps(result, indent=2))
 

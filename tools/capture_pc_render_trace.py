@@ -13,14 +13,14 @@ import json
 from pathlib import Path
 
 try:
-    from tools.pc_reference_core import PcReferenceCore, CORE_SHA256
+    from tools.pc_reference_core import PcReferenceCore, CORE_SHA256, core_suffix
     from tools.pc_live_state import SimStateReader, active_program
     from tools.pc_audio_events import audio_status
     from tools.verify_pc_bridge import STEPS
     from tools.source_guard import inside_source
 except ModuleNotFoundError as error:
     if error.name != 'tools': raise
-    from pc_reference_core import PcReferenceCore, CORE_SHA256
+    from pc_reference_core import PcReferenceCore, CORE_SHA256, core_suffix
     from pc_live_state import SimStateReader, active_program
     from pc_audio_events import audio_status
     from verify_pc_bridge import STEPS
@@ -51,9 +51,9 @@ def main():
     args.output.mkdir(parents=True, exist_ok=False)
     manifest = json.loads((ROOT / '.runtime/pc-core/abrams-trace.json').read_text())
     if args.mode == 'reference':
-        library, pin = ROOT / '.runtime/pc-core/dosbox_pure_libretro.dylib', CORE_SHA256
+        library, pin = ROOT / '.runtime/pc-core' / ('dosbox_pure_libretro' + core_suffix()), CORE_SHA256
     else:
-        library = ROOT / '.runtime/pc-core' / ('abrams-trace.dylib' if args.mode == 'trace' else 'source-baseline.dylib')
+        library = ROOT / '.runtime/pc-core' / (('abrams-trace' if args.mode == 'trace' else 'source-baseline') + core_suffix())
         pin = manifest[args.mode + '_sha256']
     source_pin = args.state_core_sha256 or (CORE_SHA256 if args.mode == 'reference' else manifest['baseline_sha256'])
     reader = SimStateReader(ROOT / 'GAME/SIM.EXE')
@@ -230,9 +230,11 @@ def main():
         print(json.dumps({'mode': args.mode, 'frames': len(frames), 'render_passes': len(collector.passes),
             'dynamic_contexts': sum(o['dynamic_instance'] for p in collector.passes for o in p['objects'])}))
     finally:
-        core.pause_at_frame_end()
-        if args.mode == 'trace': collector.detach(core)
-        core.close()
+        try:
+            core.pause_at_frame_end(check=False)
+            if args.mode == 'trace': collector.detach(core)
+        finally:
+            core.close()
 
 
 if __name__ == '__main__': main()

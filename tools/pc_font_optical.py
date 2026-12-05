@@ -120,7 +120,9 @@ def lowercase(font,code,name,original):
     into a hairline. Source stems, serif islands, stencil gaps and bounds remain
     authoritative; each accepted chord reduces the finite vertex inventory.
     """
-    bits=font['glyphs'][code-font['first']];w,h=font['width'],font['height']
+    index=code-font['first']
+    if not 0<=index<len(font['glyphs']):raise ValueError('glyph code outside font range')
+    bits=font['glyphs'][index];w,h=font['width'],font['height']
     points=[(i%w,i//w) for i,b in enumerate(bits) if b];box=(min(x for x,y in points),min(y for x,y in points),max(x for x,y in points)+1-min(x for x,y in points),max(y for x,y in points)+1-min(y for x,y in points))
     original_bounds=(box[0],box[1],box[0]+box[2],box[1]+box[3]);polys=[[tuple(p) for p in poly] for poly in original]
     def valid(ps):
@@ -166,7 +168,9 @@ def lowercase(font,code,name,original):
 
 
 def shape(font,code,name,source_contours=None):
-    char=chr(code);bits=font['glyphs'][code-font['first']];w=font['width'];h=font['height']
+    index=code-font['first']
+    if not 0<=index<len(font['glyphs']):raise ValueError('glyph code outside font range')
+    char=chr(code);bits=font['glyphs'][index];w=font['width'];h=font['height']
     if not any(bits) or not char.isascii() or not char.isalnum():return None
     points=[(i%w,i//w) for i,b in enumerate(bits) if b]
     x0,y0=min(x for x,y in points),min(y for x,y in points)

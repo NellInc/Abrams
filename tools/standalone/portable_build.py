@@ -14,6 +14,7 @@ import platform
 import shutil
 import subprocess
 import sys
+import tempfile
 
 
 # --- clone-first copies: APFS clones on macOS, plain shutil elsewhere (rule: "Reference inputs; clone, never copy") ---
@@ -91,23 +92,35 @@ ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT))
 from tools import package_build
 from tools.standalone.build import (APP_NAME, VERSION, REPOSITORY, clone_file, freeze, native_derivations,
-                                    native_excluded, check_native_payload)
-from tools.standalone.runtime import CONTENT_SHA, ROM_SHA, sha
+                                    native_excluded, check_native_payload, verify_godot_notices)
+from tools.standalone.runtime import CONTENT_SHA, ROM_SHA, is_link, sha
 from tools.standalone.portable_launcher import verify
 from tools.pc_reference_core import core_suffix
 
 
 def payload(root):
-    allow=json.loads((root/'tools/package/allowlist.json').read_text())
+    allow=json.loads((root/'tools/package/allowlist.json').read_text(encoding='utf-8'))
     if allow.get('schema') != 1:raise ValueError('Unsupported allowlist')
     source=set(allow['source'])
     names=allow['source']+allow['private']
     if len(names)!=len(set(names)):raise ValueError('Duplicate allowlist member')
     rows=[]
-    banned={CONTENT_SHA,ROM_SHA}|{r['sha256'] for r in json.loads((root/'tools/package/game-inputs.json').read_text())['files']}
+    empty_sha256=hashlib.sha256(b'').hexdigest()
+    banned={CONTENT_SHA,ROM_SHA}|{r['sha256'] for r in json.loads((root/'tools/package/game-inputs.json').read_text(encoding='utf-8'))['files'] if r['sha256'] != empty_sha256}
     table=native_derivations(root)
     # Same boundary scan as the review kits; pinned originals are skipped below.
     guard=package_build.boundary_guard()
+    dir_entries={}
+    def exact_case(rel):
+        parent=root
+        for part in rel.parts:
+            entries=dir_entries.get(parent)
+            if entries is None:
+                entries=set(os.listdir(parent)) if parent.is_dir() else set()
+                dir_entries[parent]=entries
+            if part not in entries: return False
+            parent=parent/part
+        return True
     for name in sorted(names):
         package_build.validate_name(name,'source' if name in source else 'private')
         # Raw Genesis extracts, reference captures and decoded PC data are
@@ -116,11 +129,11 @@ def payload(root):
         if name=='.runtime/pc-core/abrams-trace.dylib':name='.runtime/pc-core/abrams-trace'+core_suffix()
         relative=Path(name)
         path=root/relative
-        if any(root.joinpath(*relative.parts[:i]).is_symlink() for i in range(1,len(relative.parts)+1)) or not path.is_file():
+        if any(is_link(root.joinpath(*relative.parts[:i])) for i in range(1,len(relative.parts)+1)) or not path.is_file() or not exact_case(relative):
             raise ValueError('Missing regular portable payload: '+name)
         data=path.read_bytes()
         digest=hashlib.sha256(data).hexdigest()
-        if digest in banned:raise ValueError('Original content found outside excluded input locations: '+name)
+        if data and digest in banned:raise ValueError('Original content found outside excluded input locations: '+name)
         guard(name,data,'portable')
         rows.append({'path':name,'sha256':digest,'size':path.stat().st_size,'mode':0o755 if name.endswith(('.sh','.command')) else 0o644})
     package_build.check_source_closure(root,[r['path'] for r in rows],include_assets=True)
@@ -147,16 +160,47 @@ def notices(output, godot, cache, core_source):
     for name in ('LICENSE','NOTICE.md'):_cc_copyfile(ROOT/name,directory/name)
     _cc_copytree(ROOT/'LICENSES',directory/'LICENSES')
     _cc_copyfile(core_source/'LICENSE',directory/'DOSBox-Pure-LICENSE.txt')
+    godot_notices=directory/'Godot.json'
     subprocess.run([str(godot),'--headless','--audio-driver','Dummy','--path',str(ROOT/'godot'),
-                    '--script',str(ROOT/'tools/standalone/licenses.gd'),'--',str(directory/'Godot.json')],check=True)
+                    '--script',str(ROOT/'tools/standalone/licenses.gd'),'--',str(godot_notices)],check=True)
+    verify_godot_notices(godot_notices)
     # Captured by freeze() from the interpreter that produced the shipped runtime.
     _cc_copyfile(cache/'Python-runtime.json',directory/'Python-runtime.json')
+
+
+def verify_bundle(output):
+    result=verify(output)
+    table=native_derivations(ROOT)
+    empty_sha256=hashlib.sha256(b'').hexdigest()
+    banned={CONTENT_SHA,ROM_SHA}|{r['sha256'] for r in json.loads((ROOT/'tools/package/game-inputs.json').read_text(encoding='utf-8'))['files'] if r['sha256'] != empty_sha256}
+    banned|={row['sha256'] for row in table['derived']}
+    manifest=json.loads((output/'RUNTIME.json').read_text(encoding='utf-8'))
+    check_native_payload(manifest['files'],table)
+    banned|={row['sha256'] for row in manifest.get('derived',[])}
+    expected={'kit/' + r['path'] for r in manifest['files']} | {r['path'] for r in manifest['portable_files']} | {'RUNTIME.json'}
+    actual=set()
+    for path in output.rglob('*'):
+        if is_link(path):raise ValueError('Portable bundle contains a symlink or junction: '+str(path))
+        relative=path.relative_to(output).as_posix()
+        if relative.startswith('kit/') and native_excluded(relative[4:],table):
+            raise ValueError('Original-derived data embedded in portable app: '+relative)
+        if path.is_file():
+            actual.add(relative)
+            if path.stat().st_size > 0 and sha(path) in banned:raise ValueError('Original content embedded in portable app')
+    if actual != expected:
+        extra=sorted(actual - expected)
+        missing=sorted(expected - actual)
+        raise ValueError('Unmanifested portable bundle files: '+', '.join((extra or missing)[:5]))
+    return result
 
 
 def build(output,godot,python,cache,core_source):
     if sys.platform not in ('win32','linux') or platform.machine().lower() not in ('x86_64','amd64'):
         raise ValueError('Run on native Windows or Linux x86_64')
-    if output.exists():raise ValueError('Output must be a new directory')
+    # Append rather than replace a suffix: dotted names such as 0.1.0-alpha.10 keep every part.
+    archive=output.with_name(output.name+'.zip')
+    if output.exists() or is_link(output):raise ValueError('Output must be a new directory')
+    if archive.exists() or is_link(archive):raise ValueError('Archive already exists')
     if shutil.disk_usage(ROOT).free<2*1024**3:raise ValueError('At least 2 GiB free build space required')
     inspect_core()
     commit=subprocess.check_output(['git','-C',str(core_source),'rev-parse','HEAD'],text=True).strip()
@@ -176,14 +220,14 @@ def build(output,godot,python,cache,core_source):
     if os.name=='nt':
         icon=cache/'Abrams.ico'
         subprocess.run([str(python),'-c','from PIL import Image;import sys;Image.open(sys.argv[1]).save(sys.argv[2],format="ICO",sizes=[(16,16),(32,32),(48,48),(64,64),(128,128),(256,256)])',str(ROOT/'branding/abrams-icon.png'),str(icon)],check=True)
-        resource=cache/'launcher.rc';resource.write_text('1 ICON "'+icon.as_posix()+'"\n')
+        resource=cache/'launcher.rc';resource.write_text('1 ICON "'+icon.as_posix()+'"\n',encoding='utf-8')
         obj=cache/'launcher-icon.o'
         subprocess.run(['windres',str(resource),'-o',str(obj)],check=True)
         subprocess.run(['gcc','-Os','-municode','-mwindows','-static',str(ROOT/'tools/standalone/portable_launcher.c'),str(obj),'-o',str(output/(APP_NAME+'.exe'))],check=True)
-        (output/(APP_NAME+'.cmd')).write_text('@echo off\r\n"%~dp0runtime\\AbramsRuntime\\AbramsRuntime.exe" --launcher %*\r\n',newline='')
+        (output/(APP_NAME+'.cmd')).write_bytes(b'@echo off\r\n"%~dp0runtime\\AbramsRuntime\\AbramsRuntime.exe" --launcher %*\r\n')
     else:
         launcher=output/(APP_NAME+'.sh')
-        launcher.write_text('#!/bin/sh\nset -eu\nHERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)\nexec "$HERE/runtime/AbramsRuntime/AbramsRuntime" --launcher "$@"\n')
+        launcher.write_text('#!/bin/sh\nset -eu\nHERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)\nexec "$HERE/runtime/AbramsRuntime/AbramsRuntime" --launcher "$@"\n',encoding='utf-8')
         launcher.chmod(0o755)
     runtime_files=[{'path':p.relative_to(output).as_posix(),'sha256':sha(p),'size':p.stat().st_size}
         for p in sorted(output.rglob('*')) if p.is_file() and not p.is_relative_to(output/'kit')]
@@ -194,18 +238,13 @@ def build(output,godot,python,cache,core_source):
               'release_ready':False,'minimum_os':'Windows 10' if os.name=='nt' else 'glibc 2.35 Linux',
               'godot_sha256':sha(godot),'runtime_entry_sha256':sha(ROOT/'tools/standalone/entry.py')}
     (output/'RUNTIME.json').write_text(json.dumps(manifest,indent=2)+'\n')
-    verify(output)
-    banned={CONTENT_SHA,ROM_SHA}|{r['sha256'] for r in json.loads((ROOT/'tools/package/game-inputs.json').read_text())['files']}
-    banned|={row['sha256'] for row in derived}
-    for path in output.rglob('*'):
-        if path.is_file() and sha(path) in banned:raise ValueError('Original content embedded in portable app')
-        relative=path.relative_to(output).as_posix()
-        if relative.startswith('kit/') and native_excluded(relative[4:],table):
-            raise ValueError('Original-derived data embedded in portable app: '+relative)
-    archive=output.with_suffix('.zip')
-    if archive.exists():raise ValueError('Archive already exists')
+    verify_bundle(output)
     # ZIP member permissions preserve Linux launchability across extraction.
-    shutil.make_archive(str(archive.with_suffix('')),'zip',root_dir=output.parent,base_dir=output.name)
+    with tempfile.TemporaryDirectory(prefix='.archive-stage-',dir=output.parent) as stage:
+        tmp_zip=Path(shutil.make_archive(str(Path(stage)/output.name),'zip',root_dir=output.parent,base_dir=output.name))
+        if archive.exists() or is_link(archive):
+            raise ValueError('Archive already exists')
+        tmp_zip.replace(archive)
     return {'bundle':str(output),'archive':str(archive),'build_id':identity,'originals_included':False,
             'integrity_verified':True,'native_runtime_acceptance':'requires platform smoke tests'}
 
@@ -216,10 +255,13 @@ def main():
     p.add_argument('--cache',type=Path,default=ROOT/'.runtime/portable-build-cache');p.add_argument('--verify',type=Path)
     p.add_argument('--core-source',type=Path,default=ROOT/'.runtime/dosbox-pure-source')
     a=p.parse_args()
-    if a.verify:result=verify(a.verify.resolve())
+    if a.verify:result=verify_bundle(a.verify.resolve())
     else:
         if not all((a.output,a.godot,a.python)):p.error('--output, --godot and --python required')
-        result=build(a.output.resolve(),a.godot.resolve(),a.python.absolute(),a.cache.resolve(),a.core_source.resolve())
+        from tools.source_guard import inside_source
+        out=a.output.resolve()
+        if any(inside_source(path) for path in (out,out.with_name(out.name+'.zip'),a.cache.resolve())): p.error('refusing to write inside original sources or pinned evidence')
+        result=build(out,a.godot.resolve(),a.python.absolute(),a.cache.resolve(),a.core_source.resolve())
     print(json.dumps(result,indent=2))
 
 if __name__=='__main__':main()

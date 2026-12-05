@@ -11,6 +11,12 @@ var content: Dictionary = {}
 var visuals: Dictionary = {}
 var credits: Dictionary = {}
 var _textures := {} # Decoded illustrations for the current section, keyed by path.
+var _failed_visuals := {} # Verified paths that failed image decode in this session.
+var _pending_visuals: Array[Dictionary] = []
+var _visuals_indexed := false
+var _visual_paths: Dictionary = {}
+var _visuals_by_name: Dictionary = {}
+var _render_sync_budget := 0
 var section := "Controls"
 var search: LineEdit
 var body: VBoxContainer
@@ -85,6 +91,13 @@ func _ready() -> void:
 	scroll.add_child(body)
 	var host := get_parent() as Window
 	if host!=null:host.size_changed.connect(_fit_to_host)
+	visibility_changed.connect(func():
+		if visible and not _pending_visuals.is_empty(): set_process(true))
+	size_changed.connect(func():
+		if visible and _update_narrow_layout():
+			var prev := scroll.scroll_vertical
+			_render()
+			scroll.set_deferred("scroll_vertical", prev))
 
 func set_hud_style(style: String) -> void:
 	var next := style=="tactical"
@@ -163,9 +176,13 @@ func _input(event: InputEvent) -> void:
 			scroll.scroll_vertical = maxi(0, scroll.scroll_vertical - step)
 			get_viewport().set_input_as_handled()
 		KEY_DOWN:
+			var focus := get_viewport().gui_get_focus_owner()
+			if focus is BaseButton: return
 			scroll.scroll_vertical += 64
 			get_viewport().set_input_as_handled()
 		KEY_UP:
+			var focus := get_viewport().gui_get_focus_owner()
+			if focus is BaseButton: return
 			scroll.scroll_vertical = maxi(0, scroll.scroll_vertical - 64)
 			get_viewport().set_input_as_handled()
 		KEY_HOME:
@@ -176,6 +193,45 @@ func _input(event: InputEvent) -> void:
 			if not search.has_focus() or event.ctrl_pressed or event.meta_pressed:
 				scroll.scroll_vertical = maxi(0, int(body.size.y))
 				get_viewport().set_input_as_handled()
+		KEY_SPACE:
+			# A focused button keeps Space as its activation key.
+			if get_viewport().gui_get_focus_owner() is BaseButton: return
+			if not search.has_focus() or search.text.is_empty():
+				if event.shift_pressed:
+					scroll.scroll_vertical = maxi(0, scroll.scroll_vertical - step)
+				else:
+					scroll.scroll_vertical += step
+				get_viewport().set_input_as_handled()
+
+func _process(_delta: float) -> void:
+	if not visible or _pending_visuals.is_empty():
+		set_process(false)
+		return
+	var decoded := 0
+	while not _pending_visuals.is_empty() and decoded < 1:
+		var item: Dictionary = _pending_visuals.pop_front()
+		var picture = item.get("rect")
+		if not is_instance_valid(picture):
+			continue
+		var path: String = item.path
+		var texture: Texture2D = _textures.get(path)
+		if texture == null and not _failed_visuals.has(path):
+			var image := Image.load_from_file(path)
+			if image != null and not image.is_empty():
+				texture = ImageTexture.create_from_image(image)
+				_textures[path] = texture
+			else:
+				_failed_visuals[path] = true
+			decoded += 1
+		if texture != null:
+			picture.texture = texture
+		else:
+			picture.queue_free()
+			var cap = item.get("caption")
+			if is_instance_valid(cap):
+				cap.queue_free()
+	if _pending_visuals.is_empty():
+		set_process(false)
 
 func _fit_to_host() -> void:
 	if tactical:_fit_tactical()
@@ -192,7 +248,7 @@ func _fit_to_host() -> void:
 # The scaled setup window (no stretch, content scale above 1) lays embedded
 # windows out in logical units; the game window keeps its pixel extent.
 static func _extent(host: Window) -> Vector2i:
-	if host.content_scale_mode==Window.CONTENT_SCALE_MODE_DISABLED and host.content_scale_factor>1.0:
+	if host.content_scale_mode==Window.CONTENT_SCALE_MODE_DISABLED and host.content_scale_factor>0.0 and not is_equal_approx(host.content_scale_factor,1.0):
 		return Vector2i(Vector2(host.size)/host.content_scale_factor)
 	return host.size
 
@@ -224,10 +280,13 @@ func _read_json(name: String) -> Dictionary:
 
 func open_reader(tab: String="Controls") -> void:
 	_restore_on_resize=false
-	directory=("/" if OS.has_feature("web") else ProjectSettings.globalize_path("res://").trim_suffix("/").get_base_dir()).path_join("docs/player-reference")
+	var kit_dir := "" if OS.has_feature("web") else OS.get_environment("ABRAMS_KIT_DIR")
+	var base_dir := "/" if OS.has_feature("web") else (kit_dir if not kit_dir.is_empty() else ProjectSettings.globalize_path("res://").trim_suffix("/").get_base_dir())
+	directory=base_dir.path_join("docs/player-reference")
 	content=_read_json("manual-content.json")
 	visuals=_read_json("visuals.json")
 	credits=_read_json("credits.json")
+	_index_visuals()
 	show_section(tab)
 	if not tactical:_fit_restored()
 	popup_centered()
@@ -237,16 +296,23 @@ func open_reader(tab: String="Controls") -> void:
 
 func close_reader() -> void:
 	_restore_on_resize=false
+	_pending_visuals.clear()
+	set_process(false)
 	hide()
 	# Remove textures when the reader closes. The game keeps its own budget.
 	for child in body.get_children():
 		body.remove_child(child)
 		child.queue_free()
-	content.clear(); visuals.clear(); credits.clear(); _textures.clear()
+	content.clear(); visuals.clear(); credits.clear(); _textures.clear(); _failed_visuals.clear()
+	_visuals_indexed=false; _visual_paths.clear(); _visuals_by_name.clear()
 	reader_changed.emit(false)
 
 func show_section(tab: String, keep_search: bool=false) -> void:
-	if tab!=section: _textures.clear() # Hold one section's illustrations at a time.
+	if tab!=section:
+		_textures.clear() # Hold one section's illustrations at a time.
+		_failed_visuals.clear()
+		_pending_visuals.clear()
+		set_process(false)
 	section=tab if tab in SECTIONS else "Controls"
 	if search==null:return
 	if not keep_search: search.text=""
@@ -269,9 +335,20 @@ func _heading(text: String) -> void:
 	var heading := _label(body,text,23)
 	heading.add_theme_color_override("font_color",Color("e7b566") if tactical else InterfaceTheme.ACCENT)
 
-func _plain(value) -> String:
+const SPAN_FIELDS := ["range_m","scenario_score","campaign_rating"]
+
+## Two-number ranges read as spans ("0 to 2500"), matching the printed guide.
+func _field_text(field: String, value) -> String:
+	if field in SPAN_FIELDS and value is Array and value.size()==2:
+		return _plain(value[0])+" to "+_plain(value[1])
+	return _plain(value)
+
+func _plain(value: Variant) -> String:
 	if value==null:return "Not specified in the manual"
-	if value is float and value==floor(value):return str(int(value))
+	if value is float:
+		var num: float = float(value)
+		if is_finite(num) and num==floor(num) and num>=-9007199254740992.0 and num<=9007199254740992.0:
+			return str(int(num))
 	if value is Array:
 		var parts: PackedStringArray=[]
 		for item in value: parts.append(_plain(item))
@@ -281,6 +358,15 @@ func _plain(value) -> String:
 		for key in value:parts.append(_plain(value[key]))
 		return " ".join(parts)
 	return str(value)
+
+static func _visual_file(entry: Dictionary) -> String:
+	var native_file: Variant = entry.get("native_file")
+	if native_file is String and not (native_file as String).is_empty():
+		return native_file as String
+	var file: Variant = entry.get("file")
+	if file is String:
+		return file as String
+	return ""
 
 func _displayed_text(entry: Dictionary, heading_text: String, keys: bool) -> String:
 	# Mirror only the fields, labels and captions rendered by _entries.
@@ -293,24 +379,35 @@ func _displayed_text(entry: Dictionary, heading_text: String, keys: bool) -> Str
 		for field in ["allegiance","role"]:
 			if entry.has(field):words.append(str(entry[field]).capitalize())
 		for field in FIELD_LABELS:
-			if entry.has(field) and entry[field]!=null:words.append(FIELD_LABELS[field]+" "+_plain(entry[field]))
+			if entry.has(field) and entry[field]!=null:words.append(FIELD_LABELS[field]+" "+_field_text(field,entry[field]))
 		if entry.has("key") and entry.key!=null:words.append("Station key "+_plain(entry.key))
 		var specs = entry.get("specs",{})
 		if specs is Dictionary:
 			for field in SPEC_LABELS:
-				if specs.has(field):words.append(SPEC_LABELS[field]+" "+_plain(specs[field]))
-	for group in ["manual_maps","maps","wireframes","models"]:
-		for visual in visuals.get(group,[]):
-			if visual is Dictionary and str(visual.get("name",""))==str(entry.get("name","")):
-				var path := visual_path(str(visual.get("native_file",visual.get("file",""))))
-				# Initial unfiltered render decodes this section only. A caption is
-				# searchable after its illustration actually rendered successfully.
-				if _textures.has(path):words.append(str(visual.get("caption","")))
+				if specs.has(field):words.append(SPEC_LABELS[field]+" "+_field_text(field,specs[field]))
+	var entry_name := str(entry.get("name",""))
+	if _visuals_indexed:
+		for item: Dictionary in _visuals_by_name.get(entry_name,[]):
+			var path: String = item.path
+			if not path.is_empty() and not _failed_visuals.has(path):words.append(str(item.entry.get("caption","")))
+	else:
+		for group in ["manual_maps","maps","wireframes","models"]:
+			for visual in _array(visuals,group):
+				if visual is Dictionary and str(visual.get("name",""))==entry_name:
+					var path := visual_path(_visual_file(visual))
+					# Initial unfiltered render decodes above-the-fold illustrations at once
+					# and schedules remaining verified files progressively. A caption is
+					# searchable whenever its verified illustration has not failed decode.
+					if not path.is_empty() and not _failed_visuals.has(path):words.append(str(visual.get("caption","")))
 	var pages: PackedStringArray=[]
-	for page in entry.get("page_refs",[]):
+	for page in _array(entry,"page_refs"):
 		if page is Dictionary:pages.append(_plain(page.get("printed_page","")))
 	if not pages.is_empty():words.append("Manual pages: "+", ".join(pages))
 	return " ".join(words)
+
+static func _array(dict: Dictionary, key: String) -> Array:
+	var value: Variant = dict.get(key)
+	return value if value is Array else []
 
 func _matches_text(words: String) -> bool:
 	var haystack := words.to_lower()
@@ -325,8 +422,14 @@ func _matches(entry: Dictionary, heading_text: String="", keys: bool=false) -> b
 		return _matches_text(_displayed_text(entry,heading_text,keys))
 	var query := search.text.strip_edges().to_lower()
 	if query.is_empty():return true
-	for field in ["name","names","description","allegiance","role","stations","specs","key"]+FIELD_LABELS.keys():
-		if entry.has(field) and _plain(entry[field]).to_lower().contains(query):return true
+	for field in ["name","names","description","allegiance","role","stations","key"]+FIELD_LABELS.keys():
+		if entry.has(field) and _field_text(field,entry[field]).to_lower().contains(query):return true
+	var specs = entry.get("specs",{})
+	if specs is Dictionary:
+		for field in specs:
+			if _field_text(str(field),specs[field]).to_lower().contains(query):return true
+	elif entry.has("specs") and _plain(entry["specs"]).to_lower().contains(query):
+		return true
 	return false
 
 func _entries(section_key: String, heading: String, keys: bool=false) -> int:
@@ -371,65 +474,112 @@ func _entries(section_key: String, heading: String, keys: bool=false) -> int:
 			if not identity.is_empty():_label(stack," · ".join(identity),15)
 			if section=="Vehicles":_visuals(stack,str(entry.get("name","")))
 			for field in FIELD_LABELS:
-				if entry.has(field) and entry[field]!=null:_spec_row(stack,FIELD_LABELS[field],entry[field])
-			if entry.has("key") and entry.key!=null:_spec_row(stack,"Station key",entry.key)
+				if entry.has(field) and entry[field]!=null:_spec_row(stack,FIELD_LABELS[field],entry[field],field)
+			if entry.has("key") and entry.key!=null:_spec_row(stack,"Station key",entry.key,"key")
 			var specs = entry.get("specs",{})
 			if specs is Dictionary:
 				for field in SPEC_LABELS:
-					if specs.has(field):_spec_row(stack,SPEC_LABELS[field],specs[field])
+					if specs.has(field):_spec_row(stack,SPEC_LABELS[field],specs[field],field)
 		if section!="Vehicles":_visuals(stack,str(entry.get("name","")))
 		var pages: PackedStringArray=[]
-		for page in entry.get("page_refs",[]):
+		for page in _array(entry,"page_refs"):
 			if page is Dictionary: pages.append(_plain(page.get("printed_page","")))
 		if not pages.is_empty():_label(stack,"Manual pages: "+", ".join(pages),14)
 		stack.add_child(HSeparator.new())
 	return found
 
-func _spec_row(parent: Node, caption: String, value) -> void:
+func _spec_row(parent: Node, caption: String, value, field: String = "") -> void:
 	var row: BoxContainer = VBoxContainer.new() if _narrow else HBoxContainer.new()
 	row.add_theme_constant_override("separation",20)
 	parent.add_child(row)
 	var label := _label(row,caption,17)
 	label.custom_minimum_size=Vector2(170,0)
 	label.add_theme_color_override("font_color",Color("a7b09a") if tactical else InterfaceTheme.MUTED)
-	var words := _label(row,_plain(value),17)
+	var words := _label(row,_field_text(field,value),17)
 	words.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+
+func _index_visuals() -> void:
+	_visual_paths.clear()
+	_visuals_by_name.clear()
+	_visuals_indexed=false
+	var folder := DirAccess.open(directory)
+	if folder==null:
+		_visuals_indexed=true
+		return
+	for group in ["manual_maps","maps","wireframes","models"]:
+		for entry in _array(visuals,group):
+			if not entry is Dictionary: continue
+			for field in ["file","native_file"]:
+				var raw = entry.get(field)
+				if raw==null: continue
+				var fname := str(raw)
+				if fname in _visual_paths: continue
+				if fname.is_empty() or fname!=fname.get_file() or fname.contains("..") or fname.contains(":") or fname.contains("\\"): continue
+				if fname.get_extension().to_lower() not in ["png","svg"]: continue
+				if folder.is_link(fname): continue
+				var full := directory.path_join(fname)
+				if FileAccess.file_exists(full): _visual_paths[fname]=full
+			var selected: String = _visual_file(entry)
+			var resolved: String = str(_visual_paths.get(selected,"")) if not selected.is_empty() else ""
+			var ename := str(entry.get("name",""))
+			if not ename.is_empty():
+				if not _visuals_by_name.has(ename): _visuals_by_name[ename]=[]
+				_visuals_by_name[ename].append({"group":group,"entry":entry,"path":resolved})
+	_visuals_indexed=true
 
 func visual_path(file: String) -> String:
 	# Only manifest-listed local basenames can reach the image decoder.
 	if file.is_empty() or file!=file.get_file() or file.contains("..") or file.contains(":") or file.contains("\\"):return ""
 	if file.get_extension().to_lower() not in ["png","svg"]:return ""
+	if _visuals_indexed:
+		return str(_visual_paths.get(file,""))
 	var folder := DirAccess.open(directory)
 	if folder==null or folder.is_link(file):return ""
 	for group in ["manual_maps","maps","wireframes","models"]:
-		for entry in visuals.get(group,[]):
+		for entry in _array(visuals,group):
 			if entry is Dictionary and file in [entry.get("file"),entry.get("native_file")]:
 				var path := directory.path_join(file)
 				return path if FileAccess.file_exists(path) else ""
 	return ""
 
 func _visuals(parent: Node, entry_name: String) -> void:
-	for group in ["manual_maps","maps","wireframes","models"]:
-		for entry in visuals.get(group,[]):
-			if not entry is Dictionary or str(entry.get("name",""))!=entry_name:continue
-			var file = entry.get("native_file",entry.get("file"))
-			var path := visual_path(str(file)) if file!=null else ""
-			if not path.is_empty():
-				var texture: Texture2D = _textures.get(path)
-				if texture==null:
-					var image := Image.load_from_file(path)
-					if image!=null and not image.is_empty():
-						texture=ImageTexture.create_from_image(image)
-						_textures[path]=texture
-				if texture!=null:
-					var picture := TextureRect.new()
-					picture.texture=texture
-					picture.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
-					picture.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-					picture.custom_minimum_size=Vector2(0,420 if group in ["manual_maps","maps"] else 240)
-					parent.add_child(picture)
-					var caption := str(entry.get("caption",""))
-					if not caption.is_empty():_label(parent,caption,15)
+	var items: Array = []
+	if _visuals_indexed:
+		items = _visuals_by_name.get(entry_name,[])
+	else:
+		for group in ["manual_maps","maps","wireframes","models"]:
+			for entry in _array(visuals,group):
+				if not entry is Dictionary or str(entry.get("name",""))!=entry_name:continue
+				var file: String = _visual_file(entry)
+				var path := visual_path(file) if not file.is_empty() else ""
+				items.append({"group":group,"entry":entry,"path":path})
+	for item: Dictionary in items:
+		var group: String = item.group
+		var entry: Dictionary = item.entry
+		var path: String = item.path
+		if not path.is_empty() and not _failed_visuals.has(path):
+			var texture: Texture2D = _textures.get(path)
+			if texture==null and _render_sync_budget>0:
+				_render_sync_budget-=1
+				var image := Image.load_from_file(path)
+				if image!=null and not image.is_empty():
+					texture=ImageTexture.create_from_image(image)
+					_textures[path]=texture
+				else:
+					_failed_visuals[path]=true
+					continue
+			var picture := TextureRect.new()
+			picture.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+			picture.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			picture.custom_minimum_size=Vector2(0,420 if group in ["manual_maps","maps"] else 240)
+			if texture!=null:
+				picture.texture=texture
+			parent.add_child(picture)
+			var caption := str(entry.get("caption",""))
+			var caption_label: Label = _label(parent,caption,15) if not caption.is_empty() else null
+			if texture==null:
+				_pending_visuals.append({"rect":picture,"caption":caption_label,"path":path})
+				set_process(true)
 
 func _section_has_entries() -> bool:
 	var section_keys := {
@@ -452,7 +602,7 @@ func _count_section_matches(tab: String) -> int:
 		var provenance := "Original game by "+str(credits.get("studio","Dynamix"))+"\nPublished by "+str(credits.get("publisher","Electronic Arts"))
 		var copyright_text := str(credits.get("copyright","Original game copyright 1988, 1989 Dynamix, Inc."))
 		if not tactical or _matches_text(provenance+" "+copyright_text): found += 1
-		for row in credits.get("rows",[]):
+		for row in _array(credits,"rows"):
 			if row is Dictionary and (_matches_text(str(row.get("role",""))+" "+_plain(row.get("names",[]))) if tactical else _matches(row)): found += 1
 		if (_matches_text("Fan remaster Fan Remastered by Nell Watson Dedicated to David “Ming” Kenny") if tactical else _matches({"name":"Fan Remastered by Nell Watson Dedicated to David Ming Kenny"})): found += 1
 		return found
@@ -495,6 +645,9 @@ func _update_other_matches() -> void:
 	other_matches_bar.visible = found_any
 
 func _render() -> void:
+	_pending_visuals.clear()
+	set_process(false)
+	_render_sync_budget = 2
 	for child in body.get_children():
 		body.remove_child(child)
 		child.queue_free()
@@ -529,7 +682,7 @@ func _render() -> void:
 				if tactical:
 					_label(body,copyright_text,15)
 					count+=1
-			for row in credits.get("rows",[]):
+			for row in _array(credits,"rows"):
 				if row is Dictionary and (_matches_text(str(row.get("role",""))+" "+_plain(row.get("names",[]))) if tactical else _matches(row)):
 					count+=1
 					_label(body,str(row.get("role","")),21)

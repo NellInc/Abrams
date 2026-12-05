@@ -12,16 +12,17 @@ import os
 from pathlib import Path
 import queue
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 import threading
 import time
 try:
-    from tools.pc_state_store import StateStore, atomic_write, read_bounded, validate_disk, MAX_DISK
+    from tools.pc_state_store import StateStore, atomic_write, is_link, read_bounded, validate_disk, MAX_DISK
 except ModuleNotFoundError as error:
     if error.name != 'tools': raise
-    from pc_state_store import StateStore, atomic_write, read_bounded, validate_disk, MAX_DISK
+    from pc_state_store import StateStore, atomic_write, is_link, read_bounded, validate_disk, MAX_DISK
 
 WORKER = Path(__file__).with_name('pc_bridge_host.py')
 # After the client's stdin closes, an outstanding reply gets this long before the
@@ -37,6 +38,66 @@ def _closed_pipe(error):
 
 class _ClientGone(Exception):
     """The bridge client's stdout pipe closed; nobody is left to tell."""
+
+
+RAW_MAGIC = b'\x00ABR'
+MAX_FRAME_JSON = 40 * 1024 * 1024
+
+
+def _read_exact(stream, count):
+    chunks = []
+    remaining = count
+    while remaining > 0:
+        chunk = stream.read(remaining)
+        if not chunk:
+            return b''
+        chunks.append(chunk)
+        remaining -= len(chunk)
+    return b''.join(chunks)
+
+
+def _replace_retry(src, dst):
+    src, dst = Path(src), Path(dst)
+    if is_link(src) or is_link(dst):
+        raise ValueError(f'Refusing to replace symlink path: {dst if is_link(dst) else src}')
+    for attempt in range(10 if sys.platform == 'win32' else 1):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if sys.platform != 'win32' or attempt == 9:
+                raise
+            time.sleep(0.02 * (attempt + 1))
+
+
+def _read_binary_frame(stream):
+    first = stream.read(1)
+    if not first:
+        return b''
+    if first == b'\n':
+        return first
+    if first == b'\x00':
+        hdr = _read_exact(stream, 11)
+        if len(hdr) != 11 or first + hdr[:3] != RAW_MAGIC:
+            raise RuntimeError('Malformed binary frame header from original-game worker')
+        json_len, rgb_len = struct.unpack('<II', hdr[3:11])
+        if json_len > MAX_FRAME_JSON or rgb_len not in (0, 320 * 200 * 3):
+            raise RuntimeError('Invalid binary frame length from original-game worker')
+        payload = _read_exact(stream, json_len + rgb_len)
+        if len(payload) != json_len + rgb_len:
+            raise RuntimeError('Original-game worker ended mid-frame')
+        return first + hdr + payload
+    rest = stream.readline(MAX_FRAME_JSON)
+    return first + rest
+
+
+def _parse_reply(reply):
+    if isinstance(reply, bytes):
+        if reply.startswith(RAW_MAGIC):
+            json_len = struct.unpack_from('<I', reply, 4)[0]
+            return json.loads(reply[12:12 + json_len].decode('utf-8'))
+        return json.loads(reply.decode('utf-8'))
+    return json.loads(reply)
 
 
 def _pump(read, lines):
@@ -55,16 +116,26 @@ class Worker:
     killed = False
 
     def __init__(self, argv, lock, resume=None):
-        command = [sys.executable, str(WORKER), *argv, '--state-worker']
+        self.binary = '--raw-video' in argv
+        argv0 = Path(sys.argv[0]).resolve() if sys.argv and sys.argv[0] else None
+        worker = argv0 if (argv0 and argv0.name == 'pc_bridge_host.py' and argv0.is_file()) else WORKER
+        command = [sys.executable, str(worker), *argv, '--state-worker']
         if resume: command += ['--local-resume', str(resume)]
-        self.process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            text=True, bufsize=1, **({"pass_fds": (lock.fileno(),)} if os.name != "nt" else {}))
+        if self.binary:
+            self.process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                **({"pass_fds": (lock.fileno(),)} if os.name != "nt" else {}))
+            reader = lambda: _read_binary_frame(self.process.stdout)
+        else:
+            self.process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                text=True, bufsize=1, **({"pass_fds": (lock.fileno(),)} if os.name != "nt" else {}))
+            reader = lambda: self.process.stdout.readline(MAX_FRAME_JSON)
         # A thread, not select(): a worker wedged mid-line must still be observable.
         self.lines = queue.Queue()
-        threading.Thread(target=_pump, args=(lambda: self.process.stdout.readline(40 * 1024 * 1024), self.lines), daemon=True).start()
+        self._pump_thread = threading.Thread(target=_pump, args=(reader, self.lines), daemon=True)
         try:
+            self._pump_thread.start()
             self.ready = self.read()
-        except Exception:
+        except BaseException:
             # Closing stdin lets the owned worker finish its own shutdown. Never
             # reinitialize its dylib or signal unrelated native processes.
             try: self.close()
@@ -86,24 +157,31 @@ class Worker:
                 self.killed = True
                 self.process.kill()
                 self.process.wait()
-                for pipe in (self.process.stdin, self.process.stdout):
-                    try: pipe.close()
+                self._pump_thread.join(timeout=1.0)
+                try: self.process.stdin.close()
+                except OSError: pass
+                if not self._pump_thread.is_alive():
+                    try: self.process.stdout.close()
                     except OSError: pass
                 raise RuntimeError('Bridge client closed while the original-game worker was unresponsive; worker stopped')
         if isinstance(line, Exception): raise line
-        if not line or not line.endswith('\n'):
+        if isinstance(line, bytes):
+            if not line or (not line.startswith(RAW_MAGIC) and not line.endswith(b'\n')):
+                raise RuntimeError('Original-game worker ended before replying')
+        elif not line or not line.endswith('\n'):
             raise RuntimeError('Original-game worker ended before replying')
         return line
 
     def read(self):
         line = self.read_raw()
-        message = json.loads(line)
+        message = _parse_reply(line)
         if message.get('type') == 'error': raise RuntimeError(message.get('message', 'Original-game worker failed'))
         return message
 
     def request_raw(self, raw_line):
         try:
-            self.process.stdin.write(raw_line)
+            payload = raw_line.encode('utf-8') if getattr(self, 'binary', False) else raw_line
+            self.process.stdin.write(payload)
             self.process.stdin.flush()
         except OSError as error:
             # The worker's own pipe, never the client's: report it, not a quiet exit.
@@ -114,7 +192,7 @@ class Worker:
     def request(self, message):
         raw_line = json.dumps(message, separators=(',', ':')) + '\n'
         reply = self.request_raw(raw_line)
-        parsed = json.loads(reply)
+        parsed = _parse_reply(reply)
         if parsed.get('type') == 'error': raise RuntimeError(parsed.get('message', 'Original-game worker failed'))
         return parsed
 
@@ -123,7 +201,8 @@ class Worker:
         try:
             if self.process.poll() is None:
                 try:
-                    self.process.stdin.write('{"op":"quit"}\n')
+                    quit_msg = b'{"op":"quit"}\n' if getattr(self, 'binary', False) else '{"op":"quit"}\n'
+                    self.process.stdin.write(quit_msg)
                     self.process.stdin.flush()
                 except OSError as error:
                     if not _closed_pipe(error): raise
@@ -148,10 +227,16 @@ class Worker:
                     self.killed = True
                     self.process.kill()
                     self.process.wait()
-                    try: self.process.stdout.close()
-                    except OSError: pass
+                    pump = getattr(self, '_pump_thread', None)
+                    if pump is not None and pump.ident is not None: pump.join(timeout=1.0)
+                    if pump is None or not pump.is_alive():
+                        try: self.process.stdout.close()
+                        except OSError: pass
                     raise RuntimeError('Bridge client closed while the original-game worker hung in shutdown; worker stopped')
-            self.process.stdout.close()
+            pump = getattr(self, '_pump_thread', None)
+            if pump is not None and pump.ident is not None: pump.join(timeout=1.0)
+            if pump is None or not pump.is_alive():
+                self.process.stdout.close()
         if code: raise RuntimeError(f'Original-game worker failed with exit {code}')
 
 
@@ -164,12 +249,14 @@ def capture_workspace(root):
     except Exception:
         raise
     else:
-        shutil.rmtree(path)
+        # The capture already served its purpose; a locked leftover (for
+        # example Windows antivirus) must not turn a success into an error.
+        shutil.rmtree(path, ignore_errors=True)
 
 
 def complete_capture(path):
     # The worker writes resume.json last, after state.bin and observer.bin.
-    try: json.loads((path / 'resume.json').read_text())
+    try: json.loads((path / 'resume.json').read_text(encoding='utf-8'))
     except (OSError, ValueError): return False
     return (path / 'state.bin').is_file() and (path / 'state.bin').stat().st_size > 0
 
@@ -181,7 +268,10 @@ def supervise(args, argv, lock_saves, validate_command):
         if error.name != 'tools': raise
         from pc_reference_core import core_suffix
     core_path = args.core
-    if args.backend == 'trace': core_path = Path(__file__).resolve().parents[1] / ('.runtime/pc-core/abrams-trace' + core_suffix())
+    if args.backend == 'trace':
+        argv0 = Path(sys.argv[0]).resolve() if sys.argv else None
+        bridge_root = argv0.parents[1] if (argv0 and argv0.name == 'pc_bridge_host.py' and argv0.is_file()) else Path(__file__).resolve().parents[1]
+        core_path = bridge_root / ('.runtime/pc-core/abrams-trace' + core_suffix())
     lock = worker = snapshot = None
     def send(message):
         try: print(json.dumps(message, separators=(',', ':')), flush=True)
@@ -220,16 +310,30 @@ def supervise(args, argv, lock_saves, validate_command):
             if command['op'] == 'step':
                 if hasattr(worker, 'request_raw'):
                     reply = worker.request_raw(json.dumps(command, separators=(',', ':')) + '\n')
-                    if not reply.startswith('{"type":"sample",'):
-                        parsed = json.loads(reply)
-                        if parsed.get('type') == 'error':
-                            raise RuntimeError(parsed.get('message', 'Original-game worker failed'))
-                    try:
-                        sys.stdout.write(reply)
-                        sys.stdout.flush()
-                    except OSError as error:
-                        if _closed_pipe(error): raise _ClientGone() from error
-                        raise
+                    if isinstance(reply, bytes):
+                        is_sample = (reply[12:29] == b'{"type":"sample",') if reply.startswith(RAW_MAGIC) else reply.startswith(b'{"type":"sample",')
+                        if not is_sample:
+                            parsed = _parse_reply(reply)
+                            if parsed.get('type') == 'error':
+                                raise RuntimeError(parsed.get('message', 'Original-game worker failed'))
+                        try:
+                            sys.stdout.flush()
+                            sys.stdout.buffer.write(reply)
+                            sys.stdout.buffer.flush()
+                        except OSError as error:
+                            if _closed_pipe(error): raise _ClientGone() from error
+                            raise
+                    else:
+                        if not reply.startswith('{"type":"sample",'):
+                            parsed = json.loads(reply)
+                            if parsed.get('type') == 'error':
+                                raise RuntimeError(parsed.get('message', 'Original-game worker failed'))
+                        try:
+                            sys.stdout.write(reply)
+                            sys.stdout.flush()
+                        except OSError as error:
+                            if _closed_pipe(error): raise _ClientGone() from error
+                            raise
                 else:
                     send(worker.request(command))
                 continue
@@ -251,7 +355,8 @@ def supervise(args, argv, lock_saves, validate_command):
                 with capture_workspace(store.root) as directory:
                     capture = Path(directory)
                     try:
-                        result = worker.request({'op': '_capture', 'directory': str(capture)})
+                        result = worker.request({'op': '_capture', 'directory': str(capture),
+                                                 'skip_overlay': live_overlay_error is not None})
                     except Exception as error:
                         # No reply: the worker exited (EOF, error line, closed pipe) or
                         # broke the protocol. It is never kept as the live session.
@@ -285,10 +390,14 @@ def supervise(args, argv, lock_saves, validate_command):
                     # the overlay read or a slot write fails (disk full, permissions, etc.).
                     previous_recovery = None
                     resumed_from_capture = False
+                    # A damaged live overlay has no copy in the capture. It is
+                    # moved aside, never discarded, until the selected slot has
+                    # resumed, so a failed load rolls back to the exact pairing.
+                    damaged_aside = None
                     try:
                         # The worker copies the overlay paired with its RAM inside
                         # the capture; read it here only from a worker that did not.
-                        if not (capture / 'campaign.zip').exists():
+                        if live_overlay_error is None and not (capture / 'campaign.zip').exists():
                             disk = read_bounded(store.disk, MAX_DISK) if store.disk.exists() else b''
                             atomic_write(capture / 'campaign.zip', disk)
                         if operation == 'save_state':
@@ -302,11 +411,22 @@ def supervise(args, argv, lock_saves, validate_command):
                             if slot == 0: previous_recovery = selected
                             store.write(0, capture)
                         if selected:
-                            with tempfile.TemporaryDirectory(prefix='.restore-', dir=store.root) as restore_dir:
+                            with tempfile.TemporaryDirectory(prefix='.restore-', dir=store.root,
+                                                             ignore_cleanup_errors=True) as restore_dir:
                                 restore = Path(restore_dir)
                                 for name, raw in selected.items(): atomic_write(restore / name, raw)
+                                if live_overlay_error is not None and store.disk.exists():
+                                    aside_target = store.disk.with_name('.' + store.disk.name + '.damaged')
+                                    if is_link(aside_target) or is_link(store.disk):
+                                        raise ValueError('Refusing to move symlink overlay path')
+                                    _replace_retry(store.disk, aside_target)
+                                    damaged_aside = aside_target
                                 store.install_disk(selected['campaign.zip'])
                                 worker = OwnedWorker(argv, lock, restore)
+                            if damaged_aside is not None:
+                                aside, damaged_aside = damaged_aside, None
+                                try: aside.unlink()
+                                except OSError as error: print(f'Damaged overlay copy kept: {error}', file=sys.stderr, flush=True)
                         message = {'save_state': f'Slot {slot} saved',
                                    'load_state': f'Slot {slot} loaded; previous session kept in recovery slot',
                                    'load_previous': f'Overwritten slot {slot} loaded; previous session kept in recovery slot'}[operation]
@@ -329,9 +449,13 @@ def supervise(args, argv, lock_saves, validate_command):
                             except Exception as keep_error:
                                 print(f'Recovery slot could not be kept: {keep_error}', file=sys.stderr, flush=True)
                         # The resume worker reinstalls capture/campaign.zip, which also
-                        # undoes a load's overlay replacement; if that copy was never
-                        # written the overlay is untouched and kept. The live overlay
-                        # is not revalidated here: recovery must not depend on it.
+                        # undoes a load's overlay replacement. A capture without that
+                        # copy (damaged live overlay) gets the moved-aside bytes back.
+                        # The live overlay is not revalidated: recovery must not depend on it.
+                        if damaged_aside is not None and damaged_aside.exists():
+                            if is_link(damaged_aside) or is_link(store.disk):
+                                raise ValueError('Refusing to restore symlink overlay path')
+                            _replace_retry(damaged_aside, store.disk)
                         if worker is None: worker = OwnedWorker(argv, lock, capture)
                         response['restored'] = worker.ready | {'type': 'sample', 'id': command['id'], 'timeline_reset': True}
                         shutil.rmtree(capture, ignore_errors=True)  # rollback succeeded; slot 0 remains the durable recovery

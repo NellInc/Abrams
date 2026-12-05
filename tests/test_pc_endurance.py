@@ -27,7 +27,8 @@ class EnduranceGateTests(unittest.TestCase):
             self_rgb = b''.join(bytes(palette[colours[0] if bit else colours[1]]) for bit in ink)
             image.paste(Image.frombytes('RGB', (w, h), self_rgb), (x, y))
             rows.append({'text': text, 'source_pointer': pointer, 'rect': rect, 'return_ip': ip,
-                         'foreground': colours[0], 'background': colours[1],
+                         'foreground': colours[0], 'background': 0,
+                         'uniform_background_rgb': list(palette[colours[1]]),
                          'font_sha256': '3f92e8c7488278d86aeaa978d87d980d6a688fc9c8dbf87befaf4e6bbc9f4181',
                          'basis': 'completed original string and exact full current glyph cell; original highlight colours retained',
                          'pixel_sha256': hashlib.sha256(image.crop((x, y, x+width, y+height)).tobytes()).hexdigest()})
@@ -85,7 +86,8 @@ class EnduranceGateTests(unittest.TestCase):
         original_png = packet['png']
         original_hashes = [r['pixel_sha256'] for r in packet['presentation']['text_runs']]
         for row in packet['presentation']['text_runs'][1:]:
-            row['foreground'], row['background'] = row['background'], row['foreground']
+            row['foreground'] = 4 if row['foreground'] == 1 else 1
+            row['uniform_background_rgb'] = list(packet['presentation']['palette_rgb'][4 if row['foreground'] == 1 else 1])
         self.assertEqual(packet['png'], original_png)
         self.assertEqual([r['pixel_sha256'] for r in packet['presentation']['text_runs']], original_hashes)
         with self.assertRaises(ValueError): rnr_choice(packet)
@@ -207,11 +209,78 @@ class EnduranceGateTests(unittest.TestCase):
             def flush(self): pass
             def close(self): self.closed = True
         client = Client.__new__(Client)
-        client.process = type('P', (), {'poll': lambda self: None, 'wait': lambda self: 1})()
+        client.process = type('P', (), {
+            'pid': 123,
+            'poll': lambda self: None,
+            'wait': lambda self, timeout=None: 1,
+            'kill': lambda self: None,
+        })()
         client.process.stdin, client.process.stdout = Stream(), Stream()
         with self.assertRaisesRegex(RuntimeError, 'host exited 1'):
             client.close()
         self.assertTrue(client.process.stdin.closed and client.process.stdout.closed)
+
+    def test_client_close_timeout_kills_and_reaps_host(self):
+        import subprocess
+        from tools.verify_pc_save_states import Client
+        for cls in (Client, BoundedClient):
+            with self.subTest(cls=cls.__name__):
+                class Stream:
+                    closed = False
+                    def write(self, _): pass
+                    def flush(self): pass
+                    def close(self): self.closed = True
+                class Hung:
+                    pid = 4321
+                    killed = False
+                    def __init__(self):
+                        self.waits = []
+                        self.stdin, self.stdout = Stream(), Stream()
+                    def poll(self):
+                        return -9 if self.killed else None
+                    def wait(self, timeout=None):
+                        self.waits.append(timeout)
+                        if not self.killed:
+                            raise subprocess.TimeoutExpired(['host'], timeout)
+                        return -9
+                    def kill(self):
+                        self.killed = True
+                client = cls.__new__(cls)
+                client.process = Hung()
+                with self.assertRaisesRegex(RuntimeError, '4321.*did not finish cooperative quit'):
+                    client.close()
+                self.assertTrue(client.process.killed)
+                self.assertEqual(client.process.waits, [30, 10])
+                self.assertTrue(client.process.stdin.closed and client.process.stdout.closed)
+
+    def test_endurance_keyboard_interrupt_writes_truthful_failed_receipt(self):
+        import json
+        import tools.verify_pc_endurance as endurance
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)/'out'
+            output.mkdir()
+            with patch.object(endurance, 'source_hashes', return_value={}), \
+                    patch.object(endurance, 'BoundedClient', side_effect=KeyboardInterrupt('aborted')):
+                with self.assertRaises(KeyboardInterrupt):
+                    endurance.run(output)
+            report = json.loads((output/'report.json').read_text())
+            self.assertIs(report['passed'], False)
+            self.assertIs(report['completed'], False)
+            self.assertIn('KeyboardInterrupt', report['error'])
+
+    def test_save_states_source_hashes_detect_added_and_deleted_files(self):
+        import tools.verify_pc_save_states as save_states
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root/'GAME').mkdir(); (root/'GENESIS').mkdir()
+            (root/'GAME/TEST').write_bytes(b'first')
+            with patch.object(save_states, 'ROOT', root):
+                before = save_states.source_hashes()
+                (root/'GENESIS/ADDED').write_bytes(b'new')
+                self.assertNotEqual(save_states.source_hashes(), before)
+                (root/'GENESIS/ADDED').unlink()
+                (root/'GAME/TEST').unlink()
+                self.assertNotEqual(save_states.source_hashes(), before)
 
     def test_native_reply_buffer_preserves_multiple_packets(self):
         client = BoundedClient.__new__(BoundedClient)

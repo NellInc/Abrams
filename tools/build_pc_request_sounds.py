@@ -5,7 +5,7 @@ No semantic event name or exact historic timbre is claimed. Samples are entirely
 new synthesis, no game recordings, ROM samples, speech or remote service.
 """
 from pathlib import Path
-import hashlib,json,math,random,sys
+import hashlib,json,math,os,random,sys,tempfile
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 from tools.build_audio import RATE,pcm
@@ -33,10 +33,28 @@ def main():
     output=ROOT/'godot/assets/audio';receipt={'scope':__doc__,'builder_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),'samples':{}}
     paths={request:output/f'pc_request_{request:02}.wav' for request in REQUESTS}
     # Refuse the whole batch up front: never leave new samples without their provenance receipt.
-    if existing:=[str(p.relative_to(ROOT)) for p in [*paths.values(),output/'pc_request_provenance.json'] if p.exists()]:
+    if existing:=[str(p.relative_to(ROOT)) for p in [*paths.values(),output/'pc_request_provenance.json'] if p.exists() or p.is_symlink()]:
         raise FileExistsError(f'Refusing to overwrite existing request outputs: {existing}')
-    for request,(_,description) in REQUESTS.items():
-        path=paths[request]
-        pcm(path,samples(request));receipt['samples'][path.stem]={'request':request,'description':description,'sha256':hashlib.sha256(path.read_bytes()).hexdigest(),'source':'Original mathematical synthesis'}
-    (output/'pc_request_provenance.json').write_text(json.dumps(receipt,indent=2)+'\n')
+    output.mkdir(parents=True,exist_ok=True)
+    staged=[]
+    try:
+        for request,(_,description) in REQUESTS.items():
+            path=paths[request]
+            fd,raw_tmp=tempfile.mkstemp(prefix=f'.tmp-{path.stem}-',suffix='.wav',dir=output)
+            os.close(fd)
+            tmp=Path(raw_tmp)
+            staged.append((tmp,path))
+            pcm(tmp,samples(request))
+            receipt['samples'][path.stem]={'request':request,'description':description,'sha256':hashlib.sha256(tmp.read_bytes()).hexdigest(),'source':'Original mathematical synthesis'}
+        fd,raw_tmp=tempfile.mkstemp(prefix='.tmp-pc_request_provenance-',suffix='.json',dir=output)
+        tmp=Path(raw_tmp)
+        staged.append((tmp,output/'pc_request_provenance.json'))
+        with os.fdopen(fd,'w') as stream:
+            stream.write(json.dumps(receipt,indent=2)+'\n')
+        for tmp,dest in staged:
+            os.replace(tmp,dest)
+    except BaseException:
+        for tmp,_ in staged:
+            tmp.unlink(missing_ok=True)
+        raise
 if __name__=='__main__':main()

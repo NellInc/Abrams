@@ -124,6 +124,9 @@ var _proof_key: Array = []
 var _proof_mask: Image
 var _proof_inputs: Array = []
 var _proof_cues: Array[String] = []
+var _readback_view: SubViewport
+var _readback_camera: Camera3D
+var _readback_mesh: MeshInstance3D
 # A bed that drops out of admission for a moment (a small actor crossing the
 # sparse grid) resumes where it was instead of restarting its opening.
 const RESUME_WINDOW_MSEC := 1000
@@ -246,8 +249,29 @@ func reject(reason: String) -> void:
 	failure = reason
 	push_warning("Private world sounds ignored: " + reason)
 
+func _ensure_readback_target() -> SubViewport:
+	if is_instance_valid(_readback_view): return _readback_view
+	if not is_instance_valid(host) or not host.is_inside_tree(): return null
+	_readback_view = SubViewport.new()
+	_readback_view.own_world_3d = true
+	_readback_view.transparent_bg = true
+	_readback_view.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	_readback_view.msaa_3d = Viewport.MSAA_DISABLED
+	_readback_view.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+	_readback_camera = Camera3D.new()
+	_readback_view.add_child(_readback_camera)
+	_readback_camera.make_current()
+	_readback_mesh = MeshInstance3D.new()
+	_readback_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_readback_camera.add_child(_readback_mesh)
+	host.add_child(_readback_view)
+	return _readback_view
+
 func stop() -> void:
 	cow_visibility.stop()
+	if is_instance_valid(_readback_view):
+		_readback_view.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		if is_instance_valid(_readback_mesh): _readback_mesh.mesh = null
 	_cow_exposure = -1
 	pending.clear(); armed.clear(); admitted.clear()
 	_proof_key.clear(); _proof_mask = null; _proof_inputs.clear(); _proof_cues.clear()
@@ -255,9 +279,9 @@ func stop() -> void:
 	_resume_at.clear()
 	# Leaving the resumed program ends save adoption even if no cow refresh ran
 	# in it, so the next mission's epoch resets the call cooldown.
-	if host and not host.continuing_timeline: _cow_continuing = false
+	if is_instance_valid(host) and not host.continuing_timeline: _cow_continuing = false
 	for player: AudioStreamPlayer in players.values():
-		host._remember_playback(player)
+		if is_instance_valid(host): host._remember_playback(player)
 		player.stop()
 
 func resume_position(cue: String, now: int) -> float:
@@ -282,6 +306,9 @@ func resume_position(cue: String, now: int) -> float:
 func release() -> void:
 	stop()
 	cow_visibility.release()
+	if is_instance_valid(_readback_view):
+		_readback_view.queue_free()
+		_readback_view = null; _readback_camera = null; _readback_mesh = null
 	for player: AudioStreamPlayer in players.values(): player.stream = null
 	streams.clear()
 	rocket_stream=null
@@ -289,7 +316,7 @@ func release() -> void:
 	if RenderingServer.frame_post_draw.is_connected(after_draw): RenderingServer.frame_post_draw.disconnect(after_draw)
 
 func allowed() -> bool:
-	return is_instance_valid(host) and not host.muted and not host.transport_muted and not host.focus_muted and host.failure.is_empty() and (not visibility_guard.is_valid() or visibility_guard.call())
+	return is_instance_valid(host) and not host.muted and not host.transport_muted and not host.focus_muted and not host.get("source_paused") and host.failure.is_empty() and (not visibility_guard.is_valid() or visibility_guard.call())
 
 func maintain() -> void:
 	if not allowed(): stop()
@@ -448,7 +475,8 @@ static func flight_candidate(object: Dictionary, actors: Dictionary, data: Dicti
 	if not sprite.get("origin") is Array or sprite.origin.size() != 2 or not sprite.get("clip") is Array or sprite.clip.size() != 4: return false
 	for value: Variant in sprite.origin:
 		if not (value is int or value is float) or not is_finite(float(value)) or value != floorf(float(value)) or value < -32768 or value > 32767: return false
-	var clip: Variant = data.get("camera",{}).get("clip")
+	var camera_dict: Variant = data.get("camera")
+	var clip: Variant = camera_dict.get("clip") if camera_dict is Dictionary else null
 	if not clip is Array or clip.size() != 4: return false
 	for at: int in 4:
 		if not (clip[at] is int or clip[at] is float) or not is_finite(float(clip[at])) or clip[at] != floorf(float(clip[at])) or not exact_number(sprite.clip[at],int(clip[at])): return false
@@ -459,16 +487,23 @@ static func candidates(data: Dictionary, dedicated_t80: bool = true, dedicated_t
 	if not data.get("objects") is Array or not data.get("camera") is Dictionary or not data.get("unsupported") is Array or not data.unsupported.is_empty(): return result
 	var actors: Dictionary = preindexed_actors if preindexed_actors is Dictionary else Modern.dynamic_index(data)
 	for i: int in data.objects.size():
-		var object: Dictionary = data.objects[i]
+		var raw_object: Variant = data.objects[i]
+		if not raw_object is Dictionary: continue
+		var object: Dictionary = raw_object
 		var cue: String = ""
-		var polygons: Array = object.get("polygons", [])
+		var raw_polygons: Variant = object.get("polygons") if object.has("polygons") else []
+		if not raw_polygons is Array: continue
+		var polygons: Array = raw_polygons
+		var raw_round_forms: Variant = object.get("round_forms") if object.has("round_forms") else []
+		if not raw_round_forms is Array: continue
+		var round_forms: Array = raw_round_forms
 		if not flight_resources.is_empty() and flight_candidate(object,actors,data,flight_resources):
 			result[i+1] = {"cue":"missileflight"}
 			continue
 		if polygons.is_empty(): continue
 		# Whole-owner identity is required: one water face cannot qualify a
 		# building/riverbank face that happens to share its object ID.
-		if polygons.all(func(p): return p is Dictionary and audio_water_surface(object, p)) and object.get("round_forms", []).is_empty() and not object.has("sprite"):
+		if polygons.all(func(p): return p is Dictionary and audio_water_surface(object, p)) and round_forms.is_empty() and not object.has("sprite"):
 			cue = "river"
 		elif object.get("dynamic_instance", false) and int(object.get("shape_index", -1)) == 163:
 			var actor: Variant = actors.get([int(object.get("pointer", -1)), 163])
@@ -500,7 +535,7 @@ static func candidates(data: Dictionary, dedicated_t80: bool = true, dedicated_t
 			cue = "brdm" # Availability, never user gain, chooses the recording.
 		elif FAMILY_SHAPES.has(int(object.get("shape_index", -1))) and moving_vehicle_candidate(object, actors, int(object.shape_index)):
 			cue = FAMILY_SHAPES[int(object.shape_index)]
-		elif positive_source_path(object.get("static_path")) and not object.has("sprite") and object.get("round_forms", []).is_empty():
+		elif positive_source_path(object.get("static_path")) and not object.has("sprite") and round_forms.is_empty():
 			if field_candidate(object, polygons):
 				cue = "field" # Authored visible-field air, not original weather.
 			elif woodland_candidate(object, polygons):
@@ -523,10 +558,20 @@ func observe(data: Dictionary, ownership: SubViewport, ui: Image, source_frame: 
 	var rockets: Dictionary = rocket_owners(data, actors) if rocket_stream!=null else {}
 	for id: int in selected.keys():
 		if not streams.has(CUE_PLAYERS.get(selected[id].cue,selected[id].cue)) or cue_gain(selected[id].cue) <= 0: selected.erase(id)
+	var raw_clip: Variant = data.camera.get("clip") if data.get("camera") is Dictionary else null
+	if not raw_clip is Array or raw_clip.size() != 4:
+		stop(); return
+	for at: int in 4:
+		var coord: Variant = raw_clip[at]
+		if not (coord is int or coord is float) or not is_finite(float(coord)) or float(coord) != floorf(float(coord)):
+			stop(); return
+	if int(raw_clip[0]) < 0 or int(raw_clip[0]) > int(raw_clip[2]) or int(raw_clip[2]) >= 320 or int(raw_clip[1]) < 0 or int(raw_clip[1]) > int(raw_clip[3]) or int(raw_clip[3]) >= 200:
+		stop(); return
+	var clip: Array = raw_clip.duplicate()
 	var cow_ready: bool = false
 	if selected.values().any(func(item): return item.cue == "cow") and component_context.has_all(["view","assets","world","camera"]):
 		var snapshot: Dictionary = component_context.view.cow_proof_snapshot(component_context.assets, data)
-		cow_ready = cow_visibility.prepare(snapshot, component_context.world, component_context.camera, ownership, ui, data.camera.clip, source_frame, source_epoch,
+		cow_ready = cow_visibility.prepare(snapshot, component_context.world, component_context.camera, ownership, ui, clip, source_frame, source_epoch,
 			func(): return [host.last_frame, host.epoch], func(): return allowed() and cue_gain("cow") > 0)
 	if not cow_ready:
 		cow_visibility.stop()
@@ -534,19 +579,25 @@ func observe(data: Dictionary, ownership: SubViewport, ui: Image, source_frame: 
 			if selected[id].cue == "cow": selected.erase(id)
 	if (selected.is_empty() and rockets.is_empty()) or ownership.object_count != data.objects.size() or ownership.mesh_node.mesh == null:
 		stop(); return
-	var token: Dictionary = {"target": ownership, "mesh": ownership.mesh_node.mesh, "size": ownership.size,
-		"clip": data.camera.clip.duplicate(), "selected": selected, "ui": bits,
+	var clip_size := Vector2i(int(clip[2]) - int(clip[0]) + 1, int(clip[3]) - int(clip[1]) + 1)
+	var readback: SubViewport = _ensure_readback_target() if (ownership.size.x > clip_size.x or ownership.size.y > clip_size.y) and clip_size.x >= 1 and clip_size.y >= 1 else null
+	var read_target: SubViewport = readback if readback != null else ownership
+	var read_size: Vector2i = clip_size if readback != null else ownership.size
+	var token: Dictionary = {"target": ownership, "target_size": ownership.size, "read_target": read_target,
+		"mesh": ownership.mesh_node.mesh, "size": read_size,
+		"clip": clip, "selected": selected, "ui": bits,
 		"epoch": host.epoch, "frame": host.last_frame, "camera": camera_key(ownership)}
 	token.rocket_owners=rockets
 	token.rocket_source=component_context.get("source",{}).duplicate(true)
 	if not rockets.is_empty():
 		var ui_hash: String=""
-		if not _rocket_proof.is_empty() and token.ui==_rocket_proof.ui: ui_hash=str(_rocket_proof.source.get("ui_sha256",""))
+		var cached_hash: String=str(_rocket_proof.source.get("ui_sha256","")) if not _rocket_proof.is_empty() and token.ui==_rocket_proof.ui else ""
+		if cached_hash.length()==64: ui_hash=cached_hash
 		else:
 			var digest:=HashingContext.new();digest.start(HashingContext.HASH_SHA256);digest.update(token.ui)
 			ui_hash=digest.finish().hex_encode()
 		if ui_hash!=token.rocket_source.get("ui_sha256"): token.rocket_source={}
-	token.proof_key = [ownership, token.mesh, token.size, token.camera, token.clip]
+	token.proof_key = [ownership, token.mesh, token.target_size, token.size, token.camera, token.clip]
 	token.cow_only = rockets.is_empty() and selected.values().all(func(item): return item.cue == "cow")
 	# prepare() creates a fresh immutable mesh/material. This narrowly scoped
 	# cache must be invalidated if that ownership path gains in-place mutation.
@@ -557,8 +608,21 @@ func observe(data: Dictionary, ownership: SubViewport, ui: Image, source_frame: 
 		token.reuse_mask = _proof_mask
 	else:
 		# Fresh proofs explicitly schedule their target, independent of visibility
-		# heuristics. No geometry, material or ownership pixels are changed.
-		ownership.render_target_update_mode = SubViewport.UPDATE_ONCE
+		# heuristics. When ownership is higher than 1x source resolution, render
+		# the exact immutable ownership mesh into a 1x readback viewport instead
+		# of pulling multi-megapixel display targets back from the GPU.
+		if readback != null:
+			_readback_view.size = clip_size
+			_readback_camera.transform = ownership.camera.transform
+			_readback_camera.keep_aspect = ownership.camera.keep_aspect
+			_readback_camera.set_frustum(ownership.camera.size, ownership.camera.frustum_offset, ownership.camera.near, ownership.camera.far)
+			_readback_mesh.mesh = ownership.mesh_node.mesh
+			_readback_mesh.transform = ownership.mesh_node.transform
+			_readback_mesh.visible = ownership.mesh_node.visible
+			_readback_mesh.layers = ownership.mesh_node.layers
+			_readback_view.render_target_update_mode = SubViewport.UPDATE_ONCE
+		else:
+			ownership.render_target_update_mode = SubViewport.UPDATE_ONCE
 	pending = token
 
 static func camera_key(target: SubViewport) -> Array:
@@ -568,7 +632,10 @@ static func camera_key(target: SubViewport) -> Array:
 func valid_token(token: Dictionary) -> bool:
 	if token.is_empty() or token.has("clear") or not allowed(): return false
 	var target: SubViewport = token.target
-	return is_instance_valid(target) and target.size == token.size and target.mesh_node.mesh == token.mesh and camera_key(target) == token.camera and host.epoch == token.epoch and host.last_frame == token.frame
+	var expected_size: Vector2i = token.get("target_size", token.size)
+	var read_target: SubViewport = token.get("read_target", target)
+	if not is_instance_valid(target) or not is_instance_valid(read_target): return false
+	return target.size == expected_size and target.mesh_node.mesh == token.mesh and camera_key(target) == token.camera and host.epoch == token.epoch and host.last_frame == token.frame
 
 func before_draw() -> void:
 	cow_visibility.before_draw()
@@ -576,7 +643,8 @@ func before_draw() -> void:
 	if not valid_token(pending): stop(); return
 	# The target is explicitly scheduled in this draw, not merely an old texture
 	# observed during an unrelated frame_post_draw signal.
-	if not pending.cow_only and not pending.has("reuse_mask") and pending.target.render_target_update_mode != SubViewport.UPDATE_ONCE: stop(); return
+	var read_target: SubViewport = pending.get("read_target", pending.target)
+	if not pending.cow_only and not pending.has("reuse_mask") and read_target.render_target_update_mode != SubViewport.UPDATE_ONCE: stop(); return
 	armed = pending
 	pending = {}
 
@@ -683,19 +751,22 @@ func after_draw() -> void:
 		cache_hits += 1
 	else:
 		var started: int = Time.get_ticks_usec()
-		mask = token.target.get_texture().get_image()
+		var read_target: SubViewport = token.get("read_target", token.target)
+		mask = read_target.get_texture().get_image()
 		admitted = visible_cues(mask, token)
 		last_read_usec = Time.get_ticks_usec() - started
 		reads += 1
 	# Cache hits still wait for postdraw and current source/visibility checks.
 	if not valid_token(token): stop(); return
+	# A failed readback admits nothing and is never cached as a proof.
+	if not token.cow_only and (mask==null or mask.get_size()!=token.size): stop(); return
 	if not token.cow_only:
 		_proof_key = token.proof_key.duplicate(true)
 		_proof_mask = mask
 		_proof_inputs = [token.ui.duplicate(), token.selected.duplicate(true)]
 		_proof_cues = admitted.duplicate()
 		if rocket_stream!=null:
-			_rocket_proof={"target":token.target,"mesh":token.mesh,"size":token.size,"camera":token.camera,
+			_rocket_proof={"target":token.target,"target_size":token.get("target_size",token.size),"mesh":token.mesh,"size":token.size,"camera":token.camera,
 				"clip":token.clip.duplicate(),"ui":token.ui.duplicate(),"epoch":token.epoch,"mask":mask,
 				"owners":token.get("rocket_owners",{}).duplicate(true),"source":token.get("rocket_source",{}).duplicate(true)}
 	for id: int in cow_visibility.admitted:
@@ -777,7 +848,8 @@ func rocket_variant(value: Variant, frame: int, epoch: int, player_target: bool,
 	for key: String in ["pass_sequence","start_ram_sha256","video_sha256","ui_sha256"]:
 		if not source.has(key) or source[key]!=_rocket_proof.source.get(key): return null
 	var target: Variant=_rocket_proof.target
-	if not is_instance_valid(target) or target.size!=_rocket_proof.size or target.mesh_node.mesh!=_rocket_proof.mesh or camera_key(target)!=_rocket_proof.camera: return null
+	var expected_target_size: Vector2i=_rocket_proof.get("target_size",_rocket_proof.size)
+	if not is_instance_valid(target) or target.size!=expected_target_size or target.mesh_node.mesh!=_rocket_proof.mesh or camera_key(target)!=_rocket_proof.camera: return null
 	var owner_id: int=int(source.owner)
 	var actor: Variant=_rocket_proof.owners.get(owner_id)
 	if not actor is Dictionary or actor.pointer!=int(value.actor_pointer) or actor.shape!=int(value.shape_index) or not same_rocket_pose(actor.pose,value.get("display_pose")): return null

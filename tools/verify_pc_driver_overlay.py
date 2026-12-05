@@ -11,12 +11,12 @@ from PIL import Image
 try:
     from tools.pc_live_state import SimStateReader, SIM_SHA256
     from tools.unpack_pc_executables import unpack
-    from tools.verify_pc_audio_trace import CORE_MANIFEST, check_core_pins, inside_source, load_manifest
+    from tools.verify_pc_audio_trace import CORE_MANIFEST, check_core_pins, inside_source, load_manifest, recorded
 except ModuleNotFoundError as error:
     if error.name != 'tools': raise
     from pc_live_state import SimStateReader, SIM_SHA256
     from unpack_pc_executables import unpack
-    from verify_pc_audio_trace import CORE_MANIFEST, check_core_pins, inside_source, load_manifest
+    from verify_pc_audio_trace import CORE_MANIFEST, check_core_pins, inside_source, load_manifest, recorded
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -31,7 +31,9 @@ def verify(trace_path, baseline_path, manifest=None):
     if not all(pins.values()): raise ValueError('not a trace run against the distinct pinned baseline core: ' + str(pins))
     checks.update(pins)
     ram = (trace_path.parent / 'first-render.bin').read_bytes()
-    load = SimStateReader(ROOT / 'GAME/SIM.EXE').read(ram)['load_segment']
+    state = SimStateReader(ROOT / 'GAME/SIM.EXE').read(ram)
+    if state is None: raise ValueError('missing fingerprinted original SIM')
+    load = state['load_segment']
     decoded, metadata = unpack((ROOT / 'GAME/SIM.EXE').read_bytes())
     expected = bytearray(decoded)
     relocations = []
@@ -54,7 +56,12 @@ def verify(trace_path, baseline_path, manifest=None):
                 raw = im.tobytes()
             if hashlib.sha256(raw).hexdigest() != overlay['mask_sha256']: raise ValueError('driver mask hash differs')
             with Image.open(trace_path.parent / sample['mask']) as im:
+                if im.mode != 'L' or im.size != (320, 200):
+                    raise ValueError('unsupported UI mask')
                 ui = im.tobytes()
+            ui_overlay = trace['presentations'][sample['frame_index']].get('ui_overlay') or {}
+            if hashlib.sha256(ui).hexdigest() != ui_overlay.get('mask_sha256'):
+                raise ValueError('UI mask hash differs from presentation receipt')
             for at in range(64000):
                 low, high, owned = raw[at*3:at*3+3]
                 if owned == 0:
@@ -72,7 +79,7 @@ def verify(trace_path, baseline_path, manifest=None):
         samples.append({'stage':sample['stage'], 'offset_pixels':counts})
     if not (0 in offsets and min(offsets) < 0 < max(offsets)):
         raise ValueError('route lacks centred and both-direction original assembly samples')
-    return {'trace':str(trace_path), 'baseline':str(baseline_path), 'checks':checks,
+    return {'trace':recorded(trace_path,ROOT), 'baseline':recorded(baseline_path,ROOT), 'checks':checks,
             'frames':len(trace['frames']), 'stages':len(trace['stages']), 'core_sha256':trace['core_sha256'],
             'baseline_core_sha256':baseline['core_sha256'],
             'original_routine_bytes':len(code), 'loaded_code_sha256':hashlib.sha256(code).hexdigest(),
@@ -90,5 +97,6 @@ if __name__ == '__main__':
     args = parser.parse_args()
     if inside_source(args.output, ROOT): parser.error('output must be outside original sources')
     result = verify(args.trace, args.baseline, load_manifest(args.manifest))
+    args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2) + '\n')
     print(json.dumps({k:v for k,v in result.items() if k != 'samples'}, indent=2))

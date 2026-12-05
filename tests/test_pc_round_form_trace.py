@@ -124,10 +124,22 @@ class RoundFormTraceTests(unittest.TestCase):
         # Default write_text would emit CRLF on Windows and split the patched-source hashes by platform.
         import ast
         tree=ast.parse((ROOT/'tools/build_pc_trace_core.py').read_text())
-        writes=[n for n in ast.walk(tree) if isinstance(n,ast.Call) and getattr(n.func,'attr',None)=='write_text'
+        text_writes=[n for n in ast.walk(tree) if isinstance(n,ast.Call) and getattr(n.func,'attr',None)=='write_text'
                 and n.args and isinstance(n.args[0],ast.Name) and n.args[0].id in ('changed','after')]
-        self.assertEqual(len(writes),2)
-        for n in writes:
+        byte_writes=[]
+        for n in ast.walk(tree):
+            if not (isinstance(n,ast.Call) and getattr(n.func,'attr',None)=='write_bytes' and len(n.args)==1): continue
+            encode_call=n.args[0]
+            if not (isinstance(encode_call,ast.Call) and getattr(encode_call.func,'attr',None)=='encode'): continue
+            replace_call=encode_call.func.value
+            if (isinstance(replace_call,ast.Call) and getattr(replace_call.func,'attr',None)=='replace'
+                    and isinstance(replace_call.func.value,ast.Name) and replace_call.func.value.id in ('changed','after')
+                    and len(replace_call.args)==2
+                    and getattr(replace_call.args[0],'value',None)=='\r\n'
+                    and getattr(replace_call.args[1],'value',None)=='\n'):
+                byte_writes.append(n)
+        self.assertEqual(len(text_writes)+len(byte_writes),2)
+        for n in text_writes:
             self.assertIn(("newline","\n"),[(k.arg,getattr(k.value,'value',None)) for k in n.keywords])
 
 

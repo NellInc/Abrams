@@ -3,6 +3,7 @@
 No menu or mission rules are authored here. Every frame is still executed by
 the original. Program changes discard derived geometry before a new attachment.
 """
+from pathlib import Path
 import struct
 try:
     from tools.pc_audio_events import audio_status
@@ -48,10 +49,11 @@ def slim_sample(sample):
 
 class PresentationSession:
     def __init__(self, core, reader, shape_bytes, *, trace=True, collector_factory=Collector,
-                 loop_diagnostics=False):
+                 loop_diagnostics=False, game_dir=None):
         self.core, self.reader, self.shape_bytes = core, reader, shape_bytes
         self.trace, self.collector_factory = trace, collector_factory
         self.loop_diagnostics = loop_diagnostics
+        self.game_dir = Path(game_dir) if game_dir is not None else None
         self.program = None
         self.collector = None
         self.frontend = None
@@ -65,7 +67,7 @@ class PresentationSession:
         self.crew = CrewBarks()
         self.radio = RadioBarks()
         self.audio_state = {"active": False, "enabled": False}
-        self._post_ram_frame = -1
+        self._post_ram_frame = (-1, -1)
         self._post_ram = None
         self._paired_video_cache = None
 
@@ -74,7 +76,8 @@ class PresentationSession:
         return (program['name'],program['psp']) if program else None
 
     def before_frame(self):
-        if hasattr(self.core, 'memory_maps') and self._post_ram is not None and self._post_ram_frame == self.core.frame:
+        key = (self.core.frame, getattr(self.core, 'restore_epoch', 0))
+        if hasattr(self.core, 'memory_maps') and self._post_ram is not None and self._post_ram_frame == key:
             ram = self._post_ram
         else:
             ram = self.core.conventional_memory()
@@ -89,14 +92,19 @@ class PresentationSession:
                 self.frontend.detach(self.core)
                 self.frontend=None
             options = {'loop_diagnostics': True} if self.loop_diagnostics else {}
-            self.collector = self.collector_factory(self.reader, history_limit=2, **options)
-            self.collector.attach(self.core, program['load_segment'])
+            if self.game_dir is not None:
+                options['game_dir'] = self.game_dir
+            collector = self.collector_factory(self.reader, history_limit=2, **options)
+            collector.attach(self.core, program['load_segment'])
+            self.collector = collector
             self.epoch += 1
             self._paired_video_cache = None
         elif self.trace and self.collector is None and self.frontend is None and hasattr(self.core,'core'):
-            if self.frontend_sources is None:self.frontend_sources=FrontendSources()
-            self.frontend=FrontendText(self.frontend_sources)
-            self.frontend.attach(self.core)
+            if self.frontend_sources is None:
+                self.frontend_sources = FrontendSources(self.game_dir) if self.game_dir is not None else FrontendSources()
+            frontend = FrontendText(self.frontend_sources, game_dir=self.game_dir) if self.game_dir is not None else FrontendText(self.frontend_sources)
+            frontend.attach(self.core)
+            self.frontend = frontend
             self._paired_video_cache = None
         return ram
 
@@ -127,14 +135,14 @@ class PresentationSession:
             events = self.collector.audio.drain() if self.collector else []
             ram = self.core.conventional_memory()
             if native_core:
-                self._post_ram_frame = self.core.frame
+                self._post_ram_frame = (self.core.frame, getattr(self.core, 'restore_epoch', 0))
                 self._post_ram = ram
             program = active_program(ram)
             verified = (self.collector and self.identity(program) == self.identity(self.program)
                         and self.reader.locate(ram) == program['load_segment']*16)
             self.audio_state = audio_status(ram, program if verified else None)
             presentation = self.collector.paired_video(self.core.last_video) if verified else {}
-            self._paired_video_cache = (self.collector, self.collector.paired_video, self.core.last_video, presentation) if verified else None
+            self._paired_video_cache = (self.collector, self.collector.paired_video, self.core.last_video, getattr(self.collector, 'presented', None), presentation) if verified else None
             events += self.readiness.advance(self.core.frame, events, presentation, self.audio_state)
             events += self.crew.advance(presentation, self.audio_state)
             events += self.radio.advance(presentation, self.audio_state)
@@ -155,19 +163,21 @@ class PresentationSession:
         return {**({'guided_launches': guided} if guided else {}), 'schema': 3, 'frame': self.core.frame, 'epoch': self.epoch,
                 'last_id': self.audio_sequence, 'events': events, **self.audio_state}
 
-    def sample(self):
+    def sample(self, *, include_world=True):
         ram = self.core.last_video_ram
         program = active_program(ram)
         state = None
         if program and program['name'] == 'SIM' and self.reader.locate(ram) == program['load_segment']*16:
-            state = self.reader.read(ram)
+            state = self.reader.read(ram) if include_world else self.reader.read(ram, include_world=False)
         presentation = {'draw_pass': None, 'reason': 'original program has no active observed SIM view'}
         if self.collector and self.identity(program) == self.identity(self.program):
             cached = self._paired_video_cache
-            if (cached is not None and cached[0] is self.collector
+            if (cached is not None and self.collector.error is None
+                    and cached[0] is self.collector
                     and cached[1] == self.collector.paired_video
-                    and cached[2] is self.core.last_video):
-                presentation = cached[3]
+                    and cached[2] is self.core.last_video
+                    and cached[3] is getattr(self.collector, 'presented', None)):
+                presentation = cached[4]
             else:
                 presentation = self.collector.paired_video(self.core.last_video)
         elif self.frontend:
@@ -199,12 +209,15 @@ class PresentationSession:
         self.readiness.pending = None
         self.crew.last_message = 0
         self.radio.last_message = 0
+        self.audio_state = {"active": False, "enabled": False, "loops": {}}
         self._post_ram = None
-        self._post_ram_frame = -1
+        self._post_ram_frame = (-1, -1)
         self._paired_video_cache = None
         if self.collector:
             self.collector.detach(self.core)
             self.collector = None
-        if self.frontend and not preserve_frontend:
-            self.frontend.detach(self.core)
-            self.frontend=None
+        if not preserve_frontend:
+            self.program = None
+            if self.frontend:
+                self.frontend.detach(self.core)
+                self.frontend = None

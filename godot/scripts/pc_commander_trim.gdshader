@@ -9,7 +9,7 @@ bool box(vec2 p, vec4 r) {
 	return all(greaterThanEqual(p,r.xy)) && all(lessThan(p,r.zw));
 }
 void fragment() {
-	vec2 uv = point/frame_size;
+	vec2 uv = point / max(frame_size, vec2(1e-6));
 	vec2 p = uv*vec2(320.0,200.0);
 	bool live = box(p,vec4(15.0,62.0,161.0,160.0)) ||
 		box(p,vec4(14.0,176.0,94.0,194.0)) || box(p,vec4(101.0,176.0,163.0,194.0)) ||

@@ -8,7 +8,7 @@ import io
 import json
 import os
 import re
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import shutil
 import stat
 import struct
@@ -116,17 +116,30 @@ def sha(path):
 def _atomic(path, mode, write):
     # Same-directory exclusive temporary file, followed by atomic replacement.
     # A failed write (disk full) removes its temporary file instead of leaving it.
-    with tempfile.NamedTemporaryFile(mode=mode, dir=path.parent, prefix='.'+path.name, delete=False) as stream:
+    kwargs = {'encoding': 'utf-8'} if 'b' not in mode else {}
+    with tempfile.NamedTemporaryFile(mode=mode, dir=path.parent, prefix='.'+path.name, delete=False, **kwargs) as stream:
         temporary = Path(stream.name)
         try:
             write(stream); stream.flush(); os.fsync(stream.fileno())
         except BaseException:
-            stream.close(); temporary.unlink(missing_ok=True)
+            stream.close()
+            try: temporary.unlink(missing_ok=True)
+            except OSError: pass
             raise
-    try: temporary.replace(path)
-    except BaseException:
-        temporary.unlink(missing_ok=True)
-        raise
+    for attempt in range(5):
+        try:
+            temporary.replace(path)
+            return
+        except PermissionError:
+            if sys.platform != 'win32' or attempt == 4:
+                try: temporary.unlink(missing_ok=True)
+                except OSError: pass
+                raise
+            time.sleep(0.05 * (attempt + 1))
+        except BaseException:
+            try: temporary.unlink(missing_ok=True)
+            except OSError: pass
+            raise
 
 
 def write_json(path, value):
@@ -180,7 +193,7 @@ def inside(path, root):
     application must still count as inside it.
     """
     root = Path(root).resolve()
-    return Path(path).resolve().is_relative_to(root) or inside_source(path, root.parent, (root.name,))
+    return Path(path).resolve().is_relative_to(root) or inside_source(path, root.parent, (root.name,), check_pinned=False)
 
 
 def rename_directory(source, target, windows=None, attempts=10, sleep=time.sleep):
@@ -201,10 +214,15 @@ def rename_directory(source, target, windows=None, attempts=10, sleep=time.sleep
             sleep(min(0.5, 0.05 * 2 ** attempt))
 
 
+def is_macos_app_bundle(bundle):
+    bundle = Path(bundle)
+    return bundle.suffix == '.app' and (bundle / 'Contents/Resources').is_dir()
+
+
 def app_resources(bundle):
     bundle = Path(bundle).resolve()
-    root = bundle / 'Contents/Resources' if bundle.suffix == '.app' else bundle
-    manifest = json.loads((root/'RUNTIME.json').read_text())
+    root = bundle / 'Contents/Resources' if is_macos_app_bundle(bundle) else bundle
+    manifest = json.loads((root/'RUNTIME.json').read_text(encoding='utf-8'))
     if manifest.get('schema') != 1 or manifest.get('originals_included') is not False:
         raise ValueError('Unsupported application manifest')
     if not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', str(manifest.get('build_id', ''))):
@@ -213,7 +231,12 @@ def app_resources(bundle):
 
 
 def profile_home(bundle, requested=None):
-    selected = requested or os.environ.get('ABRAMS_DATA_HOME')
+    if requested is not None:
+        if not requested:
+            raise ValueError('Player data must use an absolute directory outside the application')
+        selected = requested
+    else:
+        selected = os.environ.get('ABRAMS_DATA_HOME')
     if selected:
         home = Path(selected).expanduser()
     elif sys.platform == 'win32':
@@ -468,8 +491,14 @@ def derived_rows(manifest, origin):
     rows = manifest.get('derived', [])
     names = set()
     for row in rows:
-        name = row['path']; relative = Path(name)
-        if not name or relative.as_posix() != name or '\\' in name or ':' in name or relative.is_absolute() or '..' in relative.parts or name in names:
+        name = row['path']
+        if not isinstance(name, str) or not name:
+            raise ValueError('Unsafe derived file manifest')
+        posix = PurePosixPath(name)
+        relative = Path(name)
+        if (name.startswith('/') or name == '.' or posix.as_posix() != name or posix.is_absolute()
+                or relative.as_posix() != name or relative.is_absolute() or bool(relative.anchor)
+                or '..' in relative.parts or '\\' in name or ':' in name or name in names):
             raise ValueError('Unsafe derived file manifest')
         if (not re.fullmatch(r'[0-9a-f]{64}', str(row.get('sha256', ''))) or row.get('origin') not in ('pc', 'genesis')
                 or not isinstance(row.get('recipe'), dict)):
@@ -520,7 +549,7 @@ def derived_unavailable(home):
     for name in ('pc-derived.json', 'genesis.json'):
         try:
             path = managed(home, home/'content'/name)
-            data = json.loads(path.read_text()) if regular(path) else {}
+            data = json.loads(path.read_text(encoding='utf-8')) if regular(path) else {}
         except (ValueError, OSError):
             continue
         if isinstance(data, dict) and isinstance(data.get('unavailable'), list):
@@ -542,7 +571,7 @@ def genesis_state(home, manifest):
     # An unreadable or unrecognised receipt (another version's, or damaged)
     # leaves Genesis off and PC play available; adding the ROM rewrites it.
     unrecognised = (False, 'This version does not recognise the saved Genesis import. Add the Genesis ROM again to enable it.')
-    try: data = json.loads(receipt.read_text())
+    try: data = json.loads(receipt.read_text(encoding='utf-8'))
     except (ValueError, UnicodeDecodeError, OSError): return unrecognised
     if data == {'schema': 1, 'rom_sha256': ROM_SHA}:
         return False, 'This version derives its Genesis presentation from the ROM itself. Add the Genesis ROM again to enable it.'
@@ -551,7 +580,7 @@ def genesis_state(home, manifest):
             or not isinstance(data['files'], dict) or not isinstance(data['unavailable'], list)):
         return unrecognised
     for digest in data['files'].values():
-        if not re.fullmatch(r'[0-9a-f]{64}', str(digest)): return unrecognised
+        if not isinstance(digest, str) or not re.fullmatch(r'[0-9a-f]{64}', digest): return unrecognised
         path = stored(home, digest)
         try: intact = regular(path) and sha(path) == digest
         except OSError: intact = False
@@ -590,7 +619,9 @@ def import_games(bundle, home, game=None, genesis=None):
     resources, manifest = app_resources(bundle)
     # Validate optional input before committing either import.
     # The verified bytes are the ones derived from, never a later re-read.
-    rom = Path(genesis).read_bytes() if genesis and regular(genesis) else None
+    rom = None
+    if genesis and regular(genesis) and Path(genesis).stat().st_size <= 16 * 1024 * 1024:
+        rom = Path(genesis).read_bytes()
     if genesis and (rom is None or hashlib.sha256(rom).hexdigest() != ROM_SHA):
         raise ValueError('Unsupported Genesis ROM. Select the original raw ROM revision documented in the README; no data was replaced.')
     target = managed(home, home/'content'/CONTENT_SHA)
@@ -635,7 +666,7 @@ def import_games(bundle, home, game=None, genesis=None):
         # the receipt lists exactly the files that were really reproduced.
         files, unavailable = derive_into_store(home, derived_rows(manifest, 'genesis'),
             DerivationInputs(game=target/'GAME', rom=rom))
-        write_json(home/'content/genesis.json', {'schema': GENESIS_RECEIPT_SCHEMA, 'rom_sha256': ROM_SHA,
+        write_json(managed(home, home/'content/genesis.json'), {'schema': GENESIS_RECEIPT_SCHEMA, 'rom_sha256': ROM_SHA,
                                                  'files': files, 'unavailable': unavailable})
     return status(bundle, home)
 
@@ -643,8 +674,14 @@ def import_games(bundle, home, game=None, genesis=None):
 def payload_names(manifest):
     names = set()
     for row in manifest['files']:
-        name = row['path']; relative = Path(name)
-        if not name or relative.as_posix() != name or '\\' in name or ':' in name or relative.is_absolute() or '..' in relative.parts or name in names:
+        name = row['path']
+        if not isinstance(name, str) or not name:
+            raise ValueError('Unsafe application payload manifest')
+        posix = PurePosixPath(name)
+        relative = Path(name)
+        if (name.startswith('/') or name == '.' or posix.as_posix() != name or posix.is_absolute()
+                or relative.as_posix() != name or relative.is_absolute() or bool(relative.anchor)
+                or '..' in relative.parts or '\\' in name or ':' in name or name in names):
             raise ValueError('Unsafe application payload manifest')
         names.add(name)
     return names
@@ -652,6 +689,8 @@ def payload_names(manifest):
 
 def valid_payload(resources, manifest):
     payload_names(manifest)
+    if is_link(resources/'kit'):
+        raise ValueError('Application payload contains an unexpected symlink')
     for row in manifest['files']:
         name = row['path']; relative = Path(name)
         path = resources/'kit'/name
@@ -783,13 +822,14 @@ def renderer_preflight(arguments, env, log_path):
                                     stderr=subprocess.STDOUT, timeout=300)
         except subprocess.TimeoutExpired as error:
             raise subprocess.SubprocessError(f'Renderer preflight timed out after 300 seconds. Details: {log_path}') from error
-    pattern = re.compile(br'(?:SCRIPT ERROR|Parse Error|SHADER ERROR|ERROR:)', re.I)
+    pattern = re.compile(br'(?:SCRIPT ERROR|Parse Error|SHADER ERROR|^ERROR:)', re.I | re.M)
     tail = b''
     diagnostic = b''
     with log_path.open('rb') as log:
         log.seek(start)
         for chunk in iter(lambda: log.read(8192), b''):
-            text = tail[-128:] + chunk
+            prefix = (b' ' + tail[-128:]) if len(tail) > 128 and tail[-129:-128] != b'\n' else tail[-128:]
+            text = prefix + chunk
             match = pattern.search(text)
             if match and not diagnostic: diagnostic = text[match.start():].split(b'\n',1)[0][:512]
             tail = (tail + chunk)[-2048:]
@@ -805,38 +845,46 @@ def renderer_import(godot, project, build_id, env, log_path, extra=(), preflight
     import. --check-only still runs on every launch.
     """
     marker = Path(project)/IMPORT_MARKER
-    if regular(marker) and not is_link(marker.parent) and marker.read_text() == build_id+'\n': return False
+    if is_link(marker.parent) or is_link(marker):
+        raise ValueError('Renderer import cache cannot be a symlink or junction')
+    if regular(marker):
+        try:
+            if marker.read_text(encoding='utf-8') == build_id+'\n': return False
+        except (OSError, UnicodeDecodeError):
+            pass
     (preflight or renderer_preflight)([str(godot),'--headless',*extra,'--path',str(project),'--editor','--import'], env, log_path)
-    if is_link(marker.parent): raise ValueError('Renderer import cache cannot be a symlink or junction')
+    if is_link(marker.parent) or is_link(marker):
+        raise ValueError('Renderer import cache cannot be a symlink or junction')
     marker.parent.mkdir(exist_ok=True)
     write_bytes(marker, (build_id+'\n').encode())
     return True
 
 
 def launch(bundle, home, extra):
+    bundle = Path(bundle).resolve()
     forbidden = {'--saves','--output','--trace','--reference','--pc-only','--graphics'}
     if any(arg.split('=')[0] in forbidden for arg in extra):
         raise ValueError('The application owns content, presentation and save paths; use its importer/settings.')
     resources, manifest = app_resources(bundle)
     install = prepare_install(bundle, home)
-    portable = Path(bundle).suffix != '.app'
+    portable = not is_macos_app_bundle(bundle)
     godot = Path(bundle)/('renderer/AbramsRenderer.exe' if sys.platform == 'win32' else 'renderer/AbramsRenderer') if portable else Path(bundle)/'Contents/Helpers/AbramsRenderer.app/Contents/MacOS/AbramsRenderer'
     runtime = resources/'runtime/AbramsRuntime'/('AbramsRuntime.exe' if sys.platform == 'win32' else 'AbramsRuntime')
     for path in [godot,runtime]:
         if not regular(path) or not os.access(path,os.X_OK): raise ValueError('Bundled runtime is unavailable')
     managed(home, home/'saves').mkdir(exist_ok=True); managed(home, home/'logs').mkdir(exist_ok=True)
-    env = dict(os.environ, ABRAMS_PYTHON=str(runtime), PYTHONDONTWRITEBYTECODE='1')
+    env = dict(os.environ, ABRAMS_PYTHON=str(runtime), ABRAMS_DATA_HOME=str(home), PYTHONDONTWRITEBYTECODE='1')
     # Stable owner-provisioned native SFX location, outside versioned installs.
     # No media import/copy or public-package permission is implied. An explicit
     # caller override stays authoritative; Godot validates it and fails silent.
     if 'ABRAMS_AUDIO_ROOT' not in env:
         env['ABRAMS_AUDIO_ROOT'] = str(managed(home, home/'audio'))
     # Ignore developer-machine overrides and package-manager Python search paths.
-    for key in ['PYTHONHOME','PYTHONPATH','GODOT_BIN',PAYLOAD_VERIFIED_ENV]:
+    for key in ['PYTHONHOME','PYTHONPATH','GODOT_BIN','ABRAMS_KIT_DIR',PAYLOAD_VERIFIED_ENV]:
         env.pop(key,None)
     application_log = managed(home, home/'logs/application.log')
-    renderer_import(godot, install/'godot', manifest['build_id'], env, application_log)
-    renderer_preflight([str(godot),'--headless','--path',str(install/'godot'),'--script','res://scripts/pc_bridge_viewer.gd','--check-only'], env, application_log)
+    renderer_import(godot, install/'godot', manifest['build_id'], env, application_log, extra=('--audio-driver','Dummy'))
+    renderer_preflight([str(godot),'--headless','--audio-driver','Dummy','--path',str(install/'godot'),'--script','res://scripts/pc_bridge_viewer.gd','--check-only'], env, application_log)
     # Explicit game mute also avoids opening an OS audio device before startup.
     engine_args=[str(godot)]
     if '--no-audio' in extra: engine_args.extend(['--audio-driver','Dummy'])

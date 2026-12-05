@@ -61,7 +61,7 @@ def wording_matches(transcript, expected):
     # Keep the exception scoped to numeric calls; whole-number phrases still fail.
     if re.search(r'\b(?:bearing|heading)\b',expected,re.I):
         transcript=re.sub(r'\bniner\b','nine',transcript,flags=re.I)
-    return normalized(transcript)==normalized(expected)
+    return re.sub(r'[^a-z0-9]','',transcript.lower())==normalized(expected)
 
 
 def prepare(directory,cues=None,*,number_delivery=False):

@@ -229,10 +229,10 @@
   "media": [
     {
       "file": "dist/assets/video/abrams-fan-remaster-trailer.mp4",
-      "source": "artifacts/website-trailer-notice-20261113/abrams-promo.mp4",
-      "output_sha256": "cee7ae0e96ee1fc944dee2938fdd885cf2f473790f903919560f3ebd7481ee27",
-      "origin": "V18 trailer with the approved independent, noncommercial fan-preservation notice replacing the closing-card copy on 13 November 2026. Free-of-charge and original-PC-copy statements, non-affiliation wording, David Kenny memorial, 58.5-second timing, all earlier shots and accepted AAC soundtrack retained. H.264/AAC, 1920x1080, 30 fps.",
-      "source_sha256": "cee7ae0e96ee1fc944dee2938fdd885cf2f473790f903919560f3ebd7481ee27",
+      "source": "artifacts/promo-20261204-v19/abrams-promo.mp4",
+      "output_sha256": "f8ccf85d2599f75398154c6d3d9f78ea3ca6ad61875c831bf6307c32e43f01dd",
+      "origin": "V19 trailer rebuilt on 4 December 2026 with Rounds 41 to 48 Tactical models (CARC M1A1, Master Mi-24D/V Hind with 5-blade rotor, sculpted Spigot ATGM crew, refined US Base Compound) and Tactical landscape shaders (6-octave mountain relief, weathered asphalt, meadow turf, upright horizon treeline, wispy clouds, and tree-free Cupola fast-forward path). Approved Nov 13 closing notice, 58.5-second timing, Original PC comparison halves, and accepted AAC soundtrack retained. H.264/AAC, 1920x1080, 30 fps.",
+      "source_sha256": "f8ccf85d2599f75398154c6d3d9f78ea3ca6ad61875c831bf6307c32e43f01dd",
       "duration_seconds": 58.5,
       "captions_burned_in": true
     },
@@ -248,15 +248,15 @@
     {
       "file": "dist/assets/guides/field-guide.pdf",
       "source": "docs/player-reference/field-guide.pdf",
-      "source_sha256": "9bbe16233ab9569e1b0c4f9d1334099f826ea47dc646a53e3a9264972beca628",
-      "output_sha256": "9bbe16233ab9569e1b0c4f9d1334099f826ea47dc646a53e3a9264972beca628",
+      "source_sha256": "1dbaed6bdc5eaebb21c7346b24918556037f7e0461bde30e639edbe8f1672ec4",
+      "output_sha256": "1dbaed6bdc5eaebb21c7346b24918556037f7e0461bde30e639edbe8f1672ec4",
       "kind": "Authored illustrated field guide with eight NATO/manual and extracted PC-data map pairs"
     },
     {
       "file": "dist/assets/guides/keyboard-controls.pdf",
       "source": "docs/player-reference/keyboard-controls.pdf",
-      "source_sha256": "6bd6b99072e1489ad5884258e204182e98f9207dfdb2137df643086a0cf688ec",
-      "output_sha256": "6bd6b99072e1489ad5884258e204182e98f9207dfdb2137df643086a0cf688ec",
+      "source_sha256": "37ce99026508f9930f5e0df07a52237eb0b269dbc5bbec1ac607ffa92c5602bd",
+      "output_sha256": "37ce99026508f9930f5e0df07a52237eb0b269dbc5bbec1ac607ffa92c5602bd",
       "kind": "Authored three-page remaster keyboard-controls reference."
     }
   ],
@@ -284,82 +284,82 @@
     }
   },
   "tactical_roster": {
-    "origin": "Blender-authored Tactical model roster, approved 23 October 2026.",
+    "origin": "Blender-authored Tactical model roster, updated through Rounds 41 to 48 (4 December 2026).",
     "models": 57,
     "files": {
       "local-art/pc-tactical-roster-v1/bridge-albedo.png": {
         "set": "common",
-        "sha256": "93b3419bc07515df14ded9651a887efdddd16a670c6070eb027bfae4792f1b18"
+        "sha256": "2b3373941bc74cf0071b935581b8a829e3ea53a3f8d82e95f3c498593d22b27c"
       },
       "local-art/pc-tactical-roster-v1/pair-albedo.png": {
         "set": "common",
-        "sha256": "5bda7d309b104a896ce8e49bdf0e3bfc21abc56d3a077f1345b3a8fee6c226fc"
+        "sha256": "b0cc8b1b3841bf00c49c7f9cee7c13e102fcc39d8a5ed94fe4a1da7749771451"
       },
       "local-art/pc-tactical-roster-v1/wreck-normal.png": {
         "set": "common",
-        "sha256": "3f95d945f0c9bd6615f9168f780f20cfeb64854e01780f9dfd276306c7e6aa36"
+        "sha256": "8ab36752b634b4bdab6ce504836948af1890cc42b5aee4e4fc5c57bc52d6a311"
       },
       "local-art/pc-tactical-roster-v1/intact-normal.png": {
         "set": "common",
-        "sha256": "bfb7dfde95f0b4e76bb38b9e2fa2da8758da61cbbd56f09d277612a0d1b6b45b"
+        "sha256": "1207a23bf8f5123e251d4d30a4b508043e9a778a63ce410d8681075e1e1c16de"
       },
       "local-art/pc-tactical-roster-v1/scene-normal.png": {
         "set": "common",
-        "sha256": "0c02c04df50a961c873effed94c463d5443e26ee74a5367a8c945a40e5a1359b"
+        "sha256": "3c8b8a5e89d0738810ceec63d3ec9419e2b71a2086a463796896709278035eb6"
       },
       "local-art/pc-tactical-roster-v1/bridge-orm.png": {
         "set": "common",
-        "sha256": "ebe1dbe631a2973994bb7d3aa19697d2a5ca846bc98e131876662566f9d6d6ee"
+        "sha256": "f1dfbf5147fcc184c4fe004f76e7ac140b6e256da016ac164a30778ec84866f8"
       },
       "local-art/pc-tactical-roster-v1/scene-orm.png": {
         "set": "common",
-        "sha256": "d662ab7433a6a5c8665c08e3018629b8964a185841488eab796fc2560288c7ee"
+        "sha256": "49202c117ae4489a9e67081a281bbfa1479e2f58924120c5afdef7a8ed093566"
       },
       "local-art/pc-tactical-roster-v1/intact-orm.png": {
         "set": "common",
-        "sha256": "445f1d6618b4397fa46661b8c387c544e34652aa61c9a8205c871a3a186dc41e"
+        "sha256": "93e8957f3c5b495f6b065e808e712b065e2264e9e484b94cf3a218e7505b08e8"
       },
       "local-art/pc-tactical-roster-v1/bridge-normal.png": {
         "set": "common",
-        "sha256": "c6e96c73c2becdc0d6957c5c6540ec66993c8f1483fb02d11386eac88164d551"
+        "sha256": "4caae2099dc022808888903ab1ef7b54a5cd35780f874fff7044dced867f18dd"
       },
       "local-art/pc-tactical-roster-v1/manifest.json": {
         "set": "common",
-        "sha256": "1fba8c7176de9eb9f80668e5e6f84e7858a5716cb60b10abc097759ed6a87403"
+        "sha256": "99168740831319e30dd527b95a1af26a7400ed7bf33de6b8086b9da3cb6e3d83"
       },
       "local-art/pc-tactical-roster-v1/wreck-orm.png": {
         "set": "common",
-        "sha256": "3a425474c9901d2758750ffe7db16d9610a8e8d6b3da14c8d49edc5b860783d3"
+        "sha256": "de0d34e3681a82c6a9b09885292d74619cdca6d7cabb47fc984bd8f4405cb209"
       },
       "local-art/pc-tactical-roster-v1/pair-normal.png": {
         "set": "common",
-        "sha256": "a0dbc336f5887e743f5af3161d9550eb4a97286c38470c5c9ec1fb62e85956d7"
+        "sha256": "eda0669b9db7416165bcad8c1b471a427bf27e58826a4ab91f41cd9e22909aa4"
       },
       "local-art/pc-tactical-roster-v1/catalog.json": {
         "set": "common",
-        "sha256": "1b85143907c9787fedfa850cc2121b7e9e1788938293327386964cf2aef07eef"
+        "sha256": "cc8abcae5a61373674ab612ba3d1b8bc8b9ee0ab04fdad433e5fa8065beb04d5"
       },
       "local-art/pc-tactical-roster-v1/wreck-albedo.png": {
         "set": "common",
-        "sha256": "e4c225b886a3ba162b42f61772bf87f55b50afc16e7a6fc79f6c4c754128f4a4"
+        "sha256": "015df37223ba9a52cce29508ad378322f8a9277bf51b51a153b49c79db00a3e3"
       },
       "local-art/pc-tactical-roster-v1/intact-albedo.png": {
         "set": "common",
-        "sha256": "eb92d268f65e6dc2e699d8fadc009760c1b435f6141c4854a55f3f5510a7c750"
+        "sha256": "90f015648b472dde7522522cc6a9aafb2394837c1fee2d3ac3aa058a410e7eb6"
       },
       "local-art/pc-tactical-roster-v1/scene-albedo.png": {
         "set": "common",
-        "sha256": "637e68a64145223656df5d112a291d2ce2a5b6b53b00f42d3bb0770d16501748"
+        "sha256": "45299b6ea12db39f4e407d6ab3a0066beed59c56c6c4bf90b90d122de0d5b80d"
       },
       "local-art/pc-tactical-roster-v1/pair-orm.png": {
         "set": "common",
-        "sha256": "8d4cc6116ab6357aa7f3539bee5f50766e9f066f42572149c5d1e1cd5a023a56"
+        "sha256": "a08f157aea94362683145b9c8d5f5f4c470f4505b79a2d766e40ee6b5ec73a99"
       }
     }
   },
   "animated_menu": {
     "origin": "Approved Blender tank/crew scene and source-driven menu motion, 23 October 2026.",
-    "mesh_sha256": "61e9507d64a86ba24893a42664566dd895d92d2ce808df0ac799c659641ab670",
+    "mesh_sha256": "ed87fc8a6c2b3e976a33add5e51100a5eb1abf7bf067e3ca8675fcc3f9cdfd76",
     "packaged_in": "dist/play/.generated/godot/index.pck"
   }
 }

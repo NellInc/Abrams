@@ -10,7 +10,16 @@ import zipfile
 from tools import package_build
 
 ROOT = Path(__file__).resolve().parents[2]
-TESTS = ['tests.test_packaging', 'tests.test_package_runtime', 'tests.test_standalone_runtime', 'tests.test_git_boundary', 'tests.test_launchers', 'tests.test_launcher_release_ui', 'tests.test_player_reference', 'tests.test_standalone_source_bundle', 'tests.test_macos_signing', 'tests.test_portable_launcher']
+TESTS = [
+    'tests.test_packaging', 'tests.test_package_runtime', 'tests.test_standalone_runtime',
+    'tests.test_git_boundary', 'tests.test_launchers', 'tests.test_launcher_release_ui',
+    'tests.test_player_reference', 'tests.test_standalone_source_bundle',
+    'tests.test_macos_signing', 'tests.test_portable_launcher',
+    'tests.test_validate_gate', 'tests.test_source_guard',
+    'tests.test_tool_entry_guards', 'tests.test_tool_guards_pinned_venv',
+    'tests.test_tool_import_guards', 'tests.test_tool_output_guards',
+    'tests.test_tool_parity_guards', 'tests.test_tool_script_guards',
+]
 
 
 def main():

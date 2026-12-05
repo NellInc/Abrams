@@ -74,6 +74,34 @@ func _initialize() -> void:
 			if not parsed.is_empty() or not bridge.failure.is_empty(): break
 	check(lf_parsed.size()==1 and crlf_parsed.size()==1 and crlf_parsed[0].recursive_equal(lf_parsed[0],8),"CRLF reply parses exactly as LF")
 	check(bridge.failure.is_empty() and not bridge.pending and bridge.buffered.is_empty(),"CRLF leaves no failure or partial line")
+	# Binary raw-video envelope: 320x200 RGB8 bytes (including 0x0a newlines) and zero-byte rgb_same delta.
+	var raw_rgb := PackedByteArray()
+	raw_rgb.resize(320 * 200 * 3)
+	for i in raw_rgb.size(): raw_rgb[i] = (i + 10) & 255
+	var raw_json := JSON.stringify({"type":"sample","id":7,"rgb_raw":true}).to_utf8_buffer()
+	var hdr := PackedByteArray()
+	hdr.resize(12)
+	hdr[0] = 0; hdr[1] = 65; hdr[2] = 66; hdr[3] = 82
+	hdr.encode_u32(4, raw_json.size())
+	hdr.encode_u32(8, raw_rgb.size())
+	bridge.pending = true; bridge.waiting_id = 7
+	pipe.width = 4096
+	pipe.raw = PackedByteArray()
+	pipe.raw.append_array(hdr); pipe.raw.append_array(raw_json); pipe.raw.append_array(raw_rgb)
+	var raw_parsed: Array[Dictionary] = []
+	for _poll in 64:
+		raw_parsed.append_array(bridge.poll())
+		if not raw_parsed.is_empty() or not bridge.failure.is_empty(): break
+	check(raw_parsed.size()==1 and raw_parsed[0].get("rgb_bytes") is PackedByteArray and raw_parsed[0].rgb_bytes == raw_rgb,"binary raw-video frame delivers exact 320x200 RGB8 bytes")
+	var same_json := JSON.stringify({"type":"sample","id":8,"rgb_same":true}).to_utf8_buffer()
+	var same_hdr := PackedByteArray(); same_hdr.resize(12)
+	same_hdr[0] = 0; same_hdr[1] = 65; same_hdr[2] = 66; same_hdr[3] = 82
+	same_hdr.encode_u32(4, same_json.size()); same_hdr.encode_u32(8, 0)
+	bridge.pending = true; bridge.waiting_id = 8
+	pipe.raw = PackedByteArray(); pipe.raw.append_array(same_hdr); pipe.raw.append_array(same_json)
+	var same_parsed := bridge.poll()
+	check(same_parsed.size()==1 and same_parsed[0].get("rgb_bytes") == raw_rgb and bridge.buffered.is_empty(),"zero-byte rgb_same reuses previous raw RGB framebuffer")
+	pipe.width = 512
 	bridge.pending=true
 	bridge.waiting_id=1
 	pipe.raw="{\"type\":\"sample\",\"id\":0}\n".to_utf8_buffer()

@@ -20,7 +20,9 @@ def read_loops(ram, load, backend):
     sound = load + 0x18B50
     result = {}
     for name, (channel, begin, end, idle) in layout.items():
-        ticks, pc, period, delta, effective, amplitude = struct.unpack_from('<6H', ram, sound+table+channel*48)
+        at = sound + table + channel * 48
+        if load < 0 or at < 0 or at + 12 > len(ram): return {}
+        ticks, pc, period, delta, effective, amplitude = struct.unpack_from('<6H', ram, at)
         # Dispatcher sets ticks=1 before the interpreter initializes a sequence.
         # Its zeroed amplitude keeps that not-yet-sounding channel silent.
         active = bool(ticks and begin <= pc < end and period and amplitude)

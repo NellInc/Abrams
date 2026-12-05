@@ -107,7 +107,7 @@ func _screw(p: Vector2) -> void:
 	draw_line(c-Vector2(0,r*0.51),c+Vector2(0,r*0.51),Color("1b1e20"),r*0.28,true)
 
 func _draw() -> void:
-	if not active: return
+	if not active or size.x <= 0.0 or size.y <= 0.0: return
 	# Continuous outer rails and planar bevels replace the donor's pinched,
 	# row-dependent warp. Geometry stays registered to the original apertures.
 	_panel(Rect2(187,63,121,130))

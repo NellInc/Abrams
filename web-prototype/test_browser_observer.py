@@ -18,6 +18,9 @@ class StubFrontend:
         raise AssertionError('no original events in this fixture')
 
     def paired_video(self, video, ram):
+        _, width, height, pitch = video
+        if (width, height, pitch) != (320, 200, 1280):
+            raise ValueError('frontend metadata differs from presented video')
         return {'draw_pass': None, 'reason': 'fixture', 'frontend_program': None}
 
 

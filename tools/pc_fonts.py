@@ -35,6 +35,9 @@ def _immutable_font(raw):
 
 
 def loaded_font(ram, ds, catalog, fields=(0x364E,0x3662,0x3676,0x368A,0x369E)):
+    if (ds < 0 or any(ds + at < 0 or ds + at >= len(ram) for at in fields[:4])
+            or ds + fields[4] < 0 or ds + fields[4] + 2 > len(ram)):
+        raise ValueError('loaded font header outside RAM')
     width,height,first,count = (ram[ds+at] for at in fields[:4])
     segment, = struct.unpack_from('<H',ram,ds+fields[4])
     size = ((width+7)//8)*height*count

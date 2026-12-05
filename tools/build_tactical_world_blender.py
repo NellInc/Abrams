@@ -70,16 +70,20 @@ def build(output):
                 face([rings[0][i],rings[0][j],rings[1][j],rings[1][i]], .5, .95)
 
         def spray_leaf(base,angle,length,width,rise,tone,roll):
-            # A joined midrib and cupped blade, front/back windings kept separate
-            # for correct light and visibility from either side of each spray.
+            # A joined midrib and cupped broadleaf cluster, front/back windings kept
+            # separate for correct light and visibility from either side of each spray.
             base=Vector(base);direction=Vector((math.cos(angle),math.sin(angle),0))
             side=Vector((-math.sin(angle)*math.cos(roll),math.cos(angle)*math.cos(roll),math.sin(roll)))
-            middle=base+direction*(length*.46)+Vector((0,0,rise*.54))
+            middle=base+direction*(length*.44)+Vector((0,0,rise*.66))
             left=middle-side*width;right=middle+side*width
             tip=base+direction*length+Vector((0,0,rise))
-            left.z-=width*.22;right.z-=width*.22
+            left.z-=width*.28;right.z-=width*.28
+            # Clamp strictly inside the 25-unit radius and 12.5-unit canopy contract.
+            def fit(v):
+                return Vector((max(-24.8,min(24.8,v.x)),max(-24.8,min(24.8,v.y)),max(.22,min(12.2,v.z))))
+            b0,l0,r0,t0=fit(base),fit(left),fit(right),fit(tip)
             group=len(faces)*2
-            for triangle in ((base,left,tip),(base,tip,right)):
+            for triangle in ((b0,l0,t0),(b0,t0,r0)):
                 vertices=[tuple(p) for p in triangle]
                 face(vertices,0.,tone,group)
                 face(vertices[::-1],0.,tone,group+1)
@@ -103,35 +107,43 @@ def build(output):
         if name=='shrub':
             footprint(25.)
             sprays=[]
-            for i,(x,y,z) in enumerate(((-9,0,4.98),(7,3,5.74),(0,-4,7.26),(-2,8,4.6),(5,-9,3.84))):
-                base=(x*.3,y*.3,0)
-                fork=(x*.7,y*.7,z*.45)
-                branch(base,fork,.62)
-                branch(fork,(x,y,z),.38)
-                # Two divergent twigs carry six alternating leaf pairs each.
-                # Their shared nodes eliminate floating foliage and closed lumps.
+            # Full, rounded meadow-bush mound matching the approved Cupola concept
+            # while retaining exact 75 rooted stem verts, 120 cupped leaf pairs,
+            # and exact 2,046-vertex runtime budget.
+            for i,(x,y,z) in enumerate(((-8.2,1.2,4.8),(7.8,2.2,5.4),(0.0,-0.6,8.4),(-2.8,7.4,4.6),(4.8,-7.6,4.2))):
+                base=(x*.32,y*.32,0)
+                fork=(x*.68,y*.68,z*.48)
+                branch(base,fork,.66)
+                branch(fork,(x,y,z),.40)
+                # Two divergent twigs carry six alternating broad cupped leaf pairs each.
                 for j in range(2):
-                    a=i*1.7+j*1.9
-                    start=Vector(fork).lerp(Vector((x,y,z)),.20+j*.60)
-                    end=start+Vector((math.cos(a)*3.9,math.sin(a)*3.6,1.35+j*.25))
-                    branch(start,end,.20)
-                    for k,t in enumerate((.10,.25,.40,.55,.70,.85)):
+                    a=i*1.65+j*2.05
+                    start=Vector(fork).lerp(Vector((x,y,z)),.18+j*.62)
+                    end=start+Vector((math.cos(a)*3.8,math.sin(a)*3.5,(.95 if i!=2 else 1.55)+j*.25))
+                    branch(start,end,.22)
+                    for k,t in enumerate((.08,.24,.40,.56,.72,.88)):
                         node=start.lerp(end,t)
+                        height_frac=max(0.,min(1.,(node.z-1.0)/8.2))
                         for side in (-1,1):
-                            angle=a+side*(.86+.06*k)+.08*math.sin(i*2+j+k)
-                            length=4.5+((i+k+j)%3)*.25
-                            width=1.02+((i+j+k)%2)*.13
-                            rise=1.1+.22*k+.24*((i+j)%3)
-                            roll=side*(.48+.19*((i+j+k)%4))
-                            sprays.append((node,angle,length,width,rise,.86+((i*3+j+k)%5)*.035,roll))
+                            angle=a+side*(.78+.07*k)+.12*math.sin(i*2+j+k)
+                            length=5.6+((i+k+j)%3)*.52+(1.-height_frac)*.55
+                            width=2.10+((i+j+k)%3)*.25
+                            rise=(1.85-t*1.10)+.24*((i+j)%3)+(.65 if i==2 else -.15)
+                            roll=side*(.32+.14*((i+j+k)%4))
+                            tone=max(.81,min(1.09,.82+height_frac*.22+((i*3+j+k)%4)*.015))
+                            sprays.append((node,angle,length,width,rise,tone,roll))
             # Emit foliage after the branch scaffold so stems cannot overpaint
             # earlier crowns in the existing depth-disabled presentation pass.
             for parameters in sprays:spray_leaf(*parameters)
         else:
             footprint(5.)
             for i in range(5):
-                a=i*2.4
-                leaf((math.cos(a)*1.2,math.sin(a)*1.2,0),a,3.25,.58,6.25+float((i*3)%7)*.66,.86+(i%3)*.06)
+                a=i*2.42+.18
+                length=3.15+float((i*2)%3)*.38
+                width=.68+float(i%2)*.10
+                rise=6.0+float((i*3)%7)*.58
+                tone=.84+float((i*2)%5)*.055
+                leaf((math.cos(a)*1.15,math.sin(a)*1.15,0),a,length,width,rise,tone)
         mesh=bpy.data.meshes.new('Tactical '+name+' authored mesh')
         mesh.from_pydata(points,[],faces)
         mesh.update()
@@ -158,12 +170,21 @@ def build(output):
                 key=(group,tuple(mesh.vertices[mesh.loops[loop].vertex_index].co))
                 averaged[key]=averaged.get(key,Vector((0,0,0)))+poly.normal*poly.area
         corner_normals=[]
+        dome_centre=Vector((0.0,0.0,2.2))
         for poly,group in zip(mesh.polygons,normal_groups):
             for loop in poly.loop_indices:
                 n=poly.normal.copy()
                 if group is not None:
-                    key=(group,tuple(mesh.vertices[mesh.loops[loop].vertex_index].co))
+                    p=mesh.vertices[mesh.loops[loop].vertex_index].co
+                    key=(group,tuple(p))
                     n=averaged[key].normalized()
+                    # Blend cupped leaf normals gently toward the mound's radial dome
+                    # so each bush catches warm directional sunlight as a cohesive volume.
+                    dome=p-dome_centre
+                    if dome.length>1e-5:
+                        radial=dome.normalized()
+                        if radial.dot(n)<0.0: radial=-radial
+                        n=n.lerp(radial,.36).normalized()
                 corner_normals.append(n)
         mesh.normals_split_custom_set(corner_normals)
         mesh.update()

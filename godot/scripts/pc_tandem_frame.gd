@@ -84,8 +84,10 @@ var _plate_row_ids := PackedInt32Array()
 # This frame's already decoded and validated mask, never carried across frames.
 var _current_plate_mask: Image
 var _current_driver_mask: Image
+var _current_ui_bytes := PackedByteArray()
 var _driver_bits := PackedByteArray()
 var _driver_ui := PackedByteArray()
+var _driver_claims := PackedByteArray()
 var _driver_nonempty := false
 # Decoded overlay masks keyed by their exact encoded string, never by a hash.
 # The host resends an unchanged mask byte-identically; only a new string decodes.
@@ -230,11 +232,24 @@ func load_genesis_art(root: String) -> bool:
 	load_pc_presentation(root)
 	genesis_art_reason=_load_cockpit_donors(root)
 	if not genesis_art_reason.is_empty():
+		_clear_cockpit_donors()
 		# Absent donors are an ordinary PC-only install; a present but
 		# unverifiable file is a damaged import and is reported by name.
 		if genesis_art_reason!="Genesis cockpit donors not imported": push_warning("Genesis cockpit art disabled: "+genesis_art_reason)
 		return false
 	return true
+
+func _clear_cockpit_donors() -> void:
+	genesis_art_enabled = false
+	_upscaled_material.set_shader_parameter("genesis_art",false)
+	typography.fixed_labels_enabled = false
+	gunner_art_texture = null
+	cockpit_art_textures.clear()
+	status_art_texture = null
+	commander_status_atlas = null
+	instrument_art.clear()
+	if tactical_art_textures.is_empty(): cupola_rail.expected = null
+	_disable_art("Genesis cockpit donors unavailable")
 
 func _load_cockpit_donors(root: String) -> String:
 	# Validate the complete set before replacing any existing textures.
@@ -269,7 +284,7 @@ func _load_cockpit_donors(root: String) -> String:
 		atlas.blit_rect(part,Rect2i(0,0,1586,992),Vector2i(0,0 if id==2 else 992))
 	commander_status_atlas = ImageTexture.create_from_image(atlas)
 	genesis_art_enabled = true
-	material.set_shader_parameter("genesis_art",true)
+	_upscaled_material.set_shader_parameter("genesis_art",true)
 	typography.fixed_labels_enabled = true
 	instrument_art.load_sources(root,images[1],images[2])
 	return ""
@@ -295,9 +310,11 @@ func set_cockpit_art(plate_id: int, image: Image) -> bool:
 
 func load_tactical_art(root: String) -> bool:
 	tactical_art_textures.clear()
+	_upscaled_material.set_shader_parameter("tactical_interior", false)
+	if not genesis_art_enabled: cupola_rail.expected = null
 	# A late asset import may finish while EGA is showing its unmodified frame.
-	# That mode has no compositor material; its next mode switch rebinds art.
-	if material==_upscaled_material: _disable_art("Tactical interior donors reloading")
+	# _disable_art only writes _upscaled_material, so EGA keeps material == null.
+	_disable_art("Tactical interior donors reloading")
 	var loaded := {}
 	for id in TACTICAL_ART:
 		var entry: Array = TACTICAL_ART[id]
@@ -324,28 +341,32 @@ func _cockpit_donor(station: int) -> Texture2D:
 		return tactical_art_textures[station]
 	return cockpit_art_textures.get(station)
 
-func _disable_art(reason: String) -> void:
+func _disable_art(reason: String, keep_instruments: bool = false) -> void:
 	_current_plate_mask = null
 	_current_driver_mask = null
 	cockpit_edges.clear()
 	commander_trim.clear()
 	gunner_trim.clear()
-	instrument_art.clear()
+	if not keep_instruments:
+		instrument_art.clear()
 	portrait_art.clear()
 	status_diagram_verified = false
-	material.set_shader_parameter("status_art_enabled",false)
-	material.set_shader_parameter("status_diagram_verified",false)
-	material.set_shader_parameter("cupola_rail_verified",false)
+	_upscaled_material.set_shader_parameter("status_art_enabled",false)
+	_upscaled_material.set_shader_parameter("status_diagram_verified",false)
+	_upscaled_material.set_shader_parameter("cupola_rail_verified",false)
 	gunner_art_enabled = false
 	driver_assembly_enabled = false
-	material.set_shader_parameter("driver_assembly_enabled", false)
-	material.set_shader_parameter("driver_assembly_mask", null)
+	_upscaled_material.set_shader_parameter("driver_assembly_enabled", false)
+	_upscaled_material.set_shader_parameter("driver_assembly_mask", null)
 	cockpit_art_ids.clear()
-	material.set_shader_parameter("station_art_enabled", Vector3.ZERO)
+	_upscaled_material.set_shader_parameter("station_art_enabled", Vector3.ZERO)
 	gunner_art_reason = reason
-	material.set_shader_parameter("gunner_art_enabled", false)
-	material.set_shader_parameter("gunner_art", null)
-	material.set_shader_parameter("plate_mask", null)
+	_upscaled_material.set_shader_parameter("gunner_art_enabled", false)
+	_upscaled_material.set_shader_parameter("gunner_art", null)
+	_upscaled_material.set_shader_parameter("commander_art", null)
+	_upscaled_material.set_shader_parameter("cupola_art", null)
+	_upscaled_material.set_shader_parameter("driver_art", null)
+	_upscaled_material.set_shader_parameter("plate_mask", null)
 
 func _art_palette_matches(palette: Variant) -> bool:
 	# Godot JSON numbers are floats. Nested Array equality distinguishes 0.0
@@ -360,7 +381,7 @@ func _art_palette_matches(palette: Variant) -> bool:
 	return true
 
 func _set_art(presentation: Dictionary, ui: Image) -> void:
-	_disable_art("material pilot disabled")
+	_disable_art("material pilot disabled", true)
 	if gunner_art_texture == null and cockpit_art_textures.is_empty() and status_art_texture==null and (graphics_mode!="tactical" or tactical_art_textures.is_empty()): return
 	gunner_art_reason = "no supported plate provenance"
 	if not _art_palette_matches(presentation.get("palette_rgb")):
@@ -374,8 +395,8 @@ func _set_art(presentation: Dictionary, ui: Image) -> void:
 	if not encoded is String: return
 	var mask := _decoded_mask("plate",encoded)
 	if mask==null or mask.get_format() != Image.FORMAT_L8: return
-	var tags := mask.get_data()
-	var ui_bits := ui.get_data()
+	var tags: PackedByteArray = _mask_cache["plate"].bytes
+	var ui_bits := _current_ui_bytes if _current_ui_bytes.size() == 64000 else ui.get_data()
 	var present: Dictionary
 	if tags==_plate_tags and ui_bits==_plate_ui:
 		present=_plate_ids
@@ -450,15 +471,18 @@ func _set_driver_assembly(presentation: Dictionary, ui: Image) -> void:
 	if not overlay.get("mask_png") is String: return
 	var mask := _decoded_mask("driver",overlay.mask_png)
 	if mask==null or mask.get_format() != Image.FORMAT_RGB8: return
-	var values := mask.get_data()
-	var ui_bits := ui.get_data()
+	var values: PackedByteArray = _mask_cache["driver"].bytes
+	var ui_bits := _current_ui_bytes if _current_ui_bytes.size() == 64000 else ui.get_data()
 	var any := _driver_nonempty
 	if values!=_driver_bits or ui_bits!=_driver_ui:
-		var claims := _driver_mask_claims(values,ui_bits)
+		var claim_buf := PackedByteArray()
+		claim_buf.resize(64000)
+		var claims := _driver_mask_claims(values,ui_bits,claim_buf)
 		if claims<0: return
 		any=claims==1
 		_driver_bits=values
 		_driver_ui=ui_bits
+		_driver_claims=claim_buf if any else PackedByteArray()
 		_driver_nonempty=any
 	if not any: return
 	material.set_shader_parameter("driver_art", donor)
@@ -469,43 +493,29 @@ func _set_driver_assembly(presentation: Dictionary, ui: Image) -> void:
 
 # Every pixel is either unclaimed (0,0,0) or a claim (R, G<=127, 255) that the
 # UI mask owns. Returns 1 when any pixel is claimed, 0 when none, -1 if invalid.
-# The checks run as whole-image native operations; a turret traverse changes
-# most assembly rows each frame, so a per-pixel script pass would repeat.
-static func _driver_mask_claims(values: PackedByteArray, ui_bits: PackedByteArray) -> int:
-	var full := Rect2i(0,0,320,200)
-	var blue := COCKPIT_EDGES.claim_plane(Image.create_from_data(320,200,false,Image.FORMAT_RGB8,values)).get_data()
-	var claimed := blue.count(255)
-	if blue.count(0)+claimed!=64000: return -1
-	if claimed==0: return 0 if values.count(0)==values.size() else -1
-	# RGBA8 whose alpha is each pixel's B byte: prefix one byte, so pixel i's
-	# fourth byte is the original pixel i's B (its RGB8->RGBA8 bytes shift by one).
-	var widened := Image.create_from_data(320,200,false,Image.FORMAT_RGB8,values)
-	widened.convert(Image.FORMAT_RGBA8)
-	var alpha := PackedByteArray([0])
-	alpha.append_array(widened.get_data().slice(0,-1))
-	var claims := Image.create_from_data(320,200,false,Image.FORMAT_RGBA8,alpha)
-	# Clearing every claimed pixel must leave no nonzero unclaimed byte.
-	var unclaimed := Image.create_from_data(320,200,false,Image.FORMAT_RGB8,values)
-	unclaimed.blit_rect_mask(Image.create_empty(320,200,false,Image.FORMAT_RGB8),claims,full,Vector2i.ZERO)
-	if unclaimed.get_data().count(0)!=values.size(): return -1
-	# Each claimed pixel must be UI-owned.
-	if ui_bits.count(255)!=ui_bits.size():
-		var owned := Image.create_empty(320,200,false,Image.FORMAT_L8)
-		owned.fill(Color.WHITE)
-		owned.blit_rect_mask(Image.create_from_data(320,200,false,Image.FORMAT_L8,ui_bits),claims,full,Vector2i.ZERO)
-		if owned.get_data().count(255)!=ui_bits.size(): return -1
-	# G is zero wherever unclaimed (checked above); a claim's G must be <=127.
-	var green := values.slice(1)
-	green.append_array(PackedByteArray([0]))
-	var g := Image.create_from_data(320,200,false,Image.FORMAT_RGB8,green)
-	g.convert(Image.FORMAT_R8)
-	var greens := g.get_data()
-	for y in 200:
-		var row := greens.slice(y*320,y*320+320)
-		if row.count(0)==320: continue
-		for v in row:
-			if v>127: return -1
-	return 1
+# Validates directly over the PackedByteArray buffers in a single pass, filling
+# out_claims (when sized to 64000) with the extracted B ownership plane.
+static func _driver_mask_claims(values: PackedByteArray, ui_bits: PackedByteArray, out_claims: PackedByteArray = PackedByteArray()) -> int:
+	if values.size()!=192000 or ui_bits.size()!=64000: return -1
+	if values.count(0)==192000: return 0
+	var want_claims := out_claims.size()==64000
+	var ui_all_owned := ui_bits.count(255)==64000
+	var claimed := 0
+	var off := 0
+	for i in 64000:
+		var b: int = values[off+2]
+		if b==0:
+			if values[off]!=0 or values[off+1]!=0: return -1
+			if want_claims: out_claims[i]=0
+		elif b==255:
+			if values[off+1]>127: return -1
+			if not ui_all_owned and ui_bits[i]!=255: return -1
+			claimed+=1
+			if want_claims: out_claims[i]=255
+		else:
+			return -1
+		off+=3
+	return 1 if claimed>0 else 0
 
 func load_graphics_sources(root: String) -> bool:
 	return native_graphics.load_sources(root)
@@ -570,7 +580,6 @@ func set_frame(source: Image, presentation: Dictionary, world: Texture2D, progra
 		return texture!=null
 	frontend_art.clear()
 	damage_art.clear()
-	dynamic_map_art.clear()
 	texture = _source_frame_texture(source)
 	if texture == null or source.get_size() != Vector2i(320, 200):
 		return _fallback("unsupported original framebuffer")
@@ -616,38 +625,50 @@ func set_frame(source: Image, presentation: Dictionary, world: Texture2D, progra
 	material.set_shader_parameter("tactical_grade",graphics_mode=="tactical" and light!=null and light.active)
 	world_enabled = true
 	fallback_reason = ""
+	var ui_bytes: PackedByteArray = _mask_cache["ui"].bytes
+	var source_rgb: PackedByteArray = _source_bytes if source.get_format() == Image.FORMAT_RGB8 and _source_bytes.size() == 192000 else PackedByteArray()
+	_current_ui_bytes = ui_bytes
 	_set_art(presentation,mask)
 	_set_driver_assembly(presentation,mask)
+	_current_ui_bytes = PackedByteArray()
 	typography.status_numbers_enabled = genesis_art_enabled and 5 in cockpit_art_ids
+	var instruments_updated := false
 	if (genesis_art_enabled or tactical_interior) and not cockpit_art_ids.is_empty():
 		var tags := _current_plate_mask
 		if tags!=null:
+			var plate_bytes: PackedByteArray = _mask_cache.get("plate",{}).get("bytes",PackedByteArray())
 			material.set_shader_parameter("cupola_rail_verified",cupola_rail.verify(source,mask,tags,Rect2i(clip[0],clip[1],clip[2]-clip[0]+1,clip[3]-clip[1]+1),3 in cockpit_art_ids))
 			for station in [3,4]:
 				if station in cockpit_art_ids:
 					cockpit_edges.set_frame(mask,tags,Rect2i(clip[0],clip[1],clip[2]-clip[0]+1,clip[3]-clip[1]+1),_cockpit_donor(station),_current_driver_mask,station,graphics_mode in ["modern","tactical"],bool(material.get_shader_parameter("cupola_rail_verified")),world,
-							_mask_texture("ui"),_mask_texture("plate"),_mask_texture("driver") if _current_driver_mask!=null else null,tactical_interior)
+							_mask_texture("ui"),_mask_texture("plate"),_mask_texture("driver") if _current_driver_mask!=null else null,tactical_interior,plate_bytes,_driver_bits if _current_driver_mask!=null else PackedByteArray(),_driver_claims if _current_driver_mask!=null else PackedByteArray())
+					cockpit_edges.material.set_shader_parameter("tactical_grade",bool(material.get_shader_parameter("tactical_grade")))
 			if genesis_art_enabled and 1 in cockpit_art_ids:
-				gunner_trim.set_frame(source,mask,tags,Rect2i(clip[0],clip[1],clip[2]-clip[0]+1,clip[3]-clip[1]+1),world)
+				gunner_trim.set_frame(source,mask,tags,Rect2i(clip[0],clip[1],clip[2]-clip[0]+1,clip[3]-clip[1]+1),world,ui_bytes,plate_bytes,source_rgb)
+				gunner_trim.material.set_shader_parameter("tactical_grade",bool(material.get_shader_parameter("tactical_grade")))
 			if genesis_art_enabled and 2 in cockpit_art_ids:
 				commander_trim.set_frame(source,mask,tags,Rect2i(clip[0],clip[1],clip[2]-clip[0]+1,clip[3]-clip[1]+1),world)
 			if genesis_art_enabled:
-				instrument_art.set_frame(source,mask,tags,presentation.get("orientation",{}))
+				var raw_orientation: Variant = presentation.get("orientation",{})
+				instrument_art.set_frame(source,mask,tags,raw_orientation if raw_orientation is Dictionary else {},ui_bytes,plate_bytes,source_rgb)
+				instruments_updated = true
 				damage_art.set_frame(source,mask,tags)
+	if not instruments_updated:
+		instrument_art.clear()
 	# Portraits pin their own sources and gate on their own loaded templates
 	# (none on a PC-only install), independent of the cockpit donor set.
 	portrait_art.set_frame(source,mask,presentation)
 	dynamic_map_art.set_frame(source,presentation)
-	typography.set_frame(source,mask,presentation,null,Rect2i(clip[0],clip[1],clip[2]-clip[0]+1,clip[3]-clip[1]+1))
+	typography.set_frame(source,mask,presentation,null,Rect2i(clip[0],clip[1],clip[2]-clip[0]+1,clip[3]-clip[1]+1),ui_bytes,source_rgb)
 	reticle_art.clear()
 	target_box_art.clear()
 	if _art_palette_matches(presentation.get("palette_rgb")):
-		reticle_art.set_frame(source,mask,presentation)
-		target_box_art.set_frame(source,mask,presentation)
+		reticle_art.set_frame(source,mask,presentation,ui_bytes,source_rgb)
+		target_box_art.set_frame(source,mask,presentation,ui_bytes,source_rgb)
 	if not typography.world_ink.is_empty() or not reticle_art.ink.is_empty() or not target_box_art.ink.is_empty():
 		# Retain the unmodified provenance mask for all art checks above. Only
 		# proven bearing and sight ink yield to this same frame's underlying world.
-		var current_inputs := [mask.get_data(), typography.world_ink, reticle_art.rectangles, target_box_art.rectangles]
+		var current_inputs := [ui_bytes, typography.world_ink, reticle_art.rectangles, target_box_art.rectangles]
 		if _composed_texture==null or current_inputs!=_composed_inputs:
 			var composed_mask: Image = mask.duplicate()
 			for pixel in typography.world_ink: composed_mask.set_pixelv(pixel,Color.BLACK)

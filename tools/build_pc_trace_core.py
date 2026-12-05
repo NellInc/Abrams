@@ -14,6 +14,7 @@ from pathlib import Path
 import shlex
 import shutil
 import subprocess
+import tempfile
 
 
 # --- clone-first copies: APFS clones on macOS, plain shutil elsewhere (rule: "Reference inputs; clone, never copy") ---
@@ -148,7 +149,15 @@ PATCHES = {
         ('\tDBP_ThreadControl(skip_emulate ? TCM_RESUME_FRAME : TCM_NEXT_FRAME);',
          '\tif (!skip_emulate && !dbp_opengl_draw)\n'
          '\t\tAbramsTraceVideoPresent((Bit32u)(&buf - dbp_buffers), (const Bit8u*)buf.video, view_width, view_height);\n\n'
-         '\tDBP_ThreadControl(skip_emulate ? TCM_RESUME_FRAME : TCM_NEXT_FRAME);')]
+         '\tDBP_ThreadControl(skip_emulate ? TCM_RESUME_FRAME : TCM_NEXT_FRAME);'),
+        ('void retro_get_system_av_info(struct retro_system_av_info *info) // #5',
+         'extern "C" __attribute__((visibility("default")))\n'
+         'void abrams_fence_frame(void)\n'
+         '{\n'
+         '\tif (dbp_state != DBPSTATE_BOOT && dbp_state != DBPSTATE_SHUTDOWN)\n'
+         '\t\tDBP_ThreadControl(TCM_FINISH_FRAME);\n'
+         '}\n\n'
+         'void retro_get_system_av_info(struct retro_system_av_info *info) // #5')]
 }
 EXTRA = {
     'src/hardware/vga_draw.cpp': [
@@ -171,9 +180,12 @@ PATCHES['src/hardware/vga_memory.cpp'] = [
     ('class VGA_UnchainedEGA_Handler : public VGA_UnchainedRead_Handler {\npublic:\n\tvoid writeHandler(PhysPt start, Bit8u val) {',
      'class VGA_UnchainedEGA_Handler : public VGA_UnchainedRead_Handler {\npublic:\n\tvoid writeHandler(PhysPt start, Bit8u val) {\n\t\tAbramsTraceVgaWrite((Bit32u)start, val);')]
 PATCHED_SOURCES = frozenset(PATCHES)
-# Exact output of an earlier reviewed builder, which may be re-patched in place
-# (event 12 previously ran beside video_cb, after the worker had been woken).
-SUPERSEDED = {'dosbox_pure_libretro.cpp': {'54683ef39f27e30f8895f541e79ea972ef3cec8e00489025de26f4b806be6fc2'}}
+# Exact outputs of earlier reviewed builders, which may be re-patched in place
+# (event 12 previously ran beside video_cb, and abrams_fence_frame was added).
+SUPERSEDED = {'dosbox_pure_libretro.cpp': {
+    '54683ef39f27e30f8895f541e79ea972ef3cec8e00489025de26f4b806be6fc2',
+    '6bbbb0927d71864f653cd82d39e8c3e088c9ebdd4c177d90ef452e33b80eeb5a',
+}}
 HEADERS = ('src/cpu/abrams_trace.h', 'src/cpu/abrams_vga_ownership.h',
            'src/cpu/abrams_plate_ownership.h', 'src/cpu/abrams_observer_checkpoint.h',
            'src/dos/abrams_state_overlay.h')
@@ -207,6 +219,36 @@ def compiler(source):
         return 'unknown (' + cxx + ')'
 
 
+def _stage_bytes(directory: Path, prefix: str, data: bytes) -> Path:
+    fd, raw = tempfile.mkstemp(prefix=prefix, dir=directory)
+    try:
+        try:
+            if hasattr(os, 'fchmod'):
+                os.fchmod(fd, 0o644)
+        except BaseException:
+            os.close(fd)
+            raise
+        with os.fdopen(fd, 'wb') as stream:
+            stream.write(data)
+        return Path(raw)
+    except BaseException:
+        Path(raw).unlink(missing_ok=True)
+        raise
+
+
+def _retain_file(src: Path, dst: Path, expected_sha: str) -> None:
+    if dst.is_symlink():
+        raise ValueError('refusing symlinked retention target: ' + str(dst))
+    if dst.is_file() and sha(dst) == expected_sha:
+        return
+    tmp = _stage_bytes(dst.parent, '.retain-', src.read_bytes())
+    try:
+        os.replace(tmp, dst)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
 def main():
     global SOURCE
     parser=argparse.ArgumentParser(description=__doc__)
@@ -230,21 +272,11 @@ def main():
     changed = changed.replace('\twhile (CPU_Cycles-->0) {\n\t\tLOADIP;', '\twhile (CPU_Cycles-->0) {\n\t\tAbramsTraceInstruction();\n\t\tLOADIP;', 1)
     if changed.count('AbramsTraceInstruction();') != 1 or changed.count('#include "abrams_trace.h"') != 1:
         raise ValueError('unexpected normal-core structure')
-    if target.read_text() not in (original, changed): raise ValueError('preserve unrecognized dependency edits')
+    if target.read_text(encoding='utf-8') not in (original, changed): raise ValueError('preserve unrecognized dependency edits')
     baseline = args.output_dir / ('source-baseline'+suffix)
     if not baseline.exists(): raise ValueError('build and retain unmodified source-baseline.dylib first')
-    header = ROOT / 'tools/pc_core/abrams_trace.h'
-    _cc_copyfile(header, target.with_name('abrams_trace.h'))
-    ownership = ROOT / 'tools/pc_core/abrams_vga_ownership.h'
-    _cc_copyfile(ownership, target.with_name(ownership.name))
-    plates = ROOT / 'tools/pc_core/abrams_plate_ownership.h'
-    _cc_copyfile(plates, target.with_name(plates.name))
-    observer = ROOT / 'tools/pc_core/abrams_observer_checkpoint.h'
-    _cc_copyfile(observer, target.with_name(observer.name))
-    target.write_text(changed, newline='\n')  # keep upstream LF bytes on Windows too
-    state_overlay = ROOT / 'tools/pc_core/abrams_state_overlay.h'
-    _cc_copyfile(state_overlay, SOURCE / 'src/dos/abrams_state_overlay.h')
-    patch_hashes = {}
+    # Read-only validation pass: verify every patch entry before mutating SOURCE.
+    planned_patches = []
     for name, replacements in PATCHES.items():
         path = SOURCE / name
         before = subprocess.check_output(['git', '-C', str(SOURCE), 'show', 'HEAD:' + name], text=True)
@@ -256,47 +288,80 @@ def main():
         for old, new, count in EXTRA.get(name, []):
             if after.count(old) != count: raise ValueError('unexpected ownership source anchor: ' + name)
             after = after.replace(old, new)
-        if (path.read_text() not in (before, previous, after)
+        if (path.read_text(encoding='utf-8') not in (before, previous, after)
                 and sha(path) not in SUPERSEDED.get(name, ())): raise ValueError('preserve unrecognized edits: ' + name)
-        path.write_text(after, newline='\n')
+        planned_patches.append((name, path, before, after))
+    header = ROOT / 'tools/pc_core/abrams_trace.h'
+    ownership = ROOT / 'tools/pc_core/abrams_vga_ownership.h'
+    plates = ROOT / 'tools/pc_core/abrams_plate_ownership.h'
+    observer = ROOT / 'tools/pc_core/abrams_observer_checkpoint.h'
+    state_overlay = ROOT / 'tools/pc_core/abrams_state_overlay.h'
+    _cc_copyfile(header, target.with_name('abrams_trace.h'))
+    _cc_copyfile(ownership, target.with_name(ownership.name))
+    _cc_copyfile(plates, target.with_name(plates.name))
+    _cc_copyfile(observer, target.with_name(observer.name))
+    target.write_bytes(changed.replace('\r\n', '\n').encode('utf-8'))  # keep upstream LF bytes on Windows too
+    _cc_copyfile(state_overlay, SOURCE / 'src/dos/abrams_state_overlay.h')
+    patch_hashes = {}
+    for name, path, before, after in planned_patches:
+        path.write_bytes(after.replace('\r\n', '\n').encode('utf-8'))
         patch_hashes[name] = {'original': hashlib.sha256(before.encode()).hexdigest(), 'patched': sha(path)}
     build_command=['make', '-C', str(SOURCE), '-j4']
     if sys.platform == 'win32':
         build_command += [WINDOWS_LDFLAGS]
     subprocess.run(build_command, check=True)
     output = args.output_dir / ('abrams-trace'+suffix)
+    manifest_output = output.with_suffix('.json')
+    if output.is_symlink() or manifest_output.is_symlink():
+        raise ValueError('refusing symlinked output target')
     # Existing local viewers may still map the previous inode. Replace atomically
     # rather than modifying bytes underneath a running process. Every receipt
     # field is computed from the staged core before either file is replaced.
-    staged=output.with_suffix('.next')
-    staged_manifest=output.with_suffix('.json.next')
-    _cc_copyfile(SOURCE / ('dosbox_pure_libretro'+suffix), staged)
-    # The header sends SIM events 26/28/29 as AWB1 RAM window bundles
-    # (tools/pc_trace_windows.py); the event schemas below declare that.
-    manifest = {'schema': 2, 'round_form_event_schema': 1, 'audio_event_schema': 1, 'guided_launch_event_schema': 1, 'guided_continuity_event_schema': 1, 'text_event_schema': WINDOW_BUNDLE_SCHEMAS[0], 'message_event_schema': WINDOW_BUNDLE_SCHEMAS[1], 'strut_event_schema': WINDOW_BUNDLE_SCHEMAS[2], 'driver_overlay_schema': 1, 'state_overlay_schema': 1, 'observer_checkpoint_schema': 1, 'observer_checkpoint_header_sha256': sha(observer), 'state_overlay_header_sha256': sha(state_overlay), 'video_patch_hashes': patch_hashes, 'upstream': 'https://github.com/schellingb/dosbox-pure', 'commit': UPSTREAM,
-        'loop_diagnostic_schema': 1, 'native_save_format_version': 9,
-        'source_core_normal_sha256': hashlib.sha256(original.encode()).hexdigest(),
-        'patched_core_normal_sha256': sha(target), 'trace_header_sha256': sha(header),
-        'ownership_header_sha256': sha(ownership), 'motor_pool_plate_schema': 1, 'frontend_text_schema': 1, 'frontend_scene_schema': 1, 'orientation_schema': 1,
-        'plate_ownership_header_sha256': sha(plates),
-        'baseline_sha256': sha(baseline), 'trace_sha256': sha(staged),
-        'build': [recorded_source(SOURCE) if part == str(SOURCE) else part for part in build_command],
-        'compiler': compiler(SOURCE),
-        'license': 'GPL-2.0-or-later; upstream LICENSE and notices retained in source checkout',
-        'scope': 'local research, normal CPU trace; explicit checkpoint overlay flush/reload ABI 1; ordinary-run parity requires separate tests'}
-    staged_manifest.write_text(json.dumps(manifest, indent=2) + '\n')
-    # Exact-core checkpoints and player slots stay bound to the core they were
-    # saved with. Retain the outgoing core/receipt pair under its own hash so
-    # activation is reversible (copy both back) instead of orphaning slots.
-    if output.is_file() and sha(output) != manifest['trace_sha256']:
-        retained = args.output_dir / 'previous' / sha(output)
-        retained.mkdir(parents=True, exist_ok=True)
-        _cc_copyfile(output, retained / output.name)
-        if output.with_suffix('.json').is_file():
-            _cc_copyfile(output.with_suffix('.json'), retained / output.with_suffix('.json').name)
-        print('retained previous core: ' + str(retained), file=sys.stderr)
-    staged.replace(output)
-    staged_manifest.replace(output.with_suffix('.json'))
+    staged = None
+    staged_manifest = None
+    try:
+        staged = _stage_bytes(args.output_dir, '.tmp-abrams-trace-', (SOURCE / ('dosbox_pure_libretro'+suffix)).read_bytes())
+        # The header sends SIM events 26/28/29 as AWB1 RAM window bundles
+        # (tools/pc_trace_windows.py); the event schemas below declare that.
+        manifest = {'schema': 2, 'round_form_event_schema': 1, 'audio_event_schema': 1, 'guided_launch_event_schema': 1, 'guided_continuity_event_schema': 1, 'text_event_schema': WINDOW_BUNDLE_SCHEMAS[0], 'message_event_schema': WINDOW_BUNDLE_SCHEMAS[1], 'strut_event_schema': WINDOW_BUNDLE_SCHEMAS[2], 'driver_overlay_schema': 1, 'state_overlay_schema': 1, 'observer_checkpoint_schema': 1, 'observer_checkpoint_header_sha256': sha(observer), 'state_overlay_header_sha256': sha(state_overlay), 'video_patch_hashes': patch_hashes, 'upstream': 'https://github.com/schellingb/dosbox-pure', 'commit': UPSTREAM,
+            'loop_diagnostic_schema': 1, 'native_save_format_version': 9,
+            'source_core_normal_sha256': hashlib.sha256(original.encode()).hexdigest(),
+            'patched_core_normal_sha256': sha(target), 'trace_header_sha256': sha(header),
+            'ownership_header_sha256': sha(ownership), 'motor_pool_plate_schema': 1, 'frontend_text_schema': 1, 'frontend_scene_schema': 1, 'orientation_schema': 1,
+            'plate_ownership_header_sha256': sha(plates),
+            'baseline_sha256': sha(baseline), 'trace_sha256': sha(staged),
+            'build': [recorded_source(SOURCE) if part == str(SOURCE) else part for part in build_command],
+            'compiler': compiler(SOURCE),
+            'license': 'GPL-2.0-or-later; upstream LICENSE and notices retained in source checkout',
+            'scope': 'local research, normal CPU trace; explicit checkpoint overlay flush/reload ABI 1; ordinary-run parity requires separate tests'}
+        staged_manifest = _stage_bytes(args.output_dir, '.tmp-abrams-trace-json-', (json.dumps(manifest, indent=2) + '\n').encode('utf-8'))
+        # Exact-core checkpoints and player slots stay bound to the core they were
+        # saved with. Retain the outgoing core/receipt pair under its own hash so
+        # activation is reversible (copy both back) instead of orphaning slots.
+        if output.is_file():
+            previous_sha = sha(output)
+            if previous_sha != manifest['trace_sha256']:
+                previous_root = args.output_dir / 'previous'
+                if previous_root.is_symlink():
+                    raise ValueError('refusing symlinked previous directory: ' + str(previous_root))
+                retained = previous_root / previous_sha
+                if retained.is_symlink():
+                    raise ValueError('refusing symlinked retention directory: ' + str(retained))
+                retained.mkdir(parents=True, exist_ok=True)
+                _retain_file(output, retained / output.name, previous_sha)
+                if manifest_output.is_file():
+                    _retain_file(manifest_output, retained / manifest_output.name, sha(manifest_output))
+                print('retained previous core: ' + str(retained), file=sys.stderr)
+        os.replace(staged, output)
+        staged = None
+        os.replace(staged_manifest, manifest_output)
+        staged_manifest = None
+    except BaseException:
+        if staged is not None:
+            staged.unlink(missing_ok=True)
+        if staged_manifest is not None:
+            staged_manifest.unlink(missing_ok=True)
+        raise
     print(json.dumps(manifest, indent=2))
 
 

@@ -63,11 +63,16 @@ def request_for(model, role, cue):
 
 def decode_audio(response, model):
     if model == PREFERRED:
+        if response.get("status") not in (None, "completed"):
+            raise ValueError("Speech response was incomplete or failed")
         parts = [p for step in response.get("steps", []) if step.get("type") == "model_output"
                  for p in step.get("content", []) if p.get("type") == "audio"]
         if len(parts) != 1:
             raise ValueError("Expected exactly one complete WAV audio block")
-        raw = base64.b64decode(parts[0]["data"], validate=True)
+        encoded = parts[0].get("data")
+        if not isinstance(encoded, str):
+            raise ValueError("3.8 audio block is missing base64 data")
+        raw = base64.b64decode(encoded, validate=True)
         if raw[:4] != b"RIFF" or raw[8:12] != b"WAVE":
             raise ValueError("3.8 response did not contain its documented WAV output")
         return raw
@@ -135,22 +140,27 @@ def keychain_secret(service, account):
 
 
 def generate(args):
-    script = json.loads(args.script.read_text())
+    script_bytes = args.script.read_bytes()
+    script = json.loads(script_bytes.decode("utf-8"))
     jobs = {key: value for key, value in script["cues"].items() if not args.cue or key in args.cue}
     if not jobs or (args.cue and set(args.cue) - jobs.keys()):
         raise ValueError("Unknown or empty crew cue selection")
-    args.output.mkdir(parents=True, exist_ok=False)
-    manifest = {"provider": "Google Gemini", "model": args.model,
-                "script_sha256": hashlib.sha256(args.script.read_bytes()).hexdigest(),
-                "processing": "Original dry generated WAV, no audio processing",
-                "status": "dry-run" if args.dry_run else "in-progress", "voices": {}}
-    receipt = args.output / "manifest.json"
-    receipt.write_text(json.dumps(manifest, indent=2) + "\n")
+    prepared = []
     for name, cue in jobs.items():
         if not re.fullmatch(r"[a-z_]+", name):
             raise ValueError("Unsafe cue filename")
         role = script["roles"][cue["role"]]
         url, body = request_for(args.model, role, cue)
+        performed_text = pronounce_headings(cue["text"] if args.model == PREFERRED else cue["caption"])
+        prepared.append((name, cue, role, url, body, performed_text))
+    args.output.mkdir(parents=True, exist_ok=False)
+    manifest = {"provider": "Google Gemini", "model": args.model,
+                "script_sha256": hashlib.sha256(script_bytes).hexdigest(),
+                "processing": "Original dry generated WAV, no audio processing",
+                "status": "dry-run" if args.dry_run else "in-progress", "voices": {}}
+    receipt = args.output / "manifest.json"
+    receipt.write_text(json.dumps(manifest, indent=2) + "\n")
+    for name, cue, role, url, body, performed_text in prepared:
         (args.output / f"{name}.request.json").write_text(json.dumps(body, indent=2) + "\n")
         if args.dry_run:
             continue
@@ -168,7 +178,7 @@ def generate(args):
         with (args.output / f"voice_{name}.wav").open("xb") as destination:
             destination.write(raw)
         manifest["voices"][name] = {"role": cue["role"], "voice": role["voice"],
-                                    "text": cue["caption"], "performed_text": pronounce_headings(cue["text"] if args.model == PREFERRED else cue["caption"]),
+                                    "text": cue["caption"], "performed_text": performed_text,
                                     "direction": role["style"] + " " + cue["direction"],
                                     "generator": args.model, **metrics}
         receipt.write_text(json.dumps(manifest, indent=2) + "\n")

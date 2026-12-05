@@ -58,6 +58,63 @@ func check_settings_slider()->void:
 	cover.free();title.free();slider.free()
 	root.remove_child(menu);menu.free()
 
+func check_practice_and_mission_guide()->void:
+	var menu:=Menu.new();menu.config_path="";menu.quality_config_path=""
+	root.add_child(menu)
+	var cover:=preload("res://scripts/pc_frontdoor.gd").new()
+	cover.menu=menu
+	root.add_child(cover)
+	cover.set_active(true)
+	# Extras exposes only Compare Artwork, Mission Guide and Main Menu in embedded Play.
+	cover.main.set_screen("extras")
+	check(cover.main.ui.buttons.map(func(entry):return entry.node.text)==["COMPARE ARTWORK","MISSION GUIDE","MAIN MENU"],"Extras omits Practice Range and Practice Controls")
+	var guide_btn:Button=null
+	for entry in cover.main.ui.buttons:
+		if entry.node.text=="MISSION GUIDE":guide_btn=entry.node
+	check(guide_btn!=null,"Extras exposes Mission Guide")
+	if guide_btn!=null:
+		guide_btn.pressed.emit()
+		var reader:Window=root.get_node_or_null("PlayerReference") as Window
+		check(reader!=null and reader.visible and reader.section=="Scenarios","Mission Guide opens Player Reference Scenarios")
+		check(reader!=null and reader.content.get("missions",[]).size()==8,"Mission Guide loads all eight manual mission briefings")
+		if reader!=null:reader.close_reader()
+	# Settings audio panel keeps Core Mix clean at top level while preserving all channel sliders.
+	cover.open_settings()
+	var settings_sliders=cover.settings_page.find_children("*","HSlider",true,false)
+	check(settings_sliders.size()==menu.audio_channels().size(),"Settings retains all audio channel sliders")
+	var visible_sliders:=settings_sliders.filter(func(s):return s.is_visible_in_tree())
+	check(visible_sliders.size()==5,"Settings initially shows only the five core audio sliders")
+	cover.close_settings()
+	# The range screen (reachable only from the standalone calibration range)
+	# keeps a clickable MENU [ESC] and clean pause buttons; exercised here
+	# through the embedded scene's own range screen.
+	cover.main.start_range()
+	var menu_btn:Button=null
+	for entry in cover.main.ui.buttons:
+		if entry.node.text=="MENU [ESC]":menu_btn=entry.node
+	check(menu_btn!=null and menu_btn.focus_mode==Control.FOCUS_NONE,"Practice Range has clickable non-focusing MENU button")
+	if menu_btn!=null:menu_btn.pressed.emit()
+	check(cover.main.paused,"clicking MENU button opens Practice Range pause menu")
+	cover.main.ui.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	for extent in [Vector2(1280,960),Vector2(640,480),Vector2(1152,648)]:
+		cover.main.ui.size=extent
+		cover.main.ui._layout_buttons()
+		for entry in cover.main.ui.buttons:
+			var b:Button=entry.node
+			var w:float=b.get_theme_font("font").get_string_size(b.text,HORIZONTAL_ALIGNMENT_LEFT,-1,b.get_theme_font_size("font_size")).x
+			var pad:float=b.get_theme_stylebox("normal").get_minimum_size().x
+			check(w+pad<=b.size.x+0.5,"pause button fits at %s: %s"%[str(extent),b.text])
+	var main_btn:Button=null
+	for entry in cover.main.ui.buttons:
+		if entry.node.text=="MAIN MENU":main_btn=entry.node
+	check(main_btn!=null,"Practice Range pause menu offers MAIN MENU")
+	if main_btn!=null:main_btn.pressed.emit()
+	check(cover.main.screen=="menu" and not cover.main.paused,"MAIN MENU returns directly to cover")
+	var reader_node:=root.get_node_or_null("PlayerReference")
+	if reader_node!=null:root.remove_child(reader_node);reader_node.free()
+	root.remove_child(cover);cover.free()
+	root.remove_child(menu);menu.free()
+
 func check_artwork_viewer()->void:
 	# The Web edition ships remasters without the original Genesis captures.
 	var empty:="user://frontdoor-art-check-%d"%OS.get_process_id()
@@ -182,6 +239,7 @@ func _initialize()->void:
 
 func finish()->void:
 	check_settings_slider()
+	check_practice_and_mission_guide()
 	check_artwork_viewer()
 	print("PC_FRONTDOOR: %d checks, %d errors"%[checks,errors.size()])
 	for error in errors:printerr("FAIL: "+error)

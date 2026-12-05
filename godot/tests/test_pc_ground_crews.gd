@@ -246,8 +246,8 @@ func pose_near_plane(data:Dictionary,label:String) -> void:
 	check(lo+delta<float(crossed.camera.near_raw) and hi+delta>float(crossed.camera.near_raw) and not admitted.is_empty(),"actual posed geometry crosses near plane "+label)
 	var clipped_ok:=not admitted.is_empty()
 	if clipped_ok:
-		for point:Array in admitted[1].camera_triangles:
-			if point[1]<float(crossed.camera.near_raw)-.00001:clipped_ok=false
+		for point:Vector3 in admitted[1].packed_triangles:
+			if point.y<float(crossed.camera.near_raw)-.00001:clipped_ok=false
 	check(clipped_ok,"near-clipped replacement mask contains no behind-plane vertices "+label)
 	await render(crossed,true)
 	check(draw.tactical_vehicle_view.active_count==1,"intersecting pose renders with real-depth near clipping "+label)

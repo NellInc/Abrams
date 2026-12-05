@@ -10,12 +10,12 @@ uniform float plume_phase=0.0;
 uniform vec3 plume_sun=vec3(-0.58,-0.74,0.34);
 uniform vec3 plume_world_up=vec3(0.0,0.0,1.0);
 uniform vec4 plume_projection=vec4(1.0,1.0,-0.5,0.5);
-varying vec4 emitter;
-varying vec4 anchor;
-varying float confined;
-varying float extent;
-varying vec3 plume_frame;
-varying float debris_seen;
+varying flat vec4 emitter;
+varying flat vec4 anchor;
+varying flat float confined;
+varying flat float extent;
+varying flat vec3 plume_frame;
+varying flat float debris_seen;
 #include "res://scripts/pc_tactical_effect_finish.gdshaderinc"
 float hash(vec2 p) { return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
 float noise(vec2 p) {
@@ -80,7 +80,8 @@ vec3 tactical_particle_volume(vec3 colour, vec2 q, float density, float kind, ve
         vec3 normal=normalize(vec3(q*0.75-fold_light,max(dome,0.12)));
         float direct=max(dot(normal,plume_sun),0.0);
         float back=max(-plume_sun.z,0.0);
-        float rim=pow(1.0-dome,2.0)*(1.0-core)*back;
+        float edge=max(1.0-dome,0.0);
+        float rim=edge*edge*(1.0-core)*back;
         vec3 fill=mix(vec3(0.91,0.955,1.025),vec3(1.075,1.045,0.965),direct);
         colour=colour*fill+vec3(0.065,0.055,0.035)*rim;
     }
@@ -95,6 +96,7 @@ vec4 kill_debris(vec2 q, float age, float seed, vec2 down, float pixel, float ba
     vec2 right=vec2(down.y,-down.x);
     vec3 premultiplied=vec3(0.0);
     float coverage=0.0;
+    float half_px=max(0.5*pixel,1e-4);
     for (int k=0;k<14;k++) {
         float n=float(k);
         float a=hash(vec2(seed*17.0+n,3.1));
@@ -115,12 +117,12 @@ vec4 kill_debris(vec2 q, float age, float seed, vec2 down, float pixel, float ba
         vec2 outside=abs(local)-vec2(0.030+0.040*c,0.018+0.026*d);
         float edge=length(max(outside,0.0))+min(max(outside.x,outside.y),0.0);
         // Landed fragments settle out of sight within a third of a second.
-        float hit=(1.0-smoothstep(-0.5*pixel,0.5*pixel,edge))*(1.0-smoothstep(landing,landing+0.3,age));
+        float hit=(1.0-smoothstep(-half_px,half_px,edge))*(1.0-smoothstep(landing,landing+0.3,age));
         // A third of the fragments leave hot and cool to charcoal.
         float ember=step(0.62,b)*(1.0-smoothstep(0.04,0.35,age));
         vec3 tone=mix(vec3(0.085,0.080,0.072),vec3(0.24,0.21,0.17),d);
         // One lit face turns with the fragment, so the tumble reads.
-        float facing=dot(vec2(-sin(angle),cos(angle)),-down);
+        float facing=dot(vec2(sin(angle),-cos(angle)),-down);
         tone*=1.0+0.55*smoothstep(0.0,0.6,facing)*step(0.0,-local.y);
         tone=mix(tone,vec3(1.0,0.56,0.20),ember);
         premultiplied=tone*hit+premultiplied*(1.0-hit);
@@ -218,18 +220,18 @@ void vertex() {
     confined=UV2.y;
     plume_frame=plume_frame_at(anchor.xy);
     // Evaluate debris wreck visibility once per vertex rather than 35 probes
-    // per fragment. Unset ARRAY_COLOR defaults to b=1.0 and falls back safely.
+    // per fragment. Unset ARRAY_CUSTOM0 defaults to 0 and falls back safely.
     debris_seen=1.0;
     if (emitter.y>3.5) {
-        if (COLOR.b<0.5 && COLOR.r>0.0 && COLOR.g>0.0) {
+        if (CUSTOM0.x>0.0 && CUSTOM0.y>0.0) {
             bool seen=false;
             for (int i=0;i<35 && !seen;i++) {
                 int ix=i%7;int iy=i/7;
                 float px=float((ix+1)/2)*(ix%2==1 ? -1.0 : 1.0);
                 float py=float((iy+1)/2)*(iy%2==1 ? -1.0 : 1.0);
-                float probe=owner_at(anchor.xy+vec2(px*0.11,py*0.07)*extent*COLOR.rg);
+                float probe=owner_at(anchor.xy+vec2(px*0.11,py*0.07)*extent*CUSTOM0.xy);
                 if (probe<0.0 || probe>=owner_count) continue;
-                seen=probe==emitter.x || textureLod(allowed_terrain,vec2((probe+0.5)/owner_count,0.5),0.0).g>0.5;
+                seen=abs(probe-emitter.x)<0.25 || textureLod(allowed_terrain,vec2((probe+0.5)/owner_count,0.5),0.0).g>0.5;
             }
             debris_seen=seen ? 1.0 : 0.0;
         } else {
@@ -250,8 +252,8 @@ void fragment() {
     // visible root and shade strictly that object's final painter coverage, so
     // nearer terrain, trees and actors that covered it cover the puff too.
     // Smoke deployments use only the observed terrain/background, never actors.
-    if (id<0.0 || root<0.0 || id>=owner_count) discard;
-    if (!debris && emitter.x>0.0 && root!=emitter.x) discard;
+    if (id<0.0 || root<0.0 || id>=owner_count || root>=owner_count) discard;
+    if (!debris && emitter.x>0.5 && abs(root-emitter.x)>=0.25) discard;
     vec4 owner_class=texture(allowed_terrain,vec2((id+0.5)/owner_count,0.5));
     if (debris) {
         // A kill burst covers the wreck's own pixels, original impact sprites,
@@ -259,8 +261,8 @@ void fragment() {
         // Actors, trees and nearer terrain always stay in front. Fragments
         // cross that open ground only in the open form (anchor -4, wrecks of
         // 6 px or more). Nothing draws without the explicit clock.
-        bool behind=id<emitter.x && owner_class.r>0.5;
-        if (id!=emitter.x && owner_class.g<0.5 && !behind) discard;
+        bool behind=id<emitter.x-0.25 && owner_class.r>0.5;
+        if (abs(id-emitter.x)>=0.25 && owner_class.g<0.5 && !behind) discard;
         if (dynamics_time<0.0 || emitter.w<=0.0 || dynamics_time-(emitter.w-1.0)>DEBRIS_LIFE) discard;
         // The burst needs a visible source: some pixel of the wreck's drawn
         // rectangle (half-extent 0.357*extent quad units) painted by the wreck
@@ -277,16 +279,16 @@ void fragment() {
                 float py=float((iy+1)/2)*(iy%2==1 ? -1.0 : 1.0);
                 float probe=owner_at(anchor.xy+vec2(px*0.11,py*0.07)*extent*uv_per_q);
                 if (probe<0.0 || probe>=owner_count) continue;
-                seen=probe==emitter.x || texture(allowed_terrain,vec2((probe+0.5)/owner_count,0.5)).g>0.5;
+                seen=abs(probe-emitter.x)<0.25 || texture(allowed_terrain,vec2((probe+0.5)/owner_count,0.5)).g>0.5;
             }
             if (!seen) discard;
         } else if (debris_seen < 0.5) {
             discard;
         }
     }
-    else if (confined>0.5) { if (id!=emitter.x) discard; }
-    else if (id!=emitter.x && owner_class.r<0.5) discard;
-    if (emitter.x==0.0 && texture(allowed_terrain,vec2((root+0.5)/owner_count,0.5)).r<0.5) discard;
+    else if (confined>0.5) { if (abs(id-emitter.x)>=0.25) discard; }
+    else if (abs(id-emitter.x)>=0.25 && owner_class.r<0.5) discard;
+    if (emitter.x<0.5 && texture(allowed_terrain,vec2((root+0.5)/owner_count,0.5)).r<0.5) discard;
     float coarse=noise(q*3.0+emitter.z*7.0);
     float detail=noise(q*7.0+emitter.z*11.0);
     float edge=length(q)+coarse*0.18-0.09;
@@ -319,7 +321,7 @@ void fragment() {
         colour=tactical_hot_finish(q,coarse,detail,filtered,1.0);
     }
     colour=tactical_particle_volume(colour,q,density,emitter.y,fold_light);
-    if(anchor.w == -2.0) {
+    if(abs(anchor.w + 2.0) < 0.25) {
         // Source-qualified missile puffs are incandescent. Grey smoke here
         // obscured the authored hot centre with a soft, dark "eye".
         // RGB only: retain density, alpha, discard and both incumbent clocks.
@@ -343,9 +345,9 @@ void fragment() {
     if (debris) {
         float age=max(dynamics_time-(emitter.w-1.0),0.0);
         vec4 chunk=kill_debris(q,age,emitter.z,-plume_frame.xy,pixel,confined-2.0);
-        if (id!=emitter.x && owner_class.g<0.5 && anchor.w>-3.5) chunk.a=0.0;
+        if (abs(id-emitter.x)>=0.25 && owner_class.g<0.5 && anchor.w>-3.5) chunk.a=0.0;
         // Wreck fire only on the wreck's own pixels.
-        vec4 fire=id==emitter.x ? wreck_fire(q,age,emitter.z,-plume_frame.xy,confined-2.0) : vec4(0.0);
+        vec4 fire=abs(id-emitter.x)<0.25 ? wreck_fire(q,age,emitter.z,-plume_frame.xy,confined-2.0) : vec4(0.0);
         vec4 burst=over(chunk,over(fire,kill_blast(q,age,emitter.z,-plume_frame.xy,confined-2.0)));
         colour=burst.rgb;
         alpha=burst.a*anchor.z;

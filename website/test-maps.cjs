@@ -246,6 +246,9 @@ const platforms = f => f.downloads.map(b => b.classList.contains("button-primary
     const mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)";
     const none = ["outline", "outline", "outline"];
     assert.deepEqual(await promoted("Win32", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"), ["outline", "primary", "outline"]);
+    assert.deepEqual(await promoted("Win32", "Mozilla/5.0 (Windows NT 10.0)"), none, "32-bit Windows cannot run the x86_64 build");
+    assert.deepEqual(await promoted("Win32", "Mozilla/5.0 (Windows NT 10.0)", 0, hints("Windows", {architecture:"x86", bitness:"32"})), none);
+    assert.deepEqual(await promoted("Win32", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", 0, hints("Windows", {architecture:"x86", bitness:"64"})), ["outline", "primary", "outline"]);
     assert.deepEqual(await promoted("MacIntel", mac), none, "Safari and Firefox report MacIntel on Intel and Apple Silicon alike");
     assert.deepEqual(await promoted("MacIntel", mac, 0, hints("macOS", {architecture:"arm", bitness:"64"})), ["primary", "outline", "outline"], "Chromium on Apple Silicon");
     assert.deepEqual(await promoted("MacIntel", mac, 0, hints("macOS", {architecture:"x86", bitness:"64"})), none, "Chromium on an Intel Mac");

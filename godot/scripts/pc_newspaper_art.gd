@@ -68,6 +68,9 @@ func set_frame(source: Image, program: Dictionary) -> bool:
 
 func _draw() -> void:
 	if active.is_empty():return
-	var donor:Texture2D=images[active.name]["art" if high_resolution else "native"]
+	var entry: Variant = images.get(active.get("name"))
+	if not entry is Dictionary:return
+	var donor: Variant = entry.get("art" if high_resolution else "native")
+	if not donor is Texture2D:return
 	var height:=float(active.height)/200.0
 	draw_texture_rect_region(donor,Rect2(Vector2.ZERO,Vector2(size.x,size.y*height)),Rect2(Vector2.ZERO,Vector2(donor.get_width(),donor.get_height()*height)))

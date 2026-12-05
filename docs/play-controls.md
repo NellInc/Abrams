@@ -1,6 +1,6 @@
 # Remaster controls
 
-Open `Abrams.app` and click **Play**, or use `Play.command` in an equipped
+Open `M1 Abrams Battle Tank Fan Remaster.app` and click **Play Abrams** (or **Play** on Windows/Linux), or use `Play.command` in an equipped
 source checkout. The Audio, Session, Graphics and Help menus sit outside the original
 display. On macOS they appear in the system menu bar. Tab toggles fast forward;
 menu navigation is withheld from the game, and each key held through a menu or
@@ -27,6 +27,7 @@ from setup. Pause the original game first if you want time to read.
 | Quick load from slot 1 | **Cmd+L** | **Ctrl+Alt+L** |
 | Undo last load | **Cmd+Shift+L** | **Ctrl+Alt+Shift+L** |
 | Cycle available graphics modes | **Cmd+G** | **Ctrl+Alt+G** |
+| Focus browser controls (Web edition) | **Cmd+B** or **Ctrl+Alt+B** | **Ctrl+Alt+B** |
 | Toggle 8x fast forward / normal speed | **Tab** | **Tab** |
 
 Shortcuts work in Play, including fullscreen, menus and briefings. A brief
@@ -38,7 +39,7 @@ empty slot 1 at once. If slot 1 already holds a save, the first press shows its
 time; press the shortcut again within four seconds to overwrite it (the preceding
 archive is retained). **Session > Save state** names the save each slot would
 replace. Use Session for slots 2 to 5. On Windows, natively and in its browsers,
-AltGr is reported as Ctrl+Alt: on keyboard layouts where AltGr+S, L or G types a
+AltGr is reported as Ctrl+Alt: on keyboard layouts where AltGr+S, L, G or B types a
 character (for example Polish ś or ł), those shortcuts are unavailable; use the
 Session menu. Browsers on macOS are unaffected. The browser uses Ctrl+Alt on every
 platform, because browsers intercept Command chords. Several Linux desktops
@@ -139,8 +140,8 @@ Choose a mode under **Graphics** during play, menus or briefings. The current fr
 * **EGA**: the untouched PC framebuffer and source lettering. Tactical HUD Style does not alter it, nor EGA Upscaled or Genesis.
 * **EGA Upscaled**: larger, smoother contours using only the original PC colours, including its dark skin tones.
 * **Genesis**: verified original-resolution donor artwork. PC geometry, controls, values and unmatched imagery stay original. This does not run the Genesis game. Its donor pack is built from captured Genesis screens, so only an equipped checkout offers it; native apps built after 15 October 2026 and the browser list it as unavailable.
-* **Genesis Upscaled** (`upscaled`): the generated high-resolution remaster artwork and restored interfaces.
-* **Modern** (Modernized in browser): refined source-bound low-poly scenery with the existing restored interfaces.
+* **Genesis Upscaled** (`upscaled`): the generated high-resolution remaster artwork.
+* **Modern**: refined source-bound low-poly scenery.
 * **Tactical**: the separate textured, Range-inspired battlefield treatment. **HUD Style** independently selects Restored or Tactical instruments and layouts.
 
 The first launch uses Tactical with the Tactical HUD, or Genesis Upscaled where the Modern catalogue is unavailable. A successful explicit graphics selection is remembered with HUD style and scenery quality. If its required artwork/import is unavailable on a later launch, the viewer shows that default with a notice and retains the saved preference. Restoring the supported import restores that preferred mode on the next launch. An equipped checkout can use `./Play.command --graphics ega` (or another mode ID) for a transient starting choice; this does not overwrite the preference. Explicit unavailable command-line requests report an error. See [graphics coverage](graphics-modes.md).
@@ -174,11 +175,11 @@ that every mission or campaign has been completed.
 
 ## Browser play and recovery
 
-Choose your original PC folder, then Start remaster. The file picker shows your selection before verification. An optional Genesis ROM unlocks the Genesis-based remaster artwork and frontend music, and the browser derives the Genesis effects from your verified ROM. Since 15 October 2026 the browser edition publishes no captured Genesis screens, so its Genesis mode, Genesis newspaper, map frame and clipboard restorations and Genesis vehicle colours keep original PC pixels (see [release rights](release-rights.md)). EGA Upscaled preserves the original PC palette and skin colours; Genesis Upscaled retains the generated high-resolution artwork. Graphics and HUD Style remain independent.
+Choose your original PC folder, then Start remaster. The file picker shows your selection before verification. An optional Genesis ROM unlocks the Genesis-based remaster artwork and frontend music, and the browser derives the Genesis effects from your verified ROM. The authored map FRAME surround and motor-pool arming clipboard require only the verified PC sources. Since 15 October 2026 the browser edition publishes no captured Genesis screens, so its Genesis graphics mode, Genesis newspaper restorations and Genesis vehicle colours keep original PC pixels (see [release rights](release-rights.md)). EGA Upscaled preserves the original PC palette and skin colours; Genesis Upscaled retains the generated high-resolution artwork. Graphics and HUD Style remain independent.
 
 Quick-save overwrite confirmation (`Ctrl+Alt+S` pressed twice; `Cmd+S` is also handled if a browser passes it through), AltGr layout guards, clean original `EXIT` handling, storage-unavailability guards, engine-failure reload recovery, overwritten-slot restore (`Restore overwritten`) and automatic canvas focus return after toolbar actions are active in the current browser shell.
 
-Use **Game keyboard** after interacting with browser controls to return keyboard focus to the game. **Fullscreen** keeps the browser controls available; Escape leaves browser fullscreen. Editing a browser selector does not trigger quick-save/load or graphics shortcuts.
+Press **Ctrl+Alt+B** (or **Cmd+B** on macOS when the browser passes it through) while the game canvas has focus to move keyboard focus to the browser toolbar, starting at **Graphics**. Use **Game keyboard** after interacting with browser controls to return keyboard focus to the game. **Fullscreen** keeps the browser controls available; Escape leaves browser fullscreen. Editing a browser selector does not trigger quick-save/load, graphics or toolbar-focus shortcuts.
 
 Save slots show their saved date and original programme. Empty and incompatible slots cannot be loaded. During saving/loading, the browser disables competing checkpoint and speed actions. Undo last load retains the before-load session.
 
@@ -198,4 +199,4 @@ The Tactical reference reader wraps its tabs, stacks narrow rows, matches every 
 
 ## Reference clarification, 14 October 2026
 
-The keyboard HTML and three-page printable sheet now distinguish desktop macOS Command chords from the browser's Ctrl+Alt chords. All six graphics options remain documented: EGA, EGA Upscaled (original colours), Genesis (optional ROM), Genesis Upscaled, Modern (Modernized) and Tactical. HUD style is independent. Restore full-quality defaults returns to 4× MSAA/16× anisotropic filtering while retaining mode, HUD and mix. The original 35 keyboard controls, station behavior and manual provenance are unchanged.
+The keyboard HTML and three-page printable sheet now distinguish desktop macOS Command chords from the browser's Ctrl+Alt chords. All six graphics options remain documented: EGA, EGA Upscaled (original colours), Genesis (optional ROM), Genesis Upscaled, Modern and Tactical. HUD style is independent. Restore full-quality defaults returns to 4× MSAA/16× anisotropic filtering while retaining mode, HUD and mix. The original 35 keyboard controls, station behavior and manual provenance are unchanged.

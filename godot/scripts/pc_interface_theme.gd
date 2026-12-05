@@ -44,6 +44,12 @@ static func build() -> Theme:
 			style.border_color=ACCENT
 			style.set_border_width_all(2)
 		theme.set_stylebox(state,"Button",style)
+		if state=="pressed":
+			var hover_pressed: StyleBoxFlat=style.duplicate()
+			hover_pressed.bg_color=Color("22313a")
+			theme.set_stylebox("hover_pressed","Button",hover_pressed)
+	theme.set_color("font_pressed_color","Button",TEXT)
+	theme.set_color("font_hover_pressed_color","Button",TEXT)
 	return theme
 
 static func reference_theme(tactical: bool) -> Theme:

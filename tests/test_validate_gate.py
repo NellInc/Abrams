@@ -323,7 +323,10 @@ class ValidateGateTests(unittest.TestCase):
         for tier, name, receipt, command in self.table:
             if tier == 'native' and ' --native' in command:
                 with self.subTest(check=name):
-                    self.assertRegex(command, r'--output \S*/artifacts/validation-[0-9TZ]+/native/')
+                    self.assertRegex(command, r'--output .+/artifacts/validation-[0-9TZ]+/native/')
+            # A windowed frame cap depends on timing and can cut a native run short.
+            if tier == 'native':
+                with self.subTest(check=name, frame_cap=True):
                     self.assertNotIn('--quit-after', command)
 
     def test_default_tier_is_headless(self):

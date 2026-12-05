@@ -52,6 +52,10 @@ func button_named(label:String)->Button:
 	return Button.new()
 func source_has(text:String)->bool:
 	return _decoded_image!=null and text in frontdoor_route.proof.verified_text(_decoded_image,previous_presentation)
+func mix_slider(channel:String)->HSlider:
+	var found:HSlider=frontdoor.settings_page.find_child("mix_"+channel,true,false)
+	check(found!=null,"slider present: "+channel)
+	return found if found!=null else HSlider.new()
 func check_fit()->void:
 	for entry in frontdoor.main.ui.buttons:
 		var b:Button=entry.node
@@ -79,10 +83,10 @@ func run_test()->void:
 	check(audio_menu.settings.master==31 and is_equal_approx(frontdoor.main.sound.volume,0.65*0.31),"settings and practice share master volume")
 	for channel in ["cannon","engine","turret","radio","switch"]:
 		var percent := 0 if channel=="engine" else 40
-		sliders[audio_menu.DEFAULTS.keys().find(channel)].value=percent
+		mix_slider(channel).value=percent
 		check(audio_menu.settings[channel]==percent and is_equal_approx(frontdoor.main.sound.cue_gain(channel),float(percent)/100.0),"settings and practice share individual gain: "+channel)
 	for channel in ["river","hind","field","cow","t80","tank"]:
-		sliders[audio_menu.DEFAULTS.keys().find(channel)].value=0 if channel=="hind" else 37
+		mix_slider(channel).value=0 if channel=="hind" else 37
 		check(audio_menu.settings[channel]==(0 if channel=="hind" else 37) and (pc_audio==null or pc_audio.mix[channel]==audio_menu.settings[channel]),"Settings updates private world gain: "+channel)
 	var options=frontdoor.settings_page.find_children("*","OptionButton",true,false)
 	var old_mode:String=audio_menu.graphics_mode
@@ -111,13 +115,7 @@ func run_test()->void:
 	await click(button_named("EXTRAS"))
 	check(frontdoor.main.screen=="extras","pointer reaches embedded Extras button")
 	await shot("06-extras")
-	check(frontdoor.main.ui.buttons.map(func(entry):return entry.node.text)==["PRACTICE RANGE","COMPARE ARTWORK","PRACTICE CONTROLS","MISSION GUIDE","MAIN MENU"],"Extras offers no original-game destination")
-	button_named("PRACTICE RANGE").pressed.emit()
-	var ticks:int=frontdoor.main.sim.elapsed_ticks
-	await settle(20)
-	check(frontdoor.main.sim.elapsed_ticks>ticks and bridge.next_id==id,"practice runs while original guest remains frozen")
-	frontdoor.main.paused=true;frontdoor.main.ui.rebuild_buttons()
-	button_named("EXTRAS").pressed.emit()
+	check(frontdoor.main.ui.buttons.map(func(entry):return entry.node.text)==["COMPARE ARTWORK","MISSION GUIDE","MAIN MENU"],"Extras offers Compare Artwork, Mission Guide and Main Menu")
 	button_named("COMPARE ARTWORK").pressed.emit()
 	await shot("07-artwork")
 	check(frontdoor.artwork.embedded and not auto_accept_quit,"artwork retains viewer shutdown authority")
@@ -138,8 +136,19 @@ func run_test()->void:
 	check(source_has("MISSION:") and source_has("SKILL:"),"Scenario opens original setup without Begin")
 	key(KEY_ENTER,false)
 	await shot("08-scenario")
+	# In-game Settings during an original route must stay open and frozen.
+	var guest_id:int=bridge.next_id
+	_open_ingame_settings()
+	await settle(12)
+	check(frontdoor.settings_overlay_open() and frontdoor.visible and _frontdoor_blocked(),"in-game Settings stays open during an original route")
+	check(bridge.next_id==guest_id,"in-game Settings freezes the original guest")
+	await shot("08b-ingame-settings")
+	frontdoor.close_settings()
+	await settle(4)
+	check(not _frontdoor_blocked() and play_display.visible and not frontdoor.visible,"closing in-game Settings returns to the original game")
 	await pulse(KEY_ESCAPE)
 	if not await wait_until(func():return _frontdoor_blocked(),"original scenario cancel returns to cover"):_close();return
+	check(frontdoor.main.ui.visible and frontdoor.main.process_mode!=Node.PROCESS_MODE_DISABLED,"cover menu is visible and live after in-game Settings")
 	button_named("CAMPAIGN").pressed.emit()
 	if not await wait_until(func():return not _frontdoor_blocked(),"Campaign route completes"):_close();return
 	check(source_has("BEGIN") and not source_has("NAME:"),"Campaign stops before original name/save choice")
@@ -163,7 +172,6 @@ func run_test()->void:
 	await pulse(KEY_ESCAPE)
 	if not await wait_until(func():return _frontdoor_blocked(),"information close returns to cover"):_close();return
 	check(frontdoor.main.screen=="menu","M1-Info returns to the main menu")
-	frontdoor.main.set_screen("extras");frontdoor.main.start_range()
 	test_done=true
 	frontdoor.main.request_quit()
 func _process(delta:float)->bool:

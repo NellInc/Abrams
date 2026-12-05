@@ -24,8 +24,19 @@ def build(source: Path, output: Path):
     catalog = json.loads(catalog_path.read_text())
     if catalog['rom_sha256'] != ROM_HASH or catalog['palette_bank'] != 3:
         raise ValueError('Requires fingerprinted Genesis source and ordinary palette')
-    for name, expected in catalog['files'].items():
-        if hashlib.sha256((source / name).read_bytes()).hexdigest() != expected:
+    files = catalog.get('files', {})
+    required_shapes = {f'shape-{index:03d}.json' for index in (115, 125, 129)}
+    if not isinstance(files, dict) or not required_shapes <= files.keys():
+        raise ValueError('Genesis catalog missing required pinned vehicle shape files')
+    source_root = source.resolve()
+    for name, expected in files.items():
+        if (not isinstance(name, str) or not name or Path(name).name != name
+                or name in ('.', '..') or '/' in name or '\\' in name):
+            raise ValueError('Unsafe source reference filename: ' + repr(name))
+        candidate = source / name
+        if candidate.is_symlink() or not candidate.resolve().is_relative_to(source_root):
+            raise ValueError('Source reference escapes source directory: ' + name)
+        if hashlib.sha256(candidate.read_bytes()).hexdigest() != expected:
             raise ValueError('Changed source reference: ' + name)
     output.mkdir(parents=True, exist_ok=False)
     bpy.ops.object.select_all(action='SELECT')
@@ -202,7 +213,7 @@ if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--source', type=Path, required=True)
     p.add_argument('--output', type=Path, required=True)
-    a = p.parse_args(sys.argv[sys.argv.index('--') + 1:])
+    a = p.parse_args(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else sys.argv[1:])
     if inside_source(a.output, ROOT, ('GAME', 'GENESIS', 'reference')):
         p.error('author studies outside original/reference directories')
     build(a.source, a.output)

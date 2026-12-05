@@ -69,14 +69,16 @@ vec3 tactical_vehicle_response(vec2 uv,vec2 dx,vec2 dy,vec3 face,vec3 eye,vec3 p
     float ndl=max(dot(normal,light),0.0);
     float ndv=max(dot(normal,eye),0.05);
     float ndh=max(dot(normal,halfway),0.0);
-    float vdh=max(dot(eye,halfway),0.0);
+    float vdh=clamp(dot(eye,halfway),0.0,1.0);
     float a2=pow(rough,4.0);
     float denom=ndh*ndh*(a2-1.0)+1.0;
     float distribution=a2/max(3.14159265*denom*denom,0.00001);
     float k=pow(rough+1.0,2.0)/8.0;
     float geometry=(ndv/(ndv*(1.0-k)+k))*(ndl/(ndl*(1.0-k)+k));
     vec3 f0=mix(vec3(0.04),base,orm.b);
-    vec3 fresnel=f0+(1.0-f0)*pow(1.0-vdh,5.0);
+    float omt=1.0-vdh;
+    float omt2=omt*omt;
+    vec3 fresnel=f0+(1.0-f0)*(omt2*omt2*omt);
     vec3 spec=distribution*geometry*fresnel*ndl/max(4.0*ndv*ndl,0.0001);
     // Existing baked cavities also soften reflected sun. Open paint/metal
     // keeps its authored roughness and highlight; recesses cannot glitter.
@@ -116,8 +118,12 @@ void fragment() {
     vec3 px=dFdx(relative);vec3 py=dFdy(relative);
     vec3 face=cross(px,py);
     float magnitude=length(face);
-    face=magnitude>0.000001 ? face/magnitude : vec3(0.0,0.0,1.0);
-    if(dot(face,relative)>0.0)face=-face;
+    if(magnitude>0.000001) {
+        face=face/magnitude;
+        if(dot(face,relative)>0.0)face=-face;
+    } else {
+        face=vec3(0.0,0.0,1.0);
+    }
     vec3 eye=-relative/max(length(relative),0.0001);
     // Original painter ownership protects every other nonterrain source pixel
     // (byte 8), observed line (64), round write (255), and later terrain owner.
@@ -134,8 +140,8 @@ void fragment() {
     // come from whole admitted model bounds, never per-group camera fits.
     // This affects only pixels admitted above, with no projected terrain shadow.
     if(camera_basis_ready) {
-        float footing=1.0-smoothstep(0.0,0.25,authored_height);
-        float grounding=1.0-footing*mix(0.035,0.11,1.0-clamp(face.z*0.5+0.5,0.0,1.0));
+        float footing=(1.0-smoothstep(0.0,0.28,authored_height))*0.55+(1.0-smoothstep(0.0,0.09,authored_height))*0.45;
+        float grounding=1.0-footing*mix(0.09,0.28,1.0-clamp(face.z*0.5+0.5,0.0,1.0));
         ALBEDO*=OUTPUT_IS_SRGB ? grounding : pow(grounding,2.2);
     }
     if(camera_basis_ready && world_origin.z>0.0) {

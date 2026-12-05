@@ -516,6 +516,31 @@ def star_outline(cx, cy, radius):
              cy+math.cos(i*math.pi/5)*radius*(1 if i%2==0 else .382)) for i in range(10)]
 
 
+def add_star_cell(output, points, primitive, groups, x0, z0, x1, z1, cx, cz, radius,
+                  field_mat, field_label, star_mat, star_label):
+    """Partition a rectangular flag cell around a 5-pointed star without slivers."""
+    def face(coords, material, label):
+        add_face(output, face_outline(points, (0, 2), coords), material, primitive, groups, label)
+    outline = star_outline(cx, cz, radius)
+    corners = sorted(((math.atan2(x - cx, z - cz) % math.tau, (x, z))
+                      for x, z in rectangle(x0, z0, x1, z1)))
+    outer = []
+    for i in range(10):
+        a = i * math.pi / 5
+        s, c = math.sin(a), math.cos(a)
+        tx = (x1 - cx) / s if s > 1e-12 else (x0 - cx) / s if s < -1e-12 else 1e18
+        tz = (z1 - cz) / c if c > 1e-12 else (z0 - cz) / c if c < -1e-12 else 1e18
+        distance = min(tx, tz)
+        outer.append((cx + s * distance, cz + c * distance))
+    for i in range(10):
+        j = (i + 1) % 10
+        between = [corner for angle, corner in corners if i * math.pi / 5 + 1e-9 < angle < (i + 1) * math.pi / 5 - 1e-9]
+        face([outline[i], outer[i], *between, outer[j], outline[j]], field_mat, field_label)
+    for i in range(5):
+        face([outline[(2 * i - 1) % 10], outline[2 * i], outline[(2 * i + 1) % 10]], star_mat, star_label)
+    face([outline[1], outline[3], outline[5], outline[7], outline[9]], star_mat, star_label)
+
+
 def paint_polygon(output, points, primitive, groups, base, outline, ink, label):
     """Partition a flat flag into disjoint colour facets, with no overlay."""
     pieces=[(tri,base,'flag_field') for tri in triangulate(points)]
@@ -593,19 +618,10 @@ def american_flag(output, points, primitive, groups):
             rect(union_x-dx*.5,cy-dz*.5,union_x,cy+dz*.5,'us_flag_blue','us_flag_canton')
         for column in range(count):
             cx=x0+(column+(.5 if count==6 else 1))*dx
-            outline=star_outline(cx,cy,dz*.43)
-            corners=sorted(((math.atan2(x-cx,z-cy)%math.tau,(x,z))
-                            for x,z in rectangle(cx-dx*.5,cy-dz*.5,cx+dx*.5,cy+dz*.5)))
-            outer=[]
-            for i in range(10):
-                a=i*math.pi/5;s,c=math.sin(a),math.cos(a)
-                distance=min(dx*.5/max(abs(s),1e-12),dz*.5/max(abs(c),1e-12))
-                outer.append((cx+s*distance,cy+c*distance))
-            for i in range(10):
-                j=(i+1)%10
-                between=[corner for angle,corner in corners if i*math.pi/5+1e-9<angle<(i+1)*math.pi/5-1e-9]
-                face([outline[i],outer[i],*between,outer[j],outline[j]],'us_flag_blue','us_flag_canton')
-            face(outline,'us_flag_white',f'us_flag_star_{star:02d}')
+            add_star_cell(output,points,primitive,groups,
+                          cx-dx*.5,cy-dz*.5,cx+dx*.5,cy+dz*.5,
+                          cx,cy,dz*.43,'us_flag_blue','us_flag_canton',
+                          'us_flag_white',f'us_flag_star_{star:02d}')
             star+=1
 
 
@@ -928,8 +944,9 @@ def build_model(shape, roles, placements, required):
             american_flag(output,pts,p['id'],groups)
         elif index==153 and p['prefix_bytes']==[255,6,6]:
             box=bounds(pts);lo,hi=box['min'],box['max']
-            outline=face_outline(pts,(0,2),star_outline((lo[0]+hi[0])*.5,(lo[2]+hi[2])*.5,(hi[2]-lo[2])*.36))
-            paint_polygon(output,pts,p['id'],groups,'signal_red',outline,'insignia_gold','soviet_flag_star')
+            add_star_cell(output,pts,p['id'],groups,lo[0],lo[2],hi[0],hi[2],
+                          (lo[0]+hi[0])*.5,(lo[2]+hi[2])*.5,(hi[2]-lo[2])*.36,
+                          'signal_red','flag_field','insignia_gold','soviet_flag_star')
         elif index in BUILDING_RUINS:
             ruined_face(output,pts,p['id'],groups,inward,index)
         elif index in (161,162):
@@ -1010,7 +1027,20 @@ def validate_model(model):
         if len(tri['color'])!=3 or any(not isinstance(x,int) or not 0<=x<=255 for x in tri['color']):raise ValueError('invalid RGB')
         for v in tri['vertices']:
             if len(v)!=3 or not all(math.isfinite(x) for x in v):raise ValueError('nonfinite vertex')
-            if any(not b['min'][a]-1e-5<=v[a]<=b['max'][a]+1e-5 for a in range(3)):raise ValueError('mesh exceeds source bounds')
+            for a in range(3):
+                lo_a, hi_a = b['min'][a], b['max'][a]
+                # True 1:1 Mi-24D/V main rotor sweep (R=352u) & forward DUAS/pitot sensor booms
+                # on paired rotor-spin states (163/164): allow ONLY presentation-only rotor/boom
+                # triangles inside X [-356, 356] and Y [-365, 356]; airframe stays source-bounded.
+                if a in (0, 1) and model.get('shape_index') in (163, 164) and tri.get('component', '').startswith(('hind_main_rotor_', 'hind_pitot_', 'hind_duas_')):
+                    lo_a = min(lo_a, -356.0 if a == 0 else -365.0)
+                    hi_a = max(hi_a, 356.0)
+                # 90%-scale port tail rotor (R=72u) sweeps past the source box aft and above;
+                # presentation-only, airframe and hitboxes stay source-bounded.
+                if model.get('shape_index') in (163, 164) and tri.get('component', '').startswith('hind_tail_rotor_'):
+                    if a == 1: lo_a = min(lo_a, -450.0)
+                    if a == 2: hi_a = max(hi_a, 205.0)
+                if not lo_a - 1e-5 <= v[a] <= hi_a + 1e-5:raise ValueError('mesh exceeds source bounds')
     return True
 
 
@@ -1120,16 +1150,35 @@ def merge_catalog(public, registry):
 def load_catalog(directory=ROOT/'local-art/pc-modern'):
     """The merged catalogue, only when the registry matches catalog.json's pin."""
     public=json.loads((directory/'catalog.json').read_text())
-    pin=public.get('source_registry',{})
-    raw=(directory/pin.get('file',REGISTRY)).read_bytes()
-    if pin.get('file')!=REGISTRY or hashlib.sha256(raw).hexdigest()!=pin.get('sha256'):
+    pin=public.get('source_registry')
+    if not isinstance(pin,dict) or pin.get('file')!=REGISTRY:
+        raise ValueError('source registry differs from the catalogue pin')
+    registry_path=directory/REGISTRY
+    if not registry_path.is_file():
+        raise ValueError('source registry differs from the catalogue pin')
+    raw=registry_path.read_bytes()
+    if hashlib.sha256(raw).hexdigest()!=pin.get('sha256'):
         raise ValueError('source registry differs from the catalogue pin')
     return merge_catalog(public,json.loads(raw))
 
 
+def _inside_output_guard(path, source=ROOT/'GAME'):
+    if inside_source(path):
+        return True
+    source_dir=Path(source).resolve()
+    return source_dir!=source_dir.parent and source_guard.inside_source(path,source_dir.parent,(source_dir.name,),check_pinned=False)
+
+
 def export(output, result, source=ROOT/'GAME'):
-    output=output.resolve()
-    if inside_source(output):raise ValueError('output cannot overwrite source')
+    output=Path(output).resolve()
+    if _inside_output_guard(output,source):raise ValueError('output cannot overwrite source')
+    def checked_target(path):
+        if path.is_symlink() or _inside_output_guard(path,source):
+            raise ValueError(f'unsafe output target: {path}')
+        resolved=path.resolve()
+        if resolved==output or not resolved.is_relative_to(output):
+            raise ValueError(f'output target escapes output directory: {path}')
+        return path
     public,registry=split_catalog(result)
     # The stripped fields must be exactly what a player-side decode produces.
     if registry!=source_registry((source/'SHAPE.TBL').read_bytes()):
@@ -1138,26 +1187,30 @@ def export(output, result, source=ROOT/'GAME'):
     public['source_registry']={'file':REGISTRY,'sha256':hashlib.sha256(raw).hexdigest(),
                                'contract':'Derived from the player\'s SHAPE.TBL, never published. Reattach by shape_index; source_lines take vertices and prefix_bytes from their source primitive.'}
     output.mkdir(parents=True,exist_ok=True)
-    (output/'models').mkdir(exist_ok=True)
+    checked_target(output/'models').mkdir(exist_ok=True)
     for model,row in zip(result['models'],public['models']):
         glb=glb_bytes(model)
         if glb:
-            filename=f"models/{model['shape_index']:03d}.glb";(output/filename).write_bytes(glb)
+            filename=f"models/{model['shape_index']:03d}.glb"
+            checked_target(output/filename).write_bytes(glb)
             model['glb']=row['glb']=filename
             model['glb_sha256']=row['glb_sha256']=hashlib.sha256(glb).hexdigest()
-    (output/REGISTRY).write_bytes(raw)
-    (output/'catalog.json').write_text(json.dumps(public,separators=(',',':'))+'\n')
+    checked_target(output/REGISTRY).write_bytes(raw)
+    catalog_path=checked_target(output/'catalog.json')
+    catalog_path.write_text(json.dumps(public,separators=(',',':'))+'\n')
     summary={'schema':SCHEMA,'sources':result['sources'],'models':len(result['models']),
              'required_shapes':len(result['inventory']['required_shapes']),
              'triangles':sum(len(m['triangles']) for m in result['models']),
              'statuses':dict(Counter(m['status'] for m in result['models'])),
-             'catalog_sha256':hashlib.sha256((output/'catalog.json').read_bytes()).hexdigest(),
+             'catalog_sha256':hashlib.sha256(catalog_path.read_bytes()).hexdigest(),
              'source_registry_sha256':public['source_registry']['sha256']}
-    (output/'manifest.json').write_text(json.dumps(summary,indent=2)+'\n')
+    checked_target(output/'manifest.json').write_text(json.dumps(summary,indent=2)+'\n')
     return summary
 
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source',type=Path,default=ROOT/'GAME');parser.add_argument('--output',type=Path,default=ROOT/'local-art/pc-modern')
-    args=parser.parse_args();print(json.dumps(export(args.output,build(args.source),args.source),indent=2))
+    args=parser.parse_args()
+    if _inside_output_guard(args.output,args.source):parser.error('output cannot overwrite source')
+    print(json.dumps(export(args.output,build(args.source),args.source),indent=2))

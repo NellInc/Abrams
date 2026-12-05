@@ -74,32 +74,34 @@ static func record_alias(event: InputEvent) -> void:
 	if not event is InputEventKey or resetting_input: return
 	var physical: int = event.physical_keycode
 	var owner: int = physical if physical!=0 else event.keycode
+	if event.pressed:
+		if focus_quarantine.has(owner):
+			if event.echo: return
+			focus_quarantine.erase(owner)
+		_track_modifier_sides(event)
+		stale_logical.erase(event.keycode)
+		if not event.echo: fresh_focus_press=true
+		var canonical: int = physical if physical>=KEY_KP_0 and physical<=KEY_KP_9 else event.keycode
+		physical_presses[owner]={"key":canonical,"physical":physical,"logical":event.keycode}
+		if physical==0 or (physical>=KEY_KP_0 and physical<=KEY_KP_9): return
+		if (event.keycode>=KEY_0 and event.keycode<=KEY_9) or event.keycode in [KEY_UP,KEY_DOWN,KEY_LEFT,KEY_RIGHT]:
+			# Keep the event's actual layout identity, never assume a US digit row.
+			physical_aliases[physical]=event.keycode
+		else:
+			physical_aliases.erase(physical)
+		return
 	_track_modifier_sides(event)
-	if event.pressed: stale_logical.erase(event.keycode)
-	else:
-		var press = physical_presses.get(owner)
-		if press is Dictionary and press.logical!=event.keycode and press.logical!=KEY_NONE:
-			var shared := false
-			for other in physical_presses:
-				if other!=owner and physical_presses[other].logical==press.logical: shared=true
-			if not shared: stale_logical[press.logical]=true
-	if not event.pressed:
-		physical_aliases.erase(physical)
+	var press = physical_presses.get(owner)
+	if press is Dictionary and press.logical!=event.keycode and press.logical!=KEY_NONE:
+		var shared := false
+		for other in physical_presses:
+			if other!=owner and physical_presses[other].logical==press.logical: shared=true
+		if not shared: stale_logical[press.logical]=true
+	physical_aliases.erase(physical)
+	var still_sided: bool = event.keycode in SIDED and not (modifier_sides.get(event.keycode, {}) as Dictionary).is_empty()
+	if not still_sided:
 		physical_presses.erase(owner)
 		focus_quarantine.erase(owner)
-		return
-	if focus_quarantine.has(owner):
-		if event.echo: return
-		focus_quarantine.erase(owner)
-	if not event.echo: fresh_focus_press=true
-	var canonical: int = physical if physical>=KEY_KP_0 and physical<=KEY_KP_9 else event.keycode
-	physical_presses[owner]={"key":canonical,"physical":physical,"logical":event.keycode}
-	if physical==0 or (physical>=KEY_KP_0 and physical<=KEY_KP_9): return
-	if (event.keycode>=KEY_0 and event.keycode<=KEY_9) or event.keycode in [KEY_UP,KEY_DOWN,KEY_LEFT,KEY_RIGHT]:
-		# Keep the event's actual layout identity, never assume a US digit row.
-		physical_aliases[physical]=event.keycode
-	else:
-		physical_aliases.erase(physical)
 
 static func _track_modifier_sides(event: InputEventKey) -> void:
 	if event.keycode in SIDED:
@@ -167,6 +169,9 @@ static func focus_exited() -> void:
 	var captured := focus_quarantine.duplicate()
 	for owner in physical_presses:
 		captured[owner]=physical_presses[owner].key
+	for mod_key in modifier_sides:
+		if not (modifier_sides[mod_key] as Dictionary).is_empty() and not captured.has(mod_key):
+			captured[mod_key]=mod_key
 	resetting_input=true
 	for press in physical_presses.values():
 		var release := InputEventKey.new()

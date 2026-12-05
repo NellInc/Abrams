@@ -5,11 +5,11 @@ Only presentation metadata is produced. No replacement simulation or guest write
 import hashlib
 import struct
 try:
-    from tools.pc_pixel_bytes import bgrx_rect_rgb, indexed_rgb
+    from tools.pc_pixel_bytes import BgrxRectProof, has_invalid_ega16, indexed_rgb
     from tools.pc_live_state import SIM_SHA256
 except ModuleNotFoundError as error:
     if error.name != 'tools': raise
-    from pc_pixel_bytes import bgrx_rect_rgb, indexed_rgb
+    from pc_pixel_bytes import BgrxRectProof, has_invalid_ega16, indexed_rgb
     from pc_live_state import SIM_SHA256
 
 TRIG_SHA256 = 'ded7bcfa752de6745823d08d80aeab33fdbb77a7d9fda2ddc8f86bb99d437c9e'
@@ -20,6 +20,7 @@ EDGE_CALLERS = (0x5FA5, 0x5FC3, 0x5FE1, 0x5FFF)
 
 def diagram(ram, ds):
     """Independently model 600c/5da8 fixed-point vertices before rasterization."""
+    if ds < 0 or ds + 0x799E > len(ram): raise ValueError('orientation segment outside RAM')
     def word(at): return struct.unpack_from('<H', ram, ds+at)[0]
     station = ram[ds+0x799D]
     if station not in (0,1): raise ValueError('unsupported orientation station')
@@ -66,6 +67,7 @@ class OrientationRuns:
         self.pages = {}
         self.pending = None
         self.counts = Counter()
+        self._proof_cache = None
 
     def begin(self, raw, regs):
         if len(raw)!=65536 or regs['ds']!=regs['cs']+0x19E0:
@@ -115,7 +117,7 @@ class OrientationRuns:
         caller,x1,y1,x2,y2,color,clip,page=struct.unpack('<H4hBBH',raw)
         p=self.pending
         if not p['valid']: return
-        if clip!=0 or (page-0xA000)*16!=p['page']:
+        if clip!=0 or (page-0xA000)*16!=p['page'] or len(p['lines'])>=32:
             p['valid']=False; return
         p['lines'].append((caller,[x1,y1,x2,y2],color))
 
@@ -125,7 +127,7 @@ class OrientationRuns:
         if not raw or not p['valid']: self.counts['rejected_draws']+=1; return
         if len(raw)<10: raise ValueError('invalid orientation readback')
         x,y,w,h,page=struct.unpack_from('<5H',raw);pixels=bytes(raw[10:])
-        if len(pixels)!=w*h or max(pixels,default=0)>15: raise ValueError('invalid orientation pixels')
+        if len(pixels)!=w*h or has_invalid_ega16(pixels): raise ValueError('invalid orientation pixels')
         if [x,y,w,h]!=p['geometry']['rect'] or page!=p['page']: raise ValueError('orientation readback differs')
         if len(p['quads'])!=4: self.counts['incomplete_draws']+=1; return
         wanted=[(caller,line,8) for caller,line in zip(p['geometry']['grid_callers'],p['geometry']['grid'])]
@@ -148,13 +150,20 @@ class OrientationRuns:
     def present(self, candidate, raw, width, height, palette):
         if candidate is None or (width,height)!=(320,200) or not palette or len(palette)!=16: return {}
         item,pixels=candidate
-        x,y,w,h=item['rect']
-        rgb=indexed_rgb(pixels,palette)
-        actual=bgrx_rect_rgb(raw,width,height,(x,y,w,h))
-        if rgb!=actual:
+        rect=tuple(item['rect'])
+        palette_key=tuple(tuple(c) for c in palette)
+        cached=self._proof_cache
+        if cached is not None and cached[0]==pixels and cached[1]==palette_key and cached[2]==rect:
+            proof,digest=cached[3],cached[4]
+        else:
+            rgb=indexed_rgb(pixels,palette)
+            proof=BgrxRectProof(rgb,width,height,rect)
+            digest=hashlib.sha256(rgb).hexdigest()
+            self._proof_cache=(bytes(pixels),palette_key,rect,proof,digest)
+        if not proof.matches(raw):
             self.counts['frame_mismatches']+=1; return {}
         self.counts['presented_draws']+=1
-        return item | {'pixel_sha256':hashlib.sha256(actual).hexdigest(),
+        return item | {'pixel_sha256':digest,
                        'basis':'original completed draw, source geometry and full presented RGB rectangle'}
 
     def report(self): return dict(self.counts)

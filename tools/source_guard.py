@@ -16,7 +16,7 @@ ORIGINAL_SOURCES = ('GAME', 'GENESIS')
 GATE_MANIFEST = 'tests/gate_fixtures.json'
 
 
-def inside_source(path, root=ROOT, names=ORIGINAL_SOURCES):
+def inside_source(path, root=ROOT, names=ORIGINAL_SOURCES, check_pinned=True):
     """True if path is, or is under, root/<name> for any name, or an existing pinned gate input.
 
     Path.resolve() keeps case on case-insensitive APFS/NTFS ('game/x' is GAME/x),
@@ -26,11 +26,19 @@ def inside_source(path, root=ROOT, names=ORIGINAL_SOURCES):
     (covers miscased roots, symlinked source trees and '..').
     """
     path, root = Path(path).resolve(), Path(root).resolve()
-    if path != root and path.is_relative_to(root) and path.relative_to(root).parts[0].casefold() in {n.casefold() for n in names}:
+    folded = {n.casefold() for n in names}
+    if path != root and path.is_relative_to(root) and path.relative_to(root).parts[0].casefold() in folded:
+        return True
+    if root.exists() and any(
+        os.path.samefile(a, root) and path.relative_to(a).parts[0].casefold() in folded
+        for a in path.parents if a.exists()
+    ):
         return True
     sources = [root / name for name in names if (root / name).exists()]
     if any(os.path.samefile(a, source) for a in (path, *path.parents) if a.exists() for source in sources):
         return True
+    if not check_pinned:
+        return False
     pinned = pinned_evidence(path, root)
     if pinned:
         # Callers report a generic refusal; say which gate input it protects.

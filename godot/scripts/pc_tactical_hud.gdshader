@@ -10,6 +10,7 @@ uniform bool panels_verified = false;
 uniform vec4 camera_bounds = vec4(0.0);
 uniform bool camera_verified = false;
 uniform bool source_gunner_corners = false;
+uniform bool cupola_deck_authored = false;
 uniform bool map_verified = false;
 uniform int wide_station = 0;
 uniform int layout_count = 0;
@@ -59,15 +60,20 @@ vec3 neutral_ink(float luma) {
 
 void fragment() {
 	vec2 source_uv = UV;
+	vec2 sample_uv = UV;
 	bool mapped = true;
 	if (wide_station != 0) {
 		// These rectangles are also the CPU-side proof that no live source pixel
 		// is lost. Unknown overlays restore the complete source arrangement.
 		mapped=false;
+		vec2 half_texel = 0.5 * TEXTURE_PIXEL_SIZE;
 		for (int i=0; i<8; i++) {
 			if (i>=layout_count) break;
 			if (inside(UV,destination_regions[i])) {
 				source_uv=remap(UV,destination_regions[i],source_regions[i]);
+				vec2 lo = source_regions[i].xy / vec2(320.0, 200.0) + half_texel;
+				vec2 hi = source_regions[i].zw / vec2(320.0, 200.0) - half_texel;
+				sample_uv = clamp(source_uv, min(lo, hi), max(lo, hi));
 				mapped=true;
 				break;
 			}
@@ -78,7 +84,7 @@ void fragment() {
 		float hairline=1.0-smoothstep(0.0,0.0015,abs(UV.y-0.962));
 		COLOR=vec4(mix(housing,vec3(0.37,0.49,0.34),hairline*0.55),1.0);
 	} else {
-		vec4 source = texture(TEXTURE, source_uv);
+		vec4 source = texture(TEXTURE, sample_uv);
 		vec2 p = source_uv * vec2(320.0, 200.0);
 		int plate = panels_verified ? int(round(texture(panel_mask, source_uv).r * 255.0)) : 0;
 		bool map_area = map_verified && inside(p, vec4(16.0, 63.0, 160.0, 159.0));
@@ -93,7 +99,7 @@ void fragment() {
 		} else if (wide_station==1 && plate==1 && inside(p, vec4(40.0,110.0,280.0,120.0))) {
 			// Static plate where the crew-message line will draw: an empty readout.
 			COLOR=vec4(0.047,0.071,0.063,1.0);
-		} else if (wide_station==3 && plate==3) {
+		} else if (cupola_deck_authored && plate==3) {
 			// Authored deck materials have already been finished by the paired compositor.
 			COLOR=source;
 		} else if ((!map_area && texture(hud_mask, source_uv).r < 0.5) ||

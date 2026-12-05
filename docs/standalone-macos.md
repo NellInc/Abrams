@@ -27,8 +27,8 @@ source files unchanged. Genesis alone cannot run the game.
 
 | Available content | Presentation |
 | --- | --- |
-| PC only | EGA, EGA Upscaled, Genesis Upscaled (with PC graphics where Genesis-based artwork would be used), Modern and Tactical when included, high-resolution lettering/world rendering, generated speech and synthesized gameplay sounds. PC graphics remain where Genesis assets would be used. |
-| PC and Genesis | The import derives the Genesis palette, effects, ending newspapers and destroyed-tank plates from your verified ROM into the profile (the ROM is not copied) and enables the Genesis-based remastered artwork. In app builds made after 15 October 2026, Genesis graphics mode, the Genesis map frame and clipboard (which need captured Genesis screens) and the remastered frontend music (Genesis percussion samples without established redistribution rights) are not included; Alpha 5 (15 October 2026) is the first release built this way, and Alpha 4 predates it. |
+| PC only | EGA, EGA Upscaled, Genesis Upscaled (with PC graphics for Genesis-only cockpit, effect, newspaper, and hill surfaces), Modern and Tactical when included, source-verified high-resolution frontend artwork, crew portraits, animated ending smoke, high-resolution lettering/world rendering, generated speech, synthesized gameplay sounds, and the independent soundtrack. |
+| PC and Genesis | The import derives the Genesis palette, effects, ending newspapers and destroyed-tank plates from your verified ROM into the profile (the ROM is not copied) and enables the Genesis-based remastered artwork. The authored map FRAME surround and motor-pool arming clipboard require only the verified PC sources. App builds made after 15 October 2026 exclude Genesis graphics mode (which needs captured Genesis screens) and the legacy Genesis-sampled frontend music (`local-audio/frontend-music-v1/`, whose Genesis percussion samples lack established redistribution rights), while shipping the independent soundtrack (`local-audio/suno-score-v1/`); Alpha 5 (15 October 2026) is the first release built this way, and Alpha 4 predates it. |
 
 Use **Cmd+S** to save (press again within four seconds to overwrite an occupied slot 1), **Cmd+L** to load, **Cmd+Shift+L** to undo a load and
 **Cmd+G** to cycle the available graphics modes. The **Session** menu contains all
@@ -110,7 +110,7 @@ the app with an ad-hoc signature for local validation. Release builds are then s
 This Modern build updates the trace core. Earlier snapshot saves remain on disk but require their matching older app; original campaign saves are separate. Keep the preceding alpha for those snapshots.
 
 Changes to frozen-runtime inputs require a fresh `--cache` directory. Compiler
-bit-reproducibility and public distribution clearance are separate work.
+bit-reproducibility is separate work.
 
 ## Verification boundaries
 

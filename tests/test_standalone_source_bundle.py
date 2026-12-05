@@ -303,14 +303,17 @@ class BuilderReceiptTests(unittest.TestCase):
         main = text[text.index('def main():'):]
         self.assertIn("'trace_sha256': sha(staged)", main)
         self.assertNotIn("'build': build_command", main)
-        written = main.index('staged_manifest.write_text(')
+        written = main.index('staged_manifest = _stage_bytes(')
+        replace_core = main.index('os.replace(staged, output)')
+        replace_manifest = main.index('os.replace(staged_manifest, manifest_output)')
         self.assertLess(main.index("'compiler': compiler(SOURCE)"), written)
-        self.assertLess(written, main.index('staged.replace(output)'))
-        self.assertLess(main.index('staged.replace(output)'), main.index("staged_manifest.replace(output.with_suffix('.json'))"))
+        self.assertLess(written, replace_core)
+        self.assertLess(replace_core, replace_manifest)
         # The outgoing core/receipt pair is retained before either is replaced.
-        self.assertLess(written, main.index('_cc_copyfile(output, retained / output.name)'))
-        self.assertLess(main.index("retained / output.with_suffix('.json').name"), main.index('staged.replace(output)'))
-        self.assertIn("args.output_dir / 'previous' / sha(output)", main)
+        self.assertLess(written, main.index('_retain_file(output, retained / output.name,'))
+        self.assertLess(main.index('_retain_file(manifest_output, retained / manifest_output.name,'), replace_core)
+        self.assertIn("args.output_dir / 'previous'", main)
+        self.assertIn('previous_sha = sha(output)', main)
 
 
 if __name__ == '__main__':

@@ -15,7 +15,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools.pc_reference_core import PcReferenceCore
+from tools.pc_reference_core import PcReferenceCore, core_suffix
 from tools.pc_live_state import active_program
 from tools.verify_pc_save_states import Client, rewrite
 from tools.source_guard import inside_source
@@ -41,7 +41,7 @@ def phase(args):
     manifest = json.loads((ROOT/'.runtime/pc-core/abrams-trace.json').read_text())
     directory = args.output
     saves = directory / (args.phase + '-saves')
-    core = PcReferenceCore(ROOT/'.runtime/pc-core/abrams-trace.dylib',
+    core = PcReferenceCore(ROOT/('.runtime/pc-core/abrams-trace'+core_suffix()),
                            ROOT/'.runtime/pc-core/abrams-ref.zip', saves,
                            expected_sha256=manifest['trace_sha256'])
     try:
@@ -53,7 +53,7 @@ def phase(args):
             core.local_overlay('flush')
             raw = core.serialize_local()
             (directory/'state.bin').write_bytes(raw)
-            if active_program(core.conventional_memory())['name']!='SIM': raise RuntimeError('original SIM not reached')
+            if (active_program(core.conventional_memory()) or {}).get('name')!='SIM': raise RuntimeError('original SIM not reached')
             metadata = {'keys': CASES[args.case][0][-1][1], 'frame': core.frame,
                         'ram_sha256': sha(core.conventional_memory()), 'core': manifest['trace_sha256']}
             (directory/'resume.json').write_text(json.dumps(metadata))
@@ -84,9 +84,10 @@ def supervisor_matrix(output):
             return json.loads(archive.read('resume.json'))
     with (directory/'native.log').open('w') as log:
         client=Client(directory/'saves',log)
+        exc=None
         try:
             for frames,keys in json.loads((ROOT/'godot/tests/fixtures/pc_boot_steps.json').read_text()): packet=client.step(frames,keys)
-            record('original_sim',packet['program']['name']=='SIM')
+            record('original_sim',(packet.get('program') or {}).get('name')=='SIM')
             held=client.step(5,['up','space','kp6'])
             saved=client.request('save_state',slot=1)
             record('save_preserves_boundary',saved['success'] and saved['restored']['frame_audit']==held['frame_audit'])
@@ -126,7 +127,7 @@ def supervisor_matrix(output):
                     record('rollback_retained_current_keys',set(metadata(0)['keys'])=={'space','kp4'})
                 actual=[client.step(1,keys)['frame_audit'] for keys in continuation]
                 record(kind+'_failure_control_continuation',actual==expected)
-            client.close();client=Client(directory/'saves',log)
+            client.close();client=None;client=Client(directory/'saves',log)
             loaded=client.request('load_state',slot=1)
             record('fresh_supervisor_load',loaded['success'] and loaded['restored']['frame_audit']==held['frame_audit'])
             actual=[client.step(1)['frame_audit'] for _ in range(12)]
@@ -135,9 +136,19 @@ def supervisor_matrix(output):
             loaded=client.request('load_state',slot=1)
             replay=[client.step(1)['frame_audit'] for _ in range(12)]
             record('fresh_process_neutral_release_repeatable',actual==replay)
+        except BaseException as error:
+            exc=error
+            raise
         finally:
-            client.close()
-            (directory/'report.json').write_text(json.dumps(checks,indent=2)+'\n')
+            try:
+                try:
+                    if client:
+                        client.close()
+                except Exception:
+                    if exc is None:
+                        raise
+            finally:
+                (directory/'report.json').write_text(json.dumps(checks,indent=2)+'\n')
     return checks
 
 
@@ -148,6 +159,8 @@ def main():
     parser.add_argument('--case', choices=CASES)
     args=parser.parse_args()
     if inside_source(args.output,ROOT): parser.error('output must be outside original sources')
+    if args.phase and not args.case: parser.error('--phase requires --case')
+    if args.case and not args.phase: parser.error('--case requires --phase')
     if args.phase: phase(args); return 0
     args.output.mkdir(parents=True,exist_ok=False)
     checks={}
@@ -159,7 +172,7 @@ def main():
             with (directory/'native.log').open('w') as log:
                 for operation in ['capture','restore']:
                     subprocess.run([sys.executable,__file__,'--output',str(directory),
-                                    '--phase',operation,'--case',name],check=True,stderr=log,stdout=log)
+                                    '--phase',operation,'--case',name],check=True,stderr=log,stdout=log,timeout=300)
             expected=json.loads((directory/'capture.json').read_text())
             actual=json.loads((directory/'restore.json').read_text())
             checks[name]={'ram': [x['ram'] for x in actual]==[x['ram'] for x in expected],

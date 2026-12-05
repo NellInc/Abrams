@@ -35,7 +35,7 @@ class StrutDraws:
         if self.pending is not None:raise ValueError('nested original strut draw')
         if len(ram)!=640*1024 or not 0<=index<len(self.sources):raise ValueError('invalid strut snapshot')
         load=regs['ds']-0x19E0;ds=regs['ds']*16;stack=regs['ss']*16+regs['sp']
-        if load<=0 or regs['cs']!=load+0xF8D or ds+65536>len(ram) or stack+10>len(ram):raise ValueError('invalid strut segments')
+        if load<=0 or regs['cs']!=load+0xF8D or ds<0 or stack<0 or ds+65536>len(ram) or stack+10>len(ram):raise ValueError('invalid strut segments')
         def word(at):return struct.unpack_from('<H',ram,ds+at)[0]
         descriptor,x,y=struct.unpack_from('<Hhh',ram,stack+4)
         table=word(0x798E)

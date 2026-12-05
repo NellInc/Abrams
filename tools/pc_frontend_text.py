@@ -10,7 +10,11 @@ import io
 import struct
 from collections import OrderedDict
 from pathlib import Path
-from PIL import Image
+try:
+    from PIL import Image
+except ModuleNotFoundError as _pil_error:
+    if _pil_error.name != 'PIL': raise
+    Image = None
 try:
     from tools.pc_live_state import active_program
     from tools.pc_text_trace import TextRuns
@@ -124,7 +128,7 @@ def visible_runs(candidates,raw,width,height,palette,cursor=None,memo=None):
     completed candidate, current rectangle bytes, palette and overlapping cursor
     recur, so stale candidates cost one row copy per frame, not a pixel scan.
     """
-    if (width,height)!=(320,200) or not palette or len(palette)!=16:return []
+    if (width,height)!=(320,200) or len(raw)!=320*200*4 or not palette or len(palette)!=16:return []
     found={};covered=cursor_cells(cursor)
     palette_by_color={}
     for index,(red,green,blue) in enumerate(palette):
@@ -155,6 +159,8 @@ def visible_runs(candidates,raw,width,height,palette,cursor=None,memo=None):
 
 class FrontendSources:
     def __init__(self, directory=ROOT/'GAME'):
+        directory = Path(directory)
+        self.directory = directory
         self.profiles={}
         raw=(directory/'CURSOR.BMP').read_bytes()
         if hashlib.sha256(raw).hexdigest()!=CURSOR_SHA:raise ValueError('unsupported original cursor')
@@ -182,53 +188,90 @@ class FrontendSources:
         if regs['ds']!=load+p['ds'] or regs['cs']!=load+p['wrapper']:return None
         if any(ram[base+at:base+at+len(code)]!=code for at,code in p['anchors']):return None
         stack=regs['ss']*16+regs['sp']
-        if stack+10>len(ram):return None
+        if stack<0 or stack+10>len(ram):return None
         caller,cs=struct.unpack_from('<HH',ram,stack)
         if cs!=load or caller not in p['callers']:return None
         return program,p
 
-    def visible_cursor(self,ram,raw,palette):
+    def cursor_position(self,ram):
         program=active_program(ram)
-        if not program or program['name']!='START' or not palette or len(raw)!=320*200*4:return None
+        if not program or program['name']!='START':return None
         ds=(program['load_segment']+self.profiles['START']['ds'])*16
         if ds+0x9a66>len(ram):return None
         x,y=struct.unpack_from('<hh',ram,ds+0x04c4)
         if x<0 or y<0 or x+16>320 or y+15>200:return None
+        return (x,y)
+
+    def _cursor_matches(self,raw,palette,x,y):
+        if x<0 or y<0 or x+16>320 or y+15>200:return False
+        for i,c in enumerate(self.cursor['pixels']):
+            if not c:continue
+            at=((y+i//16)*320+x+i%16)*4
+            if [raw[at+2],raw[at+1],raw[at]]!=palette[c]:return False
+        return True
+
+    def visible_cursor(self,ram,raw,palette,fallback_positions=()):
+        program=active_program(ram)
+        if not program or program['name']!='START' or not palette or len(palette)!=16 or len(raw)!=320*200*4:return None
+        ds=(program['load_segment']+self.profiles['START']['ds'])*16
+        if ds+0x9a66>len(ram):return None
         descriptor=struct.unpack_from('<H',ram,ds+0x9a64)[0]
         try:loaded=read_ega_bitmap(ram,ds,descriptor)
         except (ValueError,struct.error):return None
         if any(loaded[k]!=self.cursor[k] for k in ('width','height','pixels')) or loaded['opaque']!=[bool(c) for c in self.cursor['pixels']]:return None
-        for i,c in enumerate(self.cursor['pixels']):
-            if not c:continue
-            at=((y+i//16)*320+x+i%16)*4
-            if [raw[at+2],raw[at+1],raw[at]]!=palette[c]:return None
-        return {'rect':[x,y,16,15],'indices':base64.b64encode(bytes(self.cursor['pixels'])).decode(),'source_sha256':CURSOR_SHA}
+        # START double-buffers its menu pages: RAM updates the cursor coordinate
+        # several frames before the new page flips into scanout. Check the
+        # current RAM coordinate first, then recently observed START coordinates,
+        # requiring all 79 opaque cursor pixels to match the presented frame.
+        x,y=struct.unpack_from('<hh',ram,ds+0x04c4)
+        candidates=[]
+        if 0<=x<=304 and 0<=y<=185:candidates.append((x,y))
+        for pos in fallback_positions:
+            if pos not in candidates:candidates.append(pos)
+        for cx,cy in candidates:
+            if self._cursor_matches(raw,palette,cx,cy):
+                return {'rect':[cx,cy,16,15],'indices':base64.b64encode(bytes(self.cursor['pixels'])).decode(),'source_sha256':CURSOR_SHA}
+        return None
 
 class FrontendText:
-    def __init__(self, sources=None):
-        self.sources=sources or FrontendSources()
+    def __init__(self, sources=None, game_dir=None):
+        self.game_dir = Path(game_dir) if game_dir is not None else (getattr(sources, 'directory', None) or ROOT / 'GAME')
+        self.sources=sources or FrontendSources(self.game_dir)
         self.text=None;self.program=None;self.pending=False;self.error=None
         self.scanout=None;self.buffers={};self.presented=None
         self.last_frame={}
         self.callback=CALLBACK(self.observe)
         self.counts=[]
-        self.scene=FrontendScene(ROOT/'GAME')
+        self.scene=FrontendScene(self.game_dir)
         self.mask_cache=OrderedDict()
         self.run_memo=OrderedDict()
+        self.cursor_history=[]
+
+    def _record_cursor(self,ram):
+        pos=self.sources.cursor_position(ram) if ram is not None else None
+        if pos is None:return
+        if pos in self.cursor_history:self.cursor_history.remove(pos)
+        self.cursor_history.insert(0,pos)
+        if len(self.cursor_history)>8:del self.cursor_history[8:]
 
     def observe(self,event,registers,data,offset,length):
-        try:raw=C.string_at(data,length)
+        try:
+            if length and not data:raise ValueError('null native payload')
+            raw=C.string_at(data,length) if length else b''
+            regs=registers[:12]
         except Exception as error:
             if self.error is None:self.error=error
             return
-        self.observe_packet(event,registers[:12],raw,offset)
+        self.observe_packet(event,regs,raw,offset)
 
     def observe_packet(self,event,registers,raw,offset):
         """Consume the exact original callback bytes from a native or Web trace."""
+        if self.error is not None:return
         try:
             if 49<=event<=55:
                 regs=dict(zip(('ax','bx','cx','dx','si','di','bp','sp','cs','ds','es','ss'),registers[:12]))
                 self.scene.observe(event,regs,raw,offset)
+                if event==49:self._record_cursor(raw)
                 return
             if event==26:
                 regs=dict(zip(('ax','bx','cx','dx','si','di','bp','sp','cs','ds','es','ss'),registers[:12]))
@@ -238,9 +281,11 @@ class FrontendText:
                 program,p=match
                 if program!=self.program:
                     if self.text:self.counts.append(self.text.report())
-                    self.program=program;self.text=TextRuns(ROOT/'GAME',p)
+                    self.program=program;self.text=TextRuns(self.game_dir,p)
                     self.scanout=None;self.buffers.clear();self.presented=None
                     self.scene.clear()
+                    self.cursor_history.clear()
+                if program['name']=='START':self._record_cursor(raw)
                 self.text.begin(raw,regs)
             elif event==27:
                 if self.pending:self.text.finish(raw)
@@ -254,40 +299,62 @@ class FrontendText:
             elif event==11:
                 if offset not in range(3):raise ValueError('invalid frontend framebuffer slot')
                 self.buffers[offset]=self.scanout
+                self.scanout=None
             elif event==12:
                 if offset not in range(3):raise ValueError('invalid frontend framebuffer slot')
                 width,height=registers[0],registers[1]
-                if len(raw)!=width*height*4:raise ValueError('invalid frontend framebuffer bytes')
+                if not 1<=width<=2048 or not 1<=height<=2048 or len(raw)!=width*height*4:raise ValueError('invalid frontend framebuffer bytes')
                 frame=self.buffers.get(offset) or {}
                 self.last_frame=frame
+                if raw==getattr(self,'_video_hash_raw',None):
+                    video_sha=self._video_hash_hex
+                else:
+                    video_sha=hashlib.sha256(raw).hexdigest()
+                    self._video_hash_raw=bytes(raw)
+                    self._video_hash_hex=video_sha
                 self.presented={'draw_pass':None,'reason':'original frontend text only',
                     'frontend_program':frame.get('program'),'palette_rgb':frame.get('palette_rgb'),
-                    'width':width,'height':height,'video_sha256':hashlib.sha256(raw).hexdigest()}
+                    'width':width,'height':height,'video_sha256':video_sha}
         except Exception as error:
             if self.error is None:self.error=error  # Keep the root cause, not its cascade.
 
     def paired_video(self,video,ram=None):
         if self.error:raise self.error
         if not self.presented:return {'draw_pass':None,'reason':'waiting for original frontend text'}
+        if video is None:raise ValueError('no framebuffer available')
         raw,w,h,pitch=video
-        if (w,h,pitch)!=(self.presented['width'],self.presented['height'],w*4) or hashlib.sha256(raw).hexdigest()!=self.presented['video_sha256']:
+        if (w,h,pitch)!=(self.presented['width'],self.presented['height'],w*4):
+            raise ValueError('frontend metadata differs from presented video')
+        if raw!=getattr(self,'_video_hash_raw',None):
+            if hashlib.sha256(raw).hexdigest()!=self.presented['video_sha256']:
+                raise ValueError('frontend metadata differs from presented video')
+        elif self._video_hash_hex!=self.presented['video_sha256']:
             raise ValueError('frontend metadata differs from presented video')
         # Classify only requested presentations, using their immutable scanout
         # candidates. Fast-forwarded capture frames never need host font meshes.
-        cursor=self.sources.visible_cursor(ram,raw,self.last_frame.get('palette_rgb')) if ram is not None else None
+        cursor=self.sources.visible_cursor(ram,raw,self.last_frame.get('palette_rgb'),self.cursor_history) if ram is not None else None
+        if ram is not None:self._record_cursor(ram)
         runs=visible_runs(self.last_frame.get('candidates',()),raw,w,h,self.last_frame.get('palette_rgb'),cursor,self.run_memo)
         is_start=(self.presented.get('frontend_program') or {}).get('name')=='START'
         drawing=self.scene.paired(raw,self.last_frame.get('palette_rgb'),runs,cursor) if is_start and w==320 and h==200 else None
         cursor_ink=cursor_cells(cursor) if drawing else set()
+        excluded=tuple(tuple(r) for r in drawing.get('excluded_rects',())) if drawing else ()
         mask_key=(tuple(drawing['preview_rect']) if drawing else None,
+                  excluded,
                   tuple(tuple(run['rect']) for run in runs),tuple(sorted(cursor_ink)))
         mask_png=self.mask_cache.get(mask_key)
         if mask_png is None:
-            mask=Image.new('L',(320,200))
+            if Image is None:
+                from PIL import Image as image_module
+            else:
+                image_module = Image
+            mask=image_module.new('L',(320,200))
             if drawing:
                 mask.paste(255,(0,0,320,200))
                 x,y,ww,hh=drawing['preview_rect']
                 mask.paste(0,(x,y,x+ww,y+hh))
+                for ex,ey,ew,eh in excluded:
+                    mask.paste(255,(ex,ey,ex+ew,ey+eh))
                 for x,y in cursor_ink:mask.putpixel((x,y),255)
             for run in runs:
                 x,y,ww,hh=run['rect'];mask.paste(255,(x,y,x+ww,y+hh))
@@ -307,6 +374,7 @@ class FrontendText:
         configure(self.callback)
 
     def detach(self,core):
-        core.pause_at_frame_end()
-        core.core.abrams_trace_configure.argtypes=[C.c_uint16,CALLBACK]
-        core.core.abrams_trace_configure(0,CALLBACK())
+        core.pause_at_frame_end(check=False)
+        configure=core.core.abrams_trace_configure
+        configure.argtypes=[C.c_uint16,CALLBACK];configure.restype=None
+        configure(0,CALLBACK())

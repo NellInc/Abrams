@@ -5,7 +5,14 @@ Godot renders the supported high-resolution layers and plays event-driven audio.
 The authored calibration range is separate. An earlier non-Modern completion pass passed its local aggregate gate.
 HEAT artwork is now restored; target-rate performance and release acceptance remain open.
 
-## Alpha 9 published, 7 November 2026
+## Alpha 10 published, 27 November 2026
+
+Public prerelease `v0.1.0-alpha.10` is available for Apple Silicon macOS,
+Windows/Linux x86_64 and the Web edition at https://abramsremastered.com/.
+The macOS app is Developer ID signed and notarized; see
+[macOS notarization](macos-notarization.md).
+
+## Alpha 9, 7 November 2026
 
 Public prerelease `v0.1.0-alpha.9` is available for Apple Silicon macOS,
 Windows/Linux x86_64 and the Web edition at https://abramsremastered.com/.
@@ -403,19 +410,23 @@ requests now have individually synthesized samples. Four authored sample-based
 frontend arrangements use extracted Genesis percussion and new tonal instrument
 samples; these are new scores, not recovered original arrangements.
 
-The app's Audio menu independently controls master, sound effects, crew voices,
-engine/turret and music volume. 100% preserves the existing gameplay mix; the
-new Music channel defaults to 70%. Off stops
+Native Settings and the app's Audio menu expose 37 saved audio controls (5
+groups for master, sound effects, crew voices, engine/turret and music volume,
+plus 32 individual cue and world controls) alongside `Mute when unfocused`
+(see `pc-audio-mix.md`). 100% preserves the existing gameplay mix; the
+Music channel defaults to 70%. Off stops
 that channel immediately; raising its level never replays an old one-shot or
 spoken call. Active source-driven motor loops can resume. Original F5 and pause
-remain authoritative for gameplay. Frontend music follows Music/Master settings
-on source-verified intro, menu, briefing and debrief screens; simulation and
-unknown screens stay musically quiet. Choices persist in a separate Godot preference file and
-do not touch original campaign saves. See `pc-audio-mix.md`.
+remain authoritative for gameplay. Music follows Music/Master settings: the
+independent soundtrack plays across menus, briefings and missions, whereas the
+legacy Genesis frontend-music fallback plays on source-verified intro, menu,
+briefing and debrief screens while leaving SIM and unknown screens musically
+quiet. Choices persist in a separate Godot preference file and
+do not touch original campaign saves.
 
 ## Controls and saves
 
-Original arrows, keypad, alphabetic keys, digits, F1–F12, Enter, Escape, Space,
+Original arrows, keypad, alphabetic keys, digits, F1 to F12, Enter, Escape, Space,
 Backspace and Shift/Ctrl/Alt are forwarded. Top-row digits and keypad keys
 remain distinct. Shift+3 reaches the original system-speed control. Tab is
 reserved for the remaster's 8x fast-forward toggle in Play (see
@@ -456,8 +467,9 @@ acceptance testing. HUD Style (Restored or Tactical) is independent. Assets are
 preloaded. Genesis is explicitly partial, with original PC pixels in unmatched
 fields, and needs the capture-derived native pack that only an equipped checkout
 carries. Native apps built after 15 October 2026 and the Web edition show original
-PC pixels where that pack would supply Genesis graphics mode, the Genesis map frame
-and the motor-pool clipboard. That fallback is accepted (Claude's call on 15 October
+PC pixels where that pack would supply Genesis graphics mode (the authored map
+FRAME surround and motor-pool arming clipboard require only verified PC sources).
+That fallback is accepted (Claude's call on 15 October
 2026, under Nell's "Fix everything according to your best judgment"): the captured
 screens come from the Genesis emulator and cannot be redistributed, and the PC
 pixels are the original game's own presentation.

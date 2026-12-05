@@ -17,7 +17,7 @@ import sys
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 from tools.build_pc_tactical_vehicles import (ROSTER_SHAPES,REGISTRY_FIELDS,build_geometry,
-    load_catalog,make_object,bake,sha,bounds,SCALE)
+    load_catalog,make_object,bake,sha,bounds,SCALE,validate_model)
 from tools.source_guard import inside_source
 PAIR=ROOT/'local-art/pc-tactical-vehicles-v1'
 OUT=ROOT/'local-art/pc-tactical-roster-v1'
@@ -32,7 +32,7 @@ SCENE=tuple(range(145,159))+(161,162)
 BRIDGES=(0,1,45,46,47,108,114)
 SCENE_SHAPES=tuple(sorted(ROSTER_SHAPES+SCENE+BRIDGES))
 BANKS={'pair':(2048,1024,1024),'intact':(4096,4096,1024),'wreck':(2048,2048,512),'scene':(4096,4096,1024),'bridge':(2048,1024,512)}
-FINISH_REVISION=52
+FINISH_REVISION=97
 from tools.pc_tactical_crews import SCULPT_PATH
 FINISH_SHA=hashlib.sha256("".join(sha(p) for p in (__file__,ROOT/"tools/build_pc_tactical_vehicles.py",ROOT/"tools/sculpt_pc_tactical_crews.py",ROOT/"tools/sculpt_pc_tactical_ground_crews.py",*sorted((ROOT/"tools").glob("pc_tactical_*.py")),*([SCULPT_PATH] if SCULPT_PATH.exists() else []))).encode()).hexdigest()
 
@@ -55,12 +55,13 @@ def authored(base,master=False):
                         y=-78+(y+78)*102/119
                     elif component.startswith(('truck_cab_','truck_door_','truck_roof_','truck_sideglass_','truck_screen_')) or component in ('truck_split_windscreen','truck_wiper'):
                         y-=17
-                    elif component in ('truck_sloping_bonnet','truck_bonnet_spine','truck_enclosed_engine_bay','truck_front_wing','truck_bonnet_side_louvre','truck_bonnet_latch'):
+                    elif component.startswith(('truck_bonnet_','truck_hood_')) or component in ('truck_sloping_bonnet','truck_enclosed_engine_bay','truck_front_wing'):
                         y=63+(y-80)*45/28
                     elif '_axle_2_' in component or component=='truck_front_fender' or component=='truck_axle' and y>45:
                         y+=15
                     vertex[1]=round(y,6)
             model['bounds']=bounds([v for t in model['triangles'] for v in t['vertices']])
+            validate_model(model)
     else:
         from tools.pc_tactical_scene import geometry
         model=geometry(base,master)
@@ -106,10 +107,10 @@ def scene_tile(directory,model,kind,tile):
 def tile_uvs(model,col,row,tile,width,height):
     head='command_head' in model
     for triangle in model['triangles']:
-        triangle['uvs']=[[(col+(8+u*752)/1024 if head else col+u)*tile/width,
-                           (row+(8+v*1008)/1024 if head else row+v)*tile/height] for u,v in triangle['uvs']]
+        triangle['uvs']=[[round((col+(8+u*752)/1024 if head else col+u)*tile/width,7),
+                           round((row+(8+v*1008)/1024 if head else row+v)*tile/height,7)] for u,v in triangle['uvs']]
     for triangle in model.get('command_head',{}).get('triangles',[]):
-        triangle['uvs']=[[(col+(784+u*232)/1024)*tile/width,(row+(16+v*232)/1024)*tile/height] for u,v in triangle['uvs']]
+        triangle['uvs']=[[round((col+(784+u*232)/1024)*tile/width,7),round((row+(16+v*232)/1024)*tile/height,7)] for u,v in triangle['uvs']]
 
 def alias_model(donor_base,target_base,donor):
     """Verify ordered owners, winding, pose membership and authored bake basis."""
@@ -136,12 +137,30 @@ def alias_model(donor_base,target_base,donor):
         b['uvs']=copy.deepcopy(a['uvs'])
     return public(model),{'donor':donor_base['shape_index'],'primitive_map':pm,'group_map':gm,'ordered_geometry_verified':True}
 
+def guard_output(out):
+    out=Path(out).resolve()
+    if inside_source(out,ROOT):raise ValueError('Output must be outside original game inputs')
+    return out
+
+
+def checked_target(out,path):
+    path=Path(path)
+    if path.is_symlink() or inside_source(path,ROOT):raise ValueError(f'Unsafe output target: {path}')
+    resolved=path.resolve()
+    if resolved==out or not resolved.is_relative_to(out):raise ValueError(f'Output target escapes output directory: {path}')
+    return path
+
+
 def expand_glb_alias(source,destination,source_index,target_index):
     """Keep exact baked binary geometry; remap only glTF object metadata."""
-    raw=source.read_bytes();magic,version,total=struct.unpack_from('<4sII',raw)
+    destination=Path(destination)
+    if destination.is_symlink() or inside_source(destination,ROOT):raise ValueError(f'Unsafe output target: {destination}')
+    raw=Path(source).read_bytes()
+    if len(raw)<20:raise ValueError('Invalid donor glTF')
+    magic,version,total=struct.unpack_from('<4sII',raw)
     if magic!=b'glTF' or version!=2 or total!=len(raw):raise ValueError('Invalid donor glTF')
     length,kind=struct.unpack_from('<II',raw,12)
-    if kind!=0x4e4f534a:raise ValueError('Missing donor glTF JSON')
+    if kind!=0x4e4f534a or length%4 or 20+length>len(raw):raise ValueError('Invalid or truncated donor glTF JSON')
     data=json.loads(raw[20:20+length])
     for node in data.get('nodes',[]):
         extras=node.get('extras',{})
@@ -154,6 +173,7 @@ def expand_glb_alias(source,destination,source_index,target_index):
 
 def pack(out):
     from PIL import Image
+    out=guard_output(out)
     base=load_catalog();old=json.loads((PAIR/'catalog.json').read_text())
     models=[];evidence={}
     for bank,indices in (('pair',(115,125)),('intact',INTACT),('wreck',DONORS),('scene',SCENE),('bridge',BRIDGES)):
@@ -170,24 +190,24 @@ def pack(out):
                 pixels=scene_tile(directory,m,kind,tile)
                 atlases[kind].paste(pixels,(col*tile,row*tile))
             atlases['orm'].paste(scene_tile(directory,m,'orm',tile),(col*tile,row*tile))
-        for kind,pixels in atlases.items():pixels.save(out/(bank+'-'+kind+'.png'))
+        for kind,pixels in atlases.items():pixels.save(checked_target(out,out/(bank+'-'+kind+'.png')))
     for target,source in ALIASES.items():
         donor=next(m for m in models if m['shape_index']==source)
         m,proof=alias_model(base['models'][source],base['models'][target],donor)
         m['texture_bank']=donor['texture_bank'];models.append(m);evidence[target]=proof
-        target_dir=out/str(target);target_dir.mkdir(exist_ok=True)
-        expand_glb_alias(out/str(source)/(donor['name'].lower()+'.glb'),target_dir/(m['name'].lower()+'.glb'),source,target)
+        target_dir=checked_target(out,out/str(target));target_dir.mkdir(exist_ok=True)
+        expand_glb_alias(out/str(source)/(donor['name'].lower()+'.glb'),checked_target(out,target_dir/(m['name'].lower()+'.glb')),source,target)
     if sorted(m['shape_index'] for m in models)!=list(SCENE_SHAPES):raise ValueError('Incomplete roster')
     data={'schema':1,'authoring_revision':FINISH_REVISION,'sources':old['sources'],'source_registry':old['source_registry'],
         'models':sorted(models,key=lambda m:m['shape_index']),
-        'texture_contract':'Five fixed PBR banks; fresh authored geometry and finish revision 9; top-left PNG origin; exact alias bake basis.',
+        'texture_contract':f'Five fixed PBR banks; fresh authored geometry and finish revision {FINISH_REVISION}; top-left PNG origin; exact alias bake basis.',
         'visibility_contract':old['visibility_contract']}
-    (out/'catalog.json').write_text(json.dumps(data,separators=(',',':'))+'\n')
+    checked_target(out,out/'catalog.json').write_text(json.dumps(data,separators=(',',':'))+'\n')
     bank_data={bank:{'size':[w,h],'maps':{k:bank+'-'+k+'.png' for k in ('albedo','normal','orm')}} for bank,(w,h,t) in BANKS.items()}
     names=['catalog.json']+[path for b in bank_data.values() for path in b['maps'].values()]
-    (out/'manifest.json').write_text(json.dumps({'schema':3,'shapes':list(SCENE_SHAPES),'banks':bank_data,'files':{name:sha(out/name) for name in names}},indent=2)+'\n')
-    (out/'authoring.json').write_text(json.dumps({'builder_sha256':sha(__file__),'geometry_builder_sha256':sha(ROOT/'tools/build_pc_tactical_vehicles.py'),
-        'family_modules':{p.name:sha(p) for p in (ROOT/'tools').glob('pc_tactical_*.py')},
+    checked_target(out,out/'manifest.json').write_text(json.dumps({'schema':3,'shapes':list(SCENE_SHAPES),'banks':bank_data,'files':{name:sha(out/name) for name in names}},indent=2)+'\n')
+    checked_target(out,out/'authoring.json').write_text(json.dumps({'builder_sha256':sha(__file__),'geometry_builder_sha256':sha(ROOT/'tools/build_pc_tactical_vehicles.py'),
+        'family_modules':{p.name:sha(p) for p in sorted((ROOT/'tools').glob('pc_tactical_*.py'))},
         'accepted_pair_catalog_sha256':sha(PAIR/'catalog.json'),'aliases':evidence,
         'models':{m['shape_index']:len(m['triangles']) for m in models},'catalog_bytes':(out/'catalog.json').stat().st_size,
         'limits':'Source-bounded visual art only. Original engine/owner/pose remains authoritative. Placeholder aircraft, trees and terrain keep their existing original-authoritative paths.'},indent=2)+'\n')
@@ -205,6 +225,7 @@ def patch_models(out,indices):
     replaced state and records unchanged peers without relabelling their bakes.
     """
     from PIL import Image
+    out=guard_output(out)
     slots={i:(bank,ids.index(i)) for bank,ids in (('pair',(115,125)),('scene',SCENE),('intact',INTACT),('wreck',DONORS),('bridge',BRIDGES)) for i in ids}
     if not indices or len(set(indices))!=len(indices) or any(i not in slots for i in indices):raise ValueError('Model patch inventory')
     manifest=json.loads((out/'manifest.json').read_text())
@@ -232,8 +253,8 @@ def patch_models(out,indices):
         if donor not in replacements:continue
         model,proof=alias_model(base['models'][donor],base['models'][target],replacements[donor])
         model['texture_bank']=replacements[donor]['texture_bank'];replacements[target]=model
-        directory=out/str(target);directory.mkdir(exist_ok=True)
-        expand_glb_alias(out/str(donor)/(replacements[donor]['name'].lower()+'.glb'),directory/(model['name'].lower()+'.glb'),donor,target)
+        directory=checked_target(out,out/str(target));directory.mkdir(exist_ok=True)
+        expand_glb_alias(out/str(donor)/(replacements[donor]['name'].lower()+'.glb'),checked_target(out,directory/(model['name'].lower()+'.glb')),donor,target)
         proofs.append({'shape':target,'alias_of':donor,'alias_proof':proof,'bank':model['texture_bank']})
     data['models']=[replacements.get(m['shape_index'],m) for m in data['models']]
     data['authoring_revision']=FINISH_REVISION
@@ -244,15 +265,15 @@ def patch_models(out,indices):
     for index in replacements:authoring.setdefault('aliases',{}).pop(str(index),None)
     for proof in proofs:
         if 'alias_of' in proof:authoring['aliases'][str(proof['shape'])]=proof['alias_proof']
-    authoring.setdefault('scoped_patches',[]).append({'states':proofs,'revision':FINISH_REVISION,'finish_sha256':FINISH_SHA,'builder_sha256':sha(__file__),'family_modules':{p.name:sha(p) for p in (ROOT/'tools').glob('pc_tactical_*.py')},'base_authoring_sha256':hashlib.sha256(authoring_raw).hexdigest(),'retained_states':len(SCENE_SHAPES)-len(replacements)})
+    authoring.setdefault('scoped_patches',[]).append({'states':proofs,'revision':FINISH_REVISION,'finish_sha256':FINISH_SHA,'builder_sha256':sha(__file__),'family_modules':{p.name:sha(p) for p in sorted((ROOT/'tools').glob('pc_tactical_*.py'))},'base_authoring_sha256':hashlib.sha256(authoring_raw).hexdigest(),'retained_states':len(SCENE_SHAPES)-len(replacements)})
     for index,model in replacements.items():authoring['models'][str(index)]=len(model['triangles'])
     for bank,maps in images.items():
-        for kind,image in maps.items():image.save(out/(bank+'-'+kind+'.png'))
-    (out/'catalog.json').write_text(json.dumps(data,separators=(',',':'))+'\n')
+        for kind,image in maps.items():image.save(checked_target(out,out/(bank+'-'+kind+'.png')))
+    checked_target(out,out/'catalog.json').write_text(json.dumps(data,separators=(',',':'))+'\n')
     authoring['catalog_bytes']=(out/'catalog.json').stat().st_size
-    (out/'authoring.json').write_text(json.dumps(authoring,indent=2)+'\n')
+    checked_target(out,out/'authoring.json').write_text(json.dumps(authoring,indent=2)+'\n')
     manifest['files']={name:sha(out/name) for name in manifest['files']}
-    (out/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
+    checked_target(out,out/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
     print(f'TACTICAL_MODEL_PATCH: {len(replacements)} states, {len(SCENE_SHAPES)-len(replacements)} entries and other bank tiles preserved',flush=True)
 
 
@@ -274,11 +295,11 @@ def guard_atlas_uvs(obj,model,index,head=False):
     def area(points):
         if head:points=[((784+u*232)/1024,(16+v*232)/1024) for u,v in points]
         elif 'command_head' in model:points=[((8+u*752)/1024,(8+v*1008)/1024) for u,v in points]
-        q=[(f32((u+col)*tile/width),f32((v+row)*tile/height)) for u,v in points]
+        q=[(f32(round((u+col)*tile/width,7)),f32(round((v+row)*tile/height,7))) for u,v in points]
         a=[f32(q[1][k]-q[0][k]) for k in (0,1)];b=[f32(q[2][k]-q[0][k]) for k in (0,1)]
         return abs(f32(f32(a[0]*b[1])-f32(a[1]*b[0])))
     uv=obj.data.uv_layers.active.data;repairs=[]
-    target=4e-12 if head else 1e-12
+    target=4e-12
     for j,poly in enumerate(obj.data.polygons):
         if model['triangles'][j]['source_primitive'] in model.get('source_passthrough',[]):continue
         old=[[round(float(uv[i].uv.x),8),round(1-float(uv[i].uv.y),8)] for i in poly.loop_indices]
@@ -320,7 +341,7 @@ def main():
     base=load_catalog();indices=[int(x) for x in a.shapes.split(',')] if a.shapes else list((115,125)+INTACT+DONORS+SCENE+BRIDGES)
     for index in indices:
         if index not in (115,125)+INTACT+DONORS+SCENE+BRIDGES:raise ValueError('Only approved unique bake donors')
-        directory=out/str(index);directory.mkdir(exist_ok=True)
+        directory=checked_target(out,out/str(index));directory.mkdir(exist_ok=True)
         model=authored(base['models'][index]);digest=fingerprint(model)
         if a.resume and (directory/'model.json').exists() and json.loads((directory/'model.json').read_text())['geometry_sha256']==digest and json.loads((directory/'model.json').read_text()).get('finish_revision')==FINISH_REVISION and json.loads((directory/'model.json').read_text()).get('finish_sha256')==FINISH_SHA:
             print(f'TACTICAL_ROSTER_RESUME {index}',flush=True);continue
@@ -336,14 +357,19 @@ def main():
         if a.preview:
             if 'command_head' in model:
                 from tools.pc_tactical_crew_heads import geometry as head_geometry
-                preview_head,_=head_geometry(base['models'][index]);make_object(bpy,preview_head)
+                preview_head,_=head_geometry(base['models'][index]);preview_obj=make_object(bpy,preview_head)
+                if 'presentation_pose' in model:
+                    from mathutils import Matrix,Vector
+                    pose=model['presentation_pose'];basis=Matrix(pose['head_basis']).transposed()
+                    transform=basis.to_4x4();transform.translation=Vector(pose['head_origin'])/SCALE
+                    preview_obj.matrix_world=transform
             from mathutils import Vector
             scene=bpy.context.scene;scene.render.engine='CYCLES';scene.cycles.samples=16;scene.render.resolution_x=800;scene.render.resolution_y=520;scene.render.resolution_percentage=100
             scene.world.color=(.25,.25,.25)
             lo,hi=model['bounds'].values();c=Vector([(x+y)/2/SCALE for x,y in zip(lo,hi)]);size=max(y-x for x,y in zip(lo,hi))/SCALE
             bpy.ops.object.camera_add(location=c+Vector((1.5,1.9,1.1))*size);cam=bpy.context.object;cam.rotation_euler=(c-cam.location).to_track_quat('-Z','Y').to_euler();cam.data.type='ORTHO';cam.data.ortho_scale=size*1.35;scene.camera=cam
             bpy.ops.object.light_add(type='AREA',location=c+Vector((1,1,2))*size);bpy.context.object.data.energy=600;bpy.context.object.data.shape='DISK';bpy.context.object.data.size=size*2
-            scene.render.filepath=str(directory/'preview.png');bpy.ops.render.render(write_still=True);continue
+            scene.render.filepath=str(checked_target(out,directory/'preview.png'));bpy.ops.render.render(write_still=True);continue
         # Per-model master maps retain 2048px intact and 1024px wreck sources.
         uv_repairs=guard_atlas_uvs(obj,model,index)
         high=make_object(bpy,authored(base['models'][index],True));high.name=obj.name.replace('_GAME','_MASTER')
@@ -360,7 +386,7 @@ def main():
             model['command_head']['atlas_uv_repairs']=guard_atlas_uvs(head_obj,head_model,index,True)
             head_master,_=head_geometry(base['models'][index],True)
             head_high=make_object(bpy,head_master);head_high.name=head_obj.name.replace('_GAME','_MASTER')
-            head_dir=directory/'head';head_dir.mkdir(exist_ok=True)
+            head_dir=checked_target(out,directory/'head');head_dir.mkdir(exist_ok=True)
             if 'presentation_pose' in model:
                 from mathutils import Matrix,Vector
                 pose=model['presentation_pose'];basis=Matrix(pose['head_basis']).transposed()
@@ -373,9 +399,9 @@ def main():
         for o in bpy.context.selected_objects:o.select_set(False)
         obj.select_set(True);bpy.context.view_layer.objects.active=obj
         if head_obj is not None:head_obj.select_set(True)
-        bpy.ops.export_scene.gltf(filepath=str(directory/(model['name'].lower()+'.glb')),export_format='GLB',use_selection=True,export_extras=True,export_tangents=True)
-        bpy.ops.file.pack_all();bpy.ops.wm.save_as_mainfile(filepath=str(directory/'vehicle.blend'),check_existing=False)
-        (directory/'model.json').write_text(json.dumps({'model':public(model),'geometry_sha256':digest,'finish_revision':FINISH_REVISION,'finish_sha256':FINISH_SHA,'atlas_uv_repairs':uv_repairs},separators=(',',':'))+'\n')
+        bpy.ops.export_scene.gltf(filepath=str(checked_target(out,directory/(model['name'].lower()+'.glb'))),export_format='GLB',use_selection=True,export_extras=True,export_tangents=True)
+        bpy.ops.file.pack_all();bpy.ops.wm.save_as_mainfile(filepath=str(checked_target(out,directory/'vehicle.blend')),check_existing=False)
+        checked_target(out,directory/'model.json').write_text(json.dumps({'model':public(model),'geometry_sha256':digest,'finish_revision':FINISH_REVISION,'finish_sha256':FINISH_SHA,'atlas_uv_repairs':uv_repairs},separators=(',',':'))+'\n')
         print(f'TACTICAL_ROSTER_BAKED {index}',flush=True)
     print('TACTICAL_ROSTER_AUTHORING: complete',flush=True)
 if __name__=='__main__':main()

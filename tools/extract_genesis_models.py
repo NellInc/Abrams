@@ -339,8 +339,8 @@ def compare_pc(models, shape_file: Path) -> dict:
                             "pc_vertices_absent": sorted(wanted - have),
                             "pc_unique_polygons": len(source_faces), "genesis_unique_polygons": len(genesis_faces),
                             "matching_unique_polygons": len(source_faces.keys() & genesis_faces.keys()),
-                            "pc_polygons_absent": [list(k) for k in source_faces.keys() - genesis_faces.keys()],
-                            "genesis_extra_polygons": [list(k) for k in genesis_faces.keys() - source_faces.keys()],
+                            "pc_polygons_absent": [list(k) for k in sorted(source_faces.keys() - genesis_faces.keys())],
+                            "genesis_extra_polygons": [list(k) for k in sorted(genesis_faces.keys() - source_faces.keys())],
                             "polygon_links": links})
     return {"source_sha256": hashlib.sha256(shape_file.read_bytes()).hexdigest(),
             "coordinate_conversion": "Genesis (x,y,z) to PC (x,z,y)", "models": results,

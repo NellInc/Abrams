@@ -56,6 +56,9 @@ def inventory(root=ROOT):
     donors = {entry['source_index']: entry for entry in selected}
     if len(selected) != len(donors) or list(donors) != BASES:
         raise ValueError('exactly one selected donor per ordered runtime base required')
+    remastered_root = (root / 'local-art/genesis/remastered').resolve()
+    if len(pc) != len(source):
+        raise ValueError('PC/Genesis effect count differs')
     rows = []
     for index, (native, original) in enumerate(zip(source, pc)):
         for field in ('width', 'height', 'pixels'):
@@ -66,10 +69,14 @@ def inventory(root=ROOT):
         base = index % 18 if index < 54 else 62 + index % 2
         asset = donors[base]
         path = root / 'local-art/genesis/remastered' / asset['file']
+        if path.is_symlink() or not path.resolve().is_relative_to(remastered_root):
+            raise ValueError('invalid authored donor path')
         if hashlib.sha256(path.read_bytes()).hexdigest() != asset['sha256']:
             raise ValueError('authored donor changed')
         def opaque_bounds(sprite):
             points = [(n % sprite['width'], n // sprite['width']) for n, v in enumerate(sprite['opaque']) if v]
+            if not points:
+                raise ValueError('effect has no opaque pixels')
             return (min(x for x, y in points), min(y for x, y in points),
                     max(x for x, y in points) + 1, max(y for x, y in points) + 1)
         target = opaque_bounds(native)
@@ -89,6 +96,8 @@ def inventory(root=ROOT):
                     if BASES.index(base) >= 3:
                         box = asset['cutout_bbox']
                         w, h = asset['size']
+                        if w <= 0 or h <= 0:
+                            raise ValueError('invalid authored donor dimensions')
                         u = (box[0] + (x + 0.5 - target[0]) / (target[2] - target[0]) * (box[2] - box[0])) / w
                         v = (box[1] + (y + 0.5 - target[1]) / (target[3] - target[1]) * (box[3] - box[1])) / h
                     px, py = u * 512 - 0.5, v * 512 - 0.5
@@ -100,6 +109,8 @@ def inventory(root=ROOT):
                     candidate.append(value >= 127.5)
         mask = native['opaque']
         union = sum(a or b for a, b in zip(mask, candidate))
+        if not union:
+            raise ValueError('empty effect mask union')
         rows.append({'index': index, **bindings[index], 'donor': BASES.index(base), 'base_index': base,
                      'dimensions': [native['width'], native['height']],
                      'source_opaque': sum(mask), 'source_colors': sorted({p for p, a in zip(native['pixels'], mask) if a}),

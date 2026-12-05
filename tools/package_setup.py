@@ -8,7 +8,10 @@ import argparse
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
+import shutil
+import tempfile
 import zipfile
 try:
     from tools.source_guard import inside_source
@@ -24,7 +27,11 @@ CONFIG = '[dosbox]\nmachine=ega\nmemsize=16\n[cpu]\ncore=normal\ncputype=386\ncy
 def prepare(source, destination, records):
     if inside_source(destination, ROOT):
         raise ValueError('Kit destination must be outside original source directories')
-    if source.resolve() == (destination / 'GAME').resolve():
+    src = source.resolve()
+    if (src == (destination / 'GAME').resolve()
+            or destination.resolve().is_relative_to(src)
+            or inside_source(destination, src.parent, (src.name,), check_pinned=False)
+            or inside_source(src, destination, ('GAME',), check_pinned=False)):
         raise ValueError('Use a separate original source directory')
     target = destination / 'GAME'
     archive = destination / '.runtime/pc-core/abrams-ref.zip'
@@ -56,13 +63,42 @@ def prepare(source, destination, records):
     actual = hashlib.sha256(reconstructed).hexdigest()
     if actual != CONTENT_SHA:
         raise ValueError('ZIP reconstruction did not match the pinned input; do not launch')
-    target.mkdir(parents=True, exist_ok=False)
+    destination.mkdir(parents=True, exist_ok=True)
     archive.parent.mkdir(parents=True, exist_ok=True)
-    for name, data in payload.items():
-        with (target / name).open('xb') as output:
-            output.write(data)
-    with archive.open('xb') as output:
-        output.write(reconstructed)
+    staging_game = None
+    tmp_archive = None
+    promoted_game = False
+    try:
+        staging_game = Path(tempfile.mkdtemp(prefix='.game-stage-', dir=destination))
+        for name, data in payload.items():
+            with (staging_game / name).open('xb') as output:
+                output.write(data)
+                output.flush()
+                os.fsync(output.fileno())
+        fd, tmp_name = tempfile.mkstemp(prefix='.abrams-ref-', suffix='.zip', dir=archive.parent)
+        tmp_archive = Path(tmp_name)
+        try:
+            stream = os.fdopen(fd, 'wb')
+        except BaseException:
+            os.close(fd)
+            raise
+        with stream as output:
+            output.write(reconstructed)
+            output.flush()
+            os.fsync(output.fileno())
+        if target.exists() or target.is_symlink() or archive.exists() or archive.is_symlink():
+            raise ValueError('GAME or content ZIP already exists; existing files are preserved')
+        staging_game.rename(target)
+        promoted_game = True
+        tmp_archive.replace(archive)
+    except BaseException:
+        if tmp_archive is not None:
+            tmp_archive.unlink(missing_ok=True)
+        if staging_game is not None and staging_game.exists():
+            shutil.rmtree(staging_game, ignore_errors=True)
+        if promoted_game and target.exists():
+            shutil.rmtree(target, ignore_errors=True)
+        raise
     return actual
 
 

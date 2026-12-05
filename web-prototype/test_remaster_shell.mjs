@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {test} from 'node:test';
 import vm from 'node:vm';
+const templateSource = await readFile(new URL('./remaster.mjs', import.meta.url), 'utf8');
 const deployedSource = await readFile(new URL('../website/dist/play/remaster.mjs', import.meta.url), 'utf8');
-const source = deployedSource.replace(/^import .*;\n/gm, '');
+const source = templateSource.replace(/^import .*;\n/gm, '');
 class Element {
   constructor() { this.listeners = {}; this.files = []; this.options = []; this.value = ''; this.hidden = false; this.disabled = false; this.dataset = {}; this.attrs = {}; this.textContent = ''; this.classList = {toggle() {}, add() {}, remove() {}}; }
   set value(value) { this._value = value; if (value === '') this.files = []; }
@@ -34,12 +35,14 @@ function fakeWorkers({active = false, controlled = false, rejects = false, claim
   return container;
 }
 function fixture({missingManifest = false, engineFailure = false, capability = true, isolated = true,
-                  workers, href = 'http://localhost/remaster.html', storage = {}, secure = true, timers = {setTimeout, clearTimeout}} = {}) {
+                  workers, href = 'http://localhost/remaster.html', storage = {}, secure = true, timers = {setTimeout, clearTimeout},
+                  readyMessage = null} = {}) {
   const elements = new Map();
   const el = key => { if (!elements.has(key)) elements.set(key, new Element()); return elements.get(key); };
   el('#web-graphics').options = ['ega', 'ega_upscaled', 'genesis', 'upscaled', 'modern', 'tactical'].map(value => new Element());
   el('#web-graphics').options.forEach((option, i) => option.value = ['ega', 'ega_upscaled', 'genesis', 'upscaled', 'modern', 'tactical'][i]);
   el('#reload-page').hidden = true; // As in remaster.html.
+  el('#web-controls').hidden = true; // As in remaster.html.
   el('#web-hud-style').options = ['restored', 'tactical'].map(value => Object.assign(new Element(), {value}));
   el('#web-load-slot').options = ['1', '2', '3', '4', '5', '0'].map(value => Object.assign(new Element(), {value}));
   el('#web-save-slot').options = ['1', '2', '3', '4', '5'].map(value => Object.assign(new Element(), {value}));
@@ -75,7 +78,7 @@ function fixture({missingManifest = false, engineFailure = false, capability = t
     sha256: async () => 'a'.repeat(64), installRemasterAssets: async (_engine, _progress, options) => { installs.push(options); },
     derivePcArt: async () => new Map([['local-art/pc-portraits-v1/faces.json', new Uint8Array(1)], ['local-art/pc-modern/source-shapes.json', new Uint8Array(1)]]),
     deriveGenesisArt: async () => new Map([['local-art/genesis/source/effects-v1/effects.json', new Uint8Array(1)]]),
-    createBridgeHost: (_zip, _catalog, _build, onStatus) => { const host = {first: Promise.resolve(), viewerReady: Promise.resolve(), queueControl: value => {sent.push(value); return true;}, close() {this.closed = true;}}; host.status = onStatus; hosts.push(host); return host; }});
+    createBridgeHost: (_zip, _catalog, _build, onStatus) => { const host = {first: Promise.resolve().then(() => { if (readyMessage) onStatus(readyMessage); }), viewerReady: Promise.resolve(), queueControl: value => {sent.push(value); return true;}, close() {this.closed = true;}}; host.status = onStatus; hosts.push(host); return host; }});
   vm.runInContext(source + '\nglobalThis.testAPI = {updateToolbar, command};', ctx);
   return {ctx, el, events, sent, engines, hosts, replaced, storage, installs, copies, workers};
 }
@@ -272,7 +275,7 @@ test('a worker that never claims hits the bounded deadline', async () => {
 });
 
 test('build templates match the deployed audio-capability controls', async () => {
-  assert.equal(await readFile(new URL('./remaster.mjs', import.meta.url), 'utf8'), deployedSource);
+  assert.equal(templateSource, deployedSource);
   assert.equal(await readFile(new URL('./remaster.html', import.meta.url), 'utf8'), await readFile(new URL('../website/dist/play/remaster.html', import.meta.url), 'utf8'));
 });
 
@@ -286,5 +289,75 @@ test('a refused toolbar choice returns to the game value without repeating the l
   f.el('#web-graphics').value = 'ega';
   f.el('#web-graphics').listeners.change();
   assert.equal(f.el('#web-graphics').value, 'tactical');
+});
+
+test('KeyB chord moves keyboard focus from canvas to browser toolbar without queuing game control', async () => {
+  const f = fixture(); await start(f);
+  assert.match(f.el('#status').textContent, /Ctrl\+Alt\+B.*Cmd\+B/);
+  f.el('#web-focus').listeners.click();
+  assert.match(f.el('#web-control-status').textContent, /Ctrl\+Alt\+B.*Cmd\+B/);
+  let prevented = 0;
+  let stopped = 0;
+  const makeEvent = (target, extra = {}) => ({
+    target, code: 'KeyB', ctrlKey: true, altKey: true,
+    preventDefault() { prevented++; },
+    stopImmediatePropagation() { stopped++; },
+    ...extra,
+  });
+  const form = Object.assign(new Element(), {form: true});
+  f.events.keydown(makeEvent(form));
+  assert.equal(prevented, 0);
+  assert.equal(stopped, 0);
+  assert.equal(f.el('#web-graphics').focused, undefined);
+
+  // Shift, AltGr, and non-Mac composed keys are ignored for KeyB.
+  f.events.keydown(makeEvent(f.el('#game-canvas'), {shiftKey: true}));
+  f.events.keydown(makeEvent(f.el('#game-canvas'), {getModifierState: key => key === 'AltGraph'}));
+  f.events.keydown(makeEvent(f.el('#game-canvas'), {key: '∫'}));
+  assert.equal(prevented, 0);
+  assert.equal(stopped, 0);
+  assert.equal(f.el('#web-graphics').focused, undefined);
+
+  // Ctrl+Alt+B on the canvas focuses #web-graphics and leaves queueControl untouched.
+  f.events.keydown(makeEvent(f.el('#game-canvas'), {key: 'b'}));
+  assert.equal(prevented, 1);
+  assert.equal(stopped, 1);
+  assert.equal(f.el('#web-graphics').focused, true);
+  assert.match(f.el('#web-control-status').textContent, /Browser controls active/);
+  assert.equal(f.sent.length, 0);
+
+  // Repeat swallows the key without re-focusing or queuing anything.
+  f.el('#web-graphics').focused = false;
+  f.events.keydown(makeEvent(f.el('#game-canvas'), {repeat: true}));
+  assert.equal(prevented, 2);
+  assert.equal(stopped, 2);
+  assert.equal(f.el('#web-graphics').focused, false);
+  assert.equal(f.sent.length, 0);
+
+  // Cmd+B alone also focuses #web-graphics without queuing anything.
+  f.events.keydown(makeEvent(f.el('#game-canvas'), {ctrlKey: false, altKey: false, metaKey: true}));
+  assert.equal(prevented, 3);
+  assert.equal(stopped, 3);
+  assert.equal(f.el('#web-graphics').focused, true);
+  assert.equal(f.sent.length, 0);
+});
+
+test('startup storage_warning is announced in status and synced to storage status after toolbar becomes visible', async () => {
+  const warning = 'IndexedDB blocked in private browsing.';
+  const f = fixture({readyMessage: {type: 'ready', sequence: 1, storage_warning: warning}});
+  const writes = [];
+  const storageEl = f.el('#web-storage-status');
+  let storedText = '';
+  Object.defineProperty(storageEl, 'textContent', {
+    get() { return storedText; },
+    set(value) { storedText = value; writes.push({value, toolbarHidden: f.el('#web-controls').hidden}); },
+  });
+  await start(f);
+  const expected = `Checkpoint saving is unavailable in this session. ${warning}`;
+  assert.equal(f.el('#web-controls').hidden, false);
+  assert.ok(f.el('#status').textContent.includes(expected), 'startup status announces the storage warning');
+  assert.equal(storageEl.textContent, expected);
+  assert.ok(writes.some(entry => entry.toolbarHidden === true && entry.value === expected), 'ready wrote warning during startup');
+  assert.ok(writes.some(entry => entry.toolbarHidden === false && entry.value === expected), 'warning re-synced after toolbar became visible');
 });
 

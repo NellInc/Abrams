@@ -89,12 +89,14 @@ def _file_sha256(path: Path) -> str:
 
 def digest(path: Path) -> dict | None:
     """{kind, files, sha256} for a file or a whole directory, None if absent."""
+    if path.is_symlink():
+        return None
     if path.is_file():
         return {'kind': 'file', 'files': 1, 'sha256': _file_sha256(path)}
     if not path.is_dir():
         return None
     rows = []
-    for item in sorted(p for p in path.rglob('*') if _evidence(p)):
+    for item in sorted((p for p in path.rglob('*') if _evidence(p)), key=lambda p: p.relative_to(path).as_posix()):
         rows.append(f'{item.relative_to(path).as_posix()}\0{_file_sha256(item)}\n')
     return {'kind': 'dir', 'files': len(rows), 'sha256': hashlib.sha256(''.join(rows).encode()).hexdigest()}
 

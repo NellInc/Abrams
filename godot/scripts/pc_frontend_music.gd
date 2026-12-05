@@ -46,15 +46,20 @@ func get_stream(context: String) -> AudioStreamWAV:
 		hash_count+=1
 		if FileAccess.get_sha256(path)!=track.sha256: return _fail(context,"Local frontend music hash mismatch: "+context)
 		verified[path]=stamp
-	var decode_stamp: Array=[stamp,track.get("loop",true),track.get("loop_begin",0)]
+	var loop_val: Variant = track.get("loop", true)
+	var loop_begin_val: Variant = track.get("loop_begin", 0)
+	if not (loop_val is bool) or not (loop_begin_val is int or loop_begin_val is float) or not is_finite(float(loop_begin_val)) or float(loop_begin_val) != floorf(float(loop_begin_val)):
+		return _fail(context, "Invalid local music loop: " + context)
+	var loop_begin: int = int(loop_begin_val)
+	var decode_stamp: Array = [stamp, loop_val, loop_begin]
 	if independent and decoded_independent.has(path) and decoded_independent[path][0]==decode_stamp:
 		streams[context]=decoded_independent[path][1]
 		return streams[context]
 	var stream := AudioStreamWAV.load_from_file(path)
 	if stream==null or stream.mix_rate!=24000 or not stream.stereo:
 		return _fail(context,"Invalid local frontend music PCM: "+context)
-	stream.loop_mode=AudioStreamWAV.LOOP_FORWARD if track.get("loop",true) else AudioStreamWAV.LOOP_DISABLED
-	stream.loop_begin=int(track.get("loop_begin",0))
+	stream.loop_mode=AudioStreamWAV.LOOP_FORWARD if loop_val else AudioStreamWAV.LOOP_DISABLED
+	stream.loop_begin=loop_begin
 	stream.loop_end=roundi(stream.get_length()*stream.mix_rate)
 	if stream.loop_begin<0 or stream.loop_begin>=stream.loop_end: return _fail(context,"Invalid local music loop: "+context)
 	streams[context]=stream
@@ -112,8 +117,8 @@ func context_for_frame(source: Image, program: Dictionary, presentation: Diction
 func verified_text(source: Image, presentation: Dictionary) -> Array[String]:
 	var found: Array[String] = []
 	var runs= presentation.get("text_runs")
-	if not runs is Array or runs.is_empty(): return found
-	var src_bytes := source.get_data() if source != null and source.get_format() == Image.FORMAT_RGB8 and source.get_size() == Vector2i(320, 200) else PackedByteArray()
+	if source == null or source.get_size() != Vector2i(320, 200) or source.get_format() != Image.FORMAT_RGB8 or not runs is Array or runs.is_empty(): return found
+	var src_bytes := source.get_data()
 	if not src_bytes.is_empty() and src_bytes == _verified_text_bytes and runs == _verified_text_runs:
 		return _verified_text_result.duplicate()
 	var hash := HashingContext.new()

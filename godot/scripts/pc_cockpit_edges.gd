@@ -10,6 +10,7 @@ var profiles: Array = []
 var build_count := 0
 # One exact, validated geometry snapshot per supported station.
 var _geometry_cache: Dictionary = {}
+var _last_layout_state: Array = []
 
 func _init() -> void:
 	mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -20,11 +21,28 @@ func _init() -> void:
 	clear()
 
 func clear() -> void:
-	active=false;hide()
+	active = false
+	mesh = null
+	profiles.clear()
+	_last_layout_state.clear()
+	if material is ShaderMaterial:
+		var shader_mat: ShaderMaterial = material
+		shader_mat.set_shader_parameter("ui_mask", null)
+		shader_mat.set_shader_parameter("plate_mask", null)
+		shader_mat.set_shader_parameter("driver_mask", null)
+		shader_mat.set_shader_parameter("donor", null)
+		shader_mat.set_shader_parameter("world_texture", null)
+		shader_mat.set_shader_parameter("driver_enabled", false)
+		shader_mat.set_shader_parameter("rail_verified", false)
+		shader_mat.set_shader_parameter("tactical_grade", false)
+	hide()
+	queue_redraw()
 
 func _layout() -> void:
-	material.set_shader_parameter("frame_size",size)
-	queue_redraw()
+	var state := [mesh, size, active]
+	if state != _last_layout_state:
+		_last_layout_state = state
+		queue_redraw()
 
 static func _fit(points: PackedVector2Array, first:int, last:int, result:PackedVector2Array) -> void:
 	var at:=-1;var error:=ERROR
@@ -117,28 +135,34 @@ static func round_barrel_cap(points: PackedVector2Array,heights: PackedFloat32Ar
 	return result
 
 func set_frame(ui:Image,tags:Image,camera:Rect2i,donor:Texture2D,assembly:Image,station:int,modern:bool,rail:bool,world:Texture2D,
-		ui_texture:Texture2D=null,tags_texture:Texture2D=null,assembly_texture:Texture2D=null,tactical_interior:bool=false) -> void:
-	# Optional textures are the compositor's uploads of these exact images.
+		ui_texture:Texture2D=null,tags_texture:Texture2D=null,assembly_texture:Texture2D=null,tactical_interior:bool=false,
+		tags_bytes:PackedByteArray=PackedByteArray(),assembly_bytes:PackedByteArray=PackedByteArray(),claim_bytes:PackedByteArray=PackedByteArray()) -> void:
+	# Optional textures/bytes are the compositor's exact uploads/caches of these images.
 	clear()
 	if station not in [3,4] or donor==null or world==null:return
 	if camera!=Rect2i(0,0,320,117 if station==3 else 136):return
 	for img in [ui,tags]:
 		if img==null or img.get_size()!=Vector2i(320,200) or img.get_format()!=Image.FORMAT_L8:return
 	if assembly!=null and (assembly.get_size()!=Vector2i(320,200) or assembly.get_format()!=Image.FORMAT_RGB8):return
-	var bits:=tags.get_data()
+	var bits:=tags_bytes if tags_bytes.size()==64000 else tags.get_data()
 	# A clipped fragment of an old station is insufficient outline evidence.
 	for p in [Vector2i(0,199),Vector2i(319,199)]:
 		if bits[p.y*320+p.x]!=station:return
-	var roof:=assembly.get_data() if station==4 and assembly!=null else PackedByteArray()
+	var roof:=assembly_bytes if (station==4 and assembly!=null and assembly_bytes.size()==192000) else (assembly.get_data() if station==4 and assembly!=null else PackedByteArray())
 	var cached:Dictionary=_geometry_cache.get(station,{})
 	# Exact native byte comparisons first: identical masks, or a traverse that
 	# changes only turret offset bytes (same B ownership plane), reuse the
 	# validated outline without any column work.
 	var claims:Image=null
+	var claim_data:PackedByteArray=claim_bytes if (station==4 and assembly!=null and claim_bytes.size()==64000) else PackedByteArray()
 	var same:bool=not cached.is_empty() and rail==cached.rail and bits==cached.tags and cached.get("rounded",false)==tactical_interior
 	if same and roof!=cached.roof:
-		claims=claim_plane(assembly) if not roof.is_empty() else null
-		same=(claims.get_data() if claims!=null else PackedByteArray())==cached.claims
+		if not claim_data.is_empty():
+			same=claim_data==cached.claims
+		else:
+			claims=claim_plane(assembly) if not roof.is_empty() else null
+			claim_data=claims.get_data() if claims!=null else PackedByteArray()
+			same=claim_data==cached.claims
 	if same:
 		# Copy profiles so public inspection cannot mutate the cached snapshot.
 		profiles=cached.profiles.duplicate(true);mesh=cached.mesh
@@ -149,7 +173,9 @@ func set_frame(ui:Image,tags:Image,camera:Rect2i,donor:Texture2D,assembly:Image,
 		var plate_known:bool=not cached.is_empty() and bits==cached.tags
 		# Do not infer an outline from a mixed station transition.
 		if not plate_known and bits.count(0)+bits.count(station)!=bits.size():return
-		if claims==null and not roof.is_empty():claims=claim_plane(assembly)
+		if claims==null and not roof.is_empty():
+			claims=Image.create_from_data(320,200,false,Image.FORMAT_R8,claim_data) if claim_data.size()==64000 else claim_plane(assembly)
+			if claim_data.is_empty() and claims!=null: claim_data=claims.get_data()
 		var plate:Array=cached.plate if plate_known else claim_extents(tags,station,station,camera.end.y)
 		var extents:=column_extents(tags,assembly,station,rail,camera.end.y,plate,claims)
 		var key:=[station,rail,tactical_interior,extents[0],extents[1]]
@@ -164,7 +190,7 @@ func set_frame(ui:Image,tags:Image,camera:Rect2i,donor:Texture2D,assembly:Image,
 			var lower: PackedVector2Array=fit(extents[1])
 			profiles.append({"upper":false,"points":round_barrel_cap(lower,extents[1],station) if tactical_interior and station==3 else lower})
 			_build_mesh();build_count+=1
-		_geometry_cache[station]={"tags":bits,"roof":roof,"claims":claims.get_data() if claims!=null else PackedByteArray(),"rail":rail,
+		_geometry_cache[station]={"tags":bits,"roof":roof,"claims":claim_data,"rail":rail,
 				"plate":plate,"key":key,"profiles":profiles.duplicate(true),"mesh":mesh,"rounded":tactical_interior}
 	material.set_shader_parameter("ui_mask",ui_texture if ui_texture!=null else ImageTexture.create_from_image(ui))
 	material.set_shader_parameter("plate_mask",tags_texture if tags_texture!=null else ImageTexture.create_from_image(tags))

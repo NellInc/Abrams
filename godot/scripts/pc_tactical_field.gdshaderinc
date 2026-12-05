@@ -1,7 +1,9 @@
 // Quiet olive enamel, shared by the HUD housing and source-owned crew art.
 // Spatial only: no time input, shimmer, new data or changed coverage.
 float field_hash(vec2 p) {
-	return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);
+	vec3 q=fract(vec3(p.x,p.y,p.x)*vec3(0.1031,0.1030,0.0973));
+	q+=dot(q,q.yzx+33.33);
+	return fract((q.x+q.y)*q.z);
 }
 float field_grain(vec2 p) {
 	vec2 cell=floor(p);
@@ -60,24 +62,29 @@ vec3 field_round_barrel(vec3 original,vec2 p,int station) {
 	float dome=sqrt(max(1.0-x*x,0.0));
 	vec2 normal=vec2(x,dome);
 	float diffuse=max(dot(normal,vec2(-0.48,0.877268)),0.0);
-	float reflection=pow(max(dot(normal,vec2(-0.28,0.96)),0.0),18.0);
-	vec3 enamel=upper ? vec3(0.55,0.57,0.425) : vec3(0.28,0.30,0.19);
-	vec3 colour=enamel*(0.36+0.56*diffuse);
-	colour+=reflection*(upper ? vec3(0.16,0.16,0.125) : vec3(0.08,0.08,0.06));
-	// Grain follows the curved painted surface at a resolvable spatial scale.
-	// Fine satin texture avoids the earlier oversampled, flat-looking finish.
+	float reflection=pow(max(dot(normal,vec2(-0.22,0.975)),0.0),upper ? 11.0 : 16.0);
+	float rim=pow(max(1.0-dome,0.0),upper ? 2.4 : 2.0);
+	vec3 enamel=upper ? vec3(0.54,0.56,0.41) : vec3(0.24,0.26,0.17);
+	vec3 colour=enamel*(upper ? (0.22+0.72*diffuse) : (0.28+0.68*diffuse));
+	colour+=reflection*(upper ? vec3(0.24,0.24,0.18) : vec3(0.11,0.11,0.08));
+	colour+=rim*(upper ? vec3(0.05,0.06,0.05) : vec3(0.10,0.10,0.075));
+	// Axial brush grain and weathered enamel mottle follow the curved painted steel
+	// so the barrel matches the adjacent weathered cupola deck and turret cheeks.
 	float grain_scale=min(24.0,half_width*0.75);
 	vec2 paint_uv=vec2(asin(clamp(x,-0.995,0.995))*grain_scale,p.y*1.3);
-	colour+=field_grain(paint_uv)*0.014+field_grain(p*0.23)*0.004;
+	float axial=field_grain(vec2(paint_uv.x*1.35,paint_uv.y*0.45));
+	float mottle=field_grain(paint_uv*0.32+vec2(3.1,1.7));
+	colour*=1.0+axial*(upper ? 0.085 : 0.11)+mottle*(upper ? 0.075 : 0.095);
+	colour+=field_grain(paint_uv)*0.016;
 	// Elliptical seams wrap around the cylinder instead of joining flat facets.
 	float collar=upper ? 100.5+2.1*x*x : 56.0+3.4*dome;
 	float groove=1.0-smoothstep(0.10,0.34,abs(p.y-collar));
 	float lip=1.0-smoothstep(0.08,0.30,abs(p.y-collar+0.35));
 	float seat=1.0-smoothstep(0.20,0.85,abs(p.y-collar));
-	colour*=1.0-groove*0.36-seat*0.08;
-	colour+=lip*(upper ? 0.045 : 0.026)*(0.35+0.65*diffuse)*vec3(1.0,1.0,0.8);
+	colour*=1.0-groove*(upper ? 0.44 : 0.42)-seat*0.10;
+	colour+=lip*(upper ? 0.068 : 0.054)*(0.35+0.65*diffuse)*vec3(1.0,0.99,0.82);
 	if(!upper) {
-		// Continue the same smooth metal into both existing mounting collars.
+		// Continue the same weathered steel into both existing mounting collars.
 		// Their old donor seams were ragged; no new hardware or coverage is added.
 		float mount=21.0+6.5*dome;
 		float socket=34.0+6.4*dome;
@@ -85,9 +92,9 @@ vec3 field_round_barrel(vec3 original,vec2 p,int station) {
 			+(1.0-smoothstep(0.09,0.32,abs(p.y-socket)));
 		float bevels=(1.0-smoothstep(0.08,0.30,abs(p.y-mount+0.40)))
 			+(1.0-smoothstep(0.08,0.30,abs(p.y-socket+0.40)));
-		colour*=1.0+0.14*(1.0-smoothstep(24.0,42.0,p.y));
-		colour*=1.0-seams*0.34;
-		colour+=bevels*(0.012+0.023*diffuse)*vec3(1.0,1.0,0.8);
+		colour*=1.0+0.16*(1.0-smoothstep(24.0,42.0,p.y));
+		colour*=1.0-seams*0.40;
+		colour+=bevels*(0.022+0.044*diffuse)*vec3(1.0,0.99,0.82);
 	}
 	// The underside emerges from a curved collar. A straight horizontal fade
 	// would look like a cut even with a continuous cylindrical normal field.

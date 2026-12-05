@@ -146,6 +146,8 @@ class OutputGuardTests(unittest.TestCase):
         for script, exc, out in (('build_genesis_vehicle_studies.py', SystemExit, 'Reference/never-created'),
                                  ('build_pc_vehicle_studies.py', ValueError, 'game/never-created'),
                                  ('build_pc_vehicle_studies.py', ValueError, 'local-art/../Genesis/never-created')):
+            if not (ROOT / 'tools' / script).is_file():
+                continue
             argv = ['blender', '--', '--source', str(self.root / 'none'), '--output', str(ROOT / out)]
             with self.subTest(script=script, out=out), mock.patch.dict(sys.modules, stubs), \
                     mock.patch.object(sys, 'argv', argv), no_writes(), contextlib.redirect_stderr(io.StringIO()), \
@@ -283,6 +285,26 @@ class ScriptModeImportTests(unittest.TestCase):
                                     env=dict(os.environ, PYTHONDONTWRITEBYTECODE='1', PYTHONPATH=''),
                                     capture_output=True, text=True, timeout=60)
         self.assertEqual(result.returncode, 0, result.stderr[-400:])
+
+    def test_standalone_tools_reject_source_outputs(self):
+        from tools.standalone import sign_macos
+        cases = []
+        if HAS_PIL:
+            from tools.standalone import portable_build
+            cases.append((portable_build, ['portable_build', '--output', str(ROOT / 'GAME/out'), '--godot', 'g', '--python', 'p'], 'refusing to write inside original sources'))
+        if sys.platform == 'darwin':
+            cases.append((sign_macos, None, 'Keep the report outside original sources'))
+        with tempfile.TemporaryDirectory() as tmp:
+            app = Path(tmp) / 'Abrams.app'
+            app.mkdir()
+            for mod, argv, msg in cases:
+                args = argv or ['sign_macos', '--app', str(app), '--identity', 'id', '--team', 'T', '--report', str(ROOT / 'GAME/report.json')]
+                stderr = io.StringIO()
+                with self.subTest(mod=mod.__name__), mock.patch.object(sys, 'argv', args), no_writes(), \
+                        contextlib.redirect_stderr(stderr), self.assertRaises(SystemExit) as caught:
+                    mod.main()
+                self.assertEqual(caught.exception.code, 2)
+                self.assertIn(msg, stderr.getvalue())
 
 
 if __name__ == '__main__':

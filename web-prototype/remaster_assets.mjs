@@ -23,19 +23,22 @@ const safePath = path => typeof path === 'string' && path.length <= 1024 &&
 async function download(url, size, {signal, idleMs, onBytes}) {
   const controller = new AbortController();
   const forward = () => controller.abort(signal.reason);
-  signal?.addEventListener('abort', forward, {once: true});
+  if (signal?.aborted) controller.abort(signal.reason);
+  else signal?.addEventListener('abort', forward, {once: true});
   let timer, stalled = false;
   const arm = () => {
     clearTimeout(timer);
     timer = setTimeout(() => { stalled = true; controller.abort(new Error('stalled')); }, idleMs);
   };
   // Settle a pending read on abort even if the body ignores the signal.
-  const aborted = new Promise((_, reject) => controller.signal.addEventListener('abort',
-    () => reject(controller.signal.reason), {once: true}));
+  const aborted = controller.signal.aborted
+    ? Promise.reject(controller.signal.reason)
+    : new Promise((_, reject) => controller.signal.addEventListener('abort',
+      () => reject(controller.signal.reason), {once: true}));
   aborted.catch(() => {});
   try {
     arm();
-    const response = await Promise.race([fetch(url, {signal: controller.signal}), aborted]);
+    const response = await Promise.race([fetch(url, {signal: controller.signal, cache: 'no-cache'}), aborted]);
     if (!response.ok) throw new Error('An authored Web presentation part is missing');
     const length = response.headers?.get('content-encoding') ? null : response.headers?.get('content-length');
     if (length !== null && length !== undefined && Number(length) !== size)
@@ -60,6 +63,7 @@ async function download(url, size, {signal, idleMs, onBytes}) {
     }
     return received === size ? archive : archive.subarray(0, received);
   } catch (error) {
+    if (!controller.signal.aborted) controller.abort();
     if (stalled && !signal?.aborted)
       throw new Error('The remaster artwork download stopped making progress. Check your connection, then reload to retry.', {cause: error});
     throw error;
@@ -86,6 +90,33 @@ async function inflate(bytes, expanded) {
   return result;
 }
 
+async function fetchCatalog(url, {signal, idleMs}) {
+  const controller = new AbortController();
+  const forward = () => controller.abort(signal.reason);
+  if (signal?.aborted) controller.abort(signal.reason);
+  else signal?.addEventListener('abort', forward, {once: true});
+  let timer, stalled = false;
+  const aborted = controller.signal.aborted
+    ? Promise.reject(controller.signal.reason)
+    : new Promise((_, reject) => controller.signal.addEventListener('abort',
+      () => reject(controller.signal.reason), {once: true}));
+  aborted.catch(() => {});
+  try {
+    timer = setTimeout(() => { stalled = true; controller.abort(new Error('stalled')); }, idleMs);
+    const response = await Promise.race([fetch(url, {signal: controller.signal, cache: 'no-cache'}), aborted]);
+    if (!response.ok) throw new Error('The authored Web presentation pack is missing');
+    return await Promise.race([response.json(), aborted]);
+  } catch (error) {
+    if (!controller.signal.aborted) controller.abort();
+    if (stalled && !signal?.aborted)
+      throw new Error('The remaster artwork manifest download stopped making progress. Check your connection, then reload to retry.', {cause: error});
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', forward);
+  }
+}
+
 export async function installRemasterAssets(engine, progress = () => {},
                                             {signal, sets = ['common'], idleMs = 60000} = {}) {
   const checkAbort = () => signal?.throwIfAborted();
@@ -94,10 +125,7 @@ export async function installRemasterAssets(engine, progress = () => {},
     throw new Error('Unsupported authored Web presentation set');
   checkAbort();
   // Revalidate the small catalog so it never pairs with parts from another build.
-  const catalogResponse = await fetch('./.generated/remaster-assets.json', {signal, cache: 'no-cache'});
-  if (!catalogResponse.ok)
-    throw new Error('The authored Web presentation pack is missing');
-  const catalog = await catalogResponse.json();
+  const catalog = await fetchCatalog('./.generated/remaster-assets.json', {signal, idleMs});
   if (!catalog || catalog.schema !== 3 || !Array.isArray(catalog.parts) ||
       !catalog.parts.length || catalog.parts.length > 100 || !Array.isArray(catalog.files) ||
       !catalog.files.length || catalog.files.length > 10000)
@@ -121,6 +149,8 @@ export async function installRemasterAssets(engine, progress = () => {},
     if (wanted.has(row.set)) { expected.set(row.path, row); payloadBytes += row.bytes; }
   }
   const parts = catalog.parts.filter(part => wanted.has(part.set));
+  if (!parts.length || !expected.size)
+    throw new Error('The authored Web presentation pack is incomplete');
   const archiveBytes = parts.reduce((total, part) => total + part.bytes, 0);
   // Exactly one authenticated roster member can expand to the native96MiB cap.
   // Every other member and every downloaded archive retain the48MB bound.

@@ -1,8 +1,8 @@
 shader_type spatial;
-render_mode unshaded, cull_disabled, depth_test_disabled, depth_draw_never, fog_disabled, blend_mul;
+render_mode unshaded, cull_disabled, depth_test_disabled, depth_draw_never, fog_disabled;
 #include "res://scripts/pc_tactical_light.gdshaderinc"
-// Tactical screen-space light. One full-screen multiplicative quad drawn after
-// opaque source surfaces and decorative foliage, before smoke and particles.
+// Tactical screen-space light trace pass. Rendered at half resolution into
+// light_view and depth-aware bilaterally upsampled by pc_tactical_light_upsample.gdshader.
 // Only source terrain pixels (and the original ground background) receive it.
 // Only visible depth can occlude the sun: the source-depth target holds the
 // painter-visible original surface at each pixel, so an actor the original
@@ -17,8 +17,6 @@ uniform mat3 camera_to_local;
 uniform float eye_height = 0.0;
 // Source-world camera position (raw units): anchors the static cloud field.
 uniform vec3 world_origin = vec3(0.0);
-// 1 in production; 0 leaves every pixel untouched (diagnostic A/B).
-uniform float light_strength = 1.0;
 
 const int LIGHT_STEPS=32;
 const float LIGHT_REACH=2400.0;
@@ -99,10 +97,12 @@ float cloud_cover(vec3 world, vec3 sun, float distance) {
 // Neighbour difference along one screen axis, preferring the side on the same
 // surface (smaller depth step) so polygon edges do not bend the normal.
 vec3 light_tangent(vec2 uv, vec2 step, vec3 point, float depth) {
-    vec2 a=light_surface(uv-step);
-    vec2 b=light_surface(uv+step);
-    bool a_ok=light_receiver(a.y);
-    bool b_ok=light_receiver(b.y);
+    bool a_in=all(greaterThanEqual(uv-step,vec2(0.0)));
+    bool b_in=all(lessThan(uv+step,vec2(1.0)));
+    vec2 a=a_in ? light_surface(uv-step) : vec2(0.0);
+    vec2 b=b_in ? light_surface(uv+step) : vec2(0.0);
+    bool a_ok=a_in && light_receiver(a.y);
+    bool b_ok=b_in && light_receiver(b.y);
     bool use_a=a_ok && (!b_ok || abs(a.x-depth)<abs(b.x-depth));
     if (use_a) return point-light_ray(uv-step)*a.x;
     if (b_ok) return light_ray(uv+step)*b.x-point;
@@ -110,9 +110,30 @@ vec3 light_tangent(vec2 uv, vec2 step, vec3 point, float depth) {
 }
 
 void fragment() {
-    vec2 uv=SCREEN_UV;
+    vec2 depth_size=vec2(textureSize(source_depth,0));
+    vec2 texel=1.0/depth_size;
+    // Quantize in half-res cell coordinates so float32 rounding never flips
+    // full-res depth lookups across integer texel boundaries.
+    vec2 cell=floor(SCREEN_UV*vec2(VIEWPORT_SIZE));
+    vec2 uv=(min(cell*2.0+vec2(1.0),depth_size-vec2(1.0))+vec2(0.5))*texel;
     vec2 here=light_surface(uv);
-    if (light_strength<=0.0 || !light_receiver(here.y)) discard;
+    if (!light_receiver(here.y)) {
+        // Check the remaining 3 pixels of this half-res cell's 2x2 full-res
+        // footprint so terrain next to a caster silhouette keeps its own cell.
+        vec2 offsets[3]=vec2[3](vec2(-1.0,0.0),vec2(0.0,-1.0),vec2(-1.0,-1.0));
+        bool found=false;
+        for (int j=0;j<3;j++) {
+            vec2 probe_uv=clamp(uv+offsets[j]*texel,texel*0.5,vec2(1.0)-texel*0.5);
+            vec2 probe=light_surface(probe_uv);
+            if (light_receiver(probe.y)) {
+                uv=probe_uv;
+                here=probe;
+                found=true;
+                break;
+            }
+        }
+        if (!found) discard;
+    }
     vec3 point=light_ray(uv)*here.x;
     float distance=length(point);
     float far_fade=1.0-smoothstep(9000.0,24000.0,distance);
@@ -120,77 +141,80 @@ void fragment() {
     vec3 sun_world=normalize(TACTICAL_LIGHT_SUN);
     vec3 local=camera_to_local*point;
     float cloud=cloud_fade>0.0 ? cloud_cover(world_origin+vec3(local.x,-local.y,local.z),sun_world,distance)*cloud_fade : 0.0;
-    if (far_fade<=0.0 && cloud<=0.0) discard;
-    vec2 texel=1.0/vec2(textureSize(source_depth,0));
-
-    vec3 normal=up_camera;
-    if (abs(here.y-2.0)<0.5 && far_fade>0.0) {
-        vec3 across=light_tangent(uv,vec2(texel.x,0.0),point,here.x);
-        vec3 down=light_tangent(uv,vec2(0.0,texel.y),point,here.x);
-        vec3 face=cross(across,down);
-        if (dot(face,face)>0.00000001) normal=normalize(face);
-        if (dot(normal,point)>0.0) normal=-normal;
-    }
-    // Faces turned from the sun lose it entirely (attached shadow).
-    float attached=1.0-smoothstep(-0.08,0.28,dot(normal,sun_camera));
-    float noise=light_noise(FRAGCOORD.xy);
-
-    // Cast shadow: march toward the sun over visible static depth. A single
-    // sample never shadows fully, and hits fade toward the end of the reach.
-    float shadow=0.0;
-    if (attached<0.999 && far_fade>0.0) {
-        for (int i=0;i<LIGHT_STEPS;i++) {
-            float f=(float(i)+noise)/float(LIGHT_STEPS);
-            float t=4.0+LIGHT_REACH*f*f;
-            vec3 q=point+sun_camera*t;
-            if (q.y<16.0) break;
-            vec2 at=light_project(q);
-            if (any(lessThan(at,vec2(0.0))) || any(greaterThan(at,vec2(1.0)))) break;
-            vec2 hit=light_surface(at);
-            if (!light_caster(hit.y)) continue;
-            float delta=q.y-hit.x;
-            float bias=4.0+q.y*0.002;
-            // Terrain masses are solid; trees, buildings and vehicles thinner.
-            float thickness=abs(hit.y-2.0)<0.5 ? 900.0+t : 140.0+0.5*t;
-            float occluded=smoothstep(bias,bias*3.0,delta)*(1.0-smoothstep(thickness*0.75,thickness,delta));
-            occluded*=1.0-smoothstep(0.55,1.0,f);
-            shadow=1.0-(1.0-shadow)*(1.0-0.38*occluded);
+    if (far_fade<=0.0 && cloud<=0.0) {
+        ALBEDO=light_output(vec3(1.0));
+    } else {
+        vec3 normal=up_camera;
+        if (abs(here.y-2.0)<0.5 && far_fade>0.0) {
+            vec3 across=light_tangent(uv,vec2(texel.x,0.0),point,here.x);
+            vec3 down=light_tangent(uv,vec2(0.0,texel.y),point,here.x);
+            vec3 face=cross(across,down);
+            if (dot(face,face)>0.00000001) {
+                normal=normalize(face);
+                if (dot(normal,point)>0.0) normal=-normal;
+            }
         }
-    }
+        // Faces turned from the sun lose it entirely (attached shadow).
+        float attached=1.0-smoothstep(-0.08,0.28,dot(normal,sun_camera));
+        float noise=light_noise(FRAGCOORD.xy);
 
-    // Contact occlusion (McGuire et al. 2011 estimator) from visible scenery
-    // and actors; the ground plane itself adds nothing.
-    float occlusion=0.0;
-    float focal_view=source_focal_pixels*float(textureSize(source_depth,0).x)/source_dimensions.x;
-    float radius_px=LIGHT_AO_RADIUS*focal_view/max(point.y,1.0);
-    if (radius_px>1.5 && far_fade>0.0) {
-        float sum=0.0;
-        float reach_px=min(radius_px,64.0);
-        for (int k=0;k<LIGHT_AO_SAMPLES;k++) {
-            float angle=(float(k)+noise)*2.39996323;
-            float reach=sqrt((float(k)+0.5)/float(LIGHT_AO_SAMPLES))*reach_px;
-            vec2 at=uv+vec2(cos(angle),sin(angle))*reach*texel;
-            vec2 other=light_surface(at);
-            if (!light_caster(other.y)) continue;
-            vec3 v=light_ray(at)*other.x-point;
-            float vv=dot(v,v);
-            if (vv>LIGHT_AO_RADIUS*LIGHT_AO_RADIUS*4.0) continue;
-            sum+=max(dot(v,normal)-point.y*0.003,0.0)/(vv+LIGHT_AO_RADIUS*LIGHT_AO_RADIUS*0.01);
+        // Cast shadow: march toward the sun over visible static depth. A single
+        // sample never shadows fully, and hits fade toward the end of the reach.
+        float shadow=0.0;
+        if (attached<0.999 && far_fade>0.0) {
+            for (int i=0;i<LIGHT_STEPS;i++) {
+                float f=(float(i)+noise)/float(LIGHT_STEPS);
+                float t=4.0+LIGHT_REACH*f*f;
+                vec3 q=point+sun_camera*t;
+                if (q.y<16.0) break;
+                vec2 at=light_project(q);
+                if (any(lessThan(at,vec2(0.0))) || any(greaterThan(at,vec2(1.0)))) break;
+                vec2 hit=light_surface(at);
+                if (!light_caster(hit.y)) continue;
+                float delta=q.y-hit.x;
+                float bias=4.0+q.y*0.002;
+                // Terrain masses are solid; trees, buildings and vehicles thinner.
+                float thickness=abs(hit.y-2.0)<0.5 ? 900.0+t : 140.0+0.5*t;
+                float occluded=smoothstep(bias,bias*3.0,delta)*(1.0-smoothstep(thickness*0.75,thickness,delta));
+                occluded*=1.0-smoothstep(0.55,1.0,f);
+                shadow=1.0-(1.0-shadow)*(1.0-0.38*occluded);
+            }
         }
-        occlusion=clamp(sum*LIGHT_AO_RADIUS*1.2/float(LIGHT_AO_SAMPLES),0.0,1.0)*smoothstep(1.5,4.0,radius_px);
+
+        // Contact occlusion (McGuire et al. 2011 estimator) from visible scenery
+        // and actors; the ground plane itself adds nothing.
+        float occlusion=0.0;
+        float focal_view=source_focal_pixels*float(textureSize(source_depth,0).x)/source_dimensions.x;
+        float radius_px=LIGHT_AO_RADIUS*focal_view/max(point.y,1.0);
+        if (radius_px>1.5 && far_fade>0.0) {
+            float sum=0.0;
+            float reach_px=min(radius_px,64.0);
+            for (int k=0;k<LIGHT_AO_SAMPLES;k++) {
+                float angle=(float(k)+noise)*2.39996323;
+                float reach=sqrt((float(k)+0.5)/float(LIGHT_AO_SAMPLES))*reach_px;
+                vec2 at=uv+vec2(cos(angle),sin(angle))*reach*texel;
+                if (any(lessThan(at,vec2(0.0))) || any(greaterThan(at,vec2(1.0)))) continue;
+                vec2 other=light_surface(at);
+                if (!light_caster(other.y)) continue;
+                vec3 v=light_ray(at)*other.x-point;
+                float vv=dot(v,v);
+                if (vv>LIGHT_AO_RADIUS*LIGHT_AO_RADIUS*4.0) continue;
+                sum+=max(dot(v,normal)-point.y*0.003,0.0)/(vv+LIGHT_AO_RADIUS*LIGHT_AO_RADIUS*0.01);
+            }
+            occlusion=clamp(sum*LIGHT_AO_RADIUS*1.2/float(LIGHT_AO_SAMPLES),0.0,1.0)*smoothstep(1.5,4.0,radius_px);
+        }
+
+        float slope=1.0-clamp(dot(normal,up_camera),0.0,1.0);
+        float height=max(eye_height+dot(point,up_camera),0.0);
+        float relief=smoothstep(0.02,0.25,slope)*(1.0-smoothstep(0.0,LIGHT_RELIEF_HEIGHT,height));
+
+        // Local sun loss fades with range; a cloud removes sun independently, and
+        // never darkens ground that is already in shadow a second time.
+        float sun_lost=1.0-(1.0-attached)*(1.0-shadow);
+        sun_lost=1.0-(1.0-sun_lost*far_fade)*(1.0-CLOUD_STRENGTH*cloud);
+        vec3 shade=mix(vec3(1.0),LIGHT_SHADE,sun_lost);
+        shade*=mix(vec3(1.0),(1.0-LIGHT_AO*occlusion)*(1.0-LIGHT_RELIEF*relief*vec3(1.0,0.97,0.9)),far_fade);
+        shade=clamp(shade,vec3(0.5),vec3(1.0));
+        ALBEDO=light_output(shade);
     }
-
-    float slope=1.0-clamp(dot(normal,up_camera),0.0,1.0);
-    float height=max(eye_height+dot(point,up_camera),0.0);
-    float relief=smoothstep(0.02,0.25,slope)*(1.0-smoothstep(0.0,LIGHT_RELIEF_HEIGHT,height));
-
-    // Local sun loss fades with range; a cloud removes sun independently, and
-    // never darkens ground that is already in shadow a second time.
-    float sun_lost=1.0-(1.0-attached)*(1.0-shadow);
-    sun_lost=1.0-(1.0-sun_lost*far_fade)*(1.0-CLOUD_STRENGTH*cloud);
-    vec3 shade=mix(vec3(1.0),LIGHT_SHADE,sun_lost);
-    shade*=mix(vec3(1.0),(1.0-LIGHT_AO*occlusion)*(1.0-LIGHT_RELIEF*relief*vec3(1.0,0.97,0.9)),far_fade);
-    shade=mix(vec3(1.0),max(shade,vec3(0.5)),clamp(light_strength,0.0,1.0));
-    if (all(greaterThanEqual(shade,vec3(0.9995)))) discard;
-    ALBEDO=light_output(shade);
 }

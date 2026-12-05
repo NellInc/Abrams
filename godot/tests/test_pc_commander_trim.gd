@@ -7,6 +7,7 @@ var viewport: SubViewport
 var frame: TextureRect
 var trim: Control
 var deadline := 0
+var done := false
 func check(ok: bool, why: String) -> void:
 	checks += 1
 	if not ok and errors.size()<20: errors.append(why)
@@ -14,7 +15,7 @@ func _initialize() -> void:
 	deadline = Time.get_ticks_msec()+90000
 	run.call_deferred()
 func _process(_delta: float) -> bool:
-	if Time.get_ticks_msec()>deadline:
+	if not done and Time.get_ticks_msec()>deadline:
 		printerr("FAIL: commander trim native deadline")
 		quit(2)
 	return false
@@ -35,6 +36,7 @@ func run() -> void:
 	if errors.is_empty(): await native(repo,path,output,"--native" in args)
 	for e in errors: printerr("FAIL: "+e)
 	print("PC_COMMANDER_TRIM: %d checks, %d errors"%[checks,errors.size()])
+	done = true
 	quit(0 if errors.is_empty() else 1)
 func native(repo: String,path: String,output: String,native_render: bool) -> void:
 	var report = JSON.parse_string(FileAccess.get_file_as_string(path))

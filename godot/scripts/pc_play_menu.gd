@@ -64,6 +64,7 @@ var overwrite_armed_until := 0
 const PREVIOUS_ID := 10
 var _styled_hud := ""
 var _tactical_bar := ColorRect.new()
+var settings_available := true
 
 func _init() -> void:
 	# Off-tree menu instances own this child too, including settings readers.
@@ -273,6 +274,8 @@ func load_quality_settings() -> bool:
 	quality=QUALITY_DEFAULTS.duplicate()
 	hud_style=DEFAULT_HUD_STYLE
 	preferred_graphics_mode=""
+	reduced_motion_override=-1
+	reduced_motion=false
 	quality_error=""
 	if quality_config_path.is_empty(): return true
 	var file := ConfigFile.new()
@@ -293,19 +296,31 @@ func load_quality_settings() -> bool:
 	# independent and must survive the next save.
 	if valid: quality=loaded
 	else: quality_error="Invalid saved graphics settings; using defaults"
-	var saved_style=file.get_value("graphics","hud_style",DEFAULT_HUD_STYLE)
-	hud_style=saved_style if saved_style is String and saved_style in HUD_STYLES else DEFAULT_HUD_STYLE
+	if file.has_section_key("graphics","hud_style"):
+		var saved_style: Variant = file.get_value("graphics","hud_style")
+		if saved_style is String and String(saved_style) in HUD_STYLES:
+			hud_style=String(saved_style)
+		else:
+			if quality_error.is_empty():
+				quality_error="Invalid saved HUD style; using default"
+			valid=false
 	if file.has_section_key("graphics","graphics_mode"):
 		var saved_mode=file.get_value("graphics","graphics_mode")
 		if not saved_mode is String or saved_mode not in MODES:
 			quality_error="Invalid saved graphics mode; using the launch default"
-			return false
-		preferred_graphics_mode=saved_mode
+			valid=false
+		else:
+			preferred_graphics_mode=saved_mode
 	if file.has_section_key("preferences","reduced_motion"):
-		var saved_rm = file.get_value("preferences","reduced_motion")
+		var saved_rm: Variant = file.get_value("preferences","reduced_motion")
 		if saved_rm is bool:
-			reduced_motion_override=1 if saved_rm else 0
-			reduced_motion=saved_rm
+			var rm_enabled: bool = saved_rm
+			reduced_motion_override=1 if rm_enabled else 0
+			reduced_motion=rm_enabled
+		else:
+			if quality_error.is_empty():
+				quality_error="Invalid saved reduced motion setting; using default"
+			valid=false
 	return valid
 
 func _save_graphics_settings(failure_message: String) -> void:
@@ -365,16 +380,24 @@ func shortcut_prefix() -> String:
 	return "Cmd+" if shortcut_is_macos else "Ctrl+Alt+"
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_ESCAPE:
+		var reader: Window = get_tree().root.get_node_or_null("PlayerReference") as Window if is_inside_tree() else null
+		if reader!=null and reader.visible:
+			reader.close_reader()
+			release_keys=true
+			get_viewport().set_input_as_handled()
+			return
 	if handle_shortcut(event):get_viewport().set_input_as_handled()
 
 func handle_shortcut(event: InputEvent) -> bool:
 	if frontdoor_active: return false
 	if not event is InputEventKey:return false
 	var code: int=event.keycode if event.keycode!=0 else event.physical_keycode
+	var reader: Window = get_tree().root.get_node_or_null("PlayerReference") as Window if is_inside_tree() else null
+	var reader_open: bool = reader != null and reader.visible
 	if code==KEY_TAB:
 		# Reference and native-menu Tab navigation belongs to their own controls.
-		var reader: Window = get_tree().root.get_node_or_null("PlayerReference") as Window if is_inside_tree() else null
-		if not window_focused or not open_menus.is_empty() or (reader!=null and reader.visible):return false
+		if not window_focused or not open_menus.is_empty() or reader_open:return false
 		if event.meta_pressed or event.ctrl_pressed or event.alt_pressed or event.shift_pressed:return false
 		if "tab" not in shortcut_keys:shortcut_keys.append("tab")
 		if event.pressed and not event.echo and not release_keys:choose_speed(8 if speed==1 else 1)
@@ -393,7 +416,7 @@ func handle_shortcut(event: InputEvent) -> bool:
 		for name in ["ctrl","alt"]:
 			if name not in shortcut_keys: shortcut_keys.append(name)
 	if event.shift_pressed and "shift" not in shortcut_keys: shortcut_keys.append("shift")
-	if not event.pressed or event.echo or not open_menus.is_empty():return true
+	if not event.pressed or event.echo or not window_focused or not open_menus.is_empty() or reader_open:return true
 	match code:
 		KEY_S:quick_save()
 		KEY_L:quick_load(0 if event.shift_pressed else 1)
@@ -536,21 +559,30 @@ func request_state(operation: String, slot: int) -> bool:
 	state_requested.emit(operation,slot)
 	return true
 
+static func _entry_slot(entry: Variant) -> int:
+	if not entry is Dictionary: return -1
+	var raw: Variant = entry.get("slot")
+	if raw is int: return raw
+	if raw is float and is_finite(raw) and floor(raw)==raw and raw>=-2147483648.0 and raw<=2147483647.0: return int(raw)
+	return -1
+
 func _slot_entry(slot: int) -> Dictionary:
 	# Any existing file is occupied, including one this build cannot load.
 	for entry in state_slots:
-		if entry is Dictionary and int(entry.get("slot",-1))==slot and entry.get("exists",true): return entry
+		if entry is Dictionary and _entry_slot(entry)==slot and entry.get("exists",true)==true: return entry
 	return {}
 
 func _previous_save(slot: int) -> String:
 	# The host lists a verified slot-N.previous.zip as previous_saved_at.
 	if slot<1 or slot>5: return ""
 	for entry in state_slots:
-		if entry is Dictionary and int(entry.get("slot",-1))==slot and entry.has("previous_saved_at"): return str(entry.previous_saved_at)
+		if entry is Dictionary and _entry_slot(entry)==slot:
+			var prev: Variant = entry.get("previous_saved_at")
+			if prev is String and not prev.is_empty(): return prev
 	return ""
 
 func _has_slot(slot: int) -> bool:
-	return state_slots.any(func(entry):return entry is Dictionary and int(entry.get("slot",-1))==slot and entry.get("exists",true) and entry.get("valid",true))
+	return state_slots.any(func(entry):return entry is Dictionary and _entry_slot(entry)==slot and entry.get("exists",true)==true and entry.get("valid",true)==true)
 
 func set_state_status(slots: Array, message: String="") -> void:
 	state_slots=slots.duplicate(true)
@@ -559,6 +591,8 @@ func set_state_status(slots: Array, message: String="") -> void:
 	if not message.is_empty(): state_message=message
 	refresh_controls()
 	if not message.is_empty():control_notice.emit(message)
+	if not window_focused and speed==8 and not web_focus_keeps_speed:
+		choose_speed(1)
 
 func _refresh_tactical_tooltips() -> void:
 	# Presentation copy is reversible with the HUD. IDs, modes, accelerators,
@@ -624,4 +658,5 @@ func refresh_controls() -> void:
 		if load_popup.get_item_index(PREVIOUS_ID)<0: load_popup.add_separator("",PREVIOUS_ID)
 		load_popup.add_item("Overwritten slot %d (%s)"%[slot,previous],PREVIOUS_ID+slot)
 		load_popup.set_item_disabled(load_popup.get_item_index(PREVIOUS_ID+slot),refused)
+	session_popup.set_item_disabled(session_popup.get_item_index(101),not settings_available)
 	session_popup.set_item_text(session_popup.get_item_index(100),state_message)

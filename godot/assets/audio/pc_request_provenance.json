@@ -1,6 +1,6 @@
 {
   "scope": "Create five authored isolated SFX for qualified original dispatcher requests.\n\nNo semantic event name or exact historic timbre is claimed. Samples are entirely\nnew synthesis, no game recordings, ROM samples, speech or remote service.\n",
-  "builder_sha256": "b6449662d4df58906ad3b19e11e0efa8f4cfdf62696b03d3623b22b6a24091c7",
+  "builder_sha256": "2a4099ea7b7af8fece8f1759f62880626d8b008bcb0f75479f9e409747d51e06",
   "samples": {
     "pc_request_07": {
       "request": 7,

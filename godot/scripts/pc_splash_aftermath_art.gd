@@ -1,7 +1,7 @@
 extends Control
 ## Full original-frame identity controls these static presentation plates.
 ## Original PC code retains scene selection, duration, transition and input.
-const CATALOG_SHA := "7b5384a974959aded00990135682599c69e00f27ed629a0405c04f32211f6f6f"
+const CATALOG_SHA := "233d9c5c44c22ae4f66923dd4df1ce7a47dbfba8b35b14ecb6b89df71e9a9cd4"
 const EndingSmokeShader = preload("res://scripts/pc_ending_smoke.gdshader")
 var entries: Dictionary = {}
 var textures: Dictionary = {}

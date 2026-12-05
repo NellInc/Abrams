@@ -33,12 +33,15 @@ func set_frame(source: Image, ui: Image, tags: Image, plates: Dictionary, item: 
 	var guard := Rect2i(126,136,67,47) if station==0 else Rect2i(214,81,66,49)
 	var plate := station+1
 	if not _integers(item.get("rect"),4) or not plates.has(plate): return false
+	var raw_original: Variant = plates.get(plate)
+	if not (raw_original is Image): return false
+	var original: Image = raw_original
 	if item.rect.map(func(n):return int(n))!=[box.position.x,box.position.y,62,44]: return false
-	for image in [source,ui,tags]:
+	for image in [source,ui,tags,original]:
 		if image==null or image.get_size()!=Vector2i(320,200): return false
-	if not _guard_matches(source,ui,tags,plates[plate],guard,box,plate): return false
+	if not _guard_matches(source,ui,tags,original,guard,box,plate): return false
 	var crop := source.get_region(box)
-	crop.convert(Image.FORMAT_RGB8)
+	if crop.get_format()!=Image.FORMAT_RGB8: crop.convert(Image.FORMAT_RGB8)
 	var crop_bytes := crop.get_data()
 	if crop_bytes != _last_crop_bytes:
 		var hash := HashingContext.new()
@@ -121,7 +124,9 @@ func _integers(value: Variant, count: int) -> bool:
 	return true
 
 func _color(value: Variant) -> bool:
-	return typeof(value) in [TYPE_INT,TYPE_FLOAT] and is_finite(float(value)) and value==int(value) and value>=0 and value<16
+	if not (value is int or value is float): return false
+	var f: float = float(value)
+	return is_finite(f) and f == floorf(f) and f >= 0.0 and f < 16.0
 
 func _point(p: Array, divisor := 1.0) -> Vector2:
 	return Vector2(float(p[0]),float(p[1]))/divisor-Vector2(source_rect.position)+Vector2(0.5,0.5)

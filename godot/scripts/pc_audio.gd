@@ -56,9 +56,11 @@ var music_mix := 70
 var music_context := ""
 var music_track := ""
 var music_allowed := false
+var music_context_enabled := false
 var music_starts := 0
 var music_resume_position := 0.0
 var transport_muted := false
+var source_paused := false
 var mix := {"master":100,"effects":100,"voice":100,"motors":100}
 var motor_volume := 1.0
 var current_loops: Dictionary = {}
@@ -187,12 +189,14 @@ func _ready() -> void:
 	crew_catalogue.merge(JSON.parse_string(FileAccess.get_file_as_string("res://data/pc_remaining_voice_script.json")).cues)
 	turret = AudioStreamPlayer.new()
 	add_child(turret)
-	var stream := (recorded_effect_streams.turret if recorded_effect_streams.has("turret") else load("res://assets/audio/turret.wav").duplicate()) as AudioStreamWAV
-	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	stream.loop_begin = 0
-	# Imported WAV data can be QOA, so byte count is not a PCM frame count.
-	stream.loop_end = roundi(stream.get_length()*stream.mix_rate)
-	turret.stream = stream
+	var loaded_turret: Variant = recorded_effect_streams.turret if recorded_effect_streams.has("turret") else load("res://assets/audio/turret.wav")
+	if loaded_turret is AudioStreamWAV:
+		var stream := (loaded_turret if recorded_effect_streams.has("turret") else loaded_turret.duplicate()) as AudioStreamWAV
+		stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		stream.loop_begin = 0
+		# Imported WAV data can be QOA, so byte count is not a PCM frame count.
+		stream.loop_end = roundi(stream.get_length()*stream.mix_rate)
+		turret.stream = stream
 	music=AudioStreamPlayer.new()
 	add_child(music)
 	music.finished.connect(func(): music_completed=true)
@@ -223,7 +227,11 @@ func _stop_source_audio() -> void:
 func stop_all() -> void:
 	_stop_source_audio()
 	music_allowed=false
-	if is_instance_valid(music_tail): music_tail.stop()
+	music_context_enabled=false
+	music_started=false
+	if is_instance_valid(music_tail):
+		_remember_playback(music_tail)
+		music_tail.stop()
 	music_transition=0.0
 	if is_instance_valid(music):
 		_remember_playback(music)
@@ -245,6 +253,8 @@ func music_context_for_frame(source: Image, program: Dictionary, presentation: D
 
 func apply_music_context(context: String, enabled: bool, paused: bool=false) -> void:
 	# Source-visible screen or accepted event only, never hidden world state.
+	var caller_enabled := enabled and not paused
+	music_context_enabled = caller_enabled
 	var selected := context if context in music_bank.contexts else ""
 	if music_bank.independent and music_source_program=="SIM" and not music_bank.game_enabled and (selected!="death" or music_bank.source_active): enabled=false
 	if not selected.is_empty() or not enabled or paused: music_gap_until=0
@@ -254,11 +264,12 @@ func apply_music_context(context: String, enabled: bool, paused: bool=false) -> 
 			_sync_music()
 			return
 	if selected!=music_context:
-		music_tail.stop()
+		if is_instance_valid(music_tail): music_tail.stop()
 		music_transition=0.0
-		if music_bank.independent and music.playing and music_allowed and enabled and not transport_muted:
+		if music_bank.independent and is_instance_valid(music) and is_instance_valid(music_tail) and music.playing and music_allowed and enabled and not paused and not selected.is_empty() and not transport_muted and not focus_muted:
 			music_tail.stream=music.stream
-			music_tail_gain=db_to_linear(music.volume_db)
+			var current_duck := _music_duck_gain if music_bank.independent else 1.0
+			music_tail_gain=db_to_linear(music.volume_db)/maxf(0.00001,current_duck)
 			music_tail.volume_db=music.volume_db
 			music_tail.play(music.get_playback_position())
 			_remember_playback(music_tail)
@@ -318,8 +329,32 @@ func _sync_music() -> void:
 	if music.playing: return
 	var stream := music_bank.get_stream(music_track)
 	if stream==null: return
+	var length := stream.get_length()
+	if not is_finite(length) or length <= 0.0: return
+	var resume_at := maxf(0.0, music_resume_position) if is_finite(music_resume_position) else 0.0
+	if stream is AudioStreamWAV and stream.loop_mode == AudioStreamWAV.LOOP_DISABLED:
+		if resume_at >= length:
+			music_completed = true
+			var next := music_bank.followup_track(music_track)
+			if next.is_empty(): return
+			music_track = next
+			music_completed = false
+			music_started = false
+			music_resume_position = 0.0
+			music_transition = 0.6
+			stream = music_bank.get_stream(music_track)
+			if stream == null: return
+			length = stream.get_length()
+			if not is_finite(length) or length <= 0.0: return
+			resume_at = 0.0
+	elif stream is AudioStreamWAV and stream.loop_mode == AudioStreamWAV.LOOP_FORWARD and stream.mix_rate > 0 and resume_at >= length:
+		var loop_start := clampf(float(stream.loop_begin) / float(stream.mix_rate), 0.0, maxf(0.0, length - 0.001))
+		var loop_span := length - loop_start
+		resume_at = loop_start + fmod(resume_at - loop_start, loop_span) if loop_span > 0.0 else 0.0
+	elif resume_at >= length:
+		resume_at = fmod(resume_at, length)
 	music.stream=stream
-	music.play(fmod(music_resume_position,stream.get_length()))
+	music.play(resume_at)
 	music_started=true
 	_remember_playback(music)
 	music_starts+=1
@@ -355,6 +390,13 @@ func set_transport_muted(value: bool) -> void:
 	_sync_loops(current_loops)
 	_sync_music()
 
+func set_source_paused(value: bool) -> void:
+	if source_paused==value: return
+	source_paused=value
+	if value:
+		_stop_source_audio()
+	_sync_loops(current_loops)
+
 func reset_timeline() -> void:
 	# Use only after a successful host restore, before applying its first packet.
 	stop_all()
@@ -375,6 +417,7 @@ func reset_timeline() -> void:
 	music_context=""
 	music_track=""
 	music_allowed=false
+	music_context_enabled=false
 	music_resume_position=0.0
 	music_completed=false
 	_music_duck_gain=1.0
@@ -409,14 +452,14 @@ func continue_timeline() -> void:
 	else: world_audio.reset_source_timeline()
 
 func play(cue: String, override_stream: AudioStream = null) -> void:
-	if not transport_muted and not focus_muted: super.play(cue,override_stream)
+	if not transport_muted and not focus_muted and not source_paused: super.play(cue,override_stream)
 
 func effect_gain(cue: String) -> float:
 	if cue=="rocketlaunch": return volume*effects_volume*0.6*float(mix.get("missileflight",100))/100.0
 	return super.effect_gain(cue)
 
 func speak(cue: String) -> void:
-	if not transport_muted and not focus_muted: super.speak(cue)
+	if not transport_muted and not focus_muted and not source_paused: super.speak(cue)
 
 func release_streams() -> void:
 	world_audio.release()
@@ -427,6 +470,7 @@ func release_streams() -> void:
 	if is_instance_valid(music): music.stream=null
 	if is_instance_valid(music_tail): music_tail.stop();music_tail.stream=null
 	music_allowed=false
+	music_context_enabled=false
 	music_context=""
 	music_track=""
 	music_bank.streams.clear()
@@ -446,10 +490,11 @@ func _valid_loops(loops) -> bool:
 
 func _sync_loops(loops: Dictionary) -> void:
 	current_loops=loops
+	if engine == null or turret == null: return
 	for name in ["engine", "turret"]:
 		var player: AudioStreamPlayer = engine if name == "engine" else turret
 		var source: Dictionary = loops.get(name,{})
-		var active := not muted and not transport_muted and not focus_muted and volume*motor_volume*cue_gain(name)>0 and bool(source.get("active",false))
+		var active := not muted and not transport_muted and not focus_muted and not source_paused and volume*motor_volume*cue_gain(name)>0 and bool(source.get("active",false))
 		if active != bool(loop_states[name]):
 			loop_transitions.append({"name":name,"active":active,"frame":last_frame,"epoch":epoch})
 			if loop_transitions.size() > 64: loop_transitions.pop_front()
@@ -547,7 +592,6 @@ func _reject(reason: String) -> bool:
 	return false
 
 func apply_audio(packet: Dictionary) -> bool:
-	world_audio.begin_packet()
 	if not failure.is_empty(): return false
 	# Validate the entire envelope before allowing any audible side effect.
 	for key in ["schema", "frame", "epoch", "last_id"]:
@@ -617,6 +661,7 @@ func apply_audio(packet: Dictionary) -> bool:
 		last_frame = int(packet.frame)
 		last_event_id = next_id
 		return true
+	world_audio.begin_packet()
 	supplemental.begin_packet()
 	# The resumed worker reattaches before its first frame, so a first advancing
 	# packet without SIM means the original left SIM at the save: its loops and
@@ -632,7 +677,7 @@ func apply_audio(packet: Dictionary) -> bool:
 	if int(packet.epoch)!=epoch and not adopting: music_bank.reset_score()
 	music_bank.update_source(packet)
 	if music_bank.independent and packet.active and music_source_program=="SIM":
-		music_allowed=packet.enabled and not music_context.is_empty()
+		music_allowed=music_context_enabled and packet.enabled and not music_context.is_empty()
 		_sync_music()
 	if packet.active and not music_bank.independent: apply_music_context("",false)
 	epoch = int(packet.epoch)
@@ -645,7 +690,7 @@ func apply_audio(packet: Dictionary) -> bool:
 		var reason := ""
 		if int(event.epoch) != epoch: reason = "previous-program"
 		elif not packet.active or not packet.enabled or not event.enabled: reason = "original-sound-gate"
-		elif transport_muted or focus_muted: reason = "presentation-transport-muted"
+		elif transport_muted or focus_muted or source_paused: reason = "presentation-transport-muted"
 		elif last_frame - int(event.frame) > MAX_AGE_FRAMES: reason = "stale-diagnostic-step"
 		elif event.kind not in ["readiness_visible", "crew_visible", "radio_visible"] and (event.kind != "sound" or event.get("sample") == null): reason = "unmapped-original-request"
 		var rocket: AudioStreamWAV
@@ -673,7 +718,7 @@ func apply_audio(packet: Dictionary) -> bool:
 	if launches is Array:
 		# Bounded, but never dropped whole: the first 64 still play.
 		for launch: Variant in launches.slice(0,64):
-			var rocket: AudioStreamWAV=world_audio.rocket_variant(launch,last_frame,epoch,false,packet.active and packet.enabled and not transport_muted and not focus_muted)
+			var rocket: AudioStreamWAV=world_audio.rocket_variant(launch,last_frame,epoch,false,packet.active and packet.enabled and not transport_muted and not focus_muted and not source_paused)
 			if rocket!=null: play("rocketlaunch",rocket)
 	last_event_id = next_id
 	last_crew_message = next_crew_id

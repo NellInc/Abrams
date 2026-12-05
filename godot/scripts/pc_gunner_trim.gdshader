@@ -5,13 +5,15 @@ uniform sampler2D plate_mask : filter_nearest, repeat_disable;
 uniform sampler2D world_texture : filter_nearest, repeat_disable;
 uniform vec2 frame_size;
 uniform bool corners_verified = false;
+uniform bool tactical_grade = false;
+#include "res://scripts/pc_tactical_grade.gdshaderinc"
 varying vec2 point;
 void vertex() { point = VERTEX; }
 bool box(vec2 p, vec4 r) {
 	return all(greaterThanEqual(p,r.xy)) && all(lessThan(p,r.zw));
 }
 void fragment() {
-	vec2 uv = point/frame_size;
+	vec2 uv = point / max(frame_size, vec2(1e-6));
 	vec2 p = uv*vec2(320.0,200.0);
 	bool camera = box(p,vec4(32.0,13.0,288.0,110.0));
 	bool instrument = box(p,vec4(13.0,141.0,92.0,172.0)) ||
@@ -43,7 +45,11 @@ void fragment() {
 				visible = candidate;
 			}
 		}
-		if (best<1e8) COLOR.rgb = mix(COLOR.rgb,texture(world_texture,(visible-vec2(32.0,13.0))/vec2(256.0,97.0)).rgb,coverage);
+		if (best<1e8) {
+			vec3 world = texture(world_texture,(visible-vec2(32.0,13.0))/vec2(256.0,97.0)).rgb;
+			if (tactical_grade) world = tactical_grade_colour(world);
+			COLOR.rgb = mix(COLOR.rgb,world,coverage);
+		}
 	}
 	if (p.y>=123.0 && (p.x<max(0.0,147.0-p.y) || p.x>320.0-max(0.0,147.0-p.y))) allowed = false;
 	if (!allowed || texture(ui_mask,uv).r<0.5) COLOR.a = 0.0;

@@ -77,6 +77,8 @@ class AudioEvents:
 def audio_status(ram, program):
     if not program or program['name'] != 'SIM': return {'active': False, 'enabled': False, 'loops': {}}
     load = program['load_segment'] * 16
+    if load < 0 or load + 0x19E00 + 0x35AC >= len(ram):
+        return {'active': False, 'enabled': False, 'loops': {}}
     backend = ram[load + 0x19E00 + 0x35AC]
     gate = ram[load + 0x18B50 + 0x0F48]
     return {'active': True, 'enabled': backend in (0, 1) and gate == 1, 'backend': backend,

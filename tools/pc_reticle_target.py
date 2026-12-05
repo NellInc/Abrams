@@ -2,12 +2,12 @@
 import hashlib
 import struct
 try:
-    from tools.pc_pixel_bytes import bgrx_rect_rgb, indexed_rgb
+    from tools.pc_pixel_bytes import BgrxRectProof, bgrx_rect_rgb, has_invalid_ega16, indexed_rgb
     from tools.pc_live_state import SIM_SHA256
     from tools.pc_reticle import CLIP
 except ModuleNotFoundError as error:
     if error.name != 'tools': raise
-    from pc_pixel_bytes import bgrx_rect_rgb, indexed_rgb
+    from pc_pixel_bytes import BgrxRectProof, bgrx_rect_rgb, has_invalid_ega16, indexed_rgb
     from pc_live_state import SIM_SHA256
     from pc_reticle import CLIP
 
@@ -38,7 +38,7 @@ def ink_pixels(x, y):
 class TargetBoxRuns:
     def __init__(self):
         from collections import Counter
-        self.pages={};self.pending=None;self.counts=Counter()
+        self.pages={};self.pending=None;self.counts=Counter();self._proof_cache=None;self._hash_cache=None
 
     def begin(self,raw,regs):
         if len(raw)!=65536 or regs['ds']!=regs['cs']+0x19E0: raise ValueError('invalid target entry')
@@ -55,6 +55,7 @@ class TargetBoxRuns:
         x1,y1,x2,y2,color,clip,page=struct.unpack('<4hBBH',raw)
         p=self.pending
         if color!=p['color'] or clip!=1 or (page-0xA000)*16!=p['page']: p['valid']=False
+        if len(p['lines'])>=4: p['valid']=False; return
         p['lines'].append((x1,y1,x2,y2))
 
     def finish(self,raw):
@@ -66,7 +67,7 @@ class TargetBoxRuns:
         if p['lines']!=lines(cx,cy): self.counts['geometry_mismatches']+=1;return
         if len(raw)!=10+256*97: raise ValueError('invalid target readback length')
         x,y,w,h,page=struct.unpack_from('<5H',raw);pixels=bytes(raw[10:])
-        if (x,y,w,h,page)!=(32,13,256,97,p['page']) or max(pixels)>15: raise ValueError('invalid target readback')
+        if (x,y,w,h,page)!=(32,13,256,97,p['page']) or has_invalid_ega16(pixels): raise ValueError('invalid target readback')
         ink=ink_pixels(cx,cy)
         if not ink: self.counts['fully_clipped_draws']+=1;return
         if any(pixels[(py-y)*w+px-x]!=p['color'] for px,py in ink):
@@ -85,14 +86,29 @@ class TargetBoxRuns:
     def present(self,candidate,raw,width,height,palette):
         if candidate is None or (width,height)!=(320,200) or not palette or len(palette)!=16:return {}
         item,pixels=candidate
-        actual=bgrx_rect_rgb(raw,width,height,item['rect'])
         x,y,w,h=item['rect'];left,top,box_w,box_h=item['survival_rect']
+        survival_rect=(left,top,box_w,box_h)
         captured=b''.join(pixels[(py-y)*w+left-x:(py-y)*w+left-x+box_w]
                           for py in range(top,top+box_h))
-        if indexed_rgb(captured,palette)!=bgrx_rect_rgb(raw,width,height,item['survival_rect']):
+        palette_key=tuple(tuple(c) for c in palette)
+        cached=self._proof_cache
+        if cached is not None and cached[0]==captured and cached[1]==palette_key and cached[2]==survival_rect:
+            proof=cached[3]
+        else:
+            proof=BgrxRectProof(indexed_rgb(captured,palette),width,height,survival_rect)
+            self._proof_cache=(captured,palette_key,survival_rect,proof)
+        if not proof.matches(raw):
             self.counts['frame_mismatches']+=1;return {}
+        rect=tuple(item['rect'])
+        hcache=self._hash_cache
+        if hcache is not None and hcache[0]==raw and hcache[1]==rect:
+            digest=hcache[2]
+        else:
+            actual=bgrx_rect_rgb(raw,width,height,rect)
+            digest=hashlib.sha256(actual).hexdigest()
+            self._hash_cache=(bytes(raw),rect,digest)
         self.counts['presented_draws']+=1
-        return item|{'pixel_sha256':hashlib.sha256(actual).hexdigest(),
+        return item|{'pixel_sha256':digest,
                      'basis':'four original target-box calls, exact clipped box rectangle RGB survives scanout; final viewport RGB hash'}
 
     def report(self): return dict(self.counts)

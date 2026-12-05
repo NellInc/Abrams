@@ -10,10 +10,15 @@ import json
 import os
 import re
 import stat
+import sys
+import tarfile
 import tempfile
 from pathlib import Path
 import shutil
 import zipfile
+_HERE = str(Path(__file__).resolve().parent)
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
 from build_remaster_assets import generated_lock
 
 
@@ -50,6 +55,7 @@ def _cc_build():
         os.chflags(dst, 0, follow_symlinks=False)  # clones inherit the source's flags (e.g. uchg)
         if name == 'copy2':
             _cc_shutil.copystat(src, dst, follow_symlinks=follow)
+            os.chflags(dst, 0, follow_symlinks=False)  # copystat copies st_flags back on macOS
         else:
             if name == 'copy':
                 _cc_shutil.copymode(src, dst, follow_symlinks=follow)
@@ -193,22 +199,29 @@ def retained_lock(target: Path):
 
 
 def verify_owned(target: Path) -> bytes | None:
-    if not target.exists():
-        return None
     if target.is_symlink():
         raise SystemExit('Refusing to replace a symlinked browser site')
+    if not target.exists():
+        return None
     manifest_path = target / 'BUNDLE.json'
-    if not manifest_path.is_file():
+    if manifest_path.is_symlink() or not manifest_path.is_file():
         raise SystemExit('Refusing to replace an unowned browser site directory')
     raw = manifest_path.read_bytes()
-    previous = json.loads(raw)
+    try:
+        previous = json.loads(raw)
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise SystemExit('Refusing to replace changed browser site files') from error
+    if not isinstance(previous, dict):
+        raise SystemExit('Refusing to replace changed browser site files')
     records = previous.get('files', {})
+    if not isinstance(records, dict):
+        raise SystemExit('Refusing to replace changed browser site files')
     actual = {p.relative_to(target).as_posix() for p in target.rglob('*') if p.is_file()}
     if local_lock_identity(target / LOCAL_LOCK) is not None:
         actual.discard(LOCAL_LOCK)
     if LOCAL_LOCK in records:
         raise SystemExit('Local browser build lock cannot be published')
-    if previous.get('schema') != 1 or not isinstance(records, dict) or set(records) | {'BUNDLE.json'} != actual or any(p.is_symlink() for p in target.rglob('*')):
+    if previous.get('schema') != 1 or set(records) | {'BUNDLE.json'} != actual or any(p.is_symlink() for p in target.rglob('*')):
         raise SystemExit('Refusing to replace changed browser site files')
     for name, row in records.items():
         path = target / name
@@ -302,7 +315,25 @@ def _main() -> None:
     identity = build_info.get('wasm_sha256')
     if not isinstance(identity, str) or not re.fullmatch(r'[0-9a-f]{64}', identity):
         raise SystemExit('Invalid Web core build identity')
+    frontend_digest = hashlib.sha256()
+    for name in ('web-prototype/core_frontend.cpp', 'web-prototype/claim_core.h', 'web-prototype/build_core.py',
+                 'tools/package/game-inputs.json',
+                 '.runtime/pc-core/SOURCE-FILES.json', '.runtime/pc-core/abrams-trace.json'):
+        source_path = ROOT / name
+        frontend_digest.update(name.encode() + b'\0' + (source_path.read_bytes() if source_path.is_file() else b'') + b'\0')
+    if build_info.get('frontend_sources_sha256') != frontend_digest.hexdigest():
+        raise SystemExit('Web core sources changed since core.wasm was built; rebuild with web-prototype/build_core.py and web-prototype/build_web_source.py')
     expected['.generated/core.wasm'] = {'sha256': identity}
+    source_tar = generated / 'web-core-corresponding-source.tar.gz'
+    if not source_tar.is_file() or source_tar.is_symlink():
+        raise SystemExit('Missing web-core-corresponding-source.tar.gz; rebuild it with web-prototype/build_web_source.py')
+    with tarfile.open(source_tar, 'r:gz') as archive:
+        try:
+            readme = archive.extractfile('abrams-web-core-source/WEB-BUILD.md')
+        except KeyError:
+            readme = None
+        if readme is None or f'Distributed core.wasm SHA-256: {identity}\n' not in readme.read().decode('utf-8', 'replace'):
+            raise SystemExit('web-core-corresponding-source.tar.gz does not match core.wasm; rebuild it with web-prototype/build_web_source.py')
     inputs = {name: SOURCE / name for name in APP}
     inputs.update({'.generated/' + name: generated / name for name in RUNTIME})
     inputs.update({'.generated/' + part['name']: generated / part['name']

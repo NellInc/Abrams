@@ -2,8 +2,8 @@
 
 The original PC executable is the intended gameplay authority. Godot consumes
 read-only snapshots and supplies presentation. Ordinary Play opens a tank-cover
-main menu with Scenario, Campaign, M1-Info, Settings, Extras and Quit. The authored
-practice range and artwork comparison live in Extras, in an isolated viewport.
+main menu with Scenario, Campaign, M1-Info, Settings, Extras and Quit. Extras
+holds Compare Artwork and the Mission Guide, in an isolated viewport.
 The original guest remains frozen while the cover or an Extras screen is open.
 
 Scenario, Campaign and M1-Info send a bounded sequence of normal original keys,
@@ -164,8 +164,8 @@ flagged source frames, so the campaign disk flushes as on Quit. Captures and the
 comparison view keep showing DOS. A real cold-boot host run (31 October 2026)
 flagged only the post-EXIT 640x350 samples, never the root menu. The Web sources
 flag it the same way (`browser_observer.py`), and `bridge_worker.mjs` resends the
-last game frame. The published Web bundle predates this and still stops with an
-error until its next rebuild (see `WORK_LEDGER.md`, 31 October).
+last game frame; the current packaged Web bundle under `website/dist/play/`
+carries this support (see `WORK_LEDGER.md`, 31 October).
 
 Working if: no game frame carries the flag, and Play closes only after a
 sustained original exit.
@@ -545,8 +545,8 @@ effects and cockpit composition already have separate evidence. Calibrate
 CPU/input timing against the original reference. Cover all station/weapon modes,
 AI, damage and outcomes, then every mission and campaign/save transition.
 Finish audiovisual event extraction and restored presentation without changing
-simulation decisions. Build/import dependency handling and release permissions
-remain open. No proprietary files or this local prototype have been published.
+simulation decisions. Original proprietary files are never included in releases
+or published bundles.
 
 ## Historical static world bridge (reference backend)
 

@@ -75,23 +75,24 @@ def folded_boot():
  return mesh('Articulated folded rear boot',vs,fs)
 
 def anatomy(shape):
- # Raise and round the shoulder yoke into the fitted collar. The eye/sight,
- # wrist, hip and kneeling contacts remain fixed; less bare neck is exposed.
- # Working if the head sits into a supported shoulder line in profile.
- parts=[loft('Kneeling field tunic', [(-24,9,-76.2,4.8,6.4),(-23,9,-72,4.9,6.6),(-21,9,-68,5.4,7.3),(-18.8,9,-63.3,5.9,8.0),(-16.3,9,-58.7,5.6,7.7),(-14.8,8.4,-56.1,4.8,6.6),(-13.5,7.5,-54.1,3.8,4.8),(-11.8,6,-52.6,2.8,3.2)])]
- parts += [oval('Pelvis',(-23,9,-74.5),(4.9,6.5,3.9)),
-           limb('Forward thigh',(-22,3.8,-74.6),(-4.5,3.8,-70.8),4.2,3.6,fullness=.10),
-           oval('Forward knee',(-4.5,3.8,-70.8),(3.5,3.6,3.3)),
-           limb('Forward shin',(-4.5,3.8,-70.8),(-4.8,3.8,-84.8),3.0,2.25,fullness=.16),
-           limb('Kneeling thigh',(-23,14,-74.5),(-11,14.8,-86.1),4.2,3.35,fullness=.12),
-           oval('Weight-bearing kneeling knee',(-11,14.8,-86.65),(3.5,3.4,3.25)),
-           limb('Folded calf',(-11,14.8,-85.6),(-23.2,14,-85.5),3.0,2.35,fullness=.12),
-           boot('Forward formed boot',3.8),folded_boot(),
-           loft('Forward boot shaft',[(-4.7,3.8,-86,2.45,2.6),(-4.8,3.8,-83,2.6,2.8),(-4.8,3.8,-81.8,2.8,2.9)])]
+ # Raise and round the shoulder yoke into the fitted collar, add fuller
+ # clothed sleeves, waist belt compression, tunic skirt flare and cloth folds.
+ # Working if the head sits into a supported shoulder line in profile and
+ # waist/elbow/knee cloth drapery breaks up the smooth silhouette.
+ parts=[loft('Kneeling field tunic', [(-24.2,9,-76.2,5.0,6.65),(-23.4,9,-74.1,5.25,6.95),(-22.8,9,-72.0,4.85,6.55),(-21.2,9,-68.2,5.6,7.55),(-18.8,9,-63.3,6.05,8.25),(-16.3,9,-58.7,5.8,7.95),(-14.6,8.2,-55.8,5.05,6.85),(-13.2,7.3,-53.9,4.05,5.05),(-11.8,6.1,-52.6,3.05,3.45)])]
+ parts += [oval('Pelvis',(-23,9,-74.6),(5.0,6.65,3.95)),
+           limb('Forward thigh',(-22,3.8,-74.6),(-4.5,3.8,-70.8),4.35,3.7,fullness=.12),
+           oval('Forward knee',(-4.5,3.8,-70.8),(3.65,3.75,3.45)),
+           limb('Forward shin',(-4.5,3.8,-70.8),(-4.8,3.8,-84.8),3.1,2.35,fullness=.18),
+           limb('Kneeling thigh',(-23,14,-74.5),(-11,14.8,-86.1),4.35,3.45,fullness=.14),
+           oval('Weight-bearing kneeling knee',(-11,14.8,-86.65),(3.6,3.5,3.3)),
+           limb('Folded calf',(-11,14.8,-85.6),(-23.2,14,-85.5),3.1,2.45,fullness=.14),
+           boot('Forward formed boot',3.8,offset=-.18),folded_boot(),
+           loft('Forward boot shaft',[(-4.7,3.8,-86,2.5,2.65),(-4.8,3.8,-83,2.65,2.85),(-4.8,3.8,-81.8,2.85,2.95)])]
  wrists=WRISTS[shape]
  elbows=ELBOWS[shape]
  for side,shoulder,elbow,wrist in zip(('Near','Far'),((-16.8,2.9,-59.0),(-16.8,15.1,-59.0)),elbows,wrists):
-  parts.extend([oval(side+' shoulder',shoulder,(3.1,2.7,2.0)),limb(side+' upper arm',shoulder,elbow,2.85,2.45),oval(side+' elbow',elbow,(2.55,2.5,2.6)),limb(side+' forearm',elbow,wrist,2.55,2.0)])
+  parts.extend([oval(side+' shoulder',shoulder,(3.15,2.75,2.05)),limb(side+' upper arm',shoulder,elbow,2.90,2.52,fullness=.05),oval(side+' elbow',elbow,(2.70,2.65,2.75)),limb(side+' forearm',elbow,wrist,2.68,2.08,fullness=.06)])
  bpy.ops.object.select_all(action='DESELECT')
  for o in parts:o.select_set(True)
  bpy.context.view_layer.objects.active=parts[0];bpy.ops.object.join();o=bpy.context.object;o.name=str(shape)+'_JOINED_ANATOMY';bpy.ops.object.transform_apply(location=True,rotation=True,scale=True)
@@ -113,9 +114,21 @@ def anatomy(shape):
  mod=o.modifiers.new('Natural cloth transitions','SMOOTH');mod.factor=.6;mod.iterations=3;bpy.ops.object.modifier_apply(modifier=mod.name)
  for v in o.data.vertices:
   x,y,z=v.co*SCALE
-  if z>-83:
-   fold=.08*math.sin(z*1.8+y*.5)*math.exp(-((z+70)/6)**2)
-   v.co.x+=fold/SCALE
+  # Preserve exact front chest pocket seat so pockets stay flush.
+  in_chest_pocket = (x > -21.0 and x < -10.0 and 4.5 < y < 13.5 and -68.5 < z < -61.0)
+  if z>-83 and not in_chest_pocket:
+   # Sculpted leather waist belt band (raised radial ridge around torso).
+   if -73.1<z<-70.9 and x<-16.0:
+    cx,cy=-22.5,9.0
+    dx,dy=x-cx,y-cy;d=max(1e-4,math.hypot(dx,dy))
+    belt_bump=.38*math.exp(-((z+72.0)/.80)**2)
+    v.co.x+=(dx/d)*belt_bump/SCALE;v.co.y+=(dy/d)*belt_bump/SCALE
+   # Soft tunic blouse gathering above the belt & diagonal back/sleeve drapery.
+   waist_fold=.20*math.sin(z*1.7+y*.55)*math.exp(-((z+69.4)/2.8)**2)
+   back_fold=.18*math.sin(z*1.1-y*.45)*math.exp(-((z+62.0)/5.5)**2)*(1.0 if x<-21.5 else 0.0)
+   knee_fold=.16*math.sin((x+8.0)*1.3+z*.9)*math.exp(-((x+5.5)/4.5)**2)*math.exp(-((z+72.5)/4.0)**2)
+   v.co.x+=(waist_fold+back_fold)/SCALE
+   v.co.z+=knee_fold/SCALE
  o.data.update();return o
 
 def triangles(o,base):
@@ -134,8 +147,8 @@ def triangles(o,base):
     if area2(face)>1e-8:add_face(out,face,mat,source['id'],groups,label)
  return out
 
-def details(out,base):
- from tools.build_pc_tactical_vehicles import solid
+def details(out,base,master=False):
+ from tools.build_pc_tactical_vehicles import solid,box,tube
  src=dict(base['source_primitives'][0],groups=[g['offset'] for g in base['groups'] if base['source_primitives'][0]['id'] in g['primitive_pointers']]);shell=[t for t in out if t['component']=='crew_jacket_sculpt']
  def front(y,z):
   hits=[]
@@ -165,9 +178,51 @@ def details(out,base):
     face([d,c,b,a]);face([a+layer,b+layer,c+layer,d+layer])
   edge=list(range(stride))+[i*stride+ny for i in range(1,nz+1)]+[nz*stride+j for j in range(ny-1,-1,-1)]+[i*stride for i in range(nz-1,0,-1)]
   for a,b in zip(edge,edge[1:]+edge[:1]):face([a,b,b+layer,a+layer])
- for y in(6.0,9.5):
+ for y in(6.25,9.5):
   pocket(y,y+2.4,-67,-62.6,(.12,.32),'crew_cloth_light','crew_chest_pocket',3)
-  pocket(y-.1,y+2.5,-63.0,-62.2,(.12,.40),'crew_cloth','crew_pocket_flap',1)
+  pocket(y-.1,y+2.5,-63.0,-62.2,(.10,.35),'crew_cloth','crew_pocket_flap',1)
+ # Side webbing field pouch seated snugly on the near hip belt.
+ box(out,[src],[-23.2,2.1,-74.0],[-20.1,4.3,-70.9],'crew_webbing','crew_hip_pouch')
+ box(out,[src],[-23.3,1.95,-71.65],[-20.0,4.35,-70.8],'crew_cloth_shadow','crew_hip_pouch_flap')
+ # Far-hip Soviet canteen in canvas carrier pouch balancing the waist belt.
+ tube(out,[src],[-23.0,15.6,-74.5],[-23.0,15.6,-71.0],1.55,'crew_webbing','crew_canteen_pouch',8)
+ tube(out,[src],[-23.0,15.6,-71.0],[-23.0,15.6,-70.1],.68,'crew_metal','crew_canteen_cap',6)
+ # Angled Soviet canvas field haversack (RD-54 / gas-mask pack) hugging the
+ # leaning back cleanly within source_bounds (x >= -29.6), plus top rolled poncho!
+ solid(out,[src],[
+  [[-29.2,5.2,-70.2],[-25.8,5.2,-70.2],[-25.8,12.8,-70.2],[-29.2,12.8,-70.2]],
+  [[-28.0,5.0,-65.2],[-24.2,5.0,-65.2],[-24.2,13.0,-65.2],[-28.0,13.0,-65.2]],
+  [[-26.2,5.3,-60.4],[-22.6,5.3,-60.4],[-22.6,12.7,-60.4],[-26.2,12.7,-60.4]],
+ ],'crew_webbing','crew_field_pack')
+ # Top canvas flap & twin leather pack buckle straps.
+ solid(out,[src],[
+  [[-26.7,5.1,-62.8],[-23.0,5.1,-62.8],[-23.0,12.9,-62.8],[-26.7,12.9,-62.8]],
+  [[-26.3,5.2,-60.2],[-22.5,5.2,-60.2],[-22.5,12.8,-60.2],[-26.3,12.8,-60.2]],
+ ],'crew_cloth_shadow','crew_field_pack_flap')
+ for ys in (6.8, 11.2):
+  tube(out,[src],[-29.3,ys,-69.5],[-26.4,ys,-60.4],.34,'crew_webbing_edge','crew_pack_strap',4)
+  box(out,[src],[-28.6,ys-.5,-66.2],[-27.9,ys+.5,-65.0],'crew_metal','crew_pack_buckle')
+ # Rolled Soviet plash-palatka poncho bedroll strapped cleanly across top of pack.
+ tube(out,[src],[-24.8,4.6,-59.6],[-24.8,13.4,-59.6],1.42,'crew_cloth_light','crew_bedroll',8)
+ for ys in (6.8, 11.2):
+  tube(out,[src],[-24.8,ys-.28,-59.6],[-24.8,ys+.28,-59.6],1.54,'crew_webbing_edge','crew_bedroll_strap',8)
+ # Flush Soviet Y-harness webbing shoulder straps hugging the sloping upper back!
+ for ys in (5.4, 12.4):
+  pts = ([-24.2,ys,-60.8],[-21.4,ys,-58.6],[-17.6,ys,-56.6],[-15.2,ys,-58.2])
+  for p0, p1 in zip(pts, pts[1:]):
+   tube(out,[src],p0,p1,.34,'crew_webbing_edge','crew_harness_strap',4)
+ # Fitted Soviet M69 tunic stand collar wrapping the neck junction + shoulder boards (pogony).
+ tube(out,[src],[-12.4,6.4,-53.4],[-11.9,6.2,-52.0],3.25,'crew_cloth_light','crew_tunic_collar',8,tip=3.10)
+ if master:
+  for ys in (3.6, 14.2):
+   solid(out,[src],[
+    [[-16.4,ys-.7,-56.9],[-13.8,ys-.7,-55.4],[-13.8,ys+.7,-55.4],[-16.4,ys+.7,-56.9]],
+    [[-16.2,ys-.65,-56.3],[-13.6,ys-.65,-54.8],[-13.6,ys+.65,-54.8],[-16.2,ys+.65,-56.3]],
+   ],'crew_cloth_shadow','crew_shoulder_board')
+ if master:
+  # Master-only fine relief: tunic button placket & flush rear belt clasp.
+  pocket(8.65,9.35,-70.4,-61.2,(.08,.24),'crew_cloth_shadow','crew_button_placket',4)
+  box(out,[src],[-27.4,8.0,-72.85],[-26.6,10.0,-71.15],'crew_metal','crew_belt_buckle')
 
 bpy.ops.object.select_all(action='SELECT');bpy.ops.object.delete(use_global=False)
 base=load_catalog()['models'];data={'schema':2,'generator_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),'recipe_sha256':hashlib.sha256((ROOT/'tools/pc_tactical_crews.py').read_bytes()).hexdigest(),'ground_recipe_sha256':hashlib.sha256((ROOT/'tools/pc_tactical_ground_crews.py').read_bytes()).hexdigest(),'presentation_pose':POSE,'states':{}}
@@ -177,7 +232,7 @@ for shape in(161,162):
   bpy.context.view_layer.objects.active=o;mod=o.modifiers.new('Bounded retopology','DECIMATE');mod.ratio=min(1,target/max(1,len(o.data.polygons)));mod.use_collapse_triangulate=True;bpy.ops.object.modifier_apply(modifier=mod.name)
  data['states'][str(shape)]={}
  for master,o in((False,low),(True,high)):
-  ts=triangles(o,base[shape]);details(ts,base[shape]);ts.extend(equipment(base[shape],master));ts.extend(grips(base[shape],master));ts.extend(cuffs(base[shape],master));m=dict(base[shape],triangles=ts);validate_model(m);data['states'][str(shape)]['master' if master else 'game']=ts;print('GROUND_CREW',shape,'master' if master else 'game',len(ts),flush=True)
+  ts=triangles(o,base[shape]);details(ts,base[shape],master);ts.extend(equipment(base[shape],master));ts.extend(grips(base[shape],master));ts.extend(cuffs(base[shape],master));m=dict(base[shape],triangles=ts);validate_model(m);data['states'][str(shape)]['master' if master else 'game']=ts;print('GROUND_CREW',shape,'master' if master else 'game',len(ts),flush=True)
  high.hide_render=True;high.hide_set(True);low.hide_render=True;low.hide_set(True)
 with gzip.open(OUT/'geometry.json.gz','wt',encoding='utf-8') as f:json.dump(data,f,separators=(',',':'))
 # Editable native scene and honest actual geometry review, with reference images
@@ -193,7 +248,9 @@ for shape in(161,162):
   for poly in ob.data.polygons:poly.use_smooth=True
 refs=ROOT/'artifacts/tactical-crew-refinement-20261021-r16/references'
 for f in refs.glob('*.jpg'):bpy.data.images.load(str(f),check_existing=True).pack()
+from tools.build_pc_tactical_vehicles import configure_cycles_device
 scene=bpy.context.scene;scene.render.engine='CYCLES';scene.cycles.samples=16;scene.render.resolution_x=1100;scene.render.resolution_y=850;scene.render.resolution_percentage=100;scene.world.color=(.18,.18,.18)
+configure_cycles_device(bpy, scene)
 center=Vector((5,9,-65))/SCALE;size=90/SCALE
 bpy.ops.object.camera_add();cam=bpy.context.object;cam.data.type='ORTHO';cam.data.ortho_scale=size*1.15;scene.camera=cam
 for d,e in [((-.6,-1.5,2),450),((1.4,1.2,1),300)]:

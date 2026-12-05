@@ -52,7 +52,8 @@ var hill_texture: Texture2D
 
 func load_hills(root: String) -> bool:
 	hill_texture = null
-	if FileAccess.get_sha256(root.path_join("GAME/SHAPE.TBL")) != "81cf10917d8647e8ac187e49887494992828277333f17d6c1926e59581f0a193": return false
+	var shape_path := root.path_join("GAME/SHAPE.TBL")
+	if not FileAccess.file_exists(shape_path) or FileAccess.get_sha256(shape_path) != "81cf10917d8647e8ac187e49887494992828277333f17d6c1926e59581f0a193": return false
 	var path := root.path_join("local-art/genesis/remastered/terrain-v1/hill.png")
 	if not FileAccess.file_exists(path) or FileAccess.get_sha256(path)!=HILL_HASH: return false
 	var image := Image.load_from_file(path)
@@ -93,22 +94,33 @@ static func camera_basis(frame: Dictionary) -> Dictionary:
 		if not (value is int or value is float) or not is_finite(float(value)): return {}
 	var basis := Basis(Vector3(matrix[0],matrix[1],matrix[2])/16384.0,
 		Vector3(matrix[3],matrix[4],matrix[5])/16384.0,Vector3(matrix[6],matrix[7],matrix[8])/16384.0)
-	if absf(basis.determinant()) < 0.5 or absf(basis.determinant()) > 1.5: return {}
-	return {"inverse":basis.inverse(), "origin":Vector3(position[0],position[1],position[2])}
+	var det := basis.determinant()
+	var origin := Vector3(position[0], position[1], position[2])
+	if not is_finite(det) or absf(det) < 0.5 or absf(det) > 1.5 or not origin.is_finite(): return {}
+	var inv := basis.inverse()
+	if not inv.is_finite(): return {}
+	return {"inverse": inv, "origin": origin}
 
 static func surface_kind(object: Dictionary, polygon: Dictionary, hills := false) -> int:
 	# Explicit source identities, rather than matching colours on arbitrary actors.
 	if object.get("dynamic_instance",true) or not object.get("static_path",false): return 0
-	if int(polygon.get("fill_mode",0)) == 0 or polygon.get("camera_vertices",[]).size() < 3: return 0
-	var shape := int(object.get("shape_index",-1))
-	var primitive := int(polygon.get("primitive",-1))
-	var colors = polygon.get("colors",[])
-	if colors.size() != 2: return 0
+	var fill_mode: Variant = polygon.get("fill_mode",0)
+	var camera_vertices: Variant = polygon.get("camera_vertices",[])
+	if not (fill_mode is int or fill_mode is float) or int(fill_mode) == 0 or not camera_vertices is Array or camera_vertices.size() < 3: return 0
+	var raw_shape: Variant = object.get("shape_index",-1)
+	var raw_primitive: Variant = polygon.get("primitive",-1)
+	var colors: Variant = polygon.get("colors",[])
+	if not (raw_shape is int or raw_shape is float) or not (raw_primitive is int or raw_primitive is float): return 0
+	if not colors is Array or colors.size() != 2: return 0
+	var shape: int = int(raw_shape)
+	var primitive: int = int(raw_primitive)
 	if shape == 48 and primitive == 5123 and colors[0] == 8 and colors[1] == 8: return 1
 	if shape >= 49 and shape <= 54 and primitive == 5199+(shape-49)*76 and colors[0] == 3 and colors[1] == 3: return 2
-	if hills and shape in HILLS and int(object.get("root",-1))==HILLS[shape][0]:
-		var expected: int = HILLS[shape][1].get(primitive,-1)
-		if expected>=0 and colors[0]==expected and colors[1]==expected: return HILL_VERTICAL.get(primitive,7)
+	if hills and shape in HILLS:
+		var raw_root: Variant = object.get("root",-1)
+		if (raw_root is int or raw_root is float) and int(raw_root)==HILLS[shape][0]:
+			var expected: int = HILLS[shape][1].get(primitive,-1)
+			if expected>=0 and colors[0]==expected and colors[1]==expected: return HILL_VERTICAL.get(primitive,7)
 	return 0
 
 static func material_mean(palette: Array, words: Array) -> Array:

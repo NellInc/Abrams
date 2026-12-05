@@ -16,7 +16,12 @@ class SplashAftermathTests(unittest.TestCase):
 
     @unittest.skipUnless((ROOT/'GAME/SCENE1.BIN').exists() and (ROOT/OUT/'catalog.json').exists(), 'requires owned inputs and generated plate kit')
     def test_catalog_exact_source_pixels_and_generated_pins(self):
+        import tempfile
         data=json.loads((ROOT/OUT/'catalog.json').read_text())
+        if (ROOT/'artifacts/pc-intro-trace-01/report.json').exists() and (ROOT/'local-art/genesis/source/aftermath-v1/manifest.json').exists():
+            with tempfile.TemporaryDirectory() as tmp:
+                rebuilt=build(ROOT,output=Path(tmp)/'splash')
+                self.assertEqual(rebuilt,data)
         self.assertEqual({r['name'] for r in data['entries']},{'publisher','scene1','scene2'})
         script=(ROOT/'godot/scripts/pc_splash_aftermath_art.gd').read_text()
         self.assertIn(hashlib.sha256((ROOT/OUT/'catalog.json').read_bytes()).hexdigest(),script)

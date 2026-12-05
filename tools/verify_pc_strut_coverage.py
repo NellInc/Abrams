@@ -12,6 +12,7 @@ if str(ROOT_FOR_IMPORT) not in sys.path: sys.path.insert(0, str(ROOT_FOR_IMPORT)
 from tools.pc_bitmaps import decode_bitmaps
 from tools.inspect_scenarios import decode_resource
 from tools.build_pc_graphics_catalog import PALETTE
+from tools.source_guard import inside_source
 
 ROOT=Path(__file__).resolve().parents[1]
 OUT=ROOT/'artifacts/finish-20260928/cursor-struts'
@@ -19,18 +20,24 @@ FIXTURE=OUT/'coverage-fixtures.json'
 
 
 def build():
+    cupola_path = OUT / 'cupola-original.png'
+    if inside_source(OUT, ROOT) or inside_source(cupola_path, ROOT) or cupola_path.is_symlink():
+        raise SystemExit('output must be outside original sources')
     # The fixture is a pinned gate input (tests/gate_fixtures.py): regenerating it
     # in place would change what pc_cursor_struts proves. Replace it deliberately.
-    if FIXTURE.exists():
+    if FIXTURE.exists() or FIXTURE.is_symlink():
         raise SystemExit(f'Refusing to overwrite {FIXTURE.relative_to(ROOT)}: move it aside, rerun, '
                          'then re-pin with python3 -m tests.gate_fixtures --write')
+    if inside_source(FIXTURE, ROOT):
+        raise SystemExit('output must be outside original sources')
     OUT.mkdir(parents=True,exist_ok=True)
     path=ROOT/'artifacts/pc-driver-assembly-trace-03/report.json';report=json.loads(path.read_text())
     sources=decode_bitmaps(decode_resource((ROOT/'GAME/STRUTS.BMP').read_bytes()));sprite=sources[3]
     plate=Image.new('RGB',(320,200));plate.putdata([PALETTE[c] for b in decode_resource((ROOT/'GAME/DRIVER.BIN').read_bytes()) for c in(b>>4,b&15)])
+    expected_stages = ['driver-centered', 'driver-turned', 'driver-reversed', 'driver-aligned']
     rows=[]
     for sample in report['ui_presentations']:
-        if sample['stage'] not in ['driver-centered','driver-turned','driver-reversed','driver-aligned']:continue
+        if sample['stage'] not in expected_stages:continue
         packet=report['presentations'][sample['frame_index']]
         overlay=packet['driver_overlay'];mask=Image.open(io.BytesIO(base64.b64decode(overlay['mask_png']))).convert('RGB')
         if hashlib.sha256(mask.tobytes()).hexdigest()!=overlay['mask_sha256']:raise ValueError('driver mask changed')
@@ -57,10 +64,12 @@ def build():
         packet['plate_overlay']=dict(packet['plate_overlay'],mask_png=base64.b64encode((path.parent/sample['plate_mask']).read_bytes()).decode())
         rows.append({'name':sample['stage'],'source_path':str((path.parent/sample['image']).relative_to(ROOT)),
                      'packet':packet,'donor':4,'points':points,'surviving_strut_pixels':surviving,'later_plate_pixels':overwritten})
+    if [row['name'] for row in rows] != expected_stages:
+        raise ValueError(f'expected driver stages {expected_stages}, got {[row["name"] for row in rows]}')
     # A separate original-source fixture tests the newly verified clipped AA
     # claim. It is intentionally labelled synthetic rather than a live capture.
     source=Image.new('RGB',(320,200));source.putdata([PALETTE[c] for b in decode_resource((ROOT/'GAME/AA.BIN').read_bytes()) for c in(b>>4,b&15)])
-    source_path=OUT/'cupola-original.png';source.save(source_path)
+    source_path=cupola_path;source.save(source_path)
     mask=Image.new('L',(320,200));tags=Image.new('L',(320,200));points=[];sprite=sources[5]
     for yy in range(7):
         for xx in range(161):

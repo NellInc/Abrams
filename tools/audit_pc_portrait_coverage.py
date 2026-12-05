@@ -14,6 +14,7 @@ if str(ROOT_FOR_IMPORT) not in sys.path: sys.path.insert(0, str(ROOT_FOR_IMPORT)
 from tools.extract_pc_portraits import catalog, verify_loaded
 from tools.inspect_scenarios import decode_resource
 from tools.pc_bitmaps import decode_bitmaps
+from tools.source_guard import inside_source
 
 ROOT=Path(__file__).resolve().parents[1]
 ROLES=('commander','gunner','driver','loader')
@@ -86,6 +87,8 @@ def driver_visibility(root=ROOT):
 
 def main():
     output=ROOT/'artifacts/finish-20260928/portrait-coverage.json'
+    if inside_source(output, ROOT) or output.is_symlink():
+        raise SystemExit('output must be outside original sources')
     result={'source':source_audit(),'driver':driver_visibility()}
     output.parent.mkdir(parents=True,exist_ok=True);output.write_text(json.dumps(result,indent=2)+'\n')
     print('PC_PORTRAIT_COVERAGE: 4 FACES + 4 crew portraits, 146 exact driver lifecycle frames')

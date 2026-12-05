@@ -2,12 +2,13 @@
 import argparse
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import subprocess
 import sys
+import tempfile
 import threading
 from tools.standalone.runtime import (app_resources, sha, valid_payload, profile_home, managed, renderer_preflight,
-                                      renderer_import, is_link, PAYLOAD_VERIFIED_ENV)
+                                      renderer_import, is_link, regular, rename_directory, PAYLOAD_VERIFIED_ENV)
 
 OUTPUT_TAIL_BYTES = 65536
 
@@ -84,8 +85,13 @@ def verify(bundle):
     names = set()
     for row in manifest['portable_files']:
         name = row['path']
+        if not isinstance(name, str) or not name:
+            raise ValueError('Unsafe portable integrity member')
+        posix = PurePosixPath(name)
         relative = Path(name)
-        if not name or relative.is_absolute() or '..' in relative.parts or '\\' in name or ':' in name or name in names:
+        if (name.startswith('/') or name == '.' or posix.as_posix() != name or posix.is_absolute()
+                or relative.as_posix() != name or relative.is_absolute() or bool(relative.anchor)
+                or '..' in relative.parts or '\\' in name or ':' in name or name in names):
             raise ValueError('Unsafe portable integrity member')
         names.add(name)
         path = resources / relative
@@ -107,7 +113,8 @@ def main():
     bundle=args.bundle.resolve()
     try:
         env=dict(os.environ)
-        if args.data_home:
+        for name in ('PYTHONHOME','PYTHONPATH','GODOT_BIN','ABRAMS_BUNDLE','ABRAMS_KIT_DIR',PAYLOAD_VERIFIED_ENV):env.pop(name,None)
+        if args.data_home is not None:
             # Validated here (absolute, outside the application) and inherited by
             # the setup UI and every runtime request it makes.
             env['ABRAMS_DATA_HOME']=str(profile_home(bundle,args.data_home))
@@ -131,23 +138,96 @@ def main():
         manifest=verify(bundle)
         renderer=bundle/'renderer'/('AbramsRenderer.exe' if os.name=='nt' else 'AbramsRenderer')
         env['ABRAMS_PYTHON']=str(runtime)
-        for name in ('PYTHONHOME','PYTHONPATH','GODOT_BIN','ABRAMS_BUNDLE',PAYLOAD_VERIFIED_ENV):env.pop(name,None)
+        env['ABRAMS_KIT_DIR']=str(bundle/'kit')
         # A fresh portable kit has no platform import cache for its fonts/assets.
-        # Working if: first setup imports cleanly before its theme is parsed.
+        # Stage setup project under the writable profile home so read-only
+        # install folders (e.g. Program Files or /opt) never need writes.
         home=profile_home(bundle,env.get('ABRAMS_DATA_HOME'))
         home.mkdir(parents=True,exist_ok=True)
         logs=managed(home,home/'logs');logs.mkdir(exist_ok=True)
         log=managed(home,logs/'setup.log')
-        renderer_import(renderer,bundle/'kit/godot',manifest['build_id'],env,log,extra=('--audio-driver','Dummy'),
+        source_project=bundle/'kit/godot'
+        setup_project=source_project
+        if source_project.is_dir():
+            setup_files=('project.godot','scripts/portable_setup.gd','scripts/pc_interface_theme.gd',
+                         'scripts/pc_reference_library.gd',
+                         'assets/fonts/BarlowCondensed-SemiBold.ttf','assets/fonts/BarlowCondensed-SemiBold.ttf.import')
+            expected_hashes={row['path'][len('godot/'):]:row['sha256']
+                             for row in manifest.get('files',[]) if isinstance(row,dict) and str(row.get('path','')).startswith('godot/')}
+            setup_root=managed(home,home/'setup');setup_root.mkdir(exist_ok=True)
+            setup_project=managed(home,setup_root/manifest['build_id'])
+            def setup_ready():
+                if not setup_project.is_dir() or is_link(setup_project): return False
+                managed(home,setup_project/'.godot')
+                managed(home,setup_project/'.godot'/'abrams-preflight.json')
+                for rel in setup_files:
+                    src=source_project/rel
+                    if not src.is_file(): continue
+                    dst=managed(home,setup_project/rel)
+                    want=expected_hashes.get(rel) or sha(src)
+                    if not regular(dst) or sha(dst)!=want: return False
+                return True
+            if not setup_ready():
+                import shutil
+                staging=Path(tempfile.mkdtemp(prefix='.setup-',dir=setup_root))
+                backup=None
+                try:
+                    for rel in setup_files:
+                        src=source_project/rel
+                        if src.is_file():
+                            dst=staging/rel;dst.parent.mkdir(parents=True,exist_ok=True)
+                            shutil.copyfile(src,dst)
+                            dst.chmod(0o644)
+                    if setup_project.exists() or is_link(setup_project):
+                        managed(home,setup_project)
+                        if setup_project.is_dir() and not is_link(setup_project):
+                            backup=setup_root/('.old-setup-'+staging.name.split('-',1)[-1])
+                            rename_directory(setup_project,backup)
+                        else:
+                            setup_project.unlink()
+                    try:
+                        rename_directory(staging,setup_project)
+                    except BaseException:
+                        if backup is not None and backup.exists() and not setup_project.exists():
+                            try: rename_directory(backup,setup_project)
+                            except OSError: pass
+                        raise
+                    if backup is not None and backup.exists():
+                        pending=[backup]
+                        while pending:
+                            current=pending.pop()
+                            if is_link(current):
+                                continue
+                            try: current.chmod(0o700)
+                            except OSError: pass
+                            try:
+                                with os.scandir(current) as entries:
+                                    for entry in entries:
+                                        item=Path(entry.path)
+                                        if is_link(item):
+                                            continue
+                                        if entry.is_dir(follow_symlinks=False):
+                                            pending.append(item)
+                                        else:
+                                            try: item.chmod(0o600)
+                                            except OSError: pass
+                            except OSError:
+                                pass
+                        shutil.rmtree(backup,ignore_errors=True)
+                finally:
+                    if staging.exists(): shutil.rmtree(staging,ignore_errors=True)
+            managed(home,setup_project/'.godot')
+            managed(home,setup_project/'.godot'/'abrams-preflight.json')
+        renderer_import(renderer,setup_project,manifest['build_id'],env,log,extra=('--audio-driver','Dummy'),
                         preflight=lambda *request: renderer_preflight(*request))
         renderer_preflight([str(renderer),'--headless','--audio-driver','Dummy',
-            '--path',str(bundle/'kit/godot'),'--script',
+            '--path',str(setup_project),'--script',
             'res://scripts/portable_setup.gd','--check-only'],env,log)
         # The windowed setup can fail where the headless preflights passed (a
         # graphics driver). Its console goes to setup.log, which the Windows
         # launcher's failure dialog points to, and a failed exit is recorded.
         with log.open('ab') as stream:
-            code=subprocess.call([str(renderer),'--path',str(bundle/'kit/godot'),
+            code=subprocess.call([str(renderer),'--path',str(setup_project),
                 '--script','res://scripts/portable_setup.gd',*extra],env=env,stdout=stream,stderr=subprocess.STDOUT)
         if code: record_startup_error(bundle,args.data_home,f'Setup window exited with code {code}')
         return code

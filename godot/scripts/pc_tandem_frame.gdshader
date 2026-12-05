@@ -10,9 +10,9 @@ uniform vec4 camera_rect; // source-pixel x, y, width, height
 uniform bool gunner_art_enabled = false;
 uniform sampler2D gunner_art : filter_linear, repeat_disable;
 uniform vec3 station_art_enabled = vec3(0.0);
-uniform sampler2D commander_art : filter_nearest, repeat_disable;
-uniform sampler2D cupola_art : filter_nearest, repeat_disable;
-uniform sampler2D driver_art : filter_nearest, repeat_disable;
+uniform sampler2D commander_art : filter_linear, repeat_disable;
+uniform sampler2D cupola_art : filter_linear, repeat_disable;
+uniform sampler2D driver_art : filter_linear, repeat_disable;
 uniform bool driver_assembly_enabled = false;
 uniform sampler2D driver_assembly_mask : filter_nearest, repeat_disable;
 uniform sampler2D plate_mask : filter_nearest, repeat_disable;
@@ -134,6 +134,14 @@ vec4 commander_metal(vec2 p, vec4 art) {
 		}
 	}
 	return art;
+}
+
+// Linear filtering smooths authored Tactical interior plates. Genesis donors
+// carry binary contour masks in alpha and retain exact nearest texel sampling.
+vec4 sample_station_plate(sampler2D tex, vec2 uv) {
+	if (tactical_interior) return texture(tex, uv);
+	vec2 dims = vec2(textureSize(tex, 0));
+	return texture(tex, (clamp(floor(uv * dims), vec2(0.0), dims - vec2(1.0)) + 0.5) / dims);
 }
 
 // The verified opaque Genesis donor carries contour-derived metal coverage in
@@ -315,10 +323,18 @@ void fragment() {
 			(in_box(pixel,vec4(15.0,62.0,161.0,160.0)) || in_box(pixel,vec4(0.0,166.0,170.0,200.0)) || in_box(pixel,vec4(190.0,66.0,305.0,195.0)));
 		if (station_art_enabled.x > 0.5 && plate == 2 && !commander_protected) {
 			vec2 donor = commander_donor(pixel);
-			if (genesis_art) donor.y *= 0.5;
+			if (genesis_art) {
+				float half_texel = min(0.5 / max(float(textureSize(commander_art, 0).y), 1.0), 0.25);
+				donor.y = clamp(donor.y * 0.5, half_texel, 0.5 - half_texel);
+			}
 			art = texture(commander_art,donor);
 			if (genesis_art) art = commander_metal(pixel,art);
-			if (tactical_armour) art.rgb=field_enamel(art.rgb,pixel,0.18);
+			if (tactical_armour) {
+				art.rgb=field_enamel(art.rgb,pixel,0.18);
+				// Ground the upper periscope divider struts in darker matte armor enamel
+				// so they integrate with the surrounding viewport housing.
+				art.rgb*=mix(1.0,0.74,1.0-smoothstep(48.0,54.0,pixel.y));
+			}
 		} else if (station_art_enabled.y > 0.5 && plate == 3) {
 			vec2 barrel_sample=pixel;
 			vec2 donor = tactical_interior ? field_cupola_uv(pixel) : vec2(UV.x,cupola_y(pixel.y)/200.0);
@@ -327,23 +343,24 @@ void fragment() {
 				barrel_sample=moving;
 				donor=tactical_interior ? field_cupola_uv(moving) : vec2(moving.x/320.0,cupola_y(moving.y)/200.0);
 			}
-			art = armour_paint(texture(cupola_art,donor),donor*vec2(320.0,200.0));
+			art = armour_paint(sample_station_plate(cupola_art,donor),donor*vec2(320.0,200.0));
 			if(tactical_interior)art.rgb=field_round_barrel(art.rgb,barrel_sample,3);
 		} else if ((genesis_art || tactical_interior) && cupola_rail_verified && station_art_enabled.y > 0.5 && plate == 0 && cupola_rail_pixel(pixel)) {
 			// Complete the existing raised rail, then use its adjacent clean
 			// deck material for the PC-owned tapered edge. No world pixels qualify.
 			vec2 donor = pixel.x<183.0 ? UV : vec2(190.0/320.0,119.0/200.0);
 			if(tactical_interior)donor=field_cupola_uv(donor*vec2(320.0,200.0));
-			art = armour_paint(texture(cupola_art,donor),donor*vec2(320.0,200.0));
+			art = armour_paint(sample_station_plate(cupola_art,donor),donor*vec2(320.0,200.0));
 		} else if (station_art_enabled.z > 0.5 && plate == 4 &&
 			!in_box(pixel,vec4(53.0,187.0,267.0,200.0))) {
 			vec2 barrel_sample=tactical_armour_sample(pixel,4.0,ui_mask,plate_mask,driver_assembly_mask,driver_assembly_enabled,tactical_armour ? tactical_armour_shift : vec2(0.0));
 			vec2 donor=driver_donor(barrel_sample);
-			art = armour_paint(texture(driver_art,donor),donor*vec2(320.0,200.0));
+			art = armour_paint(sample_station_plate(driver_art,donor),donor*vec2(320.0,200.0));
 			if(tactical_interior)art.rgb=field_round_barrel(art.rgb,barrel_sample,4);
 		} else if (status_art_enabled && plate==5 && !status_live_cell(pixel)) {
 			vec2 donor = status_donor(pixel);
-			donor.y = 0.5+donor.y*0.5;
+			float half_texel = min(0.5 / max(float(textureSize(commander_art, 0).y), 1.0), 0.25);
+			donor.y = clamp(0.5+donor.y*0.5, 0.5 + half_texel, 1.0 - half_texel);
 			art = texture(commander_art,donor);
 		}
 		result.rgb = mix(result.rgb,art.rgb,art.a);
@@ -354,7 +371,7 @@ void fragment() {
 			float offset = claim.r+claim.g*256.0-16384.0;
 			vec2 moving=tactical_armour_sample(pixel,4.0,ui_mask,plate_mask,driver_assembly_mask,true,tactical_armour ? tactical_armour_shift : vec2(0.0));
 			vec2 donor=driver_donor(vec2(moving.x-offset,moving.y));
-			vec4 art = armour_paint(texture(driver_art,donor),donor*vec2(320.0,200.0));
+			vec4 art = armour_paint(sample_station_plate(driver_art,donor),donor*vec2(320.0,200.0));
 			if(tactical_interior)art.rgb=field_round_barrel(art.rgb,vec2(moving.x-offset,moving.y),4);
 			result.rgb = mix(result.rgb,art.rgb,art.a);
 		}

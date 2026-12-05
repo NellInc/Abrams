@@ -251,7 +251,8 @@ def information(game, capture):
     for name,pin in pins.items():
         if hashlib.sha256((game/name).read_bytes()).hexdigest()!=pin: raise ValueError('unsupported '+name)
     report=json.loads((capture/'report.json').read_text())
-    if report['mode']!='baseline' or not all(report['checks'].values()): raise ValueError('passing original information capture required')
+    checks=report.get('checks')
+    if report.get('mode')!='baseline' or not isinstance(checks,dict) or not checks or not all(checks.values()): raise ValueError('passing original information capture required')
     sprites=decode_bitmaps(decode_resource((game/'INFO.BMP').read_bytes()))
     definitions=[('ax',[112,22,200,65],[(0,112,22)],'info-v1/ammo-ax-v2.png'),
                  ('heat',[104,22,208,67],[(1,104,22)],'info-v1/ammo-heat-v2.png'),

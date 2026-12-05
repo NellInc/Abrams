@@ -38,6 +38,9 @@ var palette_texture: Texture2D
 var palette_key := ""
 var _uv_cache: Dictionary = {}
 
+static func _is_int(v: Variant) -> bool:
+	return (v is int or v is float) and is_finite(float(v)) and float(v)==floorf(float(v))
+
 func load_assets(root: String) -> bool:
 	atlas=null
 	regions.clear()
@@ -49,7 +52,7 @@ func load_assets(root: String) -> bool:
 	if not FileAccess.file_exists(source) or FileAccess.get_sha256(source)!=SOURCE_HASH: return false
 	var style:=GenesisStyle.new()
 	if not style.load_palette(root.path_join("reference/genesis/extracted/gunner/palette.gpl")): return false
-	genesis_palette=style.palette
+	var loaded_genesis_palette: Array = style.palette
 	var images: Array[Image]=[]
 	var width:=0
 	var height:=0
@@ -72,28 +75,39 @@ func load_assets(root: String) -> bool:
 		y+=image.get_height()+128
 	packed.generate_mipmaps()
 	atlas=ImageTexture.create_from_image(packed)
+	genesis_palette=loaded_genesis_palette
 	return true
 
 func mapping(object: Dictionary, polygon: Dictionary, palette: Array) -> Dictionary:
-	if atlas==null or palette.size()!=16: return {}
+	if atlas==null: return {}
+	var raw_shape: Variant = object.get("shape_index")
+	var raw_root: Variant = object.get("root")
+	if not _is_int(raw_shape) or not _is_int(raw_root): return {}
+	var shape: int = int(raw_shape)
+	if shape not in MODELS or int(raw_root)!=MODELS[shape][0]: return {}
+	if palette.size()!=16: return {}
 	if palette != PC_PALETTE and palette != _pc_json_palette:
 		for i in 16:
 			if not palette[i] is Array or palette[i].size()!=3: return {}
 			for c in 3:
 				if palette[i][c]!=PC_PALETTE[i][c]: return {}
-	var shape:=int(object.get("shape_index",-1))
-	if shape not in MODELS or int(object.get("root",-1))!=MODELS[shape][0]: return {}
-	var primitive:=int(polygon.get("primitive",-1))
-	if int(polygon.get("fill_mode",0))!=1: return {}
-	var colors: Array=polygon.get("colors",[])
-	var points: Array=polygon.get("camera_vertices",[])
+	var raw_primitive: Variant = polygon.get("primitive")
+	var raw_fill_mode: Variant = polygon.get("fill_mode")
+	if not _is_int(raw_primitive) or not _is_int(raw_fill_mode): return {}
+	var primitive: int = int(raw_primitive)
+	if int(raw_fill_mode)!=1: return {}
+	var raw_colors: Variant = polygon.get("colors")
+	var raw_points: Variant = polygon.get("camera_vertices")
+	if not raw_colors is Array or not raw_points is Array: return {}
+	var colors: Array = raw_colors
+	var points: Array = raw_points
 	for point in points:
 		if not point is Array or point.size()!=3: return {}
 		for value in point:
 			if not (value is int or value is float) or not is_finite(float(value)): return {}
 	if primitive in PLAIN_FACES[shape]:
 		var plain: Array=PLAIN_FACES[shape][primitive]
-		if colors.size()==2 and colors[0]==plain[0] and colors[1]==3 and polygon.get("camera_vertices",[]).size()==plain[1]:
+		if colors.size()==2 and colors[0]==plain[0] and colors[1]==3 and points.size()==plain[1]:
 			return {"kind":13,"uv":[]}
 		return {}
 	if primitive not in MODELS[shape][2]: return {}
@@ -129,13 +143,17 @@ static func detail_rgb(rgb: Array, level: int) -> Array:
 	return [clampi(roundi(rgb[0]*factor),0,255),clampi(roundi(rgb[1]*factor),0,255),clampi(roundi(rgb[2]*factor),0,255)]
 
 func colours(palette: Array, materials: Array) -> Texture2D:
+	if materials.is_empty(): return null
 	var key:=JSON.stringify([palette,materials])
 	if key==palette_key: return palette_texture
 	var compatible:=RenderingServer.get_current_rendering_method()=="gl_compatibility"
 	var model_palette:=palette.duplicate(true)
-	var genesis: bool=genesis_palette.size()==16 and palette.size()==16
+	var genesis: bool=atlas!=null and genesis_palette.size()==16 and palette.size()==16
 	if genesis:
 		for i in 16:
+			if not palette[i] is Array or palette[i].size() != 3:
+				genesis = false
+				break
 			for c in 3:
 				if palette[i][c]!=genesis_palette[i][c]: genesis=false
 	if genesis: model_palette[3]=GENESIS_DARK.duplicate()

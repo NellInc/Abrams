@@ -244,7 +244,7 @@ func check_bound_maps(instance:MeshInstance3D,expected:Array,flat:bool) -> void:
 
 func grounding_encoding(vehicles:RefCounted) -> void:
 	for shape in vehicles.models:
-		var excluded:bool=shape in vehicles.PER_FACE_SHAPES or shape in [163,164]
+		var excluded:bool=(shape in vehicles.PER_FACE_SHAPES and shape!=47) or shape in [163,164]
 		for primitive in vehicles.gpu_faces[shape]:
 			var face:Dictionary=vehicles.models[shape].faces[primitive]
 			var meshes:Dictionary=vehicles.gpu_faces[shape][primitive]

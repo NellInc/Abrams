@@ -28,8 +28,8 @@ SCALE = 64.0
 ROSTER_SHAPES = tuple(range(115,145)) + (159,160,163,164)
 # Tactical-only author palette. The incumbent builder and catalogue stay intact.
 TACTICAL_PALETTE = {
-    'hind_olive':[90,105,57], 'hind_pale':[164,164,139],
-    'hind_blue':[91,126,143], 'red':[166,45,29],
+    'hind_olive':[80,98,54], 'hind_pale':[176,170,138],
+    'hind_blue':[106,146,172], 'red':[166,45,29],
     'burnt':[54,53,44], 'rust':[105,63,37], 'scorch':[23,25,23],
     'exposed':[112,112,100],
 }
@@ -53,8 +53,19 @@ def sha(path):
 
 def guard(path):
     path = Path(path).resolve()
-    if source_guard.inside_source(path):
+    if source_guard.inside_source(path, ROOT):
         raise ValueError('Output must be outside original game inputs')
+    return path
+
+
+def checked_target(out, path):
+    out = Path(out).resolve()
+    path = Path(path)
+    if path.is_symlink() or source_guard.inside_source(path, ROOT):
+        raise ValueError(f'Unsafe output target: {path}')
+    resolved = path.resolve()
+    if resolved == out or not resolved.is_relative_to(out):
+        raise ValueError(f'Output target escapes output directory: {path}')
     return path
 
 
@@ -162,7 +173,14 @@ def end_wheel(out,sources,side,inner,outer,y,z,radius,name,master):
             tooth=(.84 if j%(n//12)==0 else 1) if drive and r==1 else 1
             ring.append([x,y+radius*r*tooth*math.cos(angle),z+radius*r*tooth*math.sin(angle)])
         rings.append(ring)
-    solid(out,sources,rings,'steel' if drive else 'wheel',name)
+    mat='steel' if drive else 'wheel'
+    solid(out,sources,rings[:-1],mat,name,cap_end=False)
+    dish_inside=[inner-side*10,y,z]
+    a,b=rings[-2],rings[-1]
+    for j in range(len(a)):
+        k=(j+1)%len(a)
+        emit(out,sources,[a[j],a[k],b[k],b[j]],mat,name,dish_inside)
+    emit(out,sources,rings[-1],mat,name,dish_inside)
     tube(out,sources,[outer-side*.54,y,z],[outer+side*.22,y,z],radius*.24,'hub',name+'_hub',12 if master else 8)
 
 
@@ -246,12 +264,20 @@ def running_gear(out,sources,tank,master):
                 y0=-61+i*17.5
                 xx0,xx1=sorted((side*(width-.5),side*width))
                 box(out,sources,[xx0,y0,-11.7],[xx1,y0+17.0,-1.7],'olive','skirt_panel_'+str(i))
+                if master:
+                    # Skirt hinge pins and latch bosses bake crisp panel cadence.
+                    for dy in (2.2, 14.8):
+                        tube(out,sources,[side*(width-.55),y0+dy,-2.4],[side*(width-.02),y0+dy,-2.4],.34,'steel','skirt_hinge_pin',6)
+                        tube(out,sources,[side*(width-.55),y0+dy,-10.5],[side*(width-.02),y0+dy,-10.5],.24,'steel','skirt_lower_bolt',6)
         else:
             xx0,xx1=sorted((side*38.0,side*width))
             box(out,sources,[xx0,-86,6.0],[xx1,108,7.3],'olive','fender_plate')
             for i in range(3):
                 y=-65+i*33
                 box(out,sources,[xx0+.8,y,7.5],[xx1-.8,y+28,12.5],'equipment','fender_stowage')
+                if master:
+                    for dy in (5.0, 23.0):
+                        box(out,sources,[xx0+.6,y+dy-.5,9.5],[xx1-.6,y+dy+.5,12.7],'steel','fender_stowage_strap')
 
 
 def hull(out,sources,tank,master):
@@ -269,7 +295,21 @@ def hull(out,sources,tank,master):
             # Working if the skirt face is unbroken and the fender meets its top.
             xx0,xx1=sorted((side*27,side*31.0))
             box(out,sources,[xx0,-64,-3],[xx1,66,-1.8],'olive','fender_plate')
-        hatch(out,sources,-5,40,-5.5,4.1,master,'driver_hatch')
+        hatch(out,sources,-2,47,-6.3,4.2,master,'driver_hatch')
+        # M1A1 three-periscope armored driver's hood seated cleanly on the front glacis.
+        for dx,ang in ((-2.4,.28),(0.,0.),(2.4,-.28)):
+            px=-2+dx; py=51.4-abs(dx)*.25; pz=-7.1
+            box(out,sources,[px-1.0,py-.9,pz-.3],[px+1.0,py+.9,pz+1.0],'olive_edge','m1_driver_periscope_hood')
+            box(out,sources,[px-.75,py+.82,pz+.05],[px+.75,py+1.02,pz+.72],'optic','m1_driver_periscope_glass')
+        if master:
+            # Master-only M1A1 engine deck service latches, glacis fuel caps & rear tow shackles.
+            for x_l in (-18, 0, 18):
+                box(out,sources,[x_l-1.4,-63.2,-2.55],[x_l+1.4,-61.6,-2.15],'steel','engine_deck_latch')
+            for side in (-1,1):
+                box(out,sources,[side*18-1.4,-63.8,-14.5],[side*18+1.4,-63.0,-10.5],'steel','rear_tow_shackle')
+                tube(out,sources,[side*17.5,56.0,-8.5],[side*17.5,56.0,-7.6],1.8,'olive_edge','m1_glacis_fuel_cap',12)
+                for y_tc in (46.0, 61.5):
+                    box(out,sources,[side*21.0-1.0,y_tc-.7,-6.4-(y_tc-46)*.17],[side*21.0+1.0,y_tc+.7,-5.6-(y_tc-46)*.17],'steel','m1_glacis_tiedown')
         rear_y=-62;end=-39;w=46;deck=-2.5
     else:
         solid(out,sources,[[[-36,-84,-23],[36,-84,-23],[37,105,-23],[-37,105,-23]],
@@ -278,10 +318,48 @@ def hull(out,sources,tank,master):
                            [[-39,77,8.4],[39,77,8.4],[39,111,-8],[-39,111,-8]]],'olive','sloped_glacis')
         rear_y=-85;end=-49;w=65;deck=8.5
         hatch(out,sources,-15,65,8.5,5.8,master,'driver_hatch')
+        # Armored 2-periscope driver hood seated ahead of driver_hatch on the upper glacis deck.
+        for dx_p in (-2.5,2.5):
+            px_p=-15.0+dx_p
+            box(out,sources,[px_p-1.7,72.0,8.35],[px_p+1.7,75.6,10.6],'olive_edge','t62_driver_periscope_hood')
+            box(out,sources,[px_p-1.2,75.5,8.95],[px_p+1.2,75.85,10.1],'optic','t62_driver_periscope_glass')
+        # Iconic Soviet T-62 V-shaped glacis splash-guard bar seated cleanly along the sloped glacis.
+        def t62_glacis_z(yy):return 8.4-16.4*(yy-77.0)/34.0
+        ny_g,nz_g=.434,.901
+        for side in (-1,1):
+            y_in,y_out=91.5,82.5
+            z_in,z_out=t62_glacis_z(y_in),t62_glacis_z(y_out)
+            x_in,x_out=0.0,side*31.0
+            base_ring=[[x_in,y_in-.6,z_in+.28],[x_out,y_out-.6,z_out+.28],
+                       [x_out,y_out+.6,z_out-.28],[x_in,y_in+.6,z_in-.28]]
+            top_ring=[[p[0],p[1]+ny_g*1.75,p[2]+nz_g*1.75] for p in base_ring]
+            solid(out,sources,[base_ring,top_ring],'olive_edge','t62_glacis_splash_guard')
+        # Strapped rear weathered-pine unditching beam across the lower rear hull (strictly inside source_bounds).
+        MATERIALS.setdefault('truck_crate_wood', [111, 91, 60])
+        tube(out,sources,[-35.0,-90.5,-11.0],[35.0,-90.5,-11.0],3.3,'truck_crate_wood','t62_unditching_beam',16 if master else 10)
+        for x_u in (-17.0,17.0):
+            tube(out,sources,[x_u-.9,-90.5,-11.0],[x_u+.9,-90.5,-11.0],3.55,'steel','t62_unditching_beam_strap',16 if master else 8)
+            box(out,sources,[x_u-1.1,-88.5,-12.2],[x_u+1.1,-85.2,-9.8],'steel','t62_unditching_beam_bracket')
+        if master:
+            # Master-only T-62 V-splash-guard bolts, glacis tow clevises & lower rear tow shackles.
+            for side in (-1,1):
+                for frac in (.15,.42,.68,.92):
+                    xb=side*31.0*frac;yb=91.5-9.0*frac;zb=t62_glacis_z(yb)
+                    tube(out,sources,[xb,yb+ny_g*1.65,zb+nz_g*1.65],[xb,yb+ny_g*2.15,zb+nz_g*2.15],.42,'steel','t62_glacis_splash_bolt',6)
+                # Glacis forged tow clevis bosses & cross-pins flanking the front tow eyes.
+                for dx_c in (-1.6,1.6):
+                    box(out,sources,[side*22.2+dx_c-.55,108.4,-9.2],[side*22.2+dx_c+.55,111.4,-6.2],'olive_edge','t62_glacis_tow_clevis')
+                tube(out,sources,[side*22.2-2.2,110.2,-7.7],[side*22.2+2.2,110.2,-7.7],.52,'steel','t62_glacis_tow_clevis_pin',8)
+                box(out,sources,[side*24-2.0,-87.5,-12.0],[side*24+2.0,-86.2,-6.5],'steel','t62_rear_tow_shackle')
         # Optional fixed rear drums, visual fittings only, no fuel state.
         for x in (-23,23):
-            tube(out,sources,[x-13,-91,5],[x+13,-91,5],7.2,'equipment','rear_fuel_drum',32 if master else 20)
-            for dx in (-8,8):tube(out,sources,[x+dx-.45,-91,5],[x+dx+.45,-91,5],7.4,'steel','drum_strap',24 if master else 16)
+            tube(out,sources,[x-13,-91,5],[x+13,-91,5],7.2,'equipment','rear_fuel_drum',32 if master else 16)
+            for dx in (-8,8):tube(out,sources,[x+dx-.45,-91,5],[x+dx+.45,-91,5],7.4,'steel','drum_strap',24 if master else 12)
+        # External rear fuel drum plumbing lines & rear deck manifold fittings.
+        for side in (-1,1):
+            tube(out,sources,[side*13.0,-91.0,11.6],[side*13.0,-86.0,8.6],.48,'steel','t62_fuel_drum_plumbing',6)
+            box(out,sources,[side*13.0-1.1,-87.2,7.8],[side*13.0+1.1,-85.2,9.4],'equipment','t62_fuel_manifold_fitting')
+        tube(out,sources,[-10.4,-87.5,6.8],[10.4,-87.5,6.8],.44,'steel','t62_fuel_drum_plumbing',6)
     for i in range(14):
         y=rear_y+(end-rear_y)*i/14
         box(out,sources,[-w/2,y,deck],[w/2,y+(end-rear_y)/22,deck+.22],'vent','engine_grille_'+str(i))
@@ -304,21 +382,59 @@ def turret(out,sources,tank,master):
             xx0,xx1=sorted((side*23.5,side*25.3))
             box(out,sources,[xx0,-34,4],[xx1,-10,10],'equipment','turret_side_bin')
         for z in (3,9):
-            tube(out,sources,[-24,-44,z],[24,-44,z],.45,'steel','bustle_rack',10)
-            for side in (-1,1):tube(out,sources,[side*24,-44,z],[side*24,-36,z],.45,'steel','bustle_rack',10)
-        for x in (-24,-12,0,12,24):tube(out,sources,[x,-44,3],[x,-44,9],.45,'steel','bustle_rack',10)
+            tube(out,sources,[-24,-44,z],[24,-44,z],.45,'steel','bustle_rack',6)
+            for side in (-1,1):tube(out,sources,[side*24,-44,z],[side*24,-36,z],.45,'steel','bustle_rack',6)
+        for x in (-24,-12,0,12,24):tube(out,sources,[x,-44,3],[x,-44,9],.45,'steel','bustle_rack',6)
+        # Authentic M1A1 bustle rack stowage: strapped rolled canvas tarp & twin ammo cans!
+        tube(out,sources,[-17.5,-41.4,6.4],[-2.5,-41.4,6.4],2.25,'canvas','m1_bustle_tarp_roll',10)
+        for xs in (-14.5,-5.5):
+            tube(out,sources,[xs-.32,-41.4,6.4],[xs+.32,-41.4,6.4],2.38,'steel','m1_bustle_tarp_strap',10)
+        for x_can in (5.0, 13.5):
+            box(out,sources,[x_can-3.0,-43.1,3.3],[x_can+3.0,-38.8,7.4],'equipment','m1_bustle_ammo_can')
+        # Authentic M1A1 twin 6-tube M250 smoke-grenade dischargers (2x3 staggered rows per cheek!).
         for side in (-1,1):
-            for j in range(3):tube(out,sources,[side*23,16+j*2.2,6],[side*26,18+j*2.2,7.5],.85,'equipment','smoke_launcher',12)
+            for row, dz_s, dy_s in ((0, 0.0, 0.0), (1, 1.85, -1.05)):
+                for j in range(3):
+                    tube(out,sources,[side*23,16+j*2.2+dy_s,5.8+dz_s],
+                         [side*26.2,18.2+j*2.2+dy_s,7.4+dz_s],.78,'equipment','smoke_launcher',6,open_end=True)
         # Low commander cupola and loader hatch retain a compact target profile.
         tube(out,sources,[-10,-6,14],[-10,-6,17],5.7,'hatch','commander_cupola',32 if master else 20)
         hatch(out,sources,-10,-6,17,5.4,master,'commander_hatch')
         hatch(out,sources,11,-7,14.2,5.4,master,'loader_hatch')
         box(out,sources,[6,8,13.4],[13,16,18.2],'equipment','gunner_sight_housing')
         box(out,sources,[6.7,15.8,14.5],[12.3,16.1,17.3],'optic','gunner_sight_glass')
+        # Gunner's Primary Sight (GPS) armored glare brow & open ballistic doors.
+        box(out,sources,[5.9,15.5,18.0],[13.1,16.6,18.55],'olive_edge','gunner_sight_glare_brow')
+        for dx_d in (5.5, 13.1):
+            box(out,sources,[dx_d-.25,15.6,14.2],[dx_d+.25,17.2,18.0],'olive_edge','m1_gps_ballistic_door')
         for j in range(6):
             a=j*math.tau/6
             box(out,sources,[-10+5.3*math.cos(a)-.8,-6+5.3*math.sin(a)-.6,16.1],
                 [-10+5.3*math.cos(a)+.8,-6+5.3*math.sin(a)+.6,16.8],'optic','cupola_periscope')
+        # Iconic M1A1 rear bustle crosswind sensor mast & twin whip radio antenna bases.
+        tube(out,sources,[18.5,-35.5,14.5],[18.5,-35.5,22.2],.48,'steel','m1_crosswind_sensor',8)
+        tube(out,sources,[18.5,-35.5,21.5],[18.5,-35.5,22.8],1.05,'olive_edge','m1_crosswind_head',10)
+        for sx in (-19.5, 19.5):
+            tube(out,sources,[sx,-36.8,14.5],[sx,-36.8,17.4],.95,'steel','m1_antenna_base',8,tip=.55)
+            tube(out,sources,[sx,-36.8,17.4],[sx,-36.8,23.2],.22,'steel','m1_antenna_whip',6)
+        if master:
+            # Master-only M1A1 turret hardware: blow-off panel bolts, side bin clasps, cheek tie-downs & GPS shutters.
+            for x in (-11,0,11):
+                for bx in (-4.2,4.2):
+                    for by in (-35.0,-21.0):
+                        tube(out,sources,[x+bx,by,14.82],[x+bx,by,15.05],.28,'steel','blowoff_fastener',6)
+            for side in (-1,1):
+                for by in (-30,-22,-14):
+                    box(out,sources,[min(side*23.4,side*25.4),by-.4,4.2],[max(side*23.4,side*25.4),by+.4,10.2],'steel','turret_bin_strap')
+                for py in (-16,4):
+                    tube(out,sources,[side*24.4,py,12.2],[side*25.4,py,12.2],.32,'steel','turret_side_tiedown',6)
+                for z_g in (3.5, 8.5):
+                    box(out,sources,[side*23.4-0.6,-37.5,z_g-0.5],[side*23.4+0.6,-35.8,z_g+0.5],'steel','bustle_rack_gusset')
+                # Smoke discharger mounting bracket backing plate.
+                box(out,sources,[min(side*22.6,side*23.5),15.2,5.0],[max(side*22.6,side*23.5),21.2,8.4],'steel','smoke_launcher_bracket')
+            for dx_sh in (5.6, 12.8):
+                box(out,sources,[dx_sh,15.5,14.2],[dx_sh+.6,16.4,17.8],'olive_edge','gunner_sight_shutter_hinge')
+            tube(out,sources,[-10,-12.2,14.2],[-10,-12.2,17.2],.52,'steel','cupola_hatch_hinge',6)
     else:
         # Broad flattened cast turret with a lower undercut and asymmetric nose.
         segments=64 if master else 40
@@ -331,6 +447,12 @@ def turret(out,sources,tank,master):
         hatch(out,sources,-14,-3,40,7.5,master,'commander_hatch')
         hatch(out,sources,14,-1,35.5,8,master,'loader_hatch')
         box(out,sources,[20,-5,29],[26,5,33.5],'equipment','infrared_searchlight_housing')
+        # Armored hood, side visor cheeks & open steel bezel rim over the Luna IR searchlight
+        # (grouped as infrared_searchlight_housing so refinement seats the whole assembly together).
+        box(out,sources,[19.6,-4.4,33.45],[26.4,6.4,34.15],'olive_edge','infrared_searchlight_housing')
+        box(out,sources,[19.6,2.5,29.0],[20.15,6.2,33.48],'olive_edge','infrared_searchlight_housing')
+        box(out,sources,[25.85,2.5,29.0],[26.4,6.2,33.48],'olive_edge','infrared_searchlight_housing')
+        tube(out,sources,[23,4.95,31],[23,5.85,31],2.38,'steel','infrared_searchlight_housing',16 if master else 10,open_end=True)
         tube(out,sources,[23,5,31],[23,6,31],2.1,'optic','infrared_searchlight_glass',24 if master else 16)
         # Rear ejector port is part of the casting, no independent animation.
         box(out,sources,[-8,-35,23],[8,-33,29],'equipment','shell_ejector_port')
@@ -338,11 +460,58 @@ def turret(out,sources,tank,master):
             a=j*math.tau/6
             tube(out,sources,[-14+7.5*math.cos(a),-3+7.5*math.sin(a),38.2],
                  [-14+7.5*math.cos(a),-3+7.5*math.sin(a),39.1],1.1,'optic','cupola_periscope',8)
+        # Real 3D cast turret cheek grab rails on both sides with deeply seated standoffs.
+        for side in (-1,1):
+            rail_pts=[[side*41.0*math.cos(a),3+41.0*.97*math.sin(a),22.8] for a in (-0.42,0.0,0.42)]
+            for p0,p1 in zip(rail_pts,rail_pts[1:]):
+                tube(out,sources,p0,p1,.55,'steel','cast_turret_grab_rail',10 if master else 6)
+            for a_end,p_end in ((-0.42,rail_pts[0]),(0.42,rail_pts[-1])):
+                p_in=[side*37.5*math.cos(a_end),3+37.5*.97*math.sin(a_end),22.8]
+                tube(out,sources,p_in,p_end,.48,'steel','cast_turret_rail_standoff',8 if master else 6)
+        # Iconic Soviet T-62 turret-rear whip radio antenna (strictly inside z<=60) & loader MK-4 periscope.
+        tube(out,sources,[15.5,-21.5,35.2],[15.5,-21.5,38.0],1.45,'olive_edge','t62_antenna_base',8,tip=1.0)
+        tube(out,sources,[15.5,-21.5,38.0],[15.5,-21.5,58.5],.34,'steel','t62_antenna_mast',6,tip=.16)
+        box(out,sources,[11.6,7.8,35.4],[16.4,11.6,37.8],'olive_edge','t62_loader_periscope_hood')
+        box(out,sources,[12.2,11.45,35.9],[15.8,11.85,37.3],'optic','t62_loader_periscope_glass')
+        if master:
+            for j_h in (-5.5, 5.5):
+                box(out,sources,[j_h-1.0,-35.4,28.5],[j_h+1.0,-34.2,29.6],'steel','shell_ejector_hinge')
+            box(out,sources,[-3.0,-35.7,24.2],[3.0,-34.6,25.2],'steel','t62_ejector_handle')
+            tube(out,sources,[7.8,36.0,31.2],[7.8,39.2,31.2],.75,'steel','t62_coax_port',10)
+            tube(out,sources,[7.8,39.0,31.2],[7.8,39.4,31.2],.48,'vent','t62_coax_bore',10)
+            for side in (-1,1):
+                tube(out,sources,[side*26.5,-16.0,28.0],[side*28.2,-16.0,29.5],.75,'steel','cast_turret_lift_eye',6)
 
 
 def gun_tube(out,sources,tank,master):
     m1=tank==125;z=9.8 if m1 else 31.0;start=34 if m1 else 34;end=PROFILES[tank]['muzzle']
     box(out,sources,[-5.0,start-2,z-4.0],[5.0,start+6,z+4.0],'equipment','gun_mantlet')
+    if m1:
+        # Beveled armored gun-rotor collar & iconic M256 120mm Muzzle Reference Sensor (MRS).
+        tube(out,sources,[0,start+5.6,z],[0,start+8.0,z],3.1,'olive_edge','m1_mantlet_collar',16 if master else 12,tip=2.45)
+        tube(out,sources,[0,end-2.4,z+1.45],[0,end-2.4,z+3.6],.34,'steel','m1_muzzle_mrs_post',6)
+        box(out,sources,[-.55,end-3.0,z+3.4],[.55,end-1.8,z+4.1],'olive_edge','m1_muzzle_mrs_head')
+    else:
+        # Beveled armored canvas mantlet dust-cover collar around the 115mm U-5TS root.
+        n_dc=16 if master else 8
+        dc_rings=[[[rx*math.cos(j*math.tau/n_dc),yy,z+rz*math.sin(j*math.tau/n_dc)] for j in range(n_dc)]
+                  for yy,rx,rz in ((start+2.0,5.4,4.3),(start+5.8,4.4,3.6),(start+9.2,2.55,2.45))]
+        solid(out,sources,dc_rings,'canvas','t62_mantlet_dust_cover')
+        tube(out,sources,[0,start+8.8,z],[0,start+9.6,z],2.62,'steel','t62_mantlet_clamp_collar',16 if master else 8)
+        if master:
+            # Narrow bore-evacuator bands & root collar along the 115mm U-5TS barrel.
+            for frac,rad in ((.075,2.14),(.635,2.93),(.695,2.91),(.755,2.93)):
+                yy=start+(end-start)*frac
+                tube(out,sources,[0,yy-.28,z],[0,yy+.28,z],rad,'olive_edge','t62_barrel_evacuator_band',24)
+    if master and m1:
+        tube(out,sources,[-3.4,start+5.9,z+0.8],[-3.4,start+6.45,z+0.8],.55,'vent','coax_gun_port',10)
+        for j_m in range(8):
+            am = j_m * math.tau / 8
+            tube(out,sources,[3.6*math.cos(am),start+5.9,z+2.8*math.sin(am)],[3.6*math.cos(am),start+6.35,z+2.8*math.sin(am)],.26,'steel','mantlet_collar_bolt',6)
+        # Subtle thermal shroud clamping bands & bore-evacuator collars along M256 120mm.
+        for frac, rad in ((.18, 1.80), (.35, 2.71), (.51, 2.71), (.70, 1.71), (.86, 1.62)):
+            yy = start + (end - start) * frac
+            tube(out,sources,[0,yy-.24,z],[0,yy+.24,z],rad,'olive_edge','m1_barrel_shroud_band',20)
     profile=[(0,2.5),(.08,1.8),(.30,1.7),(.34,2.65),(.52,2.65),(.56,1.7),(.97,1.55),(1,1.55)] if m1 else [(0,2.7),(.06,2.05),(.60,2.0),(.63,2.85),(.76,2.85),(.79,1.95),(1,1.75)]
     segments=48 if master else 24
     for i,((a,r),(b,R)) in enumerate(zip(profile,profile[1:])):
@@ -352,8 +521,8 @@ def gun_tube(out,sources,tank,master):
     r=profile[-1][1];inner=r*.60
     for j in range(segments):
         a,b=j*math.tau/segments,(j+1)*math.tau/segments
-        emit(out,sources,[[r*math.cos(a),end,z+r*math.sin(a)],[r*math.cos(b),end,z+r*math.sin(b)],
-                          [inner*math.cos(b),end+.03,z+inner*math.sin(b)],[inner*math.cos(a),end+.03,z+inner*math.sin(a)]],'steel','muzzle_rim')
+        emit(out,sources,[[r*math.cos(a),end,z+r*math.sin(a)],[inner*math.cos(a),end+.03,z+inner*math.sin(a)],
+                          [inner*math.cos(b),end+.03,z+inner*math.sin(b)],[r*math.cos(b),end,z+r*math.sin(b)]],'steel','muzzle_rim',inside=[0,end-5,z])
     tube(out,sources,[0,end-.8,z],[0,end-.75,z],inner,'vent','barrel_bore',segments)
 
 
@@ -442,12 +611,8 @@ def make_object(bpy, model, chart_texels=None):
     for attr,values in (('source_primitive',ids),('component_id',components)):
         a=mesh.attributes.new(attr,'INT','FACE')
         for item,v in zip(a.data,values):item.value=v
-    for poly,i,t in zip(mesh.polygons,mats,model['triangles']):
+    for poly,i in zip(mesh.polygons,mats):
         poly.material_index=i
-        if model['shape_index']==159 and t['component'].endswith('_tyre'):
-            poly.use_smooth=True
-        if t['component']=='truck_canvas_cover' and len({v[1] for v in t['vertices']})>1:
-            poly.use_smooth=True
     obj['source_shape']=model['shape_index'];obj['source_units_per_blender_unit']=SCALE;obj['component_names']=json.dumps(component_names)
     bpy.context.view_layer.objects.active=obj;obj.select_set(True)
     if model['shape_index'] in (0,1,45,46,47,108,114):
@@ -715,8 +880,29 @@ def crew_normal_bake_subsets(bpy,obj,high):
     return pairs
 
 
+def configure_cycles_device(bpy, scene):
+    """Use Metal GPU when ABRAMS_CYCLES_METAL=1 and a Metal GPU is available."""
+    import os
+    if os.environ.get('ABRAMS_CYCLES_METAL') == '1':
+        try:
+            prefs = bpy.context.preferences.addons['cycles'].preferences
+            prefs.compute_device_type = 'METAL'
+            prefs.refresh_devices()
+            metal_devices = [d for d in prefs.devices if d.type == 'METAL']
+            if metal_devices:
+                for d in prefs.devices:
+                    d.use = (d.type == 'METAL')
+                scene.cycles.device = 'GPU'
+                return 'GPU(METAL)'
+        except Exception as exc:
+            print(f'TACTICAL_CYCLES_METAL_FALLBACK: {exc}', flush=True)
+    scene.cycles.device = 'CPU'
+    return 'CPU'
+
+
 def bake(bpy,obj,high,directory,size):
-    scene=bpy.context.scene;scene.render.engine='CYCLES';scene.cycles.samples=12;scene.cycles.device='CPU'
+    scene=bpy.context.scene;scene.render.engine='CYCLES';scene.cycles.samples=12
+    configure_cycles_device(bpy, scene)
     crew=int(obj.get('source_shape',-1)) in (161,162)
     crew_body=crew and obj.get('source_command_offset') is None
     crew_head=crew and not crew_body
@@ -735,7 +921,9 @@ def bake(bpy,obj,high,directory,size):
         label=component_names[identifier.value]
         if label in ('cast_turret_dome','turned_gun_tube','bore_evacuator','thermal_sleeved_gun',
                      'm60_long_nose_cast_turret','bmp1_low_conical_turret','bmp2_two_man_turret') or label.endswith(('_rim','_compound_cast_turret')) or label.startswith(('architecture_cow_piebald_barrel','architecture_cow_sloping_neck','architecture_cow_head_profile','architecture_cow_broad_muzzle','architecture_cow_jointed_leg','crew_jacket','crew_trousers','crew_sleeve','crew_hand','crew_boot_sculpt','crew_belt','crew_head_skin_surface','crew_head_nose_bridge','crew_head_neck','crew_head_helmet_dome','crew_head_ear','crew_head_collar')):poly.use_smooth=True
-        if int(obj['source_shape']) not in (158,159) and (label.endswith('_tyre') or label in ('sculpted_fuselage','dorsal_fairing','pilot_canopy','gunner_canopy','collapsed_tyre','damaged_roadwheel')):
+        if int(obj['source_shape'])!=158 and (label.endswith('_tyre') or label in ('sculpted_fuselage','dorsal_fairing','pilot_canopy','gunner_canopy','collapsed_tyre','damaged_roadwheel')):
+            poly.use_smooth=True
+        if label=='truck_canvas_cover' and len({round(high.data.vertices[vi].co.y,6) for vi in poly.vertices})>1:
             poly.use_smooth=True
     isolated=bridge_bake_subsets(bpy,obj,high)
     normal_isolated=crew_normal_bake_subsets(bpy,obj,high)
@@ -786,7 +974,7 @@ def bake(bpy,obj,high,directory,size):
         if kind=='metallic':
             for mat,emission,bs,output in restoration:
                 mat.node_tree.links.new(bs.outputs[0],output.inputs['Surface']);mat.node_tree.nodes.remove(emission)
-        image.filepath_raw=str(directory/(kind+'.png'));image.file_format='PNG';image.save();images[kind]=image
+        image.filepath_raw=str(checked_target(directory,directory/(kind+'.png')));image.file_format='PNG';image.save();images[kind]=image
     for pair in isolated+normal_isolated:
         for subset in pair:
             mesh=subset.data;bpy.data.objects.remove(subset,do_unlink=True)
@@ -817,8 +1005,8 @@ def pack_outputs(out):
             atlases[kind].paste(pixels,(slot*1024,0))
         channels=[Image.open(folder/(kind+'.png')).convert('L').resize((1024,1024),Image.Resampling.LANCZOS) for kind in ('ao','roughness','metallic')]
         atlases['orm'].paste(Image.merge('RGB',channels),(slot*1024,0))
-    for name,pixels in atlases.items():pixels.save(out/(name+'.png'))
-    (out/'manifest.json').write_text(json.dumps({'schema':1,'files':{name:sha(out/name) for name in ('catalog.json','albedo.png','normal.png','orm.png')},
+    for name,pixels in atlases.items():pixels.save(checked_target(out,out/(name+'.png')))
+    checked_target(out,out/'manifest.json').write_text(json.dumps({'schema':1,'files':{name:sha(out/name) for name in ('catalog.json','albedo.png','normal.png','orm.png')},
         'maps':{'albedo':'sRGB RGB','normal':'linear OpenGL tangent RGB, original Blender UV V','orm':'linear R ambient occlusion, G roughness, B metallic'},
         'runtime_size':[2048,1024],'source':'Blender-authored and baked; see authoring.json'},indent=2)+'\n')
     print('TACTICAL_VEHICLE_TEXTURES: complete')
@@ -845,7 +1033,7 @@ def main():
     base=load_catalog();models=[]
     bpy.ops.object.select_all(action='SELECT');bpy.ops.object.delete(use_global=False)
     for slot,index in enumerate(SHAPES):
-        directory=out/str(index);directory.mkdir(exist_ok=True)
+        directory=checked_target(out,out/str(index));directory.mkdir(exist_ok=True)
         model=build_geometry(base['models'][index]);print(f'TACTICAL_VEHICLE_GEOMETRY {index}: {len(model["triangles"])} triangles',flush=True)
         for o in bpy.context.selected_objects:o.select_set(False)
         obj=make_object(bpy,model)
@@ -854,15 +1042,15 @@ def main():
             bake(bpy,obj,high,directory,a.size)
             for o in bpy.context.selected_objects:o.select_set(False)
             obj.select_set(True);bpy.context.view_layer.objects.active=obj
-            bpy.ops.export_scene.gltf(filepath=str(directory/(model['name'].lower()+'.glb')),export_format='GLB',use_selection=True,export_extras=True)
+            bpy.ops.export_scene.gltf(filepath=str(checked_target(out,directory/(model['name'].lower()+'.glb'))),export_format='GLB',use_selection=True,export_extras=True)
         models.append(export_model(obj,model,slot));obj.hide_render=True;obj.hide_set(True)
         bpy.ops.file.pack_all()
-        bpy.ops.wm.save_as_mainfile(filepath=str(out/'vehicles.blend'),check_existing=False)
+        bpy.ops.wm.save_as_mainfile(filepath=str(checked_target(out,out/'vehicles.blend')),check_existing=False)
     public={'schema':1,'authoring_revision':VERSION,'sources':base['sources'],'source_registry':base['source_registry'],
             'models':models,'texture_contract':'Full-colour albedo, tangent normal, ambient occlusion and roughness. UVs use top-left PNG origin. Two equal horizontally packed model tiles.',
             'visibility_contract':'Original source owner and source anchors only; no new visibility or gameplay state.'}
-    (out/'catalog.json').write_text(json.dumps(public,separators=(',',':'))+'\n')
-    (out/'authoring.json').write_text(json.dumps({'tool':'Blender '+bpy.app.version_string,'builder_sha256':sha(__file__),'base_catalog_sha256':sha(ROOT/'local-art/pc-modern/catalog.json'),
+    checked_target(out,out/'catalog.json').write_text(json.dumps(public,separators=(',',':'))+'\n')
+    checked_target(out,out/'authoring.json').write_text(json.dumps({'tool':'Blender '+bpy.app.version_string,'builder_sha256':sha(__file__),'base_catalog_sha256':sha(ROOT/'local-art/pc-modern/catalog.json'),
         'master_texture_size':a.size,'models':{m['name']:len(m['triangles']) for m in models},'reference_only_images':['https://international.gdls.com/english/products/ABRAMS/M1A1.pdf','https://www.marines.mil/Photos/igphoto/2000021653/','https://www.tucsonmilitaryvehicle.org/exhibit/t-62-main-battle-tank/','https://commons.wikimedia.org/wiki/Category:Ex-Iraqi_T-62_tank_in_Bovington_Tank_Museum'],
         'limits':'Independently authored visual proportions inside original owner coverage. Original hit regions and simulation are unchanged. Reference photographs are not copied into texture pixels.'},indent=2)+'\n')
     for slot,index in enumerate(SHAPES):
@@ -871,7 +1059,7 @@ def main():
         for high in bpy.data.objects:
             if high.name.endswith('_MASTER') and high.get('source_shape')==index:high.location.x=obj.location.x
     bpy.ops.file.pack_all()
-    bpy.ops.wm.save_as_mainfile(filepath=str(out/'vehicles.blend'),check_existing=False)
+    bpy.ops.wm.save_as_mainfile(filepath=str(checked_target(out,out/'vehicles.blend')),check_existing=False)
     print('TACTICAL_VEHICLE_AUTHORING: complete',flush=True)
 
 

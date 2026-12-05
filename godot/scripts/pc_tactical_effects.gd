@@ -4,6 +4,7 @@ const Geometry = preload("res://scripts/pc_surface_geometry.gd")
 const Modern = preload("res://scripts/pc_modern_assets.gd")
 const ShaderSource = preload("res://scripts/pc_tactical_effects.gdshader")
 const MAX_PUFFS := 512
+const QUAD_CORNERS: Array[Vector2] = [Vector2(-1,-1),Vector2(1,-1),Vector2(1,1),Vector2(-1,-1),Vector2(1,1),Vector2(-1,1)]
 # Catalogue class table: each vehicle class's intact shape and the replacement
 # the original swaps into the same pool slot when it destroys that vehicle.
 # Buildings, aircraft and bridges are excluded.
@@ -101,22 +102,26 @@ func rest_dynamics() -> bool:
 	return true
 
 func advance_dynamics(delta: float) -> bool:
-	if not visible or not is_finite(delta) or delta<=0.0:return false
-	var live:=false
+	if not is_finite(delta) or delta<=0.0:return false
+	var impact_live:=false
 	for birth in _impact_births.values():
-		if _dynamics_clock-float(birth)<0.55:live=true;break
+		if _dynamics_clock-float(birth)<0.55:impact_live=true;break
+	var kill_live:=false
 	for kill: Array in _kill_births.values():
-		if _dynamics_clock-float(kill[0])<DEBRIS_LIFE:live=true;break
+		if _dynamics_clock-float(kill[0])<DEBRIS_LIFE:kill_live=true;break
+	var live:=impact_live or kill_live
 	var elapsed:=minf(delta,0.05)
 	if live:
 		_dynamics_clock+=elapsed
 		material.set_shader_parameter("dynamics_time",_dynamics_clock)
-	if _plumes_live:
+	var plumes_active:=visible and _plumes_live
+	if plumes_active:
 		# A separate periodic colour clock cannot wrap or prolong impact ages.
 		# The viewer alone advances it, under its pause/focus/menu/motion gates.
 		_plume_phase=fposmod(_plume_phase+elapsed*0.8,TAU)
 		material.set_shader_parameter("plume_phase",_plume_phase)
-	return live or _plumes_live
+	var shown_live:=visible and (((puffs.is_empty() or counts.is_empty()) and live) or (impact_live and int(counts.get("effect",0))>0) or (kill_live and int(counts.get("debris",0))>0))
+	return shown_live or plumes_active
 
 static func world_position_ok(value) -> bool:
 	# World positions include streamed cell offsets, exceeding the local mesh
@@ -190,17 +195,29 @@ static func engine_anchor(object: Dictionary, assets: RefCounted, frame: Diction
 	var model: Dictionary=assets.models[shape]
 	var root:=int(object.get("root",-1))
 	if root not in model.roots: return {}
+	var root_pids: Array = model.roots[root]
+	var faces: Dictionary = model.faces
 	for polygon: Dictionary in object.get("polygons",[]):
+		if int(polygon.get("fill_mode",0))!=1: continue
 		var pid:=int(polygon.get("primitive",-1))
-		if pid not in model.roots[root] or pid not in model.faces or int(polygon.get("fill_mode",0))!=1: continue
-		var face: Dictionary=model.faces[pid]
+		var face = faces.get(pid)
+		if face == null: continue
+		var vent_center: Variant = null
+		if face.has("vent_center"):
+			vent_center = face.vent_center
+			if vent_center == null: continue
+		else:
+			for triangle: Dictionary in face.triangles:
+				if float(triangle.structure_kind)==Modern.EQUIPMENT_VENT:
+					var pt:=Vector3.ZERO
+					for raw: Array in triangle.vertices: pt+=Modern.vec(raw)/3.0
+					vent_center = pt
+					break
+			if vent_center == null: continue
+		if pid not in root_pids: continue
 		var fit:=Modern.anchor_frame(face.source,polygon.get("camera_vertices",[]),frame)
 		if fit.is_empty(): continue
-		for triangle: Dictionary in face.triangles:
-			if float(triangle.structure_kind)!=Modern.EQUIPMENT_VENT: continue
-			var point:=Vector3.ZERO
-			for raw: Array in triangle.vertices: point+=Modern.vec(raw)/3.0
-			return {"engine":Modern.transform_point(point,fit)}
+		return {"engine":Modern.transform_point(vent_center,fit)}
 	return {}
 
 # A kill is a drawn actor whose pointer was last drawn with its class's intact
@@ -212,9 +229,11 @@ static func engine_anchor(object: Dictionary, assets: RefCounted, frame: Diction
 ## The draw pass observes a pass before drawing its objects, so the first
 ## frame of a kill can already replace that kill's impact sprite. Observing the
 ## same pass again in prepare() is harmless.
-func observe_pass(data: Dictionary, assets: RefCounted) -> void:
-	if not assets.supported_palette(data.get("palette_rgb",[])):
-		_intact_seen.clear();return
+func observe_pass(data: Dictionary, assets: RefCounted, ready: bool = true) -> void:
+	if not ready or not assets.supported_palette(data.get("palette_rgb",[])):
+		_intact_seen.clear();_kill_births.clear()
+		material.set_shader_parameter("dynamics_time",-1.0)
+		return
 	_observe_kills(data)
 
 ## Object indices of impact sprites (shapes 168-185) that the original spawned
@@ -240,7 +259,8 @@ func blast_sprites(data: Dictionary, actors = null) -> Dictionary:
 	if wrecks.is_empty(): return hidden
 	for i in objects.size():
 		var object: Dictionary=objects[i]
-		if object.get("kind","")!="sprite" or int(object.get("shape_index",-1)) not in range(168,186): continue
+		var sh := int(object.get("shape_index",-1))
+		if object.get("kind","")!="sprite" or sh<168 or sh>=186: continue
 		var actor:=actor_for(object,data,actors)
 		if not actor.is_empty() and _position_key(actor.world_position_raw) in wrecks: hidden[i]=true
 	return hidden
@@ -251,7 +271,9 @@ static func _position_key(raw: Array) -> Vector3i:
 func _observe_kills(data: Dictionary) -> void:
 	var sequence=data.get("sequence")
 	var now:int=int(sequence) if (sequence is int or sequence is float) and is_finite(float(sequence)) else _pass+1
-	if now<_pass: _intact_seen.clear() # a rewound timeline is not the same scene
+	if now<_pass:
+		_intact_seen.clear() # a rewound timeline is not the same scene
+		_kill_births.clear()
 	_pass=now
 	var drawn: Dictionary={}
 	for object: Dictionary in data.get("objects",[]):
@@ -311,7 +333,7 @@ func _debris(object: Dictionary, owner: int, seed: float, birth: float) -> void:
 
 # effect_mappings, when supplied, holds art.mapping(object,camera,palette) for
 # every pass object in order (the draw pass already computed them this frame).
-func prepare(data: Dictionary, mapping: Dictionary, ownership: Texture2D, assets: RefCounted, art: RefCounted, effect_mappings: Array = [], preindexed_actors = null) -> void:
+func prepare(data: Dictionary, mapping: Dictionary, ownership: Texture2D, assets: RefCounted, art: RefCounted, effect_mappings: Array = [], preindexed_actors = null, precomputed_replaced = null) -> void:
 	# Mesh clears happen on every moving-camera pass. Only the next original
 	# observation prunes lifetimes; visibility still disappears immediately.
 	var previous_births:=_impact_births
@@ -320,30 +342,22 @@ func prepare(data: Dictionary, mapping: Dictionary, ownership: Texture2D, assets
 	# A pass that cannot be presented forgets every intact sighting, so a
 	# vehicle that died while unseen never throws debris when it reappears.
 	if mapping.is_empty() or ownership==null or not assets.supported_palette(data.get("palette_rgb",[])):
-		_intact_seen.clear();return
-	_observe_kills(data)
+		_intact_seen.clear();_kill_births.clear()
+		material.set_shader_parameter("dynamics_time",-1.0)
+		return
+	if not (precomputed_replaced is Dictionary):
+		_observe_kills(data)
 	_frame=data.camera
 	_clip=Rect2(Vector2(_frame.clip[0],_frame.clip[1]),Vector2(_frame.clip[2]-_frame.clip[0]+1,_frame.clip[3]-_frame.clip[1]+1))
 	var origin: Vector3=mapping.origin
 	var to_view: Basis=mapping.inverse.inverse()
+	var up_vec: Vector3=to_view*Vector3(0,0,1)
 	# The source-local basis reverses world Y. In screen-facing coordinates,
 	# +X is right, +Y down and +Z toward the optic, matching the puff dome.
 	var sun:Vector3=(to_view*Vector3(-0.58,-0.34,0.74)).normalized()
 	material.set_shader_parameter("plume_sun",Vector3(sun.x,-sun.z,-sun.y))
-	material.set_shader_parameter("plume_world_up",(to_view*Vector3(0,0,1)).normalized())
+	material.set_shader_parameter("plume_world_up",up_vec.normalized())
 	material.set_shader_parameter("plume_projection",Vector4(_clip.size.x,_clip.size.y,_clip.position.x-float(_frame.center[0]),float(_frame.center[1])-_clip.position.y)/float(_frame.focal_pixels))
-	var allowed:=Image.create(data.objects.size()+1,1,false,Image.FORMAT_RGBA8)
-	allowed.fill(Color.BLACK)
-	allowed.set_pixel(0,0,Color(1.0,0.0,0.0)) # background: open ground/sky
-	for i in data.objects.size():
-		# Original terrain may receive a translucent smoke deployment; actors,
-		# trees and fallback commands always stay in front. Vehicle fumes and
-		# source effects are confined to their own painted pixels instead.
-		# Green marks original impact sprites (shapes 168-185, not guided
-		# flares), the only foreign pixels kill debris may cross.
-		var object: Dictionary=data.objects[i]
-		var impact: bool=object.get("kind","")=="sprite" and int(object.get("shape_index",-1)) in range(168,186)
-		allowed.set_pixel(i+1,0,Color(1.0 if assets.is_terrain(object) else 0.0,1.0 if impact else 0.0,0.0))
 	var effects: Dictionary=data.get("world",{}).get("presentation_effects",{})
 	var smoke: Dictionary=effects.get("smoke",{})
 	if effects.get("schema",0)==1 and smoke.get("active",false) and world_position_ok(smoke.get("world_position_raw",[])):
@@ -370,15 +384,20 @@ func prepare(data: Dictionary, mapping: Dictionary, ownership: Texture2D, assets
 				_puff(raw,85.0+float(i%4)*13.0+age*65.0,0.30*(1.0-smoothstep(0.85,1.0,age)),0.0,float(i)*0.37,0,Geometry.project([raw.x,raw.y,raw.z],_frame))
 			counts.smoke=puffs.size()
 	var actors: Dictionary = preindexed_actors if preindexed_actors is Dictionary else Modern.dynamic_index(data)
-	var replaced:=blast_sprites(data,actors)
-	for i in data.objects.size():
-		var object: Dictionary=data.objects[i]
+	var replaced: Dictionary = precomputed_replaced if precomputed_replaced is Dictionary else blast_sprites(data,actors)
+	var objects: Array = data.objects
+	var obj_count := objects.size()
+	var has_kills := not _kill_births.is_empty()
+	for i in obj_count:
+		var object: Dictionary=objects[i]
 		var owner: int=i+1
 		var actor:=actor_for(object,data,actors)
-		var seed:=identity_seed(object)
-		var kill: Array=_kill_births.get(int(object.get("pointer",-1)),[])
-		if object.get("dynamic_instance",false) and not kill.is_empty() and int(object.get("shape_index",-1))==int(kill[1]) and _dynamics_clock-float(kill[0])<DEBRIS_LIFE:
-			_debris(object,owner,seed,float(kill[0]))
+		var seed := -1.0
+		if has_kills and object.get("dynamic_instance",false):
+			var kill: Array=_kill_births.get(int(object.get("pointer",-1)),[])
+			if not kill.is_empty() and int(object.get("shape_index",-1))==int(kill[1]) and _dynamics_clock-float(kill[0])<DEBRIS_LIFE:
+				seed = identity_seed(object)
+				_debris(object,owner,seed,float(kill[0]))
 		# A kill's own impact sprite is replaced by its blast: no ash or sparks.
 		var effect: Dictionary={} if i in replaced else effect_mappings[i] if i<effect_mappings.size() else (art.mapping(object,_frame,data.palette_rgb) if art else {})
 		if not effect.is_empty():
@@ -387,20 +406,25 @@ func prepare(data: Dictionary, mapping: Dictionary, ownership: Texture2D, assets
 			var target: Rect2=effect.target
 			var root: Vector2=target.get_center()
 			var birth:=-1.0
+			var impact_key: Array = []
 			if int(effect.donor) in [0,1]:
 				# Only the two registered impact donors, never every hot/motor puff.
 				# Both impact phases of one source actor share a short burst. A
 				# camera/mask rebuild cannot restart it. Unknown identities stay local.
 				var pointer:=int(object.get("pointer",-1))
-				var key:Array=[pointer] if pointer>=0 else [owner,effect.index,target]
-				birth=float(previous_births.get(key,_dynamics_clock))
-				_impact_births[key]=birth
+				impact_key=[pointer] if pointer>=0 else [owner,effect.index,target]
+				birth=float(previous_births.get(impact_key,_dynamics_clock))
+			var before_effect := puffs.size()
 			for n in 5:
 				var at:=target.position+target.size*Vector2(0.23+float(n)*0.13,0.35+sin(float(n)*2.1+float(effect.index))*0.22)
 				var raw:=Modern.vec(Geometry.unproject(at,1024.0,_frame))
 				_puff(raw,target.size.x*1024.0/float(_frame.focal_pixels)*0.14,0.17,2.0 if int(effect.donor)!=2 else 0.0,float(n)+float(effect.index)*0.29,owner,root,effect.rect,birth,float(effect.donor) if int(effect.donor) in [0,1] else -1.0)
-			counts.effect+=5
+			var added_effect := puffs.size() - before_effect
+			if added_effect > 0 and not impact_key.is_empty():
+				_impact_births[impact_key]=birth
+			counts.effect+=added_effect
 		if actor.is_empty(): continue
+		if seed < 0.0: seed = identity_seed(object)
 		# AX 0000:2f04 and the enemy guided-launch path 0000:02c6
 		# allocate base+47h, header 100, speed 250 through 0b4d:0214.
 		# Original flight code alternates base+47h/48h flare shapes.
@@ -410,13 +434,14 @@ func prepare(data: Dictionary, mapping: Dictionary, ownership: Texture2D, assets
 			# No wake is laid along the RAM travel axis toward its launcher.
 			var target: Rect2=effect.target
 			var root: Vector2=target.get_center()
+			var before_missile := puffs.size()
 			for n in 9:
 				var at:=target.position+target.size*Vector2(0.5+cos(float(n)*2.4)*0.07*float(n%3),0.5+sin(float(n)*2.4)*0.07*float(n%3))
 				var raw:=Modern.vec(Geometry.unproject(at,1024.0,_frame))
 				# Negative phase -2 marks missile RGB only. Puff type, alpha,
 				# geometry and existing plume clock retain their original values.
 				_puff(raw,target.size.x*1024.0/float(_frame.focal_pixels)*(0.10+float(n%3)*0.035),0.42*(1.0-float(n)/10.0),3.0 if n<2 else 0.0,seed+float(n)*0.41,owner,root,effect.rect,-1.0,-2.0)
-			counts.missile+=9
+			counts.missile+=puffs.size() - before_missile
 			continue
 		var anchored:=engine_anchor(object,assets,_frame)
 		if anchored.is_empty(): continue
@@ -429,39 +454,85 @@ func prepare(data: Dictionary, mapping: Dictionary, ownership: Texture2D, assets
 		var root:=Geometry.project([anchor.x,anchor.y,anchor.z],_frame)
 		var hull:=drawn_rect(object,_frame)
 		if not hull.has_area() or not hull.has_point(root): continue
+		var before_exhaust := puffs.size()
 		for n in 7:
-			var raw:=anchor+to_view*Vector3(0,0,8.0+float(n)*4.0)
+			var raw:=anchor+up_vec*(8.0+float(n)*4.0)
 			_puff(raw,6.0+float(n)*2.2,0.15*(1.0-float(n)/8.0),1.0,seed+float(n)*0.37,owner,root,hull)
-		counts.exhaust+=7
+		counts.exhaust+=puffs.size() - before_exhaust
 	if puffs.is_empty(): return
 	puffs.sort_custom(func(a,b):return a[0]>b[0])
-	var vertices:=PackedVector3Array();var uv:=PackedVector2Array();var uv2:=PackedVector2Array();var colors:=PackedColorArray()
+	var puff_count := puffs.size()
+	var vert_count := puff_count * 6
+	var vertices:=PackedVector3Array(); vertices.resize(vert_count)
+	var uv:=PackedVector2Array(); uv.resize(vert_count)
+	var uv2:=PackedVector2Array(); uv2.resize(vert_count)
+	var step_custom:=PackedFloat32Array(); step_custom.resize(vert_count * 2)
+	var cx := float(_frame.center[0])
+	var cy := float(_frame.center[1])
+	var focal := float(_frame.focal_pixels)
+	var clip_w := maxf(_clip.size.x, 1.0)
+	var clip_h := maxf(_clip.size.y, 1.0)
 	# Each source root gets two texels: packed owner, normalized root/opacity.
 	# Texels past the current puff count are never addressed by a vertex.
-	for i in puffs.size():
+	for i in puff_count:
 		var p: Array=puffs[i]
 		_roots.set_pixel(i*2,0,Color(float(p[6]),float(p[4]),float(p[5]),float(p[9])+1.0 if float(p[9])>=0.0 else 0.0))
 		_roots.set_pixel(i*2+1,0,Color(p[7].x,p[7].y,float(p[3]),float(p[10])))
-		var step_color := Color(float(p[2]) / maxf(_clip.size.x, 1.0), float(p[2]) / maxf(_clip.size.y, 1.0), 0.0, 1.0)
-		for corner: Vector2 in [Vector2(-1,-1),Vector2(1,-1),Vector2(1,1),Vector2(-1,-1),Vector2(1,1),Vector2(-1,1)]:
-			var at: Vector2=p[1]+corner*float(p[2])
-			if p[8].has_area(): at=at.clamp(p[8].position,p[8].end)
-			var raw: Array=Geometry.unproject(at,float(p[0]),_frame)
-			vertices.append(Vector3(raw[0],raw[2],-raw[1])/64.0)
+		var depth := float(p[0])
+		var center_at: Vector2 = p[1]
+		var radius_px := float(p[2])
+		var restrict: Rect2 = p[8]
+		var has_restrict := restrict.has_area()
+		var step_x := radius_px / clip_w
+		var step_y := radius_px / clip_h
+		var uv2_val := Vector2(float(i)+(float(p[12])*0.5 if p.size()>12 else 0.0),2.0+float(p[11]) if p.size()>11 else 1.0 if has_restrict else 0.0)
+		var vbase := i * 6
+		for c_idx in 6:
+			var at: Vector2 = center_at + QUAD_CORNERS[c_idx] * radius_px
+			if has_restrict: at = at.clamp(restrict.position, restrict.end)
+			var rx := (at.x - cx) * depth / focal
+			var rz := (cy - at.y) * depth / focal
+			vertices[vbase + c_idx] = Vector3(rx, rz, -depth) / 64.0
 			# UV2.y: 1 confines to the restrict rectangle; debris carries 2 + ground.
 			# UV2.x: index, plus half the wreck extent for a kill burst.
-			uv.append((at-Vector2(p[1]))/float(p[2]));uv2.append(Vector2(float(i)+(float(p[12])*0.5 if p.size()>12 else 0.0),2.0+float(p[11]) if p.size()>11 else 1.0 if p[8].has_area() else 0.0))
-			colors.append(step_color)
+			uv[vbase + c_idx] = (at - center_at) / radius_px
+			uv2[vbase + c_idx] = uv2_val
+			var sbase := (vbase + c_idx) * 2
+			step_custom[sbase] = step_x
+			step_custom[sbase + 1] = step_y
 	var arrays:=[];arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX]=vertices;arrays[Mesh.ARRAY_TEX_UV]=uv;arrays[Mesh.ARRAY_TEX_UV2]=uv2;arrays[Mesh.ARRAY_COLOR]=colors
-	_mesh.clear_surfaces();_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays);node.mesh=_mesh
-	_roots_texture.update(_roots)
+	arrays[Mesh.ARRAY_VERTEX]=vertices;arrays[Mesh.ARRAY_TEX_UV]=uv;arrays[Mesh.ARRAY_TEX_UV2]=uv2;arrays[Mesh.ARRAY_CUSTOM0]=step_custom
+	var surface_flags := Mesh.ARRAY_CUSTOM_RG_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
+	_mesh.clear_surfaces();_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays,[],{},surface_flags);node.mesh=_mesh
+	if DisplayServer.get_name()=="headless":
+		_roots_texture.set_image(_roots)
+	else:
+		_roots_texture.update(_roots)
 	material.set_shader_parameter("source_ownership",ownership)
+	var allowed_bytes := PackedByteArray()
+	allowed_bytes.resize((obj_count+1)*4)
+	allowed_bytes[0]=255; allowed_bytes[3]=255 # background: open ground/sky
+	for i in obj_count:
+		# Original terrain may receive a translucent smoke deployment; actors,
+		# trees and fallback commands always stay in front. Vehicle fumes and
+		# source effects are confined to their own painted pixels instead.
+		# Green marks original impact sprites (shapes 168-185, not guided
+		# flares), the only foreign pixels kill debris may cross.
+		var object: Dictionary = objects[i]
+		var sh := int(object.get("shape_index",-1))
+		var off := (i+1)*4
+		if assets.is_terrain(object): allowed_bytes[off]=255
+		if object.get("kind","")=="sprite" and sh>=168 and sh<186: allowed_bytes[off+1]=255
+		allowed_bytes[off+3]=255
 	# The whitelist only changes with the object list; identical bytes keep the
 	# uploaded texture, and a changed list gets a fresh exact one.
-	if _allowed_texture==null or allowed.get_data()!=_allowed_bytes:
-		_allowed_bytes=allowed.get_data()
-		_allowed_texture=ImageTexture.create_from_image(allowed)
-		material.set_shader_parameter("allowed_terrain",_allowed_texture)
-	material.set_shader_parameter("owner_count",float(allowed.get_width()))
+	if _allowed_texture==null or allowed_bytes!=_allowed_bytes:
+		_allowed_bytes=allowed_bytes
+		var allowed_img := Image.create_from_data(obj_count+1,1,false,Image.FORMAT_RGBA8,allowed_bytes)
+		if _allowed_texture!=null and DisplayServer.get_name()!="headless" and int(_allowed_texture.get_width())==obj_count+1:
+			_allowed_texture.update(allowed_img)
+		else:
+			_allowed_texture=ImageTexture.create_from_image(allowed_img)
+			material.set_shader_parameter("allowed_terrain",_allowed_texture)
+	material.set_shader_parameter("owner_count",float(obj_count+1))
 	visible=true

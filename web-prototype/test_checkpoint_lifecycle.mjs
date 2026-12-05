@@ -135,7 +135,7 @@ function fakeCores(failures = {}) {
         if (failure) { this.onmessage({data: {id: message.id, ok: false, message: failure}}); return; }
         const ram = {heap: this.heap, ram: 0};
         const result = {
-          start: {}, run: {}, keys: {}, ram,
+          start: {}, run: {}, keys: {}, attach: {}, ram,
           capture: {version: 1, frames: message.frames},
           restore: {frames: 20, ...ram},
           advance: {heap: this.heap, pairedRam: new Uint8Array(RAM).fill(1), current: 0,
@@ -293,7 +293,9 @@ test('successful loads retire the old core and observer, so repeated loads stay 
   assert.equal(current.held.size, 0);
   assert.equal(JSON.parse(current.lastSample).audio.enabled, false);
   assert.equal(storage.writes.at(-1).slot, 0);
-  assert.equal(current.undo, storage.writes.at(-1).value);
+  assert.equal(current.undo._metaOnly, true);
+  assert.equal(current.undo.savedAt, storage.writes.at(-1).value.savedAt);
+  assert.equal(current.undo.checkpoint, undefined);
   assert.equal(storage.writes[0].value.sample.program.name, 'current');
 });
 
@@ -397,8 +399,10 @@ test('saving over a slot keeps its row for load_previous, which restores without
   assert.match(result.message, /Loaded previous slot 1/);
   // Only the undo row is written; slot 1 still holds the newer save.
   assert.deepEqual(storage.writes.slice(2).map(write => write.slot), [0]);
-  assert.equal(ctx.self.inspect().undo, storage.writes[2].value);
-  assert.equal(ctx.self.storedSlots.get(1), storage.writes[1].value);
+  assert.equal(ctx.self.inspect().undo._metaOnly, true);
+  assert.equal(ctx.self.inspect().undo.savedAt, storage.writes[2].value.savedAt);
+  assert.equal(ctx.self.storedSlots.get(1)._metaOnly, true);
+  assert.equal(ctx.self.storedSlots.get(1).savedAt, storage.writes[1].value.savedAt);
   replies.length = 0;
   await ctx.self.onmessage({data: {op: 'load_previous', id: 3, slot: 0}});
   assert.equal(replies.at(-1).packet.success, false);
@@ -439,7 +443,8 @@ test('a row from another build never replaces a loadable previous row', async ()
   ctx.self.previousSlots.set(3, loadable);
   await ctx.self.onmessage({data: {op: 'save_state', id: 1, slot: 3}});
   assert.deepEqual(storage.writes.map(write => write.slot), [3]);
-  assert.equal(ctx.self.previousSlots.get(3), loadable);
+  assert.equal(ctx.self.previousSlots.get(3)._metaOnly, true);
+  assert.equal(ctx.self.previousSlots.get(3).savedAt, loadable.savedAt);
   assert.equal(replies.at(-1).packet.slots[3].previous_saved_at, loadable.savedAt);
 });
 
@@ -453,7 +458,8 @@ test("another tab's newer save decides what a save keeps and what a load restore
   await ctx.self.onmessage({data: {op: 'save_state', id: 1, slot: 1}});
   assert.equal(replies.at(-1).packet.success, true);
   assert.equal(storage.rows.get('previous-1'), newer, "the other tab's save becomes the previous row");
-  assert.equal(ctx.self.previousSlots.get(1), newer);
+  assert.equal(ctx.self.previousSlots.get(1)._metaOnly, true);
+  assert.equal(ctx.self.previousSlots.get(1).savedAt, newer.savedAt);
   // A load restores the row on disk, not this tab's stale copy.
   storage.rows.set(1, {...newer, sample: {program: {name: 'latest on disk'}}});
   replies.length = 0;
@@ -658,4 +664,87 @@ test('fatal host errors reach status callback once', async () => {
   assert.equal(statuses[0].type, 'error');
   assert.match(statuses[0].message, /failed/);
   bridge.close();
+});
+
+test('save settles observer attachment before capture; restore observer failure keeps live session', async () => {
+  const replies = [];
+  const storage = fakeStorage();
+  let failAttach = false;
+  let attachCalls = [];
+  const cores = [];
+  class CustomCoreWorker {
+    constructor() {
+      cores.push(this);
+      this.ops = [];
+      this.terminated = 0;
+      this.heap = new Uint8Array(VIDEO + 320 * 200 * 4);
+      this.heap.fill(2, 0, RAM);
+      this.heap.fill(9, VIDEO);
+    }
+    postMessage(message) {
+      this.ops.push(message);
+      queueMicrotask(() => {
+        if (this.terminated) return;
+        if (message.op === 'attach') {
+          attachCalls.push({core: cores.indexOf(this), mode: message.mode, hasObserver: !!message.observer});
+          if (failAttach) {
+            this.onmessage({data: {id: message.id, ok: false, message: 'observer provenance mismatch'}});
+            return;
+          }
+        }
+        const ram = {heap: this.heap, ram: 0};
+        const result = {
+          start: {}, run: {}, keys: {}, attach: {}, ram,
+          capture: {version: 1, frames: message.frames, observer: new Uint8Array([1, 2, 3, 4])},
+          restore: {frames: 20, ...ram},
+          advance: {heap: this.heap, pairedRam: new Uint8Array(RAM).fill(1), current: 0,
+            trace: [0, 0], claims: [0, 0], video: [VIDEO, 320, 200, 1280]},
+        }[message.op];
+        this.onmessage({data: {id: message.id, ok: true, result}});
+      });
+    }
+    terminate() { this.terminated++; }
+  }
+  const observers = [];
+  let forceNextMode = null;
+  const runtime = {createObserver(frameBase) {
+    let attached = false;
+    const observer = {frameBase, destroyed: 0, programName: 'SIM',
+      destroy() { this.destroyed++; },
+      beforeFrame() {
+        if (forceNextMode) { const mode = forceNextMode; forceNextMode = null; return {mode, load_segment: 0x100}; }
+        if (!attached) { attached = true; return {mode: 'sim', load_segment: 0x100}; }
+        return {mode: 'unchanged'};
+      },
+      afterFrame(_t, _c, _p, _cur, _v, _w, _h, _pi, final) {
+        return final ? JSON.stringify({program: {name: 'SIM'}, state: {frame: 1}, presentation: {}}) : undefined;
+      }};
+    observers.push(observer);
+    return observer;
+  }};
+  const ctx = workerContext({Worker: CustomCoreWorker, loadObserverRuntime: async () => runtime,
+    indexedDB: storage.indexedDB, postMessage: message => replies.push(message)});
+  await ctx.self.boot({zip: new Uint8Array(1), catalog: new Uint8Array(336060), buildId: 'a'.repeat(64)});
+  // Simulate a transition right before saving slot 1.
+  forceNextMode = 'sim';
+  attachCalls = [];
+  await ctx.self.state({op: 'save_state', id: 1, slot: 1});
+  const opNames = cores[0].ops.slice(-2).map(op => op.op);
+  assert.deepEqual(opNames, ['attach', 'capture']);
+  assert.deepEqual(attachCalls, [{core: 0, mode: 'sim', hasObserver: false}]);
+
+  // Now fail attach during load_state observer restore: live core & observer stay alive.
+  failAttach = true;
+  await assert.rejects(ctx.self.state({op: 'load_state', id: 2, slot: 1}), /observer provenance mismatch/);
+  assert.equal(cores[0].terminated, 0);
+  assert.equal(observers[0].destroyed, 0);
+  assert.equal(cores[1].terminated, 1);
+  assert.equal(observers[1].destroyed, 1);
+});
+
+test('loading an empty slot clears stale storedSlots status instead of marking it incompatible', async () => {
+  const {ctx} = restoreContext();
+  ctx.self.storedSlots.set(2, {slot: 2, empty: false, compatible: true, summary: 'stale'});
+  await assert.rejects(ctx.self.state({op: 'load_state', id: 9, slot: 2}), /Local slot 2 is empty/);
+  assert.equal(ctx.self.storedSlots.has(2), false);
 });

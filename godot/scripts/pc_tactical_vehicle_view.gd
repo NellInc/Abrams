@@ -25,6 +25,12 @@ func clear() -> void:
 	pose_admitted.clear()
 
 static func rigid_group_fit(model:Dictionary,group:Dictionary,object:Dictionary,frame:Dictionary) -> Dictionary:
+	var focal_value:Variant=frame.get("focal_pixels")
+	var near_value:Variant=frame.get("near_raw")
+	if not (focal_value is int or focal_value is float) or not (near_value is int or near_value is float):return {}
+	var focal_pixels:float=float(focal_value)
+	var near_y:float=float(near_value)
+	if not (is_finite(focal_pixels) and focal_pixels>0.0 and is_finite(near_y) and near_y>0.0):return {}
 	var observed:Dictionary={}
 	for polygon:Dictionary in object.get("polygons",[]):
 		var primitive:=int(polygon.get("primitive",-1))
@@ -43,8 +49,6 @@ static func rigid_group_fit(model:Dictionary,group:Dictionary,object:Dictionary,
 		if lengths[lengths.max_axis_index()]/lengths[lengths.min_axis_index()]>1.02:continue
 		if absf(transform.x.dot(transform.y))/(lengths.x*lengths.y)>.02 or absf(transform.x.dot(transform.z))/(lengths.x*lengths.z)>.02 or absf(transform.y.dot(transform.z))/(lengths.y*lengths.z)>.02:continue
 		var valid:=true;var error:=0.0
-		var focal_pixels:=float(frame.focal_pixels)
-		var near_y:=float(frame.near_raw)
 		for primitive in observed:
 			var source:Array=model.faces[primitive].source;var camera:Array=observed[primitive].camera_vertices
 			if source.size()!=camera.size():valid=false;break
@@ -54,38 +58,73 @@ static func rigid_group_fit(model:Dictionary,group:Dictionary,object:Dictionary,
 				var raw_error:=actual.distance_to(predicted)
 				var pixel_error:=raw_error*focal_pixels/near_y
 				if actual.y>=near_y and predicted.y>=near_y:pixel_error=Modern.Geometry.project(camera[i],frame).distance_to(Modern.Geometry.project([predicted.x,predicted.y,predicted.z],frame))
+				if not is_finite(raw_error) or not is_finite(pixel_error) or raw_error>2.0001 or pixel_error>Modern.ANCHOR_TOLERANCE:valid=false;break
 				error=maxf(error,pixel_error)
-				if raw_error>2.0001 or pixel_error>Modern.ANCHOR_TOLERANCE:valid=false;break
 			if not valid:break
 		if valid:
 			return {"basis":transform,"origin":fit.camera-transform*fit.origin,"error":error,"primitive":candidate.primitive}
 	return {}
 
+static func _exact_int(value:Variant) -> bool:
+	return (value is int or value is float) and is_finite(float(value)) and float(value)==floorf(float(value))
+
 # Admission precedes ownership construction, so one failure keeps the complete
 # incumbent command stream and silhouette. No partial body/head substitution.
 func admit_poses(assets:RefCounted,data:Dictionary) -> Dictionary:
 	pose_admitted.clear()
-	if not assets.ready:return pose_admitted
+	if not assets.ready or not data.get("camera") is Dictionary or not data.get("objects") is Array:return pose_admitted
+	var near_val:Variant=data.camera.get("near_raw")
+	if not (near_val is int or near_val is float) or not is_finite(float(near_val)) or float(near_val)<=0.0:return pose_admitted
+	var near_y:float=float(near_val)
 	for index in data.objects.size():
-		var object:Dictionary=data.objects[index];var shape:=int(object.get("shape_index",-1))
+		var raw_object:Variant=data.objects[index]
+		if not raw_object is Dictionary:continue
+		var object:Dictionary=raw_object
+		var shape_val:Variant=object.get("shape_index")
+		if not _exact_int(shape_val):continue
+		var shape:int=int(shape_val)
 		if shape not in assets.gpu_poses:continue
 		var fit:=pose_fit(assets,object,data.camera)
 		if fit.is_empty():continue
-		var camera_triangles:Array=[]
+		var basis: Basis = fit.basis
+		var origin: Vector3 = fit.origin
 		var positions:PackedVector3Array=assets.gpu_poses[shape].positions
-		for start in range(0,positions.size(),3):
-			var triangle:Array=[]
-			for i in 3:
-				var point:Vector3=fit.basis*positions[start+i]+fit.origin
-				triangle.append([point.x,point.y,point.z])
-			camera_triangles.append_array(Modern.Geometry.triangle_vertices(triangle,data.camera))
-		if camera_triangles.is_empty():continue
-		pose_admitted[index+1]={"basis":fit.basis,"origin":fit.origin,"camera_triangles":camera_triangles,"shape":shape}
+		var packed := PackedVector3Array()
+		var n_verts := positions.size()
+		for start in range(0,n_verts,3):
+			var a: Vector3 = basis * positions[start] + origin
+			var b: Vector3 = basis * positions[start + 1] + origin
+			var c: Vector3 = basis * positions[start + 2] + origin
+			var a_in := a.y >= near_y
+			var b_in := b.y >= near_y
+			var c_in := c.y >= near_y
+			if a_in and b_in and c_in:
+				packed.append(a); packed.append(b); packed.append(c)
+			elif a_in or b_in or c_in:
+				var inside_count := (1 if a_in else 0) + (1 if b_in else 0) + (1 if c_in else 0)
+				if inside_count == 1:
+					var v0 := a if a_in else (b if b_in else c)
+					var v1 := b if a_in else (c if b_in else a)
+					var v2 := c if a_in else (a if b_in else b)
+					var p1 := v0.lerp(v1, (near_y - v0.y) / (v1.y - v0.y))
+					var p2 := v0.lerp(v2, (near_y - v0.y) / (v2.y - v0.y))
+					packed.append(v0); packed.append(p1); packed.append(p2)
+				else:
+					var vout := a if not a_in else (b if not b_in else c)
+					var vin1 := b if not a_in else (c if not b_in else a)
+					var vin2 := c if not a_in else (a if not b_in else b)
+					var c1 := vin1.lerp(vout, (near_y - vin1.y) / (vout.y - vin1.y))
+					var c2 := vin2.lerp(vout, (near_y - vin2.y) / (vout.y - vin2.y))
+					packed.append(vin1); packed.append(vin2); packed.append(c2)
+					packed.append(vin1); packed.append(c2); packed.append(c1)
+		if packed.is_empty():continue
+		pose_admitted[index+1]={"basis":basis,"origin":origin,"packed_triangles":packed,"shape":shape}
 	return pose_admitted
 
 static func pose_fit(assets:RefCounted,object:Dictionary,frame:Dictionary) -> Dictionary:
-	var shape:=int(object.get("shape_index",-1));var root:=int(object.get("root",-1))
-	if object.get("shape_index")!=shape or object.get("root")!=root:return {}
+	var shape_val:Variant=object.get("shape_index");var root_val:Variant=object.get("root")
+	if not _exact_int(shape_val) or not _exact_int(root_val):return {}
+	var shape:int=int(shape_val);var root:int=int(root_val)
 	if shape not in assets.gpu_poses or shape not in assets.models or root not in assets.models[shape].roots:return {}
 	if object.has("sprite") or not object.get("polygons") is Array or object.polygons.is_empty():return {}
 	if not object.get("round_forms") is Array or object.round_forms.size()!=1 or not object.round_forms[0] is Dictionary:return {}
@@ -105,8 +144,9 @@ static func pose_fit(assets:RefCounted,object:Dictionary,frame:Dictionary) -> Di
 	var model:Dictionary=assets.models[shape];var candidates:Array=[];var primitives:Array=[]
 	for polygon in object.polygons:
 		if not polygon is Dictionary:return {}
-		var primitive:=int(polygon.get("primitive",-1))
-		if polygon.get("primitive")!=primitive or polygon.get("fill_mode")!=1:return {}
+		var primitive_val:Variant=polygon.get("primitive")
+		if not _exact_int(primitive_val) or polygon.get("fill_mode")!=1:return {}
+		var primitive:int=int(primitive_val)
 		if primitive in primitives or primitive not in model.roots[root] or primitive not in model.faces or int(polygon.get("fill_mode",0))!=1:return {}
 		if not polygon.get("camera_vertices") is Array or polygon.camera_vertices.size()!=model.faces[primitive].source.size() or polygon.camera_vertices.size()<3:return {}
 		for point in polygon.camera_vertices:
@@ -146,8 +186,12 @@ static func dynamic_pose_context_fit(model:Dictionary,object:Dictionary,frame:Di
 	if absf(transform.x.dot(transform.y))/(lengths.x*lengths.y)>.002 or absf(transform.x.dot(transform.z))/(lengths.x*lengths.z)>.002 or absf(transform.y.dot(transform.z))/(lengths.y*lengths.z)>.002:return {}
 	transform=transform.orthonormalized()
 	var origin:=Modern.vec(origin_value);var error:=0.0
-	var focal_pixels:=float(frame.focal_pixels)
-	var near_y:=float(frame.near_raw)
+	var focal_value:Variant=frame.get("focal_pixels")
+	var near_value:Variant=frame.get("near_raw")
+	if not (focal_value is int or focal_value is float) or not (near_value is int or near_value is float):return {}
+	var focal_pixels:float=float(focal_value)
+	var near_y:float=float(near_value)
+	if not (is_finite(focal_pixels) and focal_pixels>0.0 and is_finite(near_y) and near_y>0.0):return {}
 	for polygon:Dictionary in object.polygons:
 		var source:Array=model.faces[int(polygon.primitive)].source
 		for i in source.size():
@@ -155,14 +199,15 @@ static func dynamic_pose_context_fit(model:Dictionary,object:Dictionary,frame:Di
 			var raw_error:=actual.distance_to(predicted)
 			var pixel_error:=raw_error*focal_pixels/near_y
 			if actual.y>=near_y and predicted.y>=near_y:pixel_error=Modern.Geometry.project(polygon.camera_vertices[i],frame).distance_to(Modern.Geometry.project([predicted.x,predicted.y,predicted.z],frame))
-			if raw_error>2.0001 or pixel_error>Modern.ANCHOR_TOLERANCE:return {}
+			if not is_finite(raw_error) or not is_finite(pixel_error) or raw_error>2.0001 or pixel_error>Modern.ANCHOR_TOLERANCE:return {}
 			error=maxf(error,pixel_error)
 	return {"basis":transform,"origin":origin,"error":error,"primitive":-1,"context_fit":true}
 
 func submit_pose(assets:RefCounted,owner:int,ownership:Texture2D,basis:Dictionary) -> int:
 	if owner not in pose_admitted:return 0
 	var pose:Dictionary=pose_admitted[owner];var instance:=acquire()
-	instance.mesh=assets.gpu_poses[pose.shape].mesh
+	var pose_mesh:Mesh=assets.gpu_poses[pose.shape].mesh
+	if instance.mesh!=pose_mesh:instance.mesh=pose_mesh
 	var material:ShaderMaterial=instance.material_override
 	bind_material(material,assets,pose.shape,owner,ownership,basis)
 	material.set_shader_parameter("source_group",true)
@@ -302,15 +347,28 @@ func submit_head(assets:RefCounted,object:Dictionary,form:Dictionary,frame:Dicti
 	# Owner+round coverage cannot disambiguate overlapping round writes from
 	# the same object. Keep complete incumbent rendering for such packets.
 	if not object.get("round_forms") is Array or object.round_forms.size()!=1 or object.round_forms[0]!=form:return 0
-	if Commands.round_runs(form,frame).is_empty() or float(frame.focal_pixels)<=0 or float(frame.near_raw)>=512:return 0
-	if 1024.0*(1.0-float(form.radius)/float(frame.focal_pixels))<=float(frame.near_raw):return 0
-	var instance:=acquire();instance.mesh=head.mesh
+	var focal_val:Variant=frame.get("focal_pixels")
+	var near_val:Variant=frame.get("near_raw")
+	var center_val:Variant=frame.get("center")
+	if not (focal_val is int or focal_val is float) or not (near_val is int or near_val is float):return 0
+	if not center_val is Array or center_val.size()!=2:return 0
+	if not (center_val[0] is int or center_val[0] is float) or not (center_val[1] is int or center_val[1] is float):return 0
+	var focal_pixels:float=float(focal_val)
+	var near_y:float=float(near_val)
+	var cx:float=float(center_val[0])
+	var cy:float=float(center_val[1])
+	if not is_finite(focal_pixels) or not is_finite(near_y) or not is_finite(cx) or not is_finite(cy):return 0
+	if focal_pixels<=0.0 or near_y<=0.0 or near_y>=512.0:return 0
+	if Commands.round_runs(form,frame).is_empty():return 0
+	if 1024.0*(1.0-float(form.radius)/focal_pixels)<=near_y:return 0
+	var instance:=acquire()
+	if instance.mesh!=head.mesh:instance.mesh=head.mesh
 	var material:ShaderMaterial=instance.material_override
 	bind_material(material,assets,shape,owner,ownership,basis)
 	material.set_shader_parameter("source_round",true)
 	material.set_shader_parameter("source_round_center",Vector2(form.center[0],form.center[1]))
 	material.set_shader_parameter("source_round_radii",Vector2(form.horizontal_radius,form.radius))
-	material.set_shader_parameter("source_projection",Vector3(frame.focal_pixels,frame.center[0],frame.center[1]))
+	material.set_shader_parameter("source_projection",Vector3(focal_pixels,cx,cy))
 	head_count+=1
 	return int(head.triangles)
 
@@ -366,7 +424,8 @@ func bind_material(material:ShaderMaterial,assets:RefCounted,shape:int,owner:int
 	if shape in assets.FLAT_SHAPES and _flat_shader==null:
 		_flat_shader=Shader.new()
 		_flat_shader.code=VehicleShader.code.replace("depth_draw_opaque","depth_test_disabled,depth_draw_never").replace("void fragment() {","void fragment() {\n    ALPHA=1.0;")
-	material.shader=_flat_shader if shape in assets.FLAT_SHAPES else VehicleShader
+	var wanted_shader:Shader=_flat_shader if shape in assets.FLAT_SHAPES else VehicleShader
+	if material.shader!=wanted_shader:material.shader=wanted_shader
 	material.render_priority=0
 	material.set_shader_parameter("source_round",false)
 	material.set_shader_parameter("strict_source_coverage",shape not in assets.ROSTER_SHAPES)

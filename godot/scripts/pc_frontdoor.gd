@@ -14,6 +14,7 @@ var settings_page: Control
 var settings_columns: GridContainer
 var settings_error: Label
 var _settings_overlay := false
+var _audio_drag_dirty := false
 var route_panel: Control
 var route_message: Label
 var route_progress: ProgressBar
@@ -43,17 +44,28 @@ func _ready() -> void:
 	main.game_selected.connect(func(choice):game_selected.emit(choice))
 	main.settings_selected.connect(open_settings)
 	main.artwork_selected.connect(open_artwork)
+	main.mission_guide_selected.connect(open_mission_guide)
 	main.quit_selected.connect(func():quit_selected.emit())
 	menu.mix_changed.connect(_apply_mix)
 	menu.mix_changed.connect(sync_settings)
+	menu.focus_mute_state_changed.connect(_apply_focus_mute)
 	for changed: Signal in [menu.graphics_selected,menu.hud_style_selected,menu.quality_selected,menu.fullscreen_toggled,menu.reduced_motion_toggled,menu.focus_mute_changed]:
 		changed.connect(func(_a=null,_b=null):sync_settings.call_deferred())
 	_apply_mix()
 	resized.connect(_resize_settings)
 	set_active(false)
 
+func _apply_focus_mute(muted: bool) -> void:
+	if not is_instance_valid(main) or main.sound == null: return
+	if muted:
+		main.sound.volume = 0.0
+		main.sound.stop_all()
+	else:
+		_apply_mix()
+
 func _apply_mix() -> void:
-	main.sound.volume=0.65*float(menu.settings.master)/100.0
+	var focus_muted: bool = menu != null and menu.mute_when_unfocused and not menu.window_focused
+	main.sound.volume=0.0 if focus_muted else 0.65*float(menu.settings.master)/100.0
 	main.sound.effects_volume=float(menu.settings.effects)/100.0
 	main.sound.voice_volume=float(menu.settings.voice)/100.0
 	main.sound.engine_volume=float(menu.settings.motors)/100.0
@@ -100,10 +112,19 @@ func _channel_bank_loaded(channel: String) -> bool:
 	var world=menu.audio.world_audio
 	if world==null: return false
 	var target: String=world.CUE_PLAYERS.get(channel,channel)
+	if channel == "missileflight": return world.streams.has(target) or world.rocket_stream != null
 	return world.streams.has(target)
+
+func _close_artwork() -> void:
+	if not is_instance_valid(artwork): return
+	artwork.queue_free()
+	artwork=null
+	main.show()
+	main.process_mode=Node.PROCESS_MODE_INHERIT
 
 func open_settings(overlay := false) -> void:
 	if is_instance_valid(settings_page): return
+	_close_artwork()
 	_settings_overlay=overlay
 	if overlay:
 		visible=true
@@ -119,6 +140,8 @@ func open_settings(overlay := false) -> void:
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	# Keyboard navigation scrolls the focused control into view.
+	scroll.follow_focus=true
 	stack.add_child(scroll)
 	settings_columns=GridContainer.new()
 	settings_columns.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -148,22 +171,59 @@ func open_settings(overlay := false) -> void:
 	reset_audio.custom_minimum_size.y=38
 	reset_audio.pressed.connect(func():menu.reset_mix();_show_settings_error())
 	audio.add_child(reset_audio)
-	var group_headers := {"master":"Core Mix","cannon":"Combat & Cockpit Cues","river":"Battlefield & World Beds"}
-	for channel in menu.audio_channels():
-		if group_headers.has(channel):
-			var heading := _label(group_headers[channel],18)
+	var core_heading := _label("Core Mix",18)
+	core_heading.modulate=Color("c8d2bc")
+	audio.add_child(core_heading)
+	var individual_toggle := Button.new()
+	individual_toggle.toggle_mode=true
+	individual_toggle.custom_minimum_size.y=36
+	var individual_box := VBoxContainer.new()
+	individual_box.add_theme_constant_override("separation",12)
+	individual_box.visible=false
+	var core_channels := ["master","effects","voice","motors","music"]
+	# Vehicle engines and ambience beds; every other individual cue belongs to
+	# combat or the cockpit, whatever its position in the saved-settings order.
+	var world_channels := ["river","hind","field","cow","t80","t72","brdm","btr","t64","bmp","m60","t55","tank","m113","bradley","woodland","truck","tracks","trackedfallback","wheeledfallback"]
+	var channels: Array = menu.audio_channels()
+	var ordered: Array = channels.filter(func(c): return c in core_channels)
+	ordered.append_array(channels.filter(func(c): return c not in core_channels and c not in world_channels))
+	ordered.append_array(channels.filter(func(c): return c in world_channels))
+	var group_titles := {"combat":"Combat & Cockpit Cues","world":"Battlefield & World Beds"}
+	var loaded_extra := 0
+	var section_headings := {}
+	var section_loaded := {"combat":0,"world":0}
+	var current_group := ""
+	for channel in ordered:
+		var is_core: bool = channel in core_channels
+		var group: String = "" if is_core else ("world" if channel in world_channels else "combat")
+		if group!=current_group and not group.is_empty():
+			current_group = group
+			var heading := _label(group_titles[group],18)
 			heading.modulate=Color("c8d2bc")
-			audio.add_child(heading)
+			individual_box.add_child(heading)
+			section_headings[group] = heading
 		var row := VBoxContainer.new()
-		audio.add_child(row)
+		var parent_box: VBoxContainer = audio if is_core else individual_box
+		parent_box.add_child(row)
 		var title := _label(menu.TITLES[channel]+": %d%%"%menu.settings[channel])
 		var slider := audio_slider(channel,title)
-		if not _channel_bank_loaded(channel):
-			row.modulate=Color(1,1,1,0.58)
-			row.tooltip_text="Optional private audio pack is not installed."
-			slider.tooltip_text=row.tooltip_text
+		var bank_loaded := _channel_bank_loaded(channel)
+		if not bank_loaded:
+			row.visible=false
+		elif not is_core:
+			loaded_extra += 1
+			if section_loaded.has(current_group): section_loaded[current_group] += 1
 		row.add_child(title)
 		row.add_child(slider)
+	for group_key in section_headings:
+		section_headings[group_key].visible = section_loaded.get(group_key,0) > 0
+	individual_toggle.text="SHOW INDIVIDUAL CHANNELS (%d)"%loaded_extra
+	individual_toggle.visible=loaded_extra>0
+	individual_toggle.toggled.connect(func(expanded):
+		individual_box.visible=expanded
+		individual_toggle.text=("HIDE INDIVIDUAL CHANNELS" if expanded else "SHOW INDIVIDUAL CHANNELS (%d)"%loaded_extra))
+	audio.add_child(individual_toggle)
+	audio.add_child(individual_box)
 	settings_error=_label("",16)
 	settings_error.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	stack.add_child(settings_error)
@@ -181,6 +241,7 @@ func open_settings(overlay := false) -> void:
 ## Clicks, keys and the wheel have no drag and save at once.
 func audio_slider(channel: String, title: Label) -> HSlider:
 	var slider := HSlider.new()
+	slider.name="mix_"+channel
 	slider.min_value=0;slider.max_value=100;slider.step=1
 	slider.value=menu.settings[channel]
 	slider.custom_minimum_size.y=28
@@ -188,9 +249,12 @@ func audio_slider(channel: String, title: Label) -> HSlider:
 	slider.drag_started.connect(func(): dragging[0]=true)
 	slider.drag_ended.connect(func(changed):
 		dragging[0]=false
-		if changed: menu.choose(channel,int(slider.value))
+		if changed:
+			_audio_drag_dirty=false
+			menu.choose(channel,int(slider.value))
 		_show_settings_error())
 	slider.value_changed.connect(func(value):
+		if dragging[0]: _audio_drag_dirty=true
 		menu.choose(channel,int(value),not dragging[0])
 		title.text=menu.TITLES[channel]+": %d%%"%menu.settings[channel]
 		_show_settings_error())
@@ -239,32 +303,53 @@ func _resize_settings() -> void:
 	if is_instance_valid(settings_columns):settings_columns.columns=2 if size.x>=900 else 1
 
 func close_settings() -> void:
+	if _audio_drag_dirty and menu!=null:
+		_audio_drag_dirty=false
+		menu._commit(true)
 	var was_overlay := _settings_overlay
 	_settings_overlay=false
 	if is_instance_valid(settings_page):settings_page.queue_free()
 	settings_page=null;settings_columns=null;settings_error=null;settings_sync.clear()
 	if was_overlay:
+		# The overlay paused and hid the cover; restore it so a later return
+		# to the cover shows a live menu instead of a frozen, empty stage.
+		main.process_mode=Node.PROCESS_MODE_INHERIT
+		main.ui.show()
 		set_active(false)
 		settings_closed.emit()
 	else:
 		_set_stage_paused(false)
 		main.ui.show();main.set_screen("menu")
 
+func settings_overlay_open() -> bool:
+	return _settings_overlay and is_instance_valid(settings_page)
+
 func open_artwork() -> void:
+	if is_instance_valid(artwork): return
 	main.ui.hide();main.hide();main.process_mode=Node.PROCESS_MODE_DISABLED
 	main.sound.stop_all()
 	artwork=load("res://scenes/art_review.tscn").instantiate()
 	artwork.embedded=true
 	stage.add_child(artwork)
 	artwork.return_requested.connect(func():
-		artwork.queue_free();artwork=null
+		if is_instance_valid(artwork): artwork.queue_free()
+		artwork=null
 		main.show();main.process_mode=Node.PROCESS_MODE_INHERIT
-		main.ui.show();main.set_screen("extras"))
+		main.ui.show();main.set_screen("extras"),CONNECT_ONE_SHOT)
+
+func open_mission_guide() -> void:
+	if menu:
+		menu.open_reference("field-guide.html")
+	elif is_inside_tree():
+		InterfaceTheme.show_reference(get_tree().root,"field-guide.html","tactical")
 
 func show_route(message: String, failed := false, progress := -1.0) -> void:
+	_close_artwork()
 	busy=true;main.ui.hide()
 	_set_stage_paused(true)
-	if not is_instance_valid(route_panel):
+	var created := not is_instance_valid(route_panel)
+	var was_failed := is_instance_valid(original_button) and original_button.visible
+	if created:
 		var margin := _panel()
 		route_panel=margin.get_parent()
 		var stack := VBoxContainer.new()
@@ -298,16 +383,23 @@ func show_route(message: String, failed := false, progress := -1.0) -> void:
 		route_cancel.visible=not failed
 	original_button.visible=failed
 	if failed:original_button.grab_focus()
+	elif (created or was_failed) and is_instance_valid(route_cancel):route_cancel.grab_focus()
 
 func clear_route() -> void:
 	busy=false
 	if is_instance_valid(route_panel):route_panel.queue_free()
-	route_panel=null;route_progress=null;route_cancel=null
+	route_panel=null;route_progress=null;route_cancel=null;original_button=null;route_message=null
 	_set_stage_paused(false)
 	main.ui.show();main.set_screen("menu")
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_ESCAPE:
+		var reader: Window = get_tree().root.get_node_or_null("PlayerReference") as Window if is_inside_tree() else null
+		if reader!=null and reader.visible:
+			reader.close_reader()
+			if menu: menu.release_keys=true
+			if get_viewport(): get_viewport().set_input_as_handled()
+			return
 		if is_instance_valid(settings_page):
 			if menu: menu.release_keys=true
 			close_settings()

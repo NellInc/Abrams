@@ -41,6 +41,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def verify_root_thresholds(ram, reader, shapes):
     state = reader.read(ram)
+    if not state:
+        raise ValueError("original SIM missing from capture")
     load, ds = state["load_segment"], state["load_segment"] + 0x19E0
     machine = cpu()
     machine.mem_write(0, ram)
@@ -67,6 +69,8 @@ def verify_root_thresholds(ram, reader, shapes):
 def synthetic_matrix(ram, reader, angles):
     """Exercise the original pitch/roll branches absent from these live views."""
     state = reader.read(ram)
+    if not state:
+        raise ValueError("original SIM missing from capture")
     load, ds = state["load_segment"], state["load_segment"] + 0x19E0
     mode = (2 if angles[0] or angles[1] else 0) + bool(angles[2])
     machine = cpu()

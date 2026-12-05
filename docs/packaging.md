@@ -2,10 +2,12 @@
 
 ## Standalone app for testers
 
-The current player package is `Abrams.app` for Apple Silicon macOS 14 or newer.
-It bundles Godot and Python/Pillow. **Players supply the PC files; Genesis is
-optional. Neither original game is included in the app.** See
-[installation and app building](standalone-macos.md).
+The current player packages are `M1 Abrams Battle Tank Fan Remaster.app` for Apple
+Silicon macOS 14 or newer and x86_64 portable builds for Windows 10+ and Linux
+(glibc 2.35+). Each bundles Godot and Python/Pillow. **Players supply the PC
+files; Genesis is optional. Neither original game is included in the packages.**
+See [macOS installation and app building](standalone-macos.md) and
+[Windows and Linux portable builds](standalone-portable.md).
 
 The source/private ZIP builders below are developer tools. The legacy `private`
 kit includes the owner's PC content and requires separately installed runtimes;
@@ -20,8 +22,9 @@ It cannot play by itself. `private` adds the current owner's supplied PC content
 local tracing core and reviewed presentation-file allowlist. Keep it private.
 Neither archive contains saves, save states, campaign overlays, captures,
 research output, credentials, editor caches or unrelated vehicle studies.
-The private audio exception is exactly `local-audio/frontend-music-v1/`; raw
-generation sessions and all other local-audio working directories are excluded.
+The private audio exceptions are exactly `local-audio/frontend-music-v1/` and
+the listed files of `local-audio/suno-score-v1/`; raw generation sessions and
+all other local-audio working directories are excluded.
 
 ## Build and verify
 
@@ -146,8 +149,10 @@ omits the separate reference backend and historical mission snapshots.
 
 Presentation assets must be generated or supplied locally through the documented
 project workflows; the source kit does not reconstruct unavailable generated
-outputs or grant permission to reproduce derivative art. Full community setup,
-rights clearance, supported-platform installers and publication remain open.
+outputs or grant permission to reproduce derivative art. Rights clearance for
+redistributing original or derivative content remains open; player packages are
+published separately (see [macOS](standalone-macos.md) and
+[Windows and Linux](standalone-portable.md)).
 See [rights review](release-rights.md).
 
 ## Source-test fixture boundary

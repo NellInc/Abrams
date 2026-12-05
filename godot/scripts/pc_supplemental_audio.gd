@@ -53,7 +53,7 @@ func setup(owner: Node) -> void:
 	RenderingServer.frame_post_draw.connect(after_draw)
 
 func allowed() -> bool:
-	return is_instance_valid(host) and not host.muted and not host.transport_muted and host.failure.is_empty()
+	return is_instance_valid(host) and not host.muted and not host.transport_muted and not host.get("focus_muted") and not host.get("source_paused") and host.failure.is_empty()
 
 func gain(cue: String) -> float:
 	var channel: String = "fire" if cue == "fire" else ("interface" if cue.begins_with("ui_") else "foley")
@@ -100,7 +100,9 @@ func observe_frame(source: Image, program: Dictionary, guard: Callable) -> void:
 	if not fire_visible: players.fire.stop()
 
 func after_draw() -> void:
-	if not players.has("fire"): return
+	if not is_instance_valid(host) or not players.has("fire") or not is_instance_valid(players.fire):
+		release()
+		return
 	# Saving restarts the worker, retaining its displayed source frame. Its
 	# eventless primer changes counters, never pixels or the original sound gate.
 	# Working if: save continuity retains fire; a new/nonmatching frame stops it.
@@ -119,12 +121,15 @@ func refresh() -> void:
 
 func stop() -> void:
 	fire_visible = false; fire_guard = Callable()
-	for player: AudioStreamPlayer in players.values():
-		host._remember_playback(player); player.stop()
+	for player: Variant in players.values():
+		if not is_instance_valid(player): continue
+		if is_instance_valid(host): host._remember_playback(player)
+		player.stop()
 
 func release() -> void:
 	stop()
 	_fire_bytes.clear(); _fire_match = false
 	if RenderingServer.frame_post_draw.is_connected(after_draw): RenderingServer.frame_post_draw.disconnect(after_draw)
-	for player: AudioStreamPlayer in players.values(): player.stream = null
+	for player: Variant in players.values():
+		if is_instance_valid(player): player.stream = null
 	streams.clear()

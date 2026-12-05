@@ -4,7 +4,8 @@ These helpers reproduce SIM's integer operations, including its register-
 dependent fast matrix multiplication. The live trace path uses them
 (pc_render_trace.Collector event 2, through pc_session/pc_bridge_host), with CX
 observed at the SIM 0b4d:2979 hook (event 5). A mismatch with the observed
-matrix raises an error, so changes here gate live SIM draw passes.
+matrix marks that draw pass unsupported so the viewer falls back to original
+pixels, so changes here gate live SIM draw passes.
 """
 from __future__ import annotations
 try:
@@ -49,6 +50,8 @@ This is an observed original arithmetic quirk, not a corrected matrix product.
         return camera_basis.copy(), camera_mode
     if camera_mode == 0:
         return object_basis.copy(), object_mode
+    if (object_mode == 1 or camera_mode == 1) and type(incoming_cx) is not int:
+        raise ValueError("incoming CX is required for yaw-specialized composition")
     result = []
     for col in range(3):
         for row in range(3):
@@ -76,25 +79,61 @@ def packed_axis_table(coefficient):
     return [signed16(-v) for v in reversed(positive[1:])] + positive
 
 
+from functools import lru_cache
+
+
+@lru_cache(maxsize=64)
+def _packed_tables(matrix_tuple):
+    return tuple(tuple(packed_axis_table(c)) for c in matrix_tuple)
+
+
 def rotated_vector(raw_vector, packed, shift, matrix, mode):
     """Dynamic packed lookup path differs from an ordinary float rotation."""
     if not packed:
         return transform(raw_vector, matrix, mode)
-    if any(not 0 <= v <= 16 for v in raw_vector):
+    r0, r1, r2 = raw_vector[0], raw_vector[1], raw_vector[2]
+    if not (0 <= r0 <= 16 and 0 <= r1 <= 16 and 0 <= r2 <= 16):
         raise ValueError("packed dynamic coordinate exceeds verified lookup table")
-    return [signed16(sum(packed_axis_table(matrix[j * 3 + i])[raw_vector[j]]
-                         for j in range(3))) >> shift for i in range(3)]
+    t0, t1, t2, t3, t4, t5, t6, t7, t8 = _packed_tables(tuple(matrix))
+    return [
+        signed16(t0[r0] + t3[r1] + t6[r2]) >> shift,
+        signed16(t1[r0] + t4[r1] + t7[r2]) >> shift,
+        signed16(t2[r0] + t5[r1] + t8[r2]) >> shift,
+    ]
 
 
 def primitive_camera_vertices(shape, primitive, context):
     """Use an observed original drawing context, including the actual matrix."""
+    matrix = context['matrix']
+    mode = context['matrix_mode']
     if context['static_path']:
-        return [transform([signed16(a + b) for a, b in zip(vertex, context['world_delta'])],
-                          context['matrix'], context['matrix_mode'])
-                for vertex in primitive_vertices(shape, primitive)]
+        dx, dy, dz = context['world_delta']
+        if mode == 0:
+            return [[((v[0] + dx + 32768) % 65536 - 32768),
+                     ((v[1] + dy + 32768) % 65536 - 32768),
+                     ((v[2] + dz + 32768) % 65536 - 32768)]
+                    for v in primitive_vertices(shape, primitive)]
+        m0, m1, m2, m3, m4, m5, m6, m7, m8 = matrix
+        result = []
+        for v in primitive_vertices(shape, primitive):
+            x = (v[0] + dx + 32768) % 65536 - 32768
+            y = (v[1] + dy + 32768) % 65536 - 32768
+            z = (v[2] + dz + 32768) % 65536 - 32768
+            result.append([
+                (((x * m0 + y * m3 + z * m6) >> 14) + 32768) % 65536 - 32768,
+                (((x * m1 + y * m4 + z * m7) >> 14) + 32768) % 65536 - 32768,
+                (((x * m2 + y * m5 + z * m8) >> 14) + 32768) % 65536 - 32768,
+            ])
+        return result
+    ox, oy, oz = context['view_origin']
+    shift = context['packed_shift']
+    vectors = shape['vectors_i16le']
     result = []
     for encoded in primitive['encoded_indices']:
-        rotated = rotated_vector(shape['vectors_i16le'][encoded & 127], bool(encoded & 128),
-                                 context['packed_shift'], context['matrix'], context['matrix_mode'])
-        result.append([signed16(a + b) for a, b in zip(rotated, context['view_origin'])])
+        rotated = rotated_vector(vectors[encoded & 127], bool(encoded & 128), shift, matrix, mode)
+        result.append([
+            (rotated[0] + ox + 32768) % 65536 - 32768,
+            (rotated[1] + oy + 32768) % 65536 - 32768,
+            (rotated[2] + oz + 32768) % 65536 - 32768,
+        ])
     return result

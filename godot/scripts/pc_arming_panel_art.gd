@@ -73,7 +73,17 @@ static func _append_run(runs: PackedInt32Array, local: int) -> void:
 	if not runs.is_empty() and runs[runs.size()-1]==local: runs[runs.size()-1]=local+1
 	else: runs.append_array(PackedInt32Array([local,local+1]))
 
+static func _palette_ok(palette: Array) -> bool:
+	if palette.size()!=16: return false
+	for entry in palette:
+		if not entry is Array or entry.size()!=3: return false
+		for n in entry:
+			if not (n is int or n is float) or not is_finite(float(n)) or float(n)!=floorf(float(n)) or float(n)<0.0 or float(n)>255.0:
+				return false
+	return true
+
 func _expected_rgb(palette: Array) -> PackedByteArray:
+	if not _palette_ok(palette): return PackedByteArray()
 	if palette==_rgb_palette: return _rgb_expected
 	var expected := PackedByteArray()
 	expected.resize(CLIP_RECT.size.x*CLIP_RECT.size.y*3)
@@ -88,6 +98,9 @@ func _expected_rgb(palette: Array) -> PackedByteArray:
 func set_frame(source: Image, ui: Image, tags: Image, runs: Array, palette: Array, background: Texture2D) -> bool:
 	clear()
 	if catalog.is_empty() or background==null or runs.size()!=7: return false
+	if source==null or ui==null or tags==null: return false
+	if source.get_size()!=Vector2i(320,200) or ui.get_size()!=Vector2i(320,200) or tags.get_size()!=Vector2i(320,200): return false
+	if not _palette_ok(palette): return false
 	var fields := FIELDS.duplicate()
 	for run in runs:
 		if not run is Dictionary or not run.get("rect") is Rect2: return false
@@ -108,6 +121,7 @@ func set_frame(source: Image, ui: Image, tags: Image, runs: Array, palette: Arra
 		if tag_bytes.slice(_tag_runs[i],_tag_runs[i+1])!=_tag_expected.slice(_tag_runs[i],_tag_runs[i+1]): return false
 	var rgb := source.get_region(CLIP_RECT).get_data()
 	var expected := _expected_rgb(palette)
+	if expected.is_empty(): return false
 	for i in range(0,_rgb_runs.size(),2):
 		if rgb.slice(_rgb_runs[i]*3,_rgb_runs[i+1]*3)!=expected.slice(_rgb_runs[i]*3,_rgb_runs[i+1]*3): return false
 	preserved=source.get_pixel(312,199)

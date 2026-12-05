@@ -6,7 +6,8 @@ const Keyboard = preload("res://scripts/pc_keyboard.gd")
 var process: Dictionary = {}
 var pending := true
 var failure := ""
-var buffered := ""
+var buffered := PackedByteArray()
+var _last_rgb := PackedByteArray()
 var log_file: FileAccess
 var next_id := 0
 var waiting_id := -1
@@ -40,7 +41,7 @@ func start(python: String, state_path: String, save_path: String, log_path: Stri
 	var arguments := ["-u",project_root.path_join("tools/pc_bridge_host.py"),"--saves",save_path,"--backend",backend]
 	if not state_path.is_empty(): arguments.append_array(["--state",state_path])
 	if frame_audit: arguments.append("--frame-audit")
-	if slim_samples and backend == "trace": arguments.append("--slim-samples")
+	if slim_samples and backend == "trace": arguments.append_array(["--slim-samples","--raw-video"])
 	python_path = python
 	process = OS.execute_with_pipe(python, arguments, false)
 	if process.is_empty():
@@ -75,51 +76,118 @@ func state_command(operation: String, slot: int) -> bool:
 func _write(message: Dictionary) -> void:
 	var pipe: FileAccess = process.stdio
 	pipe.store_buffer((JSON.stringify(message) + "\n").to_utf8_buffer())
-	if pipe.get_error() != OK:
+	# Keep the first, most specific failure; a later pipe error is its consequence.
+	if pipe.get_error() != OK and failure.is_empty():
 		failure = "PC bridge command write failed: %s" % pipe.get_error()
+
+func _is_raw_header(buf: PackedByteArray) -> bool:
+	return buf.size() >= 4 and buf[0] == 0 and buf[1] == 65 and buf[2] == 66 and buf[3] == 82
+
+func _is_raw_prefix(buf: PackedByteArray) -> bool:
+	var header := PackedByteArray([0, 65, 66, 82])
+	var n := mini(buf.size(), 4)
+	for i in n:
+		if buf[i] != header[i]: return false
+	return n > 0
+
+const MAX_BUFFER_BYTES := 2 * 1024 * 1024
+
+func _has_complete_frame(buf: PackedByteArray) -> bool:
+	if _is_raw_header(buf):
+		if buf.size() < 12: return false
+		var json_len := buf.decode_u32(4)
+		var rgb_len := buf.decode_u32(8)
+		if (rgb_len != 0 and rgb_len != 320 * 200 * 3) or 12 + json_len + rgb_len > MAX_BUFFER_BYTES:
+			return true
+		return buf.size() >= 12 + json_len + rgb_len
+	if buf.size() < 4 and _is_raw_prefix(buf):
+		return false
+	return buf.has(10)
+
+static func _exact_id(raw: Variant, expected: int) -> bool:
+	return (raw is int or raw is float) and is_finite(float(raw)) and float(raw) == floorf(float(raw)) and int(raw) == expected
 
 func poll() -> Array[Dictionary]:
 	var messages: Array[Dictionary] = []
 	if process.is_empty():
 		return messages
+	# Always drain stderr into host.log so post-failure tracebacks are preserved.
 	var errors: PackedByteArray = process.stderr.get_buffer(65536)
 	if log_file and not errors.is_empty():
 		log_file.store_buffer(errors)
 		log_file.flush()
+	# A latched failure is final: the first specific reason stays, and no
+	# further replies are parsed or delivered from a stream already rejected.
+	if not failure.is_empty():
+		buffered = PackedByteArray()
+		return messages
 	# A nonblocking pipe read can return only 512 bytes even when a full reply
 	# is ready. Drain available fragments here instead of spending a rendered
 	# frame on each fragment. A full tiny pipe can briefly read empty while its
 	# blocked writer replenishes it. Yield only after progress, within read_budget_usec.
 	# Bound both work and bytes; an idle host never makes the renderer wait.
-	var bytes := PackedByteArray()
+	var total_read := 0
 	var read_started := Time.get_ticks_usec()
 	for _read in 256:
 		var chunk: PackedByteArray = process.stdio.get_buffer(65536)
 		if chunk.is_empty():
-			if bytes.is_empty() or Time.get_ticks_usec()-read_started >= read_budget_usec: break
+			if total_read == 0 or Time.get_ticks_usec()-read_started >= read_budget_usec: break
 			OS.delay_usec(50)
 		else:
-			bytes.append_array(chunk)
-			if chunk.has(10): break # A complete JSON line needs no further yield.
-		if bytes.size() >= 2 * 1024 * 1024 or Time.get_ticks_usec()-read_started >= read_budget_usec: break
-	buffered += bytes.get_string_from_utf8()
-	if buffered.length() > 2 * 1024 * 1024:
+			buffered.append_array(chunk)
+			total_read += chunk.size()
+			if _has_complete_frame(buffered): break
+		if total_read >= MAX_BUFFER_BYTES or Time.get_ticks_usec()-read_started >= read_budget_usec: break
+	if buffered.size() > MAX_BUFFER_BYTES:
 		failure = "Oversized PC bridge response."
 		return messages
-	while "\n" in buffered:
-		var end := buffered.find("\n")
-		var value = JSON.parse_string(buffered.substr(0, end))
-		buffered = buffered.substr(end + 1)
-		if not value is Dictionary:
-			failure = "Malformed PC bridge response."
-			break
+	while not buffered.is_empty():
+		var value = null
+		if _is_raw_header(buffered):
+			if buffered.size() < 12: break
+			var json_len := buffered.decode_u32(4)
+			var rgb_len := buffered.decode_u32(8)
+			if (rgb_len != 0 and rgb_len != 320 * 200 * 3) or 12 + json_len + rgb_len > MAX_BUFFER_BYTES:
+				failure = "Malformed PC bridge binary frame."
+				break
+			var total := 12 + json_len + rgb_len
+			if buffered.size() < total: break
+			value = JSON.parse_string(buffered.slice(12, 12 + json_len).get_string_from_utf8())
+			var rgb_payload := buffered.slice(12 + json_len, total) if rgb_len > 0 else PackedByteArray()
+			buffered = buffered.slice(total)
+			if not value is Dictionary:
+				failure = "Malformed PC bridge response."
+				break
+			if rgb_len == 320 * 200 * 3:
+				_last_rgb = rgb_payload
+				value["rgb_bytes"] = _last_rgb
+			elif value.get("rgb_same", false):
+				if _last_rgb.size() != 320 * 200 * 3:
+					failure = "Missing previous raw framebuffer."
+					break
+				value["rgb_bytes"] = _last_rgb
+			else:
+				failure = "Malformed PC bridge binary frame."
+				break
+		else:
+			if buffered.size() < 4 and _is_raw_prefix(buffered): break
+			var end := buffered.find(10)
+			if end < 0: break
+			var line := buffered.slice(0, end).get_string_from_utf8()
+			buffered = buffered.slice(end + 1)
+			value = JSON.parse_string(line)
+			if not value is Dictionary:
+				failure = "Malformed PC bridge response."
+				break
+			if value.get("type") != "state_result" or value.has("restored"):
+				_last_rgb = PackedByteArray()
 		if value.get("type") == "error":
 			failure = str(value.get("message", "PC core error"))
 			break
-		if value.get("type") not in ["ready", "sample", "state_result"] or int(value.get("id", -2)) != waiting_id:
+		if not pending or value.get("type") not in ["ready", "sample", "state_result"] or not _exact_id(value.get("id"), waiting_id):
 			failure = "Unexpected PC bridge response sequence."
 			break
-		if value.get("type") == "ready" and int(value.get("protocol", 0)) != expected_protocol:
+		if value.get("type") == "ready" and not _exact_id(value.get("protocol"), expected_protocol):
 			failure = "Unsupported original-PC bridge protocol."
 			break
 		pending = false

@@ -5,7 +5,7 @@ No guest is executed and no actor/mission-trigger position is inferred. The
 START scenario selector and SIM resource loader bind title index to WLD index.
 """
 from pathlib import Path
-import hashlib,html,json,math,struct,sys
+import hashlib,html,json,math,os,struct,sys,tempfile
 ROOT_FOR_IMPORT = Path(__file__).resolve().parents[1]
 if str(ROOT_FOR_IMPORT) not in sys.path: sys.path.insert(0, str(ROOT_FOR_IMPORT))
 from tools.inspect_scenarios import decode_resource,parse_world
@@ -118,15 +118,46 @@ def frame(faces):
     One empty cell of margin is kept where terrain stops short of the world edge;
     nothing is drawn past the 48-cell overview boundary unless terrain is there.
     """
+    if not faces:
+        raise ValueError('invalid map frame bounds')
     xs=[p[0] for f in faces if 'points' in f for p in f['points']]+[f['center'][0] for f in faces if 'center' in f]
     ys=[p[1] for f in faces if 'points' in f for p in f['points']]+[f['center'][1] for f in faces if 'center' in f]
+    if not xs or not ys:
+        raise ValueError('invalid map frame bounds')
     hi=max(WORLD_CELLS,math.ceil(max(max(xs),max(ys))/CELL))
     x0=max(0,math.floor(min(xs)/CELL)-1);x1=min(hi,math.ceil(max(xs)/CELL)+1)
     y0=max(0,math.floor(min(ys)/CELL)-1);y1=min(hi,math.ceil(max(ys)/CELL)+1)
-    return x0*CELL,y0*CELL,(x1-x0)*CELL,(y1-y0)*CELL
+    fw,fh=(x1-x0)*CELL,(y1-y0)*CELL
+    if max(fw,fh)<=0:
+        raise ValueError('invalid map frame bounds')
+    return x0*CELL,y0*CELL,fw,fh
+
+def stage_commit(staged):
+    temps=[]
+    try:
+        for dest,content in staged.items():
+            fd,tmp=tempfile.mkstemp(dir=dest.parent,prefix='.'+dest.name+'.')
+            tmp_path=Path(tmp)
+            temps.append((tmp_path,dest))
+            with os.fdopen(fd,'wb') as handle:
+                handle.write(content.encode('utf-8') if isinstance(content,str) else content)
+        for tmp_path,dest in temps:
+            os.replace(tmp_path,dest)
+    except BaseException:
+        for tmp_path,_ in temps:
+            tmp_path.unlink(missing_ok=True)
+        raise
 
 def main():
-    mapping=source_mapping();catalog=json.loads((ROOT/'local-art/pc-modern/catalog.json').read_text());rows=[]
+    mapping=source_mapping()
+    catalog_bytes=(ROOT/'local-art/pc-modern/catalog.json').read_bytes()
+    catalog=json.loads(catalog_bytes)
+    prev_prov_path=REF/'maps-provenance.json'
+    prev_prov_maps={}
+    if prev_prov_path.exists():
+        prev_prov=json.loads(prev_prov_path.read_text())
+        prev_prov_maps={m['name']:m for m in prev_prov.get('maps',[]) if isinstance(m,dict) and 'name' in m}
+    rows=[];staged={}
     for index,name in enumerate(ORDER):
         raw=(ROOT/f'GAME/SNARIO{index}.WLD').read_bytes();world=parse_world(decode_resource(raw));faces=geometry(world,catalog)
         # Fit the terrain actually present into the 780-unit panel, centred,
@@ -183,11 +214,34 @@ def main():
             legend+=f'<text x="920" y="{y+15}" font-size="22">{label}</text>'
         box=f'x="{bx:.3f}" y="{by:.3f}" width="{bw:.3f}" height="{bh:.3f}"'
         svg=f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1130 868" role="img"><title>{html.escape(name)}: original game terrain</title><defs><clipPath id="map"><rect {box}/></clipPath></defs><rect width="1130" height="868" fill="#f7f2e7"/><g clip-path="url(#map)"><rect {box} fill="#e1e4cf"/>{''.join(polys)}</g><rect {box} fill="none" stroke="#384e52" stroke-width="2"/><g fill="#253c41" font-family="sans-serif"><text x="879" y="102" font-size="26" font-weight="bold">N</text><polygon points="889,118 877,157 889,149 901,157" fill="#253c41"/><line x1="889" y1="147" x2="889" y2="208" stroke="#253c41" stroke-width="2"/>{legend}<text x="867" y="640" font-size="20">Original PC terrain</text><text x="867" y="674" font-size="17">North-up projection</text><text x="867" y="708" font-size="17">Static world geometry</text><text x="867" y="742" font-size="17">No actor positions</text></g></svg>'''
-        file='scenario-'+name.lower().replace(' ','-')+'.svg';(REF/file).write_text(svg)
-        rows.append({'name':name,'file':file,'caption':'PC terrain map','resource':f'SNARIO{index}.WLD','source_sha256':fingerprint(raw),'svg_sha256':fingerprint(svg.encode()),'faces':len(faces),
-                     'frame_cells':[fx//CELL,fy//CELL,fw//CELL,fh//CELL],
-                     'features':{k:sum(1 for f in faces if f['material']==k) for k in ('bridge','building','tree')}})
-    (REF/'maps-provenance.json').write_text(json.dumps({'mapping':mapping,'geometry_catalog_sha256':fingerprint((ROOT/'local-art/pc-modern/catalog.json').read_bytes()),'maps':rows},indent=2)+'\n')
-    visuals=json.loads((REF/'visuals.json').read_text());visuals['maps']=[{k:r[k] for k in ['name','file','caption']} for r in rows];(REF/'visuals.json').write_text(json.dumps(visuals,indent=2)+'\n')
+        file='scenario-'+name.lower().replace(' ','-')+'.svg'
+        svg_sha=fingerprint(svg.encode())
+        row={'name':name,'file':file,'caption':'PC terrain map','resource':f'SNARIO{index}.WLD','source_sha256':fingerprint(raw),'svg_sha256':svg_sha,'faces':len(faces),
+             'frame_cells':[fx//CELL,fy//CELL,fw//CELL,fh//CELL],
+             'features':{k:sum(1 for f in faces if f['material']==k) for k in ('bridge','building','tree')}}
+        prev_row=prev_prov_maps.get(name)
+        if prev_row and prev_row.get('svg_sha256')==svg_sha:
+            for key in ('native_file','native_png_sha256','native_render'):
+                if key in prev_row:
+                    row[key]=prev_row[key]
+        rows.append(row)
+        staged[REF/file]=svg
+    staged[REF/'maps-provenance.json']=json.dumps({'mapping':mapping,'geometry_catalog_sha256':fingerprint(catalog_bytes),'maps':rows},indent=2)+'\n'
+    visuals=json.loads((REF/'visuals.json').read_text())
+    existing_maps={m['name']:m for m in visuals.get('maps',[]) if isinstance(m,dict) and 'name' in m}
+    merged=[]
+    for r in rows:
+        entry={k:r[k] for k in ['name','file','caption']}
+        prev_row=prev_prov_maps.get(r['name'])
+        prev_vis=existing_maps.get(r['name'])
+        if prev_row and prev_row.get('svg_sha256')==r['svg_sha256']:
+            if 'native_file' in r:
+                entry['native_file']=r['native_file']
+            elif prev_vis and 'native_file' in prev_vis:
+                entry['native_file']=prev_vis['native_file']
+        merged.append(entry)
+    visuals['maps']=merged
+    staged[REF/'visuals.json']=json.dumps(visuals,indent=2)+'\n'
+    stage_commit(staged)
     print('Source mapping verified. Eight original-world terrain diagrams created.')
 if __name__=='__main__':main()

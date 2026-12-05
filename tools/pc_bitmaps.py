@@ -56,11 +56,15 @@ def read_ega_bitmap(ram, ds, descriptor):
 
 
 def verify_loaded_effects(ram, ds, images):
+    if ds < 0 or ds + 65536 > len(ram): raise ValueError('effects segment outside RAM')
     table, = struct.unpack_from('<H', ram, ds + 0x358E)
     if not table: raise ValueError('original effects table is not loaded')
     result = []
     for source in images:
-        descriptor, = struct.unpack_from('<H', ram, ds + table + source['index'] * 2)
+        entry = table + source['index'] * 2
+        if source['index'] < 0 or entry + 2 > 65536:
+            raise ValueError('original effects table outside DS')
+        descriptor, = struct.unpack_from('<H', ram, ds + entry)
         loaded = read_ega_bitmap(ram, ds, descriptor)
         if any(loaded[k] != source[k] for k in ('width', 'height', 'pixels')):
             raise ValueError(f'original loaded effect differs: {source["index"]}')

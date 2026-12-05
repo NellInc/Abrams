@@ -129,7 +129,7 @@ func detail_fixture(folder: String) -> bool:
 	var manifest: Dictionary={"schema":1,"kind":"private source-qualified detail","cues":{}}
 	for cue: String in Audio.SupplementalAudio.CUES:
 		var stream: AudioStreamWAV=AudioStreamWAV.new();stream.format=AudioStreamWAV.FORMAT_16_BITS;stream.mix_rate=48000
-		var bytes: PackedByteArray=PackedByteArray();bytes.resize(9600);stream.data=bytes
+		var bytes: PackedByteArray=PackedByteArray();bytes.resize(192000);stream.data=bytes
 		var path: String=folder.path_join(cue+".wav")
 		var saved: bool=stream.save_to_wav(path)==OK
 		check(saved,"tiny mono48k16 supplemental fixture writes: "+cue)
@@ -172,7 +172,7 @@ func supplemental_source_controls() -> void:
 		if cue=="debris":
 			check(not detail.players.has(cue),"debris has no playback node at all"); continue
 		var player: AudioStreamPlayer=detail.players[cue]
-		check(player.bus==audio.presentation_bus and player.stream.mix_rate==48000 and player.stream.format==AudioStreamWAV.FORMAT_16_BITS and not player.stream.stereo and player.stream.loop_end==4800 and player.stream.loop_mode==(AudioStreamWAV.LOOP_FORWARD if cue=="fire" else AudioStreamWAV.LOOP_DISABLED),"supplemental exact format, loop mode and incumbent limiter: "+cue)
+		check(player.bus==audio.presentation_bus and player.stream.mix_rate==48000 and player.stream.format==AudioStreamWAV.FORMAT_16_BITS and not player.stream.stereo and player.stream.loop_end==96000 and player.stream.loop_mode==(AudioStreamWAV.LOOP_FORWARD if cue=="fire" else AudioStreamWAV.LOOP_DISABLED),"supplemental exact format, loop mode and incumbent limiter: "+cue)
 	var menu: MenuBar=Menu.new();menu.config_path="";menu.audio=audio;root.add_child(menu)
 	var id: int=0
 	for cue: String in ["reload","ui_error","ui_accept","ui_back","debris","pressure"]:

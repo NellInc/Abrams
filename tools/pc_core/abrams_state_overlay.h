@@ -7,20 +7,23 @@
 bool unionDrive::AbramsReloadSave() {
     if (!impl->save_mem || impl->save_file.empty() || !impl->autodelete_over)
         return false;
-    ForceCloseAll(); // replace boot handles before deleting their backing store
     DOS_Drive* under = impl->under;
     const bool owns_under = impl->autodelete_under;
     const std::string path = impl->save_file;
+    unionDriveImpl* next = new unionDriveImpl(under, NULL, path.c_str(), false, false, false);
+    ForceCloseAll(); // replace boot handles before deleting their backing store
     PIC_RemoveSpecificEvents(unionDriveImpl::WriteSaveFile, (Bitu)impl);
     impl->dirty = false; // deliberately discard only fresh-boot modifications
     impl->autodelete_under = false;
+    next->autodelete_under = owns_under;
     delete impl;
-    impl = new unionDriveImpl(under, NULL, path.c_str(), owns_under, false, false);
+    impl = next;
     return true;
 }
 
 bool unionDrive::AbramsFlushSave() {
     if (!impl->save_mem || impl->save_file.empty()) return false;
+    PIC_RemoveSpecificEvents(unionDriveImpl::WriteSaveFile, (Bitu)impl);
     unionDriveImpl::WriteSaveFile((Bitu)impl);
     return !impl->dirty;
 }

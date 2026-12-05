@@ -110,7 +110,7 @@ func prewarm(assets: RefCounted, world: SubViewport) -> Dictionary:
 	RenderingServer.force_draw(false);RenderingServer.force_sync()
 	var image: Image = RenderingServer.texture_2d_get(RenderingServer.viewport_get_texture(warm))
 	var opaque: int = 0;var cow: int = 0;var clear_background: bool = false
-	if image!=null:
+	if image != null and not image.is_empty():
 		clear_background=image.get_pixel(0,0)==Color(0,0,0,0)
 		if image.get_format()!=Image.FORMAT_RGBA8:image.convert(Image.FORMAT_RGBA8)
 		var bytes: PackedByteArray = image.get_data()
@@ -172,10 +172,17 @@ static func raster_key(world: SubViewport) -> Array:
 
 static func mesh_key(mesh: ArrayMesh) -> Array:
 	if not is_instance_valid(mesh): return []
-	var result: Array = [mesh]
+	var result: Array = [mesh, mesh.get_surface_count(), mesh.get_aabb()]
 	for index: int in mesh.get_surface_count():
-		result.append([mesh.surface_get_primitive_type(index), mesh.surface_get_arrays(index), mesh.surface_get_material(index)])
+		result.append([mesh.surface_get_primitive_type(index), mesh.surface_get_array_len(index),
+			mesh.surface_get_array_index_len(index), mesh.surface_get_format(index), mesh.surface_get_material(index)])
 	return result
+
+static func _proof_size(world_size: Vector2i) -> Vector2i:
+	if world_size.x <= 640 and world_size.y <= 400:
+		return world_size
+	var scale := minf(640.0 / float(world_size.x), 400.0 / float(world_size.y))
+	return Vector2i(maxi(1, roundi(float(world_size.x) * scale)), maxi(1, roundi(float(world_size.y) * scale)))
 
 static func ownership_key(ownership: SubViewport) -> Array:
 	if not is_instance_valid(ownership): return []
@@ -195,21 +202,58 @@ static func snapshot_key(snapshot: Dictionary) -> Array:
 	return result
 
 static func snapshot_supported(snapshot: Dictionary) -> bool:
-	if not snapshot.get("ok", false) or not snapshot.get("owners") is Array or not snapshot.get("groups") is Array: return false
-	if snapshot.owners.is_empty() or snapshot.owners.size() > MAX_OWNERS or snapshot.groups.is_empty() or snapshot.groups.size() > MAX_GROUPS: return false
-	if int(snapshot.get("triangles", 0)) <= 0 or int(snapshot.triangles) > MAX_TRIANGLES: return false
+	var raw_ok: Variant = snapshot.get("ok")
+	if not (raw_ok is bool and bool(raw_ok)): return false
+	var raw_owners: Variant = snapshot.get("owners")
+	var raw_groups: Variant = snapshot.get("groups")
+	var raw_total: Variant = snapshot.get("triangles")
+	if not raw_owners is Array or not raw_groups is Array or not raw_total is int: return false
+	var owners: Array = raw_owners
+	var groups: Array = raw_groups
+	var total_triangles: int = raw_total
+	if owners.is_empty() or owners.size() > MAX_OWNERS or groups.is_empty() or groups.size() > MAX_GROUPS: return false
+	if total_triangles < 1 or total_triangles > MAX_TRIANGLES: return false
+	var allowed_owners: Dictionary = {}
+	for raw_id: Variant in owners:
+		if not raw_id is int: return false
+		var candidate_id: int = raw_id
+		if candidate_id < 1 or candidate_id > 65534: return false
+		allowed_owners[candidate_id] = true
 	var seen_cow: Dictionary = {}
 	var triangles: int = 0
-	for row: Dictionary in snapshot.groups:
-		if not row.get("owner") is int or row.owner not in snapshot.owners or row.owner < 1 or row.owner > 65534: return false
-		if not row.get("uniforms") is Dictionary or not row.get("proof_mesh") is ArrayMesh or not row.get("mesh") is ArrayMesh: return false
-		var uniforms: Dictionary = row.uniforms
-		if uniforms.get("source_group") != true or uniforms.get("source_piecewise", false) or uniforms.get("source_round", false) or uniforms.get("strict_source_coverage") != true or uniforms.get("instance_owner") != float(row.owner): return false
+	for raw_row: Variant in groups:
+		if not raw_row is Dictionary: return false
+		var row: Dictionary = raw_row
+		var raw_owner: Variant = row.get("owner")
+		if not raw_owner is int: return false
+		var owner_id: int = raw_owner
+		if not allowed_owners.has(owner_id): return false
+		var raw_uniforms: Variant = row.get("uniforms")
+		if not raw_uniforms is Dictionary or not row.get("proof_mesh") is ArrayMesh or not row.get("mesh") is ArrayMesh: return false
+		var uniforms: Dictionary = raw_uniforms
+		var raw_source_group: Variant = uniforms.get("source_group")
+		var raw_piecewise: Variant = uniforms.get("source_piecewise", false)
+		var raw_round: Variant = uniforms.get("source_round", false)
+		var raw_strict: Variant = uniforms.get("strict_source_coverage")
+		var raw_instance_owner: Variant = uniforms.get("instance_owner")
+		if not (raw_source_group is bool and bool(raw_source_group)): return false
+		if not (raw_piecewise is bool and not bool(raw_piecewise)): return false
+		if not (raw_round is bool and not bool(raw_round)): return false
+		if not (raw_strict is bool and bool(raw_strict)): return false
+		if not (raw_instance_owner is float or raw_instance_owner is int) or float(raw_instance_owner) != float(owner_id): return false
 		if not uniforms.get("source_group_basis") is Basis or not uniforms.get("source_group_origin") is Vector3 or not row.get("global_transform") is Transform3D: return false
-		if int(row.get("priority", -1)) != 0 or int(row.get("triangles", 0)) <= 0: return false
-		triangles += int(row.triangles)
-		if int(row.get("group", -1)) == 28745 and int(row.get("cow_triangles", 0)) > 0: seen_cow[row.owner] = true
-	return triangles == int(snapshot.triangles) and snapshot.owners.all(func(id: int) -> bool: return id in seen_cow)
+		var raw_priority: Variant = row.get("priority")
+		var raw_tris: Variant = row.get("triangles")
+		if not raw_priority is int or int(raw_priority) != 0 or not raw_tris is int or int(raw_tris) <= 0: return false
+		triangles += int(raw_tris)
+		var raw_group: Variant = row.get("group")
+		var raw_cow: Variant = row.get("cow_triangles", 0)
+		if not raw_group is int or not raw_cow is int: return false
+		if int(raw_group) == 28745 and int(raw_cow) > 0: seen_cow[owner_id] = true
+	if triangles != total_triangles: return false
+	for raw_id: Variant in owners:
+		if not raw_id is int or not seen_cow.has(int(raw_id)): return false
+	return true
 
 func prepare(snapshot: Dictionary, world: SubViewport, live_camera: Camera3D, ownership: SubViewport, ui: Image, clip: Array, frame: int, epoch: int, current: Callable, guard: Callable = Callable()) -> bool:
 	var started: int = Time.get_ticks_usec()
@@ -224,8 +268,9 @@ func prepare(snapshot: Dictionary, world: SubViewport, live_camera: Camera3D, ow
 	if not valid_ui(ui) or not valid_clip(clip): return _deny("missing original UI/clip")
 	var owner_inputs: Array = ownership_key(ownership)
 	if owner_inputs.is_empty() or ownership.size != world.size: return _deny("unmatched original ownership")
+	var proof_size: Vector2i = _proof_size(world.size)
 	var token: Dictionary = {"snapshot": snapshot.duplicate(true), "world": world, "camera": live_camera, "ownership": ownership, "ui": ui.get_data(), "ui_image": ui,
-		"clip": clip.duplicate(), "size": world.size, "selected": snapshot.owners.duplicate(), "frame": frame, "epoch": epoch,
+		"clip": clip.duplicate(), "size": proof_size, "selected": snapshot.owners.duplicate(), "frame": frame, "epoch": epoch,
 		"current": current, "guard": guard, "serial": _serial, "camera_key": camera_key(live_camera), "raster_key": raster_key(world),
 		"owner_key": owner_inputs, "submission_key": snapshot_key(snapshot)}
 	# Source time remains an observation validity gate, never a render input.
@@ -281,7 +326,7 @@ func after_draw() -> void:
 		mask = target.get_texture().get_image()
 		_proof_version += 1
 		reads += 1; last_read_usec = Time.get_ticks_usec() - started
-	if not valid_token(token) or mask == null or mask.get_size() != token.size: stop(); return
+	if mask == null or mask.get_size() != token.size: stop(); return
 	var classification_key: Array = [mask, _proof_version, token.ui, token.selected, token.clip]
 	if classification_key == _classification_key:
 		admitted.assign(_classification_owners)
@@ -298,10 +343,19 @@ func after_draw() -> void:
 	last_after_usec = Time.get_ticks_usec() - began
 
 static func _canonical_nodes(snapshot: Dictionary) -> bool:
-	for row: Dictionary in snapshot.groups:
-		var live: MeshInstance3D = row.node
-		var material: ShaderMaterial = row.material
-		if not is_instance_valid(live) or not is_instance_valid(material) or row.shader != VehicleShader or row.shader_code != VehicleShader.code: return false
+	var raw_groups: Variant = snapshot.get("groups")
+	if not raw_groups is Array: return false
+	for raw_row: Variant in raw_groups:
+		if not raw_row is Dictionary: return false
+		var row: Dictionary = raw_row
+		var raw_node: Variant = row.get("node")
+		var raw_material: Variant = row.get("material")
+		if not raw_node is MeshInstance3D or not raw_material is ShaderMaterial: return false
+		var live: MeshInstance3D = raw_node
+		var material: ShaderMaterial = raw_material
+		var raw_shader: Variant = row.get("shader")
+		var raw_shader_code: Variant = row.get("shader_code")
+		if not is_instance_valid(live) or not is_instance_valid(material) or not raw_shader is Shader or raw_shader != VehicleShader or not raw_shader_code is String or String(raw_shader_code) != VehicleShader.code: return false
 		if material.next_pass != null or live.material_overlay != null or live.transparency != 0.0 or live.visibility_range_begin != 0.0 or live.visibility_range_end != 0.0 or live.sorting_offset != 0.0: return false
 		for surface: int in live.get_surface_override_material_count():
 			if live.get_surface_override_material(surface) != null: return false
@@ -337,6 +391,8 @@ func _build(token: Dictionary) -> bool:
 		neutral.background_color = Color(0, 0, 0, 0)
 		camera.environment = neutral
 	for property: String in RASTER_PROPERTIES: target.set(property, token.world.get(property))
+	target.size = token.size
+	target.msaa_3d = Viewport.MSAA_DISABLED
 	for property: String in CAMERA_PROPERTIES: camera.set(property, token.camera.get(property))
 	camera.global_transform = token.camera.global_transform
 	var index: int = 0
@@ -348,12 +404,20 @@ func _build(token: Dictionary) -> bool:
 		var node: MeshInstance3D = _nodes[index]
 		node.mesh = row.proof_mesh; node.global_transform = row.global_transform
 		node.custom_aabb = row.custom_aabb; node.layers = row.layers; node.visible = true
-		var clone: ShaderMaterial = ShaderMaterial.new(); clone.shader = _shader
+		var clone: ShaderMaterial = node.material_override as ShaderMaterial
+		if clone == null:
+			clone = ShaderMaterial.new()
+			node.material_override = clone
+		else:
+			for old_uniform: String in _clone_uniform_names[index]:
+				if old_uniform != "cow_proof_owner" and not row.uniforms.has(old_uniform):
+					clone.set_shader_parameter(old_uniform, null)
+		if clone.shader != _shader:
+			clone.shader = _shader
 		clone.render_priority = row.priority
 		for uniform: String in row.uniforms: clone.set_shader_parameter(uniform, row.uniforms[uniform])
 		var owner_colour: Color = Colour.input_color([row.owner & 255, (row.owner >> 8) & 255, 0], true)
 		clone.set_shader_parameter("cow_proof_owner", Vector2(owner_colour.r, owner_colour.g))
-		node.material_override = clone
 		_clone_uniform_names[index] = row.uniforms.keys()
 		_clone_uniform_names[index].append("cow_proof_owner")
 		index += 1
@@ -373,10 +437,15 @@ static func valid_clip(clip: Array) -> bool:
 
 static func visible_owners(mask: Image, token: Dictionary) -> Array[int]:
 	var found: Array[int] = []
-	if mask == null or mask.get_format() != Image.FORMAT_RGBA8 or mask.get_size() != token.get("size", Vector2i.ZERO) or not valid_clip(token.get("clip", [])): return found
-	var ui: PackedByteArray = token.get("ui", PackedByteArray())
+	if mask == null or mask.is_empty() or mask.get_format() != Image.FORMAT_RGBA8: return found
+	var raw_size: Variant = token.get("size")
+	var raw_clip: Variant = token.get("clip")
+	var raw_ui: Variant = token.get("ui")
+	if not raw_size is Vector2i or not raw_clip is Array or not raw_ui is PackedByteArray: return found
+	var clip: Array = raw_clip
+	if mask.get_size() != raw_size or not valid_clip(clip): return found
+	var ui: PackedByteArray = raw_ui
 	if ui.size() != 64000 or ui.count(0) + ui.count(255) != 64000 or not token.get("selected") is Array: return found
-	var clip: Array = token.clip
 	var extent: Vector2 = Vector2(clip[2] - clip[0] + 1, clip[3] - clip[1] + 1)
 	var bytes: PackedByteArray = mask.get_data()
 	var witnesses: Dictionary = {}

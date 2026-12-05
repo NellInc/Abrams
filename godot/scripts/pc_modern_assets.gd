@@ -110,6 +110,7 @@ func load_assets(root: String) -> bool:
 	clear_position_cache()
 	colour_texture=null
 	colour_indices.clear()
+	colour_packed_indices.clear()
 	terrain_shapes.clear()
 	tree_texture = null
 	tree_metadata.clear()
@@ -129,11 +130,17 @@ func load_assets(root: String) -> bool:
 	load_tree(root)
 	if tree_texture==null:
 		models.clear()
+		terrain_shapes.clear()
+		colour_texture=null
+		colour_indices.clear()
+		colour_packed_indices.clear()
+		clear_position_cache()
 		ready=false
 		status="Modern illustrated tree unavailable or invalid"
 		return false
 	load_material_textures(root) # Optional detail never makes Modernized unavailable.
 	load_realism_atlas(root)
+	_material_tiles.clear()
 	return true
 
 ## The authored catalogue joined to the source shape registry, which is decoded
@@ -157,30 +164,53 @@ func load_catalogue(root: String) -> Dictionary:
 	if not registry is Dictionary: return {}
 	return merge_registry(data,registry)
 
+static func _nonneg_int_ok(value: Variant) -> bool:
+	if value is int: return value >= 0
+	if value is float: return is_finite(value) and value >= 0.0 and floor(value) == value
+	return false
+
 ## Reattaches registry fields by shape_index, in place. Source lines take their
 ## vertices and prefix bytes from the registry primitive they name.
 static func merge_registry(data: Dictionary, registry: Dictionary) -> Dictionary:
-	if int(registry.get("schema",-1))!=1 or registry.get("source","")!="SHAPE.TBL" or registry.get("source_sha256","")!=SHAPE_HASH: return {}
+	var raw_schema: Variant = registry.get("schema")
+	if not _nonneg_int_ok(raw_schema) or int(raw_schema)!=1 or registry.get("source","")!="SHAPE.TBL" or registry.get("source_sha256","")!=SHAPE_HASH: return {}
 	if not registry.get("shapes") is Array or not data.get("models") is Array or registry.shapes.size()!=data.models.size(): return {}
 	var shapes: Dictionary = {}
 	for entry in registry.shapes:
-		if not entry is Dictionary: return {}
-		shapes[int(entry.get("shape_index",-1))] = entry
+		if not entry is Dictionary or not entry.has("shape_index"): return {}
+		var raw_shape: Variant = entry.get("shape_index")
+		if not _nonneg_int_ok(raw_shape): return {}
+		var entry_shape: int = int(raw_shape)
+		if entry_shape in shapes: return {}
+		shapes[entry_shape] = entry
+	var seen_models: Dictionary = {}
 	for model in data.models:
-		if not model is Dictionary or int(model.get("shape_index",-1)) not in shapes: return {}
-		var entry: Dictionary = shapes[int(model.shape_index)]
+		if not model is Dictionary or not model.has("shape_index"): return {}
+		var raw_model_shape: Variant = model.get("shape_index")
+		if not _nonneg_int_ok(raw_model_shape): return {}
+		var model_shape: int = int(raw_model_shape)
+		if model_shape not in shapes or model_shape in seen_models: return {}
+		seen_models[model_shape] = true
+		var entry: Dictionary = shapes[model_shape]
 		for field in REGISTRY_FIELDS:
 			# A published catalogue never carries source structure itself.
 			if model.has(field) or not entry.has(field): return {}
 			model[field] = entry[field]
-		if not model.source_primitives is Array or not model.get("source_lines",[]) is Array: return {}
+		var source_lines: Variant = model.get("source_lines",[])
+		if not model.source_primitives is Array or not source_lines is Array: return {}
 		var primitives: Dictionary = {}
 		for primitive in model.source_primitives:
-			if not primitive is Dictionary or not primitive.get("vertices") is Array or not primitive.get("prefix_bytes") is Array: return {}
-			primitives[int(primitive.get("id",-1))] = primitive
-		for line in model.get("source_lines",[]):
-			if not line is Dictionary or int(line.get("source_primitive",-1)) not in primitives: return {}
-			var primitive: Dictionary = primitives[int(line.source_primitive)]
+			if not primitive is Dictionary or not primitive.has("id") or not primitive.get("vertices") is Array or not primitive.get("prefix_bytes") is Array: return {}
+			var raw_id: Variant = primitive.get("id")
+			if not _nonneg_int_ok(raw_id): return {}
+			primitives[int(raw_id)] = primitive
+		for line in source_lines:
+			if not line is Dictionary or not line.has("source_primitive"): return {}
+			var raw_sp: Variant = line.get("source_primitive")
+			if not _nonneg_int_ok(raw_sp): return {}
+			var sp_id: int = int(raw_sp)
+			if sp_id not in primitives: return {}
+			var primitive: Dictionary = primitives[sp_id]
 			line.vertices = clean_polygon(primitive.vertices)
 			line.prefix_bytes = primitive.prefix_bytes.duplicate()
 	return data
@@ -334,17 +364,20 @@ func configure(data: Dictionary) -> bool:
 	models.clear()
 	colour_texture=null
 	colour_indices.clear()
+	colour_packed_indices.clear()
 	terrain_shapes.clear()
 	tree_texture = null
 	tree_metadata.clear()
 	ready = false
 	status = "Malformed Modern catalogue"
-	if int(data.get("schema",-1))!=1 or not data.get("models") is Array: return false
+	var raw_schema: Variant = data.get("schema")
+	if not _nonneg_int_ok(raw_schema) or int(raw_schema)!=1 or not data.get("models") is Array: return false
 	var accepted: Dictionary = {}
+	var accepted_terrain: Dictionary = {}
 	for model in data.models:
 		if not model is Dictionary or not model.get("triangles") is Array: return false
 		var classification := str(model.get("status","authored_mesh"))
-		if classification=="source_surface": terrain_shapes[int(model.get("shape_index",-1))]=true
+		if classification=="source_surface": accepted_terrain[int(model.get("shape_index",-1))]=true
 		if classification in ["source_surface","source_command","unresolved_placeholder","source_line","tree_sprite_template"]: continue
 		if model.triangles.is_empty(): continue # Explicit unresolved source family.
 		var shape := int(model.get("shape_index",-1))
@@ -380,8 +413,10 @@ func configure(data: Dictionary) -> bool:
 			faces[int(key)] = {"source":raw,"triangles":[]}
 		# Source lines remain the original lines. Only verified bridge records
 		# may supply a colour; their endpoints, widths and painter path stay put.
+		var source_lines: Variant = model.get("source_lines",[])
+		if not source_lines is Array: return false
 		if shape in BRIDGE_SHAPES:
-			for line in model.get("source_lines",[]):
+			for line in source_lines:
 				if not line is Dictionary or not line.has("color"):continue
 				var pid:=int(line.get("source_primitive",-1))
 				if pid not in faces or faces[pid].source.size()!=2 or line.get("vertices",[])!=faces[pid].source:return false
@@ -392,6 +427,14 @@ func configure(data: Dictionary) -> bool:
 					if float(channel)<0 or float(channel)>255:return false
 				faces[pid].line_colour=line.color
 				faces[pid].line_source_colours=line.prefix_bytes.slice(1,3)
+		var has_bounds: bool = model.has("bounds")
+		var bounds_min_z: float = 0.0
+		var bounds_max_z: float = 0.0
+		if has_bounds:
+			var bounds: Variant = model.get("bounds")
+			if not bounds is Dictionary or not vector_ok(bounds.get("min")) or not vector_ok(bounds.get("max")): return false
+			bounds_min_z = float(bounds["min"][2])
+			bounds_max_z = float(bounds["max"][2])
 		for triangle in model.triangles:
 			if not triangle is Dictionary: return false
 			var primitive := int(triangle.get("source_primitive",-1))
@@ -403,7 +446,9 @@ func configure(data: Dictionary) -> bool:
 				if float(channel)<0 or float(channel)>255: return false
 			for point in vertices:
 				if not vector_ok(point): return false
-			var authored_uv: Array = triangle.get("uvs",[])
+			var raw_uv = triangle.get("uvs",[])
+			if triangle.has("uvs") and not raw_uv is Array: return false
+			var authored_uv: Array = raw_uv if raw_uv is Array else []
 			if triangle.has("uvs"):
 				if authored_uv.size()!=3:return false
 				for uv in authored_uv:
@@ -413,13 +458,14 @@ func configure(data: Dictionary) -> bool:
 				if absf((Vector2(authored_uv[1][0],authored_uv[1][1])-Vector2(authored_uv[0][0],authored_uv[0][1])).cross(Vector2(authored_uv[2][0],authored_uv[2][1])-Vector2(authored_uv[0][0],authored_uv[0][1])))<0.000000000001:return false
 			var motion: Dictionary = triangle.get("motion",{}) if triangle.get("motion",{}) is Dictionary else {}
 			if motion.get("kind","")=="wheel":
-				if not vector_ok(motion.get("center",[])) or not (motion.get("radius",0) is int or motion.get("radius",0) is float) or float(motion.radius)<=0: return false
+				var radius: Variant = motion.get("radius")
+				if not vector_ok(motion.get("center",[])) or not (radius is int or radius is float) or not is_finite(float(radius)) or float(radius)<=0.0: return false
 			if str(triangle.get("component",""))=="track_band" and motion.is_empty(): motion={"kind":"track","period":12.0}
 			var structure: bool = shape in [0,1,45,46,47,108,114,145,147,149,151,153,155,157] and triangle.get("material","") in ["plaster","stone_edge","roof","roof_clay","roof_slate","roof_ridge","timber"]
 			var normal := (vec(vertices[1])-vec(vertices[0])).cross(vec(vertices[2])-vec(vertices[0]))
 			var roof := absf(normal.z)>maxf(absf(normal.x),absf(normal.y))
 			var pitched_roof := false
-			if structure and roof and shape in [147,149,151,155,157] and model.get("bounds") is Dictionary:
+			if structure and roof and shape in [147,149,151,155,157] and has_bounds:
 				var height: float=(float(vertices[0][2])+float(vertices[1][2])+float(vertices[2][2]))/3.0
 				# Classify slope from the original face. A bevel on a flat roof
 				# is not a pitched roof and must not become a clay-coloured rim.
@@ -428,7 +474,7 @@ func configure(data: Dictionary) -> bool:
 				for corner in range(1,source_face.size()-1):
 					source_normal+=(vec(source_face[corner])-vec(source_face[0])).cross(vec(source_face[corner+1])-vec(source_face[0]))
 				var horizontal:=maxf(absf(source_normal.x),absf(source_normal.y))
-				pitched_roof=horizontal>absf(source_normal.z)*0.08 and absf(source_normal.z)>horizontal and height>lerpf(float(model.bounds.min[2]),float(model.bounds.max[2]),0.65)
+				pitched_roof=horizontal>absf(source_normal.z)*0.08 and absf(source_normal.z)>horizontal and height>lerpf(bounds_min_z,bounds_max_z,0.65)
 			var equipment:=equipment_kind(shape,str(triangle.get("material","")),str(triangle.get("component","")))
 			var legacy_kind: float=equipment if equipment!=20.0 else GLAZING if shape in GLAZING_SHAPES and triangle.get("material","") in ["glass","cockpit"] else HIND_PAINT if shape in [163,164] and triangle.get("material","") in ["olive","olive_edge"] else ARMOUR_PAINT if shape in TWO_TONE_SHAPES and model.get("paint_style","")=="two_tone_olive" and triangle.get("material","") in ["olive","olive_edge"] else 20.03125 if shape==157 and primitive==28751 else 20.46875 if pitched_roof else 20.4375 if structure and roof else 20.375 if structure else 20.0
 			var structure_kind:=realism_kind(str(triangle.get("material","")),material_detail_kind(shape,str(triangle.get("material","")),str(triangle.get("component","")),architecture_kind(shape,str(triangle.get("material","")),str(triangle.get("component","")),legacy_kind)))
@@ -443,7 +489,12 @@ func configure(data: Dictionary) -> bool:
 			var unique_corners: Dictionary = {}
 			var corners: Array = []
 			var positions := PackedVector3Array()
+			var vent_center: Variant = null
 			for triangle: Dictionary in face.triangles:
+				if vent_center == null and float(triangle.structure_kind) == EQUIPMENT_VENT:
+					var pt := Vector3.ZERO
+					for raw_v: Array in triangle.vertices: pt += vec(raw_v) / 3.0
+					vent_center = pt
 				var indices := PackedInt32Array()
 				var corner_indices := PackedInt32Array()
 				for vertex_index in triangle.vertices.size():
@@ -474,9 +525,11 @@ func configure(data: Dictionary) -> bool:
 			face.positions = positions
 			face.corners = corners
 			face.position_coefficients = compile_position_coefficients(face.source,positions)
+			face.vent_center = vent_center
 		accepted[shape] = {"roots":roots,"faces":faces}
 	if accepted.is_empty(): return false
 	models = accepted
+	terrain_shapes = accepted_terrain
 	colour_indices.clear()
 	colour_packed_indices.clear()
 	var rgbs: Array = []
@@ -573,17 +626,26 @@ static func anchor_frame(source: Array, camera: Array, frame: Dictionary) -> Dic
 	mapping.vv=v.length_squared()
 	mapping.uv=u.dot(v)
 	mapping.determinant=u.length_squared()*v.length_squared()-pow(u.dot(v),2)
+	var near_val: Variant = frame.get("near_raw",0.0)
+	var focal_val: Variant = frame.get("focal_pixels",0.0)
+	if not (near_val is int or near_val is float) or not (focal_val is int or focal_val is float): return {}
+	var near_raw: float = float(near_val)
+	var focal: float = float(focal_val)
+	if not is_finite(mapping.determinant) or mapping.determinant==0.0 or not is_finite(near_raw) or near_raw<=0.0 or not is_finite(focal) or focal<=0.0: return {}
 	var raw_error := 0.0
 	for i in source.size():
 		var predicted := transform_point(vec(source[i]),mapping)
 		var observed := vec(camera[i])
 		# Behind-near anchors cannot be projected safely. Check their raw fit;
 		# later near clipping always uses the actual observed source boundary.
-		var error := predicted.distance_to(observed)*float(frame.focal_pixels)/float(frame.near_raw)
-		if predicted.y>=float(frame.near_raw) and observed.y>=float(frame.near_raw):
+		var error := predicted.distance_to(observed)*focal/near_raw
+		if predicted.y>=near_raw and observed.y>=near_raw:
 			error = Geometry.project([predicted.x,predicted.y,predicted.z],frame).distance_to(Geometry.project(camera[i],frame))
+		if not is_finite(error): return {}
 		mapping.error = maxf(mapping.error,error)
-		raw_error = maxf(raw_error,predicted.distance_to(observed))
+		var raw_dist := predicted.distance_to(observed)
+		if not is_finite(raw_dist): return {}
+		raw_error = maxf(raw_error,raw_dist)
 	if mapping.error>ANCHOR_TOLERANCE:
 		# A rigid float fit cannot reproduce every independently rounded SIM
 		# anchor. Interpolate the source triangulation only for <=2 raw units
@@ -603,9 +665,9 @@ static func anchor_frame(source: Array, camera: Array, frame: Dictionary) -> Dic
 		for i in source.size():
 			var predicted := transform_point(vec(source[i]),mapping)
 			var observed := vec(camera[i])
-			var error := predicted.distance_to(observed)*float(frame.focal_pixels)/maxf(float(frame.near_raw),observed.y)
+			var error := predicted.distance_to(observed)*focal/maxf(near_raw,observed.y)
+			if not is_finite(error) or error>ANCHOR_TOLERANCE: return {}
 			mapping.error=maxf(mapping.error,error)
-			if error>ANCHOR_TOLERANCE: return {}
 	return mapping
 
 static func transform_point(point: Vector3, mapping: Dictionary) -> Vector3:
@@ -814,15 +876,30 @@ func mapping(object: Dictionary, polygon: Dictionary, frame: Dictionary, palette
 	last_reason = "" if not result.is_empty() else "fully clipped source face"
 	return result
 
+static func _flag(dict: Dictionary, key: String, fallback: bool) -> bool:
+	var value: Variant = dict.get(key)
+	if value is bool: return value
+	if value is int or value is float: return is_finite(float(value)) and float(value)!=0.0
+	return fallback
+
 static func water_surface(object: Dictionary, polygon: Dictionary) -> bool:
-	var shape := int(object.get("shape_index",-1))
-	if object.get("dynamic_instance",true) or not object.get("static_path",false) or shape not in WATER: return false
-	return int(object.get("root",-1))==WATER[shape][0] and int(polygon.get("primitive",-1)) in WATER[shape][1] and int(polygon.get("fill_mode",0))==1 and polygon.get("colors",[]).size()==2 and polygon.colors[0]==4 and polygon.colors[1]==4
+	var raw_shape: Variant = object.get("shape_index")
+	if not _nonneg_int_ok(raw_shape): return false
+	var shape: int = int(raw_shape)
+	if _flag(object,"dynamic_instance",true) or not _flag(object,"static_path",false) or shape not in WATER: return false
+	var raw_root: Variant = object.get("root")
+	var raw_primitive: Variant = polygon.get("primitive")
+	var raw_fill: Variant = polygon.get("fill_mode")
+	if not _nonneg_int_ok(raw_root) or not _nonneg_int_ok(raw_primitive) or not _nonneg_int_ok(raw_fill): return false
+	if int(raw_root)!=WATER[shape][0] or int(raw_primitive) not in WATER[shape][1] or int(raw_fill)!=1: return false
+	var colors: Variant = polygon.get("colors")
+	if not colors is Array or colors.size()!=2: return false
+	return _nonneg_int_ok(colors[0]) and _nonneg_int_ok(colors[1]) and int(colors[0])==4 and int(colors[1])==4
 
 func bridge_line_colour_index(object: Dictionary, polygon: Dictionary, palette: Array) -> int:
 	var shape:=int(object.get("shape_index",-1))
 	if not ready or shape not in BRIDGE_SHAPES or shape not in models or not supported_palette(palette):return -1
-	if not bool(object.get("static_path",false)) or bool(object.get("dynamic_instance",false)):return -1
+	if not _flag(object,"static_path",false) or _flag(object,"dynamic_instance",false):return -1
 	var model:Dictionary=models[shape]
 	var root_id:=int(object.get("root",-1));var pid:=int(polygon.get("primitive",-1))
 	if root_id not in model.roots or pid not in model.roots[root_id] or pid not in model.faces:return -1
@@ -836,10 +913,13 @@ func bridge_line_colour_index(object: Dictionary, polygon: Dictionary, palette: 
 	return int(colour_indices.get(colour_key(face.line_colour),-1))
 
 func is_terrain(object: Dictionary) -> bool:
-	return not bool(object.get("dynamic_instance",false)) and int(object.get("shape_index",-1)) in terrain_shapes
+	var raw_shape: Variant = object.get("shape_index")
+	return not _flag(object,"dynamic_instance",false) and _nonneg_int_ok(raw_shape) and int(raw_shape) in terrain_shapes
 
 func load_tree(root: String) -> void:
 	revision += 1
+	tree_texture = null
+	tree_metadata.clear()
 	var path := root.path_join("local-art/pc-modern/tree.json")
 	if not _file_exists(path): return
 	var metadata = JSON.parse_string(_read_text(path))
@@ -926,7 +1006,7 @@ static func dynamic_index(pass_data: Dictionary) -> Dictionary:
 # Without a caller index, an allocation-free early-exit scan; building an
 # index per call would cost more than the scan it replaces.
 static func running_gear_anchor(object: Dictionary, pass_data: Dictionary, actors = null) -> float:
-	if not bool(object.get("dynamic_instance",false)): return NAN
+	if not _flag(object,"dynamic_instance",false): return NAN
 	var pointer := int(object.get("pointer",-1))
 	var shape := int(object.get("shape_index",-1))
 	# The first matching actor decides in both paths.

@@ -7,10 +7,10 @@ import json
 from pathlib import Path
 from PIL import Image
 try:
-    from tools.verify_pc_audio_trace import CORE_MANIFEST, ROOT, check_core_pins, inside_source, load_manifest
+    from tools.verify_pc_audio_trace import CORE_MANIFEST, ROOT, check_core_pins, inside_source, load_manifest, recorded
 except ModuleNotFoundError as error:
     if error.name != 'tools': raise
-    from verify_pc_audio_trace import CORE_MANIFEST, ROOT, check_core_pins, inside_source, load_manifest
+    from verify_pc_audio_trace import CORE_MANIFEST, ROOT, check_core_pins, inside_source, load_manifest, recorded
 
 
 def verify(trace_path, baseline_path, manifest=None):
@@ -48,8 +48,9 @@ def verify(trace_path, baseline_path, manifest=None):
             item['delay_frames'] is not None and item['delay_frames']>0 for item in readiness_delays)
     if trace['profile']=='text':
         checks['original_empty_smoke_message_visible']=counts[('crew_primary','No smoke mortars left')]>0
-        expiry=next(item for item in trace['ui_presentations'] if item['stage']=='crew-expired')
-        checks['erased_message_not_exposed']=not any(run['kind'].startswith('crew_') for run in rows[expiry['frame_index']].get('text_runs',[]))
+        expiry=next((item for item in trace['ui_presentations'] if item['stage']=='crew-expired'),None)
+        checks['erased_message_not_exposed']=(expiry is not None and 0<=expiry['frame_index']<len(rows) and
+            not any(run['kind'].startswith('crew_') for run in rows[expiry['frame_index']].get('text_runs',[])))
     captures=[]
     for sample in trace['ui_presentations']:
         source=trace_path.parent/sample['image']
@@ -59,7 +60,7 @@ def verify(trace_path, baseline_path, manifest=None):
                 x,y,w,h=run['rect'];actual=hashlib.sha256(image.crop((x,y,x+w,y+h)).tobytes()).hexdigest()
                 captures.append({'image':sample['image'],'kind':run['kind'],'text':run['text'],
                                  'sha256':actual,'matches':actual==run['pixel_sha256']})
-    checks['saved_source_crops_match_runtime_evidence']=all(c['matches'] for c in captures)
+    checks['saved_source_crops_match_runtime_evidence']=bool(captures) and all(c['matches'] for c in captures)
     if trace['profile']=='text': checks['saved_crew_crop_exercised']=any(c['kind']=='crew_primary' for c in captures)
     orientation_crops=[]
     if trace['profile']=='orientation':
@@ -83,9 +84,13 @@ def verify(trace_path, baseline_path, manifest=None):
         checks['every_saved_orientation_crop_matches']=all(c['matches'] for c in orientation_crops)
         checks['both_orientation_stations']={p['station'] for p in packets}=={0,1}
         checks['moving_orientation_grid']=len({str(p['grid']) for p in packets if p['station']==1})>2
-        checks['moving_hull_geometry']=stages['commander-settled']['quads'][1]['basis']!=stages['commander-stopped']['quads'][1]['basis']
-        turret=[stages[name] for name in ('turret-mode','turret-right','turret-left')]
-        checks['independent_turret_with_stationary_hull']=len({str(p['quads'][1]['basis']) for p in turret})==1 and len({str(p['quads'][2]['basis']) for p in turret})==3
+        has_quads=lambda name: name in stages and len(stages[name].get('quads',()))>=3
+        checks['moving_hull_geometry']=(has_quads('commander-settled') and has_quads('commander-stopped') and
+            stages['commander-settled']['quads'][1].get('basis')!=stages['commander-stopped']['quads'][1].get('basis'))
+        turret_names=('turret-mode','turret-right','turret-left')
+        turret=[stages[name] for name in turret_names] if all(has_quads(name) for name in turret_names) else []
+        checks['independent_turret_with_stationary_hull']=(len(turret)==3 and
+            len({str(p['quads'][1].get('basis')) for p in turret})==1 and len({str(p['quads'][2].get('basis')) for p in turret})==3)
     reticle_crops=[]
     if trace['profile']=='reticle':
         observation=trace['reticle_observation'];packets=[p['reticle'] for p in rows if p.get('reticle')]
@@ -105,13 +110,15 @@ def verify(trace_path, baseline_path, manifest=None):
                 actual=hashlib.sha256(image.convert('RGB').crop((x,y,x+w,y+h)).tobytes()).hexdigest()
             reticle_crops.append({'stage':sample['stage'],'matches':actual==item['pixel_sha256'],'sha256':actual})
         checks['saved_reticle_crops_match']=len(reticle_crops)>5 and all(c['matches'] for c in reticle_crops)
-        checks['commander_has_no_graticule']=not stages['commander'] and not stages['commander-return']
-        checks['thermal_colour_returns']=stages['thermal']['color']==1 and stages['thermal-off']['color']==0
-        checks['zoom_changes_visible_projection']=stages['aim-stopped']['center_y']!=stages['zoom']['center_y']!=stages['zoom-again']['center_y']
+        checks['commander_has_no_graticule']=('commander' in stages and 'commander-return' in stages and
+            not stages['commander'] and not stages['commander-return'])
+        checks['thermal_colour_returns']=stages.get('thermal',{}).get('color')==1 and stages.get('thermal-off',{}).get('color')==0
+        zoom_centers=[stages.get(name,{}).get('center_y') for name in ('aim-stopped','zoom','zoom-again')]
+        checks['zoom_changes_visible_projection']=all(c is not None for c in zoom_centers) and len(set(zoom_centers))==3
     return {'checks':checks,'frames':len(trace['frames']),'text_observation':stats,
             'visible_runs':[{'kind':kind,'text':text,'frames':n} for (kind,text),n in sorted(counts.items())],
             'saved_crops':captures,'orientation_crops':orientation_crops,'reticle_crops':reticle_crops,'readiness_delays':readiness_delays,
-            'inputs':[{'path':str(path),'sha256':hashlib.sha256(path.read_bytes()).hexdigest()}
+            'inputs':[{'path':recorded(path,ROOT),'sha256':hashlib.sha256(path.read_bytes()).hexdigest()}
                       for path in (trace_path,baseline_path)],
             'scope':'bounded source presentation visibility and unchanged guest RAM/video/input; no complete-game or timing parity claim'}
 
@@ -123,6 +130,7 @@ def main():
     args=p.parse_args()
     if inside_source(args.output,ROOT): p.error('output must be outside original sources')
     result=verify(args.trace,args.baseline,load_manifest(args.manifest))
+    args.output.parent.mkdir(parents=True,exist_ok=True)
     args.output.write_text(json.dumps(result,indent=2)+'\n')
     print(json.dumps(result,indent=2))
     if not all(result['checks'].values()): raise SystemExit(1)

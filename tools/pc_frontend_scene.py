@@ -31,7 +31,7 @@ START_PALETTE = [[0,0,0],[255,255,255],[170,170,170],[85,85,85],[85,85,255],[85,
                  [255,85,85],[170,85,0],[0,170,0],[85,255,85],[255,255,85],[0,0,0],
                  [255,85,85],[255,85,255],[255,255,85],[255,255,255]]
 
-def exposed_matches(raw,pixels,palette,preview,cursor,covered):
+def exposed_matches(raw,pixels,palette,preview,cursor,covered,excluded=()):
     """Every uncovered preview pixel equals the completed page through the palette."""
     rgb=[bytes((p[2],p[1],p[0])) for p in palette]
     # BGRA bytes 0/1/2 against per-channel translate tables; whole rows at a time.
@@ -41,8 +41,13 @@ def exposed_matches(raw,pixels,palette,preview,cursor,covered):
     for yy in range(y,y+h):
         a=yy*320+x;idx=bytes(pixels[a:a+w])
         if len(idx)!=w or max(idx)>=len(palette):return False
-        if cy<=yy<cy+ch:
-            if any(raw[i*4:i*4+3]!=rgb[pixels[i]] for i in range(a,a+w) if i not in covered):return False
+        row_ex=[(ex,ex+ew) for ex,ey,ew,eh in excluded if ey<=yy<ey+eh]
+        if (cy<=yy<cy+ch) or row_ex:
+            for xx in range(x,x+w):
+                if any(lo<=xx<hi for lo,hi in row_ex):continue
+                i=yy*320+xx
+                if i in covered:continue
+                if raw[i*4:i*4+3]!=rgb[pixels[i]]:return False
             continue
         seg=bytes(raw[a*4:(a+w)*4])
         if any(seg[c::4]!=idx.translate(tables[c]) for c in range(3)):return False
@@ -64,7 +69,7 @@ def static_sources(directory):
     decoded,meta=unpack(exe)
     anchors=[]
     for at,n in [(0x42e4,9),(0x10850+0x27c9,32),(0x10850+0x3b2,10),(0x7600+0x31f4,8)]:
-        if any(at<=r['load_offset']<at+n for r in meta['relocations']): raise ValueError('relocated scene anchor')
+        if any(at<=r['load_offset']+delta<at+n for r in meta['relocations'] for delta in (0,1)): raise ValueError('relocated scene anchor')
         anchors.append((at,decoded[at:at+n]))
     shape_bytes=decode_resource(raws['ANIM.TBL'])
     shapes=inspect_shapes(shape_bytes)['shapes']
@@ -107,6 +112,7 @@ class FrontendScene:
         w=lambda at:struct.unpack_from('<H',raw,at)[0]
         words=lambda at,n:list(struct.unpack_from('<'+'h'*n,raw,at))
         if event==54:
+            if len(raw)!=4:self.background=None;return
             upper,lower=struct.unpack('<HH',raw)
             self.background={'kind':'horizon','line':[[regs['si'],regs['di']],[regs['bx'],regs['cx']]],'colors':[upper&255,lower&255]}
             return
@@ -116,7 +122,7 @@ class FrontendScene:
             program=active_program(raw)
             if not program or program['name']!='START':self.clear();return
             load=program['load_segment'];ds=regs['ds']*16
-            if regs['ds']!=load+0x1505 or any(raw[load*16+at:load*16+at+len(code)]!=code for at,code in self.anchors):self.clear();return
+            if ds+65536>len(raw) or regs['ds']!=load+0x1505 or any(raw[load*16+at:load*16+at+len(code)]!=code for at,code in self.anchors):self.clear();return
             shape_base=struct.unpack_from('<H',raw,ds+0x9a0c)[0]*16
             if raw[shape_base:shape_base+len(self.shape_bytes)]!=self.shape_bytes:self.clear();return
             data=raw[ds:ds+65536]
@@ -136,6 +142,7 @@ class FrontendScene:
             return
         if not self.active:return
         if event==50:
+            if len(raw)!=65536:self.active=None;return
             # Guest pointers near the top of the DS snapshot cannot be read in full:
             # that pass is incomplete and the menu keeps its original pixels.
             pointer=w(0x491c)
@@ -153,7 +160,7 @@ class FrontendScene:
         elif event==51:
             self.primitive=regs['si']
         elif event==52:
-            if not self.current or self.primitive is None:self.active=None;return
+            if len(raw)!=65536 or not self.current or self.primitive is None:self.active=None;return
             shape=self.shapes[self.current['shape_index']]
             primitive=next((p for p in shape['primitives'] if p['offset']==self.primitive),None)
             if primitive is None:self.active=None;return
@@ -181,17 +188,36 @@ class FrontendScene:
     def paired(self,raw,palette,runs,cursor):
         # Recognition uses complete, pixel-verified source labels. It cannot
         # activate on an intro, briefing, map, partially painted panel or dialog.
-        labels={r['text']:r for r in runs}
         if palette!=START_PALETTE:return None
+        root_menu=[('SCENARIO',[20,12,64,8]),('CAMPAIGN',[104,12,64,8]),
+                   ('M1-INFO',[188,12,56,8]),('EXIT',[264,12,32,8])]
         contexts = [
-            ('scenario', PREVIEW, [('MISSION:',[18,16,64,8]),('TIME:',[42,27,40,8]),('SKILL:',[34,40,48,8])]),
-            ('menu', MENU_PREVIEW, [('SCENARIO',[20,12,64,8]),('CAMPAIGN',[104,12,64,8]),
-                                   ('M1-INFO',[188,12,56,8]),('EXIT',[264,12,32,8])]),
+            ('scenario', PREVIEW, [('MISSION:',[18,16,64,8]),('TIME:',[42,27,40,8]),('SKILL:',[34,40,48,8])], (), ()),
+            ('menu_campaign_saved', MENU_PREVIEW,
+             root_menu+[('BEGIN',[116,24,40,8]),('CONTINUE',[104,36,64,8]),('REVIEW',[112,48,48,8])],
+             (), ((93,22,86,37),)),
+            ('menu_campaign', MENU_PREVIEW,
+             root_menu+[('BEGIN',[116,24,40,8])],
+             ('CONTINUE','REVIEW'), ((94,22,84,12),)),
+            ('menu_campaign_name', MENU_PREVIEW,
+             root_menu+[('NAME:',[84,24,40,8])],
+             (), ((73,22,126,13),)),
+            ('menu_info', MENU_PREVIEW,
+             root_menu+[('CREW',[200,24,32,8]),('AMMO',[200,36,32,8]),('ARMAMENT',[184,48,64,8])],
+             (), ((177,22,78,37),)),
+            ('menu', MENU_PREVIEW,
+             root_menu,
+             ('BEGIN','CONTINUE','REVIEW','NAME:','CREW','AMMO','ARMAMENT'), ()),
         ]
-        matched = [(name,rect) for name,rect,required in contexts
-                   if all(text in labels and labels[text]['rect']==box for text,box in required)]
+        # Match required (text, rect) pairs directly across all runs so user-typed
+        # campaign names at [132, 24, ...] cannot shadow root menu labels.
+        has_name_prompt = any(r['text']=='NAME:' and r['rect']==[84,24,40,8] for r in runs)
+        non_input_texts = {r['text'] for r in runs if not (has_name_prompt and r['rect'][1]==24 and r['rect'][0]>=124)}
+        matched = [(name,rect,excluded) for name,rect,required,forbidden,excluded in contexts
+                   if all(any(r['text']==text and r['rect']==box for r in runs) for text,box in required)
+                   and all(text not in non_input_texts for text in forbidden)]
         if len(matched)!=1:return None
-        view,preview = matched[0]
+        view,preview,excluded = matched[0]
         covered=set()
         if cursor:
             import base64
@@ -199,11 +225,12 @@ class FrontendScene:
             covered={((y+i//w)*320+x+i%w) for i,c in enumerate(base64.b64decode(cursor['indices'])) if c}
         for drawing,pixels in reversed(self.completed):
             if not drawing['objects'] or drawing['background'] is None:continue
-            if not exposed_matches(raw,pixels,palette,preview,cursor,covered):continue
+            if not exposed_matches(raw,pixels,palette,preview,cursor,covered,excluded):continue
             # Copy only the containers rewritten below; source geometry stays shared and read-only.
             result=drawing|{'objects':[o|{'primitive_ids':list(o['primitive_ids']),'polygons':[dict(p) for p in o['polygons']]} for o in drawing['objects']]}
             result['frontend_view']=view
             result['preview_rect']=list(preview)
+            if excluded:result['excluded_rects']=[list(r) for r in excluded]
             for obj in result['objects']:
                 alias=self.aliases.get(obj['shape_index'])
                 if alias:

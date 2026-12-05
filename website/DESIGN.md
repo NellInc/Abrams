@@ -229,7 +229,7 @@ The main navigation uses bold Arial, plain text links and one bordered alpha act
 ## Do's and Don'ts
 
 ### Do
-- Do preserve complete cover lettering and the proportions of screenshots and maps. Working if: the supplied title remains visible, station images keep their recorded proportions and maps remain square. The Genesis Upscaled gunner and Modernized driver screenshots are 4:3, the driver through a recorded trim that removes the in-game mode notice; the Tactical cupola keeps its full 1440×811 composition, including the Tactical HUD. None is retouched.
+- Do preserve complete cover lettering and the proportions of screenshots and maps. Working if: the supplied title remains visible, station images keep their recorded proportions and maps remain square. The Genesis Upscaled gunner and Modern driver screenshots are 4:3, the driver through a recorded trim that removes the in-game mode notice; the Tactical cupola keeps its full 1440×811 composition, including the Tactical HUD. None is retouched.
 - Do keep display headings in Barlow Condensed and reading copy in Arial. Working if: computed typography follows the documented roles.
 - Do retain visible keyboard focus, native radio selection and reduced-motion behavior. Working if: keyboard users can locate and operate each gallery control, and reduced-motion mode disables the cover animation and transitions.
 

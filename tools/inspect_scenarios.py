@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import struct
 from pathlib import Path
@@ -248,21 +249,39 @@ def main() -> int:
         from source_guard import inside_source
         from package.git_boundary import PRIVATE_PARTS
     game = args.game.resolve()  # Case, symlink and ".." aliases of the game directory count as inside it.
-    if inside_source(args.output, ROOT) or inside_source(args.output, game.parent, (game.name,)):
+    if (inside_source(args.output, ROOT) or inside_source(args.output, game.parent, (game.name,))
+            or inside_source(args.output.parent, ROOT) or inside_source(args.output.parent, game.parent, (game.name,))):
         parser.error("report output must be outside original sources and --game")
+    if args.output.is_symlink():
+        parser.error("report output must not be a symbolic link")
     # The report embeds decoded prefixes and --extract writes whole decompressed resources:
     # neither hash-matches a pinned input, so inside the checkout only a private directory may hold them.
+    root_resolved = ROOT.resolve()
     parent = args.output.resolve().parent
-    if parent.is_relative_to(ROOT) and not any(part.casefold() in PRIVATE_PARTS for part in parent.relative_to(ROOT).parts):
+    in_checkout = None
+    if parent.is_relative_to(root_resolved):
+        in_checkout = parent.relative_to(root_resolved).parts
+    elif root_resolved.exists():
+        for ancestor in (parent, *parent.parents):
+            if ancestor.exists() and os.path.samefile(ancestor, root_resolved):
+                in_checkout = parent.relative_to(ancestor).parts
+                break
+    if in_checkout is not None and not any(part.casefold() in PRIVATE_PARTS for part in in_checkout):
         parser.error("report output must be in a private directory (reference/, artifacts/, ...) or outside the checkout")
     reports = [inspect_file(args.game / name) for name in names]
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps({"schema": 2, "files": reports}, indent=2) + "\n")
+    extracted = []
     if args.extract:
         for name in names:
             data = (args.game / name).read_bytes()
             if data[:1] == b"\x02":
-                (args.output.parent / (name + ".decoded")).write_bytes(decode_resource(data))
+                target = parent / (name + ".decoded")
+                if target.is_symlink() or inside_source(target, ROOT) or inside_source(target, game.parent, (game.name,)):
+                    parser.error("extracted output must not be a symbolic link or inside original sources and --game")
+                extracted.append((target, decode_resource(data)))
+    parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(json.dumps({"schema": 2, "files": reports}, indent=2) + "\n")
+    for target, decoded in extracted:
+        target.write_bytes(decoded)
     print(f"Inspected {len(reports)} files; report: {args.output}")
     return 0
 

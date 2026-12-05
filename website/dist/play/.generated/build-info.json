@@ -1,7 +1,9 @@
 {
   "schema": 1,
   "source_revision": "73e03aa145e0549ed4d5a20f8e65532714da33f5",
-  "wasm_sha256": "c84edcbc036b09e510fda60df020c522d529bcf044f260e4ddc28d0f7cc06c2f",
+  "wasm_sha256": "72cd772bda740a7fd7392600b683bab57b4fe50a5e3611db8898ac56d0f95284",
+  "core_js_sha256": "5e6d9675301f6f824e183601e25cfddb09d8e010ff0a33cb42b11efc1142e6ff",
+  "frontend_sources_sha256": "8ef62ccb44f5437b38c4543485090e25d0e78181081ff9eaea5313d0e01f0879",
   "text_event_schema": 3,
   "message_event_schema": 2,
   "strut_event_schema": 2

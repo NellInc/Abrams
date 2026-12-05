@@ -27,7 +27,8 @@ def bundle_path():
 
 def main():
     bundle=bundle_path()
-    resources=bundle/'Contents/Resources' if bundle.suffix == '.app' else bundle
+    is_app=bundle.suffix == '.app' and (bundle/'Contents/Resources').is_dir()
+    resources=bundle/'Contents/Resources' if is_app else bundle
     args=sys.argv[1:]
     if args and args[0]=='-u':args=args[1:]
     if args and args[0] == '--launcher':
@@ -35,11 +36,27 @@ def main():
         sys.path.insert(0,str(resources/'kit'))
         sys.argv=[str(script),'--bundle',str(bundle),*args[1:]]
     elif args and args[0].endswith('pc_bridge_host.py'):
-        script=pathlib.Path(args[0]).resolve()
-        expected=resources/'kit/tools/pc_bridge_host.py'
-        if script.name!='pc_bridge_host.py' or script.parent.name!='tools' or script.read_bytes()!=expected.read_bytes():
+        sys.path.insert(0,str(resources/'kit'))
+        from tools.standalone.runtime import app_resources, is_link, managed, profile_home
+        raw_script=pathlib.Path(args[0])
+        if is_link(raw_script):
             raise RuntimeError('Unexpected bridge entry point')
-        sys.path.insert(0,str(script.parents[1]))
+        script=raw_script.resolve()
+        expected=(resources/'kit/tools/pc_bridge_host.py').resolve()
+        _, manifest=app_resources(bundle)
+        home=profile_home(bundle, os.environ.get('ABRAMS_DATA_HOME'))
+        installed_raw=home/'versions'/manifest['build_id']/'tools/pc_bridge_host.py'
+        allowed={expected}
+        try:
+            managed(home, installed_raw)
+            if installed_raw.is_file():
+                allowed.add(installed_raw.resolve())
+        except ValueError:
+            pass
+        # Only the bundled host or its exact versioned installation copy runs,
+        # and only the bundled kit joins sys.path.
+        if script not in allowed or not script.is_file() or script.read_bytes()!=expected.read_bytes():
+            raise RuntimeError('Unexpected bridge entry point')
         sys.argv=[str(script),*args[1:]]
     else:
         script=resources/'kit/tools/standalone/runtime.py'

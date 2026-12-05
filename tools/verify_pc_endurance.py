@@ -7,14 +7,17 @@ The companion Godot gate measures production playback and audio consumption.
 from __future__ import annotations
 import argparse
 import base64
+import errno
 import io
 import hashlib
 import json
 import os
 from pathlib import Path
-import select
+import queue
 import struct
 import subprocess
+import sys
+import threading
 import time
 import zipfile
 from PIL import Image
@@ -43,21 +46,43 @@ def percentile(values, fraction):
 
 class BoundedClient(Client):
     def __init__(self, directory, log):
-        self.buffer = b''
+        self._lines = queue.Queue()
+        self._reader_started = False
         super().__init__(directory, log)
         self.last = self.ready
 
+    def _ensure_reader(self):
+        if not hasattr(self, '_lines'):
+            self._lines = queue.Queue()
+        if getattr(self, '_reader_started', False):
+            return
+        self._reader_started = True
+        def pump():
+            try:
+                while True:
+                    line = self.process.stdout.readline()
+                    self._lines.put((line, None))
+                    if not line:
+                        break
+            except Exception as exc:
+                self._lines.put((None, exc))
+        threading.Thread(target=pump, daemon=True).start()
+
     def read(self):
-        deadline = time.monotonic()+120
-        while b'\n' not in self.buffer:
-            remaining = deadline-time.monotonic()
-            if remaining <= 0 or not select.select([self.process.stdout], [], [], remaining)[0]:
-                raise TimeoutError('native bridge reply exceeded 120 seconds')
-            chunk = os.read(self.process.stdout.fileno(), 65536)
-            if not chunk:
+        buffered = getattr(self, 'buffer', None)
+        if buffered and b'\n' in buffered:
+            raw_line, self.buffer = buffered.split(b'\n', 1)
+            line = raw_line.decode('utf-8')
+        else:
+            self._ensure_reader()
+            try:
+                line, exc = self._lines.get(timeout=120)
+            except queue.Empty as error:
+                raise TimeoutError('native bridge reply exceeded 120 seconds') from error
+            if exc is not None:
+                raise exc
+            if not line:
                 raise RuntimeError('native bridge exited without a complete response')
-            self.buffer += chunk
-        line, self.buffer = self.buffer.split(b'\n', 1)
         value = json.loads(line)
         if value.get('type') == 'error':
             raise RuntimeError(value['message'])
@@ -77,21 +102,46 @@ class BoundedClient(Client):
         return self.last
 
     def close(self):
-        if self.process.poll() is None:
-            self.process.stdin.write('{"op":"quit"}\n')
-            self.process.stdin.flush()
+        if getattr(self, '_closed', False):
+            return
+        self._closed = True
         try:
-            status = self.process.wait(timeout=30)
-        except subprocess.TimeoutExpired as error:
-            raise RuntimeError(f'host PID {self.process.pid} did not finish cooperative quit; no signal sent') from error
-        self.process.stdin.close()
-        self.process.stdout.close()
-        if status != 0:
-            raise RuntimeError(f'native host exited {status}')
+            if self.process.poll() is None:
+                try:
+                    self.process.stdin.write('{"op":"quit"}\n')
+                    self.process.stdin.flush()
+                except OSError as error:
+                    if not isinstance(error, BrokenPipeError) and error.errno != errno.EINVAL:
+                        raise
+            try:
+                status = self.process.wait(timeout=30)
+            except subprocess.TimeoutExpired as error:
+                self.process.kill()
+                self.process.wait(timeout=10)
+                raise RuntimeError(f'host PID {self.process.pid} did not finish cooperative quit; terminated') from error
+            if status != 0:
+                raise RuntimeError(f'native host exited {status}')
+        finally:
+            if self.process.poll() is None:
+                try:
+                    self.process.kill()
+                    self.process.wait(timeout=10)
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
+            try:
+                self.process.stdin.close()
+            except OSError:
+                pass
+            try:
+                self.process.stdout.close()
+            except OSError:
+                pass
 
 
 def native_rss_kib(pid):
     """Read only this host and descendants, including its current core worker."""
+    if sys.platform == 'win32':
+        return None
     rows = subprocess.check_output(['ps', '-axo', 'pid=,ppid=,rss='], text=True)
     entries = [tuple(map(int, row.split())) for row in rows.splitlines() if row.strip()]
     owned = {pid}
@@ -172,8 +222,10 @@ def rnr_choice(packet):
         require(row.get('font_sha256') == '3f92e8c7488278d86aeaa978d87d980d6a688fc9c8dbf87befaf4e6bbc9f4181')
         x, y, width, height = rect
         require(hashlib.sha256(image.crop((x, y, x+width, y+height)).tobytes()).hexdigest() == row.get('pixel_sha256'))
-        fg, bg = row.get('foreground'), row.get('background')
-        require((fg, bg) in ((1, 4), (4, 1)))
+        fg = row.get('foreground')
+        require(fg in (1, 4))
+        bg = 4 if fg == 1 else 1
+        require(row.get('uniform_background_rgb') == list(palette[bg]))
         glyph_width, glyph_height, ink = text_pixels(font, text.encode('ascii'))
         require((glyph_width, glyph_height) == (width, height))
         expected = b''.join(bytes(palette[fg if bit else bg]) for bit in ink)
@@ -197,7 +249,7 @@ def run_campaign_tour(output):
     routes = json.loads((ROOT/'godot/tests/fixtures/pc_campaign_steps.json').read_text())
     quit_route = json.loads((ROOT/'godot/tests/fixtures/pc_reentry_steps.json').read_text())[:8]
     checks, missions, stages, visited = {}, [], [], set()
-    client, error = None, None
+    client, error, completed = None, None, False
     started = time.monotonic()
     log = (output/'native.log').open('w')
 
@@ -291,22 +343,26 @@ def run_campaign_tour(output):
         client.close(); client = None
         with zipfile.ZipFile(output/'campaign-saves/abrams-ref.pure.zip') as archive:
             check('completed-career:cold-record-unchanged', archive.read(campaign_member) == previous_raw)
-    except Exception as exception:
+        completed = True
+    except BaseException as exception:
         error = f'{type(exception).__name__}: {exception}'
+        if not isinstance(exception, Exception):
+            raise
     finally:
-        if client:
-            try:
+        try:
+            if client:
                 client.close()
-            except Exception as exception:
-                error = (error+'; ' if error else '')+str(exception)
-        log.close()
-        checks['original-sources-unchanged'] = source_hashes() == before
-        report = {'passed': error is None and len(missions) == 8 and all(checks.values()),
-                  'error': error, 'checks': checks, 'missions': missions, 'stages': stages,
-                  'wall_seconds': time.monotonic()-started, 'source_hashes': before,
-                  'core_manifest': json.loads((ROOT/'.runtime/pc-core/abrams-trace.json').read_text()),
-                  'scope': 'Eight original campaign missions with ordinary incomplete exits, debriefs and disk saves; seven fresh-process Continues, original career status 3, and fresh-process rejection of the completed career. No objective victories, surviving combat, RAM restores or baseline-core parity claimed.'}
-        (output/'report.json').write_text(json.dumps(report, indent=2)+'\n')
+        except Exception as exception:
+            error = (error+'; ' if error else '')+str(exception)
+        finally:
+            log.close()
+            checks['original-sources-unchanged'] = source_hashes() == before
+            report = {'passed': completed and error is None and len(missions) == 8 and bool(checks) and all(checks.values()),
+                      'completed': completed, 'error': error, 'checks': checks, 'missions': missions, 'stages': stages,
+                      'wall_seconds': time.monotonic()-started, 'source_hashes': before,
+                      'core_manifest': json.loads((ROOT/'.runtime/pc-core/abrams-trace.json').read_text()),
+                      'scope': 'Eight original campaign missions with ordinary incomplete exits, debriefs and disk saves; seven fresh-process Continues, original career status 3, and fresh-process rejection of the completed career. No objective victories, surviving combat, RAM restores or baseline-core parity claimed.'}
+            (output/'report.json').write_text(json.dumps(report, indent=2)+'\n')
     print(f'PC_CAMPAIGN_TOUR: {len(checks)} checks, {sum(not value for value in checks.values())} failed, {len(missions)}/8 missions, {"PASS" if report["passed"] else "FAIL"}', flush=True)
     if error:
         print(error, flush=True)
@@ -319,6 +375,7 @@ def run(output):
     client = None
     frames = 0
     error = None
+    completed = False
     started = time.monotonic()
     log = (output/'native.log').open('w')
 
@@ -432,24 +489,29 @@ def run(output):
             if client:
                 client.close(); client = None
         check('terminal-native-completion', True)
-    except Exception as exception:
+        completed = True
+    except BaseException as exception:
         error = f'{type(exception).__name__}: {exception}'
+        if not isinstance(exception, Exception):
+            raise
     finally:
-        if client:
-            try:
+        try:
+            if client:
                 client.close()
-            except Exception as exception:
-                error = (error+'; ' if error else '')+str(exception)
-        log.close()
-        checks['original-sources-unchanged'] = source_hashes() == before
-        durations = [row['seconds'] for row in timings]
-        report = {'passed': error is None and all(checks.values()), 'error': error, 'checks': checks,
-                  'frames_requested': frames, 'wall_seconds': time.monotonic()-started,
-                  'stages': stages, 'requests': timings, 'memory_samples': memory,
-                  'checkpoint_replays': checkpoint_results, 'source_hashes': before,
-                  'request_latency_seconds': {'p50': percentile(durations, .5), 'p95': percentile(durations, .95), 'max': max(durations, default=None)},
-                  'scope': 'Finite native host route: eight scenarios/four stations, original information menus, campaign disk save/cold continue, nineteen checkpoint normal/accelerated replays. Checkpoint RAM/video compares the trace core to itself; independent baseline parity is a separate gate. Bulk-step audio age and execution throughput are diagnostics, not real-time drift or gameplay divergence. No mission victory attempt or live RAM writes.'}
-        (output/'report.json').write_text(json.dumps(report, indent=2)+'\n')
+        except Exception as exception:
+            error = (error+'; ' if error else '')+str(exception)
+        finally:
+            log.close()
+            checks['original-sources-unchanged'] = source_hashes() == before
+            durations = [row['seconds'] for row in timings]
+            report = {'passed': completed and error is None and bool(checks) and all(checks.values()),
+                      'completed': completed, 'error': error, 'checks': checks,
+                      'frames_requested': frames, 'wall_seconds': time.monotonic()-started,
+                      'stages': stages, 'requests': timings, 'memory_samples': memory,
+                      'checkpoint_replays': checkpoint_results, 'source_hashes': before,
+                      'request_latency_seconds': {'p50': percentile(durations, .5), 'p95': percentile(durations, .95), 'max': max(durations, default=None)},
+                      'scope': 'Finite native host route: eight scenarios/four stations, original information menus, campaign disk save/cold continue, nineteen checkpoint normal/accelerated replays. Checkpoint RAM/video compares the trace core to itself; independent baseline parity is a separate gate. Bulk-step audio age and execution throughput are diagnostics, not real-time drift or gameplay divergence. No mission victory attempt or live RAM writes.'}
+            (output/'report.json').write_text(json.dumps(report, indent=2)+'\n')
     print(f"PC_ENDURANCE: {len(checks)} checks, {sum(not v for v in checks.values())} failed, {frames} frames, {'PASS' if report['passed'] else 'FAIL'}", flush=True)
     if error:
         print(error, flush=True)

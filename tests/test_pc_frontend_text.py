@@ -131,6 +131,16 @@ class FrontendTextTests(unittest.TestCase):
         self.assertIsNone(self.sources.visible_cursor(ram,changed,palette))
         changed=bytearray(ram);changed[0x60100]^=1
         self.assertIsNone(self.sources.visible_cursor(changed,video,palette))
+        # Double-buffered menu move: RAM already holds the next coordinate while
+        # scanout still shows the complete verified cursor at its prior position.
+        moved=bytearray(ram);struct.pack_into('<hh',moved,ds+0x04c4,194,20)
+        self.assertIsNone(self.sources.visible_cursor(moved,video,palette))
+        lagged=self.sources.visible_cursor(moved,video,palette,fallback_positions=[(60,120)])
+        self.assertEqual(lagged['rect'],[60,120,16,15])
+        changed_video=bytearray(video);changed_video[at]^=1
+        self.assertIsNone(self.sources.visible_cursor(moved,changed_video,palette,fallback_positions=[(60,120)]))
+        tampered=bytearray(moved);tampered[0x60100]^=1
+        self.assertIsNone(self.sources.visible_cursor(tampered,video,palette,fallback_positions=[(60,120)]))
 
 def reference_runs(candidates,raw,palette,cursor=None):
     """The former per-pixel classifier, kept as an exact oracle."""

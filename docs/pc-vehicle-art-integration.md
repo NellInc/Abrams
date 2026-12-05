@@ -45,8 +45,10 @@ within the source silhouette, not detail recovered from the original polygons.
 `pc_vehicle_art.gd` checks the source file, donor hashes/dimensions, original
 palette, model/root, primitive, fill mode, material pair and vertex count.
 Unknown identities, missing or changed assets, unsupported palettes and failed
-loads retain the previous presentation. `--original-vehicles` selects the
-previous vehicle presentation without disabling the other remastered families.
+loads retain the previous presentation. The historical `--original-vehicles`
+A/B flag selected the previous vehicle presentation without disabling the other
+remastered families; it was removed when `pc_vehicle_art.gd` was disconnected
+from Play and is no longer accepted by `profile_pc_play.gd`.
 
 Source Y/Z coordinates are paired with the captured camera vertices in their
 original order. No approximate inverse of the PC's integer transform is used.
@@ -145,7 +147,7 @@ python3 -m unittest tests.test_pc_vehicle_art -v
   --play --trace --capture --capture-station gunner --interactive-clock \
   --replay-controls --frame-audit \
   --output "$PWD/artifacts/pc-vehicle-art-replay-NEW"
-# Repeat with --original-vehicles; compare requests and complete sample_hashes.
+# Historically repeated with --original-vehicles (removed when pc_vehicle_art.gd was disconnected from Play and no longer accepted by profile_pc_play.gd) to compare requests and complete sample_hashes.
 ./tools/validate.sh
 ```
 

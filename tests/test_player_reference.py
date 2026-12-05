@@ -96,7 +96,7 @@ class Links(HTMLParser):
 class PlayerReference(unittest.TestCase):
     def test_remaster_reference_tracks_current_modes_and_browser_shortcuts(self):
         source=(ROOT/'tools/build_player_reference.py').read_text()
-        for name in ['EGA Upscaled', 'Genesis Upscaled', 'Modern (Modernized)', 'Tactical', 'HUD Style', 'Restore full-quality defaults']:
+        for name in ['EGA Upscaled', 'Genesis Upscaled', 'Modern', 'Tactical', 'HUD Style', 'Restore full-quality defaults']:
             self.assertIn(name,source)
         self.assertIn('Windows, Linux and the browser use Control + Alt',source)
         for row in DATA['remaster_controls'][:4]:self.assertIn('browser use Ctrl+Alt',row['description'])
@@ -362,7 +362,7 @@ class PlayerReference(unittest.TestCase):
             from pypdf import PdfReader
         except ImportError:
             self.skipTest('PDF authoring dependency pypdf is unavailable')
-        for name,title,count in [('field-guide.pdf','M1 Abrams Battle Tank Fan Remaster – Field Guide: Scenarios & Vehicles',31),('keyboard-controls.pdf','M1 Abrams Battle Tank Fan Remaster – Keyboard Controls',3)]:
+        for name,title,count in [('field-guide.pdf','M1 Abrams Battle Tank Fan Remaster Field Guide: Scenarios & Vehicles',31),('keyboard-controls.pdf','M1 Abrams Battle Tank Fan Remaster: Keyboard Controls',3)]:
             reader=PdfReader(REF/name)
             self.assertEqual(len(reader.pages),count)
             self.assertEqual(reader.metadata.title,title)
@@ -390,14 +390,14 @@ class PlayerReference(unittest.TestCase):
     def test_ranges_read_as_spans_not_lists(self):
         html=(REF/'field-guide.html').read_text()
         self.assertNotIn('Range: [',html)
-        for low,high in [(0,2500),(770,4000),(0,100)]:self.assertIn(f'Range: {low}–{high} m',html)
+        for low,high in [(0,2500),(770,4000),(0,100)]:self.assertIn(f'Range: {low} to {high} m',html)
         try:
             from pypdf import PdfReader
         except ImportError:
             self.skipTest('PDF authoring dependency pypdf is unavailable')
         text=PdfReader(REF/'field-guide.pdf').pages[27].extract_text()
         self.assertNotIn('[',text)
-        self.assertIn('770–4000 m',text)
+        self.assertIn('770 to 4000 m',text)
 
     def test_reader_copy_is_concise_and_credit_is_fan_remastered(self):
         author=(ROOT/'tools/build_player_reference.py').read_text()

@@ -125,12 +125,12 @@ class ProbeBridge extends "res://scripts/pc_bridge.gd":
 	func poll() -> Array[Dictionary]:
 		var now := Time.get_ticks_usec()
 		var was_pending := pending
-		var before := buffered.length()
+		var before := buffered.size()
 		var messages := super.poll()
 		polls+=1
 		if enabled and record_poll_rows:
 			rows.append({"request_id":waiting_id,"polls":polls,"pending_before":was_pending,
-				"prefix_before":before,"prefix_after":buffered.length(),"messages":messages.size(),
+				"prefix_before":before,"prefix_after":buffered.size(),"messages":messages.size(),
 				"request_age_ms":(now-sent_us)/1000.0,"poll_gap_ms":(now-last_poll_us)/1000.0,
 				"poll_ms":(Time.get_ticks_usec()-now)/1000.0})
 		last_poll_us=now

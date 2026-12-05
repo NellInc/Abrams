@@ -23,6 +23,7 @@ var outline_text_enabled := true
 # PC-pose-only composition (pixel oracles, comparison tools).
 var source_frame := -1
 var shot_start := -1
+var _shot_active := false
 var _last_bytes := PackedByteArray()
 var _last_fingerprint := ""
 # PC frames from the first flash at which each original pose appears.
@@ -38,7 +39,7 @@ var glow := TextureRect.new()
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-	resized.connect(queue_redraw)
+	resized.connect(_sync_glow_and_redraw)
 	# Muzzle light, added over the title for the first few frames of the shot.
 	var gradient := Gradient.new()
 	gradient.set_color(0,Color(1,0.86,0.6,1)); gradient.set_color(1,Color(1,0.5,0.15,0))
@@ -58,6 +59,10 @@ func clear() -> void:
 	visible = false
 	glow.visible = false
 	queue_redraw()
+
+func reset_shot() -> void:
+	shot_start = -1
+	_shot_active = false
 
 ## The authored shot at f original frames after the first flash. Pure, so the
 ## same frame always presents identically.
@@ -79,7 +84,7 @@ static func shot_state(f: int) -> Dictionary:
 
 func load_sources(root_path: String) -> bool:
 	clear(); catalog.clear(); textures.clear(); frames.clear(); overlays.clear(); dedication.clear()
-	_last_bytes.clear(); _last_fingerprint = ""
+	_last_bytes.clear(); _last_fingerprint = ""; shot_start = -1; _shot_active = false
 	var path := root_path.path_join("local-art/pc-intro-v2/intro.json")
 	if not FileAccess.file_exists(path) or FileAccess.get_sha256(path)!=CATALOG_SHA: return false
 	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
@@ -118,8 +123,12 @@ func load_sources(root_path: String) -> bool:
 
 func set_frame(source: Image, program: Dictionary) -> bool:
 	clear()
-	if catalog.is_empty() or program.get("name")!="START": return false
-	if source==null or source.get_size()!=Vector2i(320,200) or source.get_format()!=Image.FORMAT_RGB8: return false
+	if program.get("name")!="START" or catalog.is_empty():
+		reset_shot()
+		return false
+	if source==null or source.get_size()!=Vector2i(320,200) or source.get_format()!=Image.FORMAT_RGB8:
+		reset_shot()
+		return false
 	var bytes := source.get_data()
 	if bytes != _last_bytes:
 		var hash := HashingContext.new()
@@ -127,18 +136,37 @@ func set_frame(source: Image, program: Dictionary) -> bool:
 		_last_bytes = bytes
 		_last_fingerprint = hash.finish().hex_encode()
 	var fingerprint := _last_fingerprint
-	if not frames.has(fingerprint): return false
+	if not frames.has(fingerprint):
+		reset_shot()
+		return false
 	active=frames[fingerprint].duplicate(true)
 	active.dedication=active.name=="credit-8"
-	if int(active.flash)==0 or source_frame<0: shot_start=-1
-	elif shot_start<0 or source_frame<shot_start:
+	if int(active.flash)==0 or source_frame<0:
+		shot_start=-1
+		_shot_active=false
+	elif not _shot_active or source_frame<shot_start:
 		# First pose seen, or the timeline moved back (a state load). Fast-forward can
 		# skip early poses; credits seen first mean the shot is already over.
 		var index:=["flash-1","flash-2","flash-3","flash-4"].find(str(active.name))
 		shot_start=source_frame-(PC_POSE_AT[index] if index>=0 else SHOT_CLEAR)
+		_shot_active=true
 	visible=true
-	queue_redraw()
+	_sync_glow_and_redraw()
 	return true
+
+func _sync_glow_and_redraw() -> void:
+	glow.visible=false
+	if not active.is_empty() and int(active.flash)>0 and _shot_active:
+		var state := shot_state(source_frame-shot_start)
+		if float(state.alpha)>0.0 and float(state.glow)>0.0:
+			var factor := size/Vector2(320,200)
+			var first: Rect2=rect(catalog.flashes[0].rect)
+			var muzzle:=Vector2(first.position.x,first.position.y+first.size.y*0.5)
+			glow.position=(muzzle-Vector2(72,72))*factor
+			glow.size=Vector2(144,144)*factor
+			glow.modulate=Color(1,1,1,float(state.glow))
+			glow.visible=true
+	queue_redraw()
 
 static func rect(value: Array) -> Rect2:
 	return Rect2(value[0],value[1],value[2],value[3])
@@ -147,8 +175,7 @@ func _draw() -> void:
 	if active.is_empty(): return
 	var factor:=size/Vector2(320,200)
 	draw_set_transform(Vector2.ZERO,0,factor)
-	glow.visible=false
-	if int(active.flash)>0 and shot_start>=0:
+	if int(active.flash)>0 and _shot_active:
 		_draw_shot(factor,shot_state(source_frame-shot_start))
 	else:
 		draw_texture_rect(textures.title,Rect2(0,0,320,200),false)
@@ -204,10 +231,3 @@ func _draw_shot(factor: Vector2, state: Dictionary) -> void:
 	if smoke<1.0: draw_texture_rect_region(textures.flash,box,source,Color(1,1,1,alpha*(1.0-smoke)))
 	if int(state.next)!=int(state.pose):
 		draw_texture_rect_region(textures.flash,box,rect(catalog.flashes[int(state.next)].source_rect),Color(1,1,1,alpha*float(state.blend)))
-	if float(state.glow)>0.0:
-		var first: Rect2=rect(catalog.flashes[0].rect)
-		var muzzle:=Vector2(first.position.x,first.position.y+first.size.y*0.5)
-		glow.position=(muzzle-Vector2(72,72))*factor
-		glow.size=Vector2(144,144)*factor
-		glow.modulate=Color(1,1,1,float(state.glow))
-		glow.visible=true

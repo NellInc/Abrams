@@ -59,18 +59,25 @@ class SimStateReader:
                         in ((0x56EA, 62), (0x6790, 24), (0x91F8, 10))]
         self._located_ram = None
         self._located_base = None
+        self._located_prev_ram = None
+        self._located_prev_base = None
 
     def locate(self, ram: bytes) -> int | None:
         if len(ram) != 640 * 1024:
             raise ValueError("expected the physical 640 KiB conventional-memory image")
-        # A received bytes object is an immutable snapshot. sample() and read()
-        # ask about that exact object twice; retain only that completed result.
-        # Different snapshots (even equal bytes), mutable buffers and subclasses
-        # still perform the complete scan and ambiguous-image check.
-        if type(ram) is bytes and ram is self._located_ram:
-            return self._located_base
+        # A received bytes object is an immutable snapshot. step() and sample()
+        # alternate between post-frame RAM and paired last-video RAM, so retain
+        # the two most recent exact object identities. Different snapshots (even
+        # equal bytes), mutable buffers and subclasses still run the full scan.
+        if type(ram) is bytes:
+            if ram is self._located_ram:
+                return self._located_base
+            if ram is getattr(self, '_located_prev_ram', None):
+                return self._located_prev_base
         result = self._locate_snapshot(ram)
         if type(ram) is bytes:
+            self._located_prev_ram = self._located_ram
+            self._located_prev_base = self._located_base
             self._located_ram, self._located_base = ram, result
         return result
 

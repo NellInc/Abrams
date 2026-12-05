@@ -7,6 +7,7 @@ Unknown text remains original-only. Muted first appearances are consumed, and
 older page contents cannot replay when stations change. No guest state is read
 or changed here; message identity/visibility comes from the original draw trace.
 """
+from functools import lru_cache
 import json
 from pathlib import Path
 
@@ -18,15 +19,26 @@ RADIO = SCRIPT.with_name('pc_radio_voice_script.json')
 REMAINING = SCRIPT.with_name('pc_remaining_voice_script.json')
 
 
-def catalogue():
+@lru_cache(maxsize=4)
+def _load_catalogue(script_path, bearings_path, damage_path, warnings_path, remaining_path):
     result = {cue['caption']:(name,(0x3D6A if name.startswith('pc_hit_') else 0x3DD2,),3,None)
-            for script in (SCRIPT, BEARINGS, DAMAGE)
-            for name,cue in json.loads(script.read_text())['cues'].items()}
-    for name,cue in json.loads(WARNINGS.read_text())['cues'].items():
+            for script in (script_path, bearings_path, damage_path)
+            for name,cue in json.loads(script.read_text(encoding='utf-8'))['cues'].items()}
+    for name,cue in json.loads(warnings_path.read_text(encoding='utf-8'))['cues'].items():
         result[cue['caption']] = (name,(cue['assignment_ip'],),cue['speaker'],cue['source_variants'])
-    for name,cue in json.loads(REMAINING.read_text())['cues'].items():
+    for name,cue in json.loads(remaining_path.read_text(encoding='utf-8'))['cues'].items():
         result[cue['caption']] = (name,(cue['assignment_ip'],),cue['speaker'],cue.get('source_variants'),cue['parts_count'])
     return result
+
+
+@lru_cache(maxsize=4)
+def _load_radio_catalogue(radio_path):
+    return {cue['caption']:(name,tuple(cue['assignment_ips']),None,cue.get('source_variants'))
+        for name,cue in json.loads(radio_path.read_text(encoding='utf-8'))['cues'].items()}
+
+
+def catalogue():
+    return dict(_load_catalogue(SCRIPT, BEARINGS, DAMAGE, WARNINGS, REMAINING))
 
 
 class CrewBarks:
@@ -69,5 +81,4 @@ class RadioBarks(CrewBarks):
 
     def __init__(self):
         self.last_message=0
-        self.catalogue={cue['caption']:(name,tuple(cue['assignment_ips']),None,cue.get('source_variants'))
-            for name,cue in json.loads(RADIO.read_text())['cues'].items()}
+        self.catalogue=_load_radio_catalogue(RADIO)

@@ -15,6 +15,7 @@
 extern "C" unsigned abrams_state_overlay_abi();
 extern "C" bool abrams_state_flush_overlay();
 extern "C" bool abrams_state_reload_overlay();
+extern "C" void abrams_fence_frame();
 using AbramsTraceCallback = void (*)(uint32_t, const uint16_t*, const uint8_t*, uint32_t, uint32_t);
 extern "C" void abrams_trace_configure(uint16_t, AbramsTraceCallback);
 extern "C" void abrams_frontend_text_configure(AbramsTraceCallback);
@@ -51,27 +52,32 @@ bool claim_active = false;
 std::atomic<bool> claim_fault{false};
 unsigned video_width = 0, video_height = 0, video_pitch = 0;
 
-void trace_word(uint32_t value, unsigned bytes) {
-    for (unsigned index = 0; index < bytes; ++index)
-        trace_events.push_back(static_cast<uint8_t>(value >> (index * 8)));
-}
-
 // Mirror the native callback in call order. Each record is event:u32,
 // offset:u32, length:u32, twelve register words, then the original bytes.
 void trace_callback(uint32_t event, const uint16_t* registers,
                     const uint8_t* data, uint32_t offset, uint32_t length) {
     constexpr size_t kHeader = 12 + 12 * 2;
     std::lock_guard<std::mutex> lock(trace_lock);
-    if (trace_overflow) return;
+    if (trace_overflow) {
+        if (claim_active) claim_fault.store(true);
+        return;
+    }
     if (length > kTraceLimit - kHeader || trace_events.size() > kTraceLimit - kHeader - length ||
         (length && !data) || !registers) {
         trace_overflow = true;
+        if (claim_active) claim_fault.store(true);
         return;
     }
-    trace_word(event, 4);
-    trace_word(offset, 4);
-    trace_word(length, 4);
-    for (unsigned index = 0; index < 12; ++index) trace_word(registers[index], 2);
+    uint8_t header[kHeader];
+    auto put = [&](size_t at, uint32_t value, unsigned bytes) {
+        for (unsigned i = 0; i < bytes; ++i)
+            header[at + i] = static_cast<uint8_t>(value >> (i * 8));
+    };
+    put(0, event, 4);
+    put(4, offset, 4);
+    put(8, length, 4);
+    for (unsigned index = 0; index < 12; ++index) put(12 + index * 2, registers[index], 2);
+    trace_events.insert(trace_events.end(), header, header + kHeader);
     if (length) trace_events.insert(trace_events.end(), data, data + length);
     ++trace_count;
     if (claim_active && !claims.observe(event, registers, data, offset, length))
@@ -81,20 +87,24 @@ void trace_callback(uint32_t event, const uint16_t* registers,
 bool environment(unsigned command, void* data) {
     if (command == RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY ||
         command == RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY) {
+        if (!data) return false;
         *static_cast<const char**>(data) = kSaveDirectory;
         return true;
     }
     if (command == RETRO_ENVIRONMENT_GET_CAN_DUPE) {
+        if (!data) return false;
         *static_cast<bool*>(data) = true;
         return true;
     }
     if (command == RETRO_ENVIRONMENT_SET_PIXEL_FORMAT)
-        return *static_cast<unsigned*>(data) == RETRO_PIXEL_FORMAT_XRGB8888;
+        return data && *static_cast<unsigned*>(data) == RETRO_PIXEL_FORMAT_XRGB8888;
     if (command == RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK) {
+        if (!data) return false;
         keyboard = static_cast<retro_keyboard_callback*>(data)->callback;
         return true;
     }
     if (command == RETRO_ENVIRONMENT_SET_VARIABLES) {
+        if (!data) return false;
         for (const auto* row = static_cast<const retro_variable*>(data); row->key; ++row) {
             std::string value = row->value ? row->value : "";
             auto separator = value.find("; ");
@@ -106,6 +116,7 @@ bool environment(unsigned command, void* data) {
         return true;
     }
     if (command == RETRO_ENVIRONMENT_GET_VARIABLE) {
+        if (!data) return false;
         auto* row = static_cast<retro_variable*>(data);
         if (!row->key) return false;
         auto override_it = overrides.find(row->key);
@@ -119,10 +130,12 @@ bool environment(unsigned command, void* data) {
         return true;
     }
     if (command == RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE) {
+        if (!data) return false;
         *static_cast<bool*>(data) = false;
         return true;
     }
     if (command == RETRO_ENVIRONMENT_GET_THROTTLE_STATE) {
+        if (!data) return false;
         auto* state = static_cast<retro_throttle_state*>(data);
         state->mode = RETRO_THROTTLE_FRAME_STEPPING;
         state->rate = 0.0f;
@@ -130,10 +143,12 @@ bool environment(unsigned command, void* data) {
     }
     if (command == RETRO_ENVIRONMENT_GET_LANGUAGE ||
         command == RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION) {
+        if (!data) return false;
         *static_cast<unsigned*>(data) = 0;
         return true;
     }
     if (command == RETRO_ENVIRONMENT_SET_MEMORY_MAPS) {
+        if (!data) return false;
         const auto* map = static_cast<const retro_memory_map*>(data);
         if (!map->descriptors || map->num_descriptors < 1 || map->num_descriptors > 8)
             return false;
@@ -150,8 +165,15 @@ bool environment(unsigned command, void* data) {
 }
 
 void video_refresh(const void* pixels, unsigned width, unsigned height, size_t pitch) {
-    if (!pixels || width < 1 || width > 2048 || height < 1 || height > 2048 ||
-        pitch < width * 4 || pitch > 16384) return;
+    if (!pixels) return;
+    if (width < 1 || width > 2048 || height < 1 || height > 2048 ||
+        pitch < width * 4 || pitch > 16384) {
+        video.clear();
+        video_width = 0;
+        video_height = 0;
+        video_pitch = 0;
+        return;
+    }
     video_width = width;
     video_height = height;
     video_pitch = static_cast<unsigned>(pitch);
@@ -168,8 +190,8 @@ int16_t input_state(unsigned port, unsigned device, unsigned index, unsigned key
 }
 
 void fence() {
-    retro_system_av_info info = {};
-    retro_get_system_av_info(&info);
+    if (shutdown_requested) return;
+    abrams_fence_frame();
 }
 
 bool copy_paired_ram() {
@@ -180,7 +202,7 @@ bool copy_paired_ram() {
         else if (item->start == 0x100000) high = item;
     }
     if (!low || !high || !low->ptr || !high->ptr ||
-        low->len + high->len != paired_ram.size() ||
+        low->len > paired_ram.size() || high->len != paired_ram.size() - low->len ||
         static_cast<const uint8_t*>(low->ptr) !=
             static_cast<const uint8_t*>(high->ptr) + high->len ||
         low->offset || high->offset || low->select || high->select ||
@@ -214,6 +236,10 @@ int abrams_web_start(const char* content_path) {
     active = retro_load_game(&game);
     if (!active) {
         retro_deinit();
+        memory_maps.clear();
+        defaults.clear();
+        keyboard = nullptr;
+        shutdown_requested = false;
         return 0;
     }
     fence();
@@ -230,12 +256,13 @@ int abrams_web_step() {
         claims.receipts.clear();
     }
     retro_run();
+    if (shutdown_requested) return 0;
     fence();
     return shutdown_requested || claim_fault.load() ? 0 : 1;
 }
 
 int abrams_web_key(unsigned key, int down) {
-    if (!active || !keyboard || key >= 512) return 0;
+    if (!active || shutdown_requested || !keyboard || key >= 512) return 0;
     if (pressed[key] == !!down) return 1;
     pressed[key] = !!down;
     keyboard(!!down, key, key >= 32 && key < 127 ? key : 0, 0);
@@ -247,46 +274,48 @@ unsigned abrams_web_video_width() { return video_width; }
 unsigned abrams_web_video_height() { return video_height; }
 unsigned abrams_web_video_pitch() { return video_pitch; }
 int abrams_web_trace_frontend() {
-    if (!active) return 0;
+    if (!active || shutdown_requested) return 0;
     fence();
     {
         std::lock_guard<std::mutex> lock(trace_lock);
         trace_events.clear();
         trace_count = 0;
         trace_overflow = false;
+        claims.reset();
+        claim_active = false;
     }
     abrams_frontend_text_configure(trace_callback);
     trace_enabled = true;
-    claim_active = false;
     return 1;
 }
 int abrams_web_set_claim_catalog(const uint8_t* source, unsigned size) {
-    if (!active || trace_enabled) return 0;
+    if (!active || shutdown_requested || trace_enabled) return 0;
     return claims.configure(source, size) ? 1 : 0;
 }
 int abrams_web_trace_sim(unsigned load_segment) {
-    if (!active || load_segment < 16 || load_segment > 0xffff) return 0;
+    if (!active || shutdown_requested || load_segment < 16 || load_segment > 0xffff) return 0;
     fence();
     {
         std::lock_guard<std::mutex> lock(trace_lock);
         trace_events.clear();
         trace_count = 0;
         trace_overflow = false;
+        claims.reset();
+        claim_active = claims.is_loaded();
     }
     abrams_trace_configure(static_cast<uint16_t>(load_segment), trace_callback);
     trace_enabled = true;
-    claims.reset();
-    claim_active = claims.is_loaded();
     return 1;
 }
 void abrams_web_trace_stop() {
     if (!trace_enabled) return;
-    fence();
+    if (!shutdown_requested) fence();
     abrams_trace_configure(0, nullptr);
     trace_enabled = false;
-    claim_active = false;
     {
         std::lock_guard<std::mutex> lock(trace_lock);
+        claim_active = false;
+        claims.reset();
         trace_events.clear();
         trace_count = 0;
         trace_overflow = false;
@@ -302,32 +331,47 @@ unsigned abrams_web_claim_receipts_size() { return static_cast<unsigned>(claims.
 const uint8_t* abrams_web_paired_ram() { return paired_ram.data(); }
 unsigned abrams_web_paired_ram_size() { return static_cast<unsigned>(paired_ram.size()); }
 unsigned abrams_web_state_size() {
-    if (!active) return 0;
+    if (!active || shutdown_requested) return 0;
     fence();
     size_t size = retro_serialize_size();
     return size > 0 && size <= 128 * 1024 * 1024 ? static_cast<unsigned>(size) : 0;
 }
 int abrams_web_save_state(void* target, unsigned size) {
-    return active && target && size == abrams_web_state_size() &&
+    return active && !shutdown_requested && target && size > 0 && size == abrams_web_state_size() &&
            retro_serialize(target, size);
 }
 int abrams_web_flush_overlay() {
-    if (!active) return 0;
+    if (!active || shutdown_requested) return 0;
     fence();
     return abrams_state_overlay_abi() == 1 && abrams_state_flush_overlay();
 }
 int abrams_web_restore_state(const void* state, unsigned size) {
-    if (!active || !state || !size || size > 128 * 1024 * 1024) return 0;
+    if (!active || shutdown_requested || !state || size < 9 || size > 128 * 1024 * 1024) return 0;
+    const auto* raw = static_cast<const uint8_t*>(state);
+    const uint32_t magic = static_cast<uint32_t>(raw[0]) |
+                           (static_cast<uint32_t>(raw[1]) << 8) |
+                           (static_cast<uint32_t>(raw[2]) << 16) |
+                           (static_cast<uint32_t>(raw[3]) << 24);
+    const uint8_t version = raw[4];
+    if (magic != 0xD05B5747u || version < 1 || version > 9 || (raw[5] & 3) != 0) return 0;
     fence();
     if (abrams_state_overlay_abi() != 1 || !abrams_state_reload_overlay()) return 0;
     if (!retro_unserialize(state, size)) return 0;
     fence();
+    std::memset(pressed, 0, sizeof(pressed));
+    {
+        std::lock_guard<std::mutex> lock(trace_lock);
+        trace_events.clear();
+        trace_count = 0;
+        trace_overflow = false;
+        claims.reset();
+    }
     video.clear();
     video_width = video_height = video_pitch = 0;
     return copy_paired_ram();
 }
 const uint8_t* abrams_web_ram_now() {
-    if (!active) return nullptr;
+    if (!active || shutdown_requested) return nullptr;
     fence();
     return copy_paired_ram() ? paired_ram.data() : nullptr;
 }

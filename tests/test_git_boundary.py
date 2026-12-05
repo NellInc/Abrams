@@ -2,6 +2,7 @@
 import hashlib
 from io import BytesIO
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -47,7 +48,8 @@ class GitBoundaryTests(unittest.TestCase):
         self.publication = publication()
 
     def git(self, *args):
-        return subprocess.check_output(['git', '-C', str(self.root), *args], stderr=subprocess.STDOUT)
+        env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM='1')
+        return subprocess.check_output(['git', '-C', str(self.root), *args], env=env, stderr=subprocess.STDOUT)
 
     def add(self, name, data=b'clean source'):
         path = self.root / name
@@ -204,6 +206,8 @@ class GitBoundaryTests(unittest.TestCase):
         self.assertIn((PREFIX + 'godot/index.wasm', 'credential signature'), self.check())
         self.add(PREFIX + 'remaster-assets-01.zip', archive(('local-art/../../GAME/SIM.EXE', b'private')))
         self.assertIn((PREFIX + 'remaster-assets-01.zip', 'unsafe browser archive member'), self.check())
+        self.add(PREFIX + 'python-source.zip', archive((PREFIX + 'python-source.zip', b'nested zip')))
+        self.assertIn((PREFIX + 'python-source.zip', 'unsafe browser archive member'), self.check())
 
     def test_browser_archives_publish_only_exact_reviewed_bytes(self):
         art = ('local-art/pc-modern/tree.png', b'authored art')

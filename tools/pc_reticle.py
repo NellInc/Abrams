@@ -3,11 +3,11 @@ import hashlib
 import struct
 
 try:
-    from tools.pc_pixel_bytes import bgrx_rect_rgb, indexed_rgb
+    from tools.pc_pixel_bytes import BgrxRectProof, has_invalid_ega16, indexed_rgb
     from tools.pc_live_state import SIM_SHA256
 except ModuleNotFoundError as error:
     if error.name != 'tools': raise
-    from pc_pixel_bytes import bgrx_rect_rgb, indexed_rgb
+    from pc_pixel_bytes import BgrxRectProof, has_invalid_ega16, indexed_rgb
     from pc_live_state import SIM_SHA256
 
 TABLE_SHA256 = 'b7cba01774ea26a79711b547634c0b0c46abebe9f9b214f110b37db594316a9c'
@@ -51,7 +51,7 @@ class ReticleRuns:
     """Only completed eight-line draws whose whole readback survives scanout."""
     def __init__(self):
         from collections import Counter
-        self.pages={};self.pending=None;self.counts=Counter()
+        self.pages={};self.pending=None;self.counts=Counter();self._proof_cache=None
 
     def begin(self,raw,regs):
         if len(raw)!=65536 or regs['ds']!=regs['cs']+0x19E0: raise ValueError('invalid reticle entry')
@@ -69,6 +69,7 @@ class ReticleRuns:
         x1,y1,x2,y2,color,clip,page=struct.unpack('<4hBBH',raw)
         p=self.pending
         if color!=p['color'] or clip!=1 or (page-0xA000)*16!=p['page']: p['valid']=False
+        if len(p['lines'])>=8: p['valid']=False; return
         p['lines'].append((x1,y1,x2,y2))
 
     def finish(self,raw):
@@ -78,7 +79,7 @@ class ReticleRuns:
             self.counts['rejected_draws']+=1;return
         if len(raw)!=10+51*97: raise ValueError('invalid reticle readback length')
         x,y,w,h,page=struct.unpack_from('<5H',raw);pixels=bytes(raw[10:])
-        if (x,y,w,h,page)!=(134,13,51,97,p['page']) or max(pixels)>15: raise ValueError('invalid reticle readback')
+        if (x,y,w,h,page)!=(134,13,51,97,p['page']) or has_invalid_ega16(pixels): raise ValueError('invalid reticle readback')
         ink=ink_pixels(p['center'])
         if not ink: self.counts['fully_clipped_draws']+=1;return
         if any(pixels[(py-y)*w+px-x]!=p['color'] for px,py in ink):
@@ -92,12 +93,19 @@ class ReticleRuns:
 
     def present(self,candidate,raw,width,height,palette):
         if candidate is None or (width,height)!=(320,200) or not palette or len(palette)!=16: return {}
-        item,pixels=candidate;x,y,w,h=item['rect']
-        expected=indexed_rgb(pixels,palette)
-        actual=bgrx_rect_rgb(raw,width,height,(x,y,w,h))
-        if expected!=actual: self.counts['frame_mismatches']+=1;return {}
+        item,pixels=candidate;rect=tuple(item['rect'])
+        palette_key=tuple(tuple(c) for c in palette)
+        cached=self._proof_cache
+        if cached is not None and cached[0]==pixels and cached[1]==palette_key and cached[2]==rect:
+            proof,digest=cached[3],cached[4]
+        else:
+            expected=indexed_rgb(pixels,palette)
+            proof=BgrxRectProof(expected,width,height,rect)
+            digest=hashlib.sha256(expected).hexdigest()
+            self._proof_cache=(bytes(pixels),palette_key,rect,proof,digest)
+        if not proof.matches(raw): self.counts['frame_mismatches']+=1;return {}
         self.counts['presented_draws']+=1
-        return item|{'pixel_sha256':hashlib.sha256(actual).hexdigest(),
+        return item|{'pixel_sha256':digest,
                      'basis':'original completed eight-line draw and full scanout RGB match'}
 
     def report(self): return dict(self.counts)

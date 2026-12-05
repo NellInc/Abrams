@@ -15,13 +15,18 @@ from pathlib import Path
 import struct
 import sys
 
-from PIL import Image
+try:
+    from PIL import Image
+except ModuleNotFoundError as _pil_error:
+    if _pil_error.name != "PIL":
+        raise
+    Image = None
 
 try:
-    from tools.source_guard import inside_source
+    from tools.source_guard import inside_source, recorded
 except ModuleNotFoundError as error:
     if error.name != 'tools': raise
-    from source_guard import inside_source
+    from source_guard import inside_source, recorded
 
 ROOT = Path(__file__).resolve().parents[1]
 BUTTONS = {"b": 0, "start": 3, "up": 4, "down": 5, "left": 6,
@@ -190,9 +195,12 @@ class ReferenceCore:
     def screenshot(self) -> Image.Image:
         if self.last_video is None:
             raise RuntimeError("No rendered frame received")
+        image_module = Image
+        if image_module is None:
+            from PIL import Image as image_module
         raw, width, height, pitch = self.last_video
         if self.pixel_format == 1:
-            return Image.frombytes("RGB", (width, height), raw, "raw", "BGRX", pitch)
+            return image_module.frombytes("RGB", (width, height), raw, "raw", "BGRX", pitch)
         colors = []
         for y in range(height):
             row = struct.unpack("=" + "H" * width, raw[y * pitch:y * pitch + width * 2])
@@ -203,7 +211,7 @@ class ReferenceCore:
                 else:
                     colors.append((((p >> 10) & 31) * 255 // 31,
                                    ((p >> 5) & 31) * 255 // 31, (p & 31) * 255 // 31))
-        result = Image.new("RGB", (width, height))
+        result = image_module.new("RGB", (width, height))
         result.putdata(colors)
         return result
 
@@ -247,11 +255,15 @@ def parse_capture_sequence(raw: str) -> list[tuple[int, list[str], str]]:
             raise ValueError("Each step must run between 1 and 36000 frames")
         if any(b not in BUTTONS for b in buttons):
             raise ValueError(f"Unknown controller button in {step!r}; expected {', '.join(sorted(BUTTONS))}")
-        if name and (Path(name).name != name or name in (".", "..")):
-            raise ValueError("Capture names must be single safe path components")
-        if name and name in names:
-            raise ValueError(f"Duplicate capture name {name!r}")
-        names.add(name)
+        if name:
+            if Path(name).name != name or name in (".", "..") or "/" in name or "\\" in name:
+                raise ValueError("Capture names must be single safe path components")
+            folded = name.casefold()
+            if folded == "sequence.json":
+                raise ValueError("Capture name cannot be reserved name 'sequence.json'")
+            if folded in names:
+                raise ValueError(f"Duplicate capture name {name!r}")
+            names.add(folded)
         steps.append((count, buttons, name))
     return steps
 
@@ -259,7 +271,8 @@ def parse_capture_sequence(raw: str) -> list[tuple[int, list[str], str]]:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rom", type=Path, default=ROOT / "GENESIS/M-1 Abrams Battle Tank (USA, Europe).md")
-    parser.add_argument("--core", type=Path, default=ROOT / ".runtime/genesis/genesis_plus_gx_libretro.dylib")
+    suffix = ".dylib" if sys.platform == "darwin" else ".dll" if sys.platform == "win32" else ".so"
+    parser.add_argument("--core", type=Path, default=ROOT / ".runtime/genesis" / ("genesis_plus_gx_libretro" + suffix))
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--restore", type=Path)
     parser.add_argument("--sequence", default="180:title", help="Comma-separated frames[+button+button][:capture-name] steps")
@@ -281,7 +294,7 @@ def main():
             core.run(count, buttons)
             if name:
                 core.dump(args.output / name)
-        (args.output / "sequence.json").write_text(json.dumps({"sequence": args.sequence, "restore": str(args.restore) if args.restore else None}, indent=2) + "\n")
+        (args.output / "sequence.json").write_text(json.dumps({"sequence": args.sequence, "restore": recorded(args.restore, ROOT) if args.restore else None}, indent=2) + "\n")
     finally:
         core.close()
 

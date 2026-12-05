@@ -4,7 +4,9 @@
 No menu, simulation, source-game or model writes. The complete original page
 identity and every nonzero INFO sprite pixel are checked independently.
 """
+import argparse
 import hashlib
+import io
 import json
 from pathlib import Path
 from PIL import Image
@@ -16,11 +18,22 @@ from tools.capture_pc_session import INFORMATION_PAGES
 from tools.extract_pc_portraits import verify_loaded
 from tools.inspect_scenarios import decode_resource
 from tools.pc_bitmaps import decode_bitmaps
+from tools.source_guard import inside_source
 
 ROOT = Path(__file__).resolve().parents[1]
 PLACEMENTS = [('coax', 3, 124), ('cannon', 5, 125), ('smoke', 7, 125)]
+INFO_BMP_SHA256 = '3cdf0c2dcadc387215a1bf4251ceb046820db6439ffcce419a9de2b61bcceff2'
+GENESIS_DONOR_PINS = {
+    'local-art/genesis/source/crew-information-original.png': '766fa75a68a6cf02a5ce2b1442a6b559c9a239856cc30b1152e913eebf31d632',
+    'local-art/genesis/source/info-v1/ammo-ax-screen.png': 'efc9d9d193587a2c9b5544ba16d52fb33b5d65a9057e25adf4052a9c634bfef3',
+    'local-art/genesis/source/info-v1/ammo-heat-screen.png': '071be5ca026a06656617b073a3938ea4b41c4675b06904a8284ad1d6a5edcaa4',
+    'local-art/genesis/source/info-v1/ammo-sabot-screen.png': '21db23547ca00c3ded8e61b7cd16a16b640994dea514a3dc2775a2b5b0d13062',
+    'local-art/genesis/source/info-v1/weapon-coax-screen.png': 'a57846ca48fc8a84c4e5078fb51b911e52e2efc7b958a8574eef8bc1165ecd56',
+    'local-art/genesis/source/info-v1/weapon-cannon-screen.png': 'aec19bc5aea28b74748d84a3a9dd500c071b3a35f02d9440314fddc243f1c9fd',
+    'local-art/genesis/source/info-v1/weapon-smoke-screen.png': 'c1c28b646c09d95018420813c0a0cfcd3de9a4a3f37ed123345143fef47a2cc3',
+}
 
-def vector_face(mask,w,h,path,word):
+def vector_face(mask,w,h,path,word,*,write=False):
     from fontTools.fontBuilder import FontBuilder
     from fontTools.pens.ttGlyphPen import TTGlyphPen
     from tools.build_pc_outline_fonts import contours, simplify, point_in_polygon
@@ -37,15 +50,34 @@ def vector_face(mask,w,h,path,word):
     fb.setupHorizontalMetrics({'.notdef':(round(w/h*1536),0),'caption':(round(w/h*1536),0)})
     fb.setupHorizontalHeader(ascent=1536,descent=0,lineGap=0);fb.setupOS2(sTypoAscender=1536,sTypoDescender=0,sTypoLineGap=0,usWinAscent=1536,usWinDescent=0)
     fb.setupNameTable({'familyName':'Abrams embedded '+word,'styleName':'Regular','uniqueFontIdentifier':'Abrams embedded '+word+' v1','fullName':'Abrams embedded '+word,'psName':'AbramsEmbedded'+word});fb.setupPost();fb.setupMaxp();fb.font['head'].created=fb.font['head'].modified=3862857600;fb.font.recalcTimestamp=False
-    fb.save(path)
-    return polys
+    buf = io.BytesIO()
+    fb.save(buf)
+    raw = buf.getvalue()
+    if write and path is not None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(raw)
+    return polys, raw
 
-def crew_captions(root):
+def _verify_page_175(image, name):
+    if image.size != (320, 200):
+        raise ValueError(f'PC page size differs: {name}')
+    fingerprint = hashlib.sha256(image.crop((0, 0, 320, 175)).tobytes()).hexdigest()
+    if fingerprint != INFORMATION_PAGES[name]:
+        raise ValueError(f'PC page 175-row identity differs: {name}')
+    return fingerprint
+
+def crew_captions(root, *, font_dir=None):
     """Optical contour cleanup of the two original embedded Genesis captions."""
-    source=Image.open(root/'artifacts/pc-information-baseline-02/crew.png').convert('RGB')
-    genesis=Image.open(root/'local-art/genesis/source/crew-information-original.png').convert('RGB')
+    crew_path = root/'artifacts/pc-information-baseline-02/crew.png'
+    source=Image.open(crew_path).convert('RGB')
+    _verify_page_175(source, 'crew')
+    genesis_rel = 'local-art/genesis/source/crew-information-original.png'
+    genesis_path = root/genesis_rel
+    if sha(genesis_path) != GENESIS_DONOR_PINS[genesis_rel]:
+        raise ValueError('Genesis crew donor differs')
+    genesis=Image.open(genesis_path).convert('RGB')
     captions=[]
-    out=root/'local-art/genesis/remastered/information-completion-v1'
+    out = font_dir if font_dir is not None else (root/'local-art/genesis/remastered/information-completion-v1')
     for name,word,rect in [('abrams','ABRAMS',[72,64,53,5]),('m1a1','M1A1',[72,75,24,5])]:
         x,y,w,h=rect
         mask=[]
@@ -56,36 +88,43 @@ def crew_captions(root):
                     raise ValueError('embedded caption source correspondence differs')
                 mask.append(int(pc==(255,255,255)))
         path=out/(name+'-caption-v1.ttf')
-        polys=vector_face(mask,w,h,path,word)
-        captions.append({'text':word,'rect':rect,'art':'information-completion-v1/'+path.name,'art_sha256':sha(path),'mask':mask,'contours':polys,'foreground':[172,170,172],'background':[0,0,0],'glyph':'A'})
+        polys, raw = vector_face(mask,w,h,path,word,write=font_dir is not None)
+        captions.append({'text':word,'rect':rect,'art':'information-completion-v1/'+path.name,'art_sha256':hashlib.sha256(raw).hexdigest(),'mask':mask,'contours':polys,'foreground':[172,170,172],'background':[0,0,0],'glyph':'A'})
     return captions
 
-def overhead_captions(root):
+def overhead_captions(root, *, font_dir=None):
     """Genesis embedded M1A1 forms, with PC forms retained for Original text."""
-    captions=[]
+    rows=[]
     for name,index,x in PLACEMENTS:
-        donor=root/'local-art/genesis/source/info-v1'/('weapon-'+name+'-screen.png')
+        donor_rel = 'local-art/genesis/source/info-v1/weapon-'+name+'-screen.png'
+        donor=root/donor_rel
+        if sha(donor) != GENESIS_DONOR_PINS[donor_rel]:
+            raise ValueError('Genesis weapon donor differs: '+name)
         genesis=Image.open(donor).convert('RGB')
         pixels=list(genesis.crop((139,19,165,24)).getdata())
         if set(pixels)!={(238,238,238),(65,68,238)}:raise ValueError('Genesis embedded overhead label differs')
         mask=[int(c==(238,238,238)) for c in pixels]
         pc=Image.open(root/'artifacts/pc-information-baseline-02'/(name+'.png')).convert('RGB')
+        _verify_page_175(pc, name)
         original=list(pc.crop((x+3,25,x+28,30)).getdata())
         if set(original)!={(255,255,255),(85,85,255)}:raise ValueError('PC embedded overhead label differs')
-        path=root/'local-art/genesis/remastered/information-completion-v1/overhead-m1a1-caption-v1.ttf'
-        polys=vector_face(mask,26,5,path,'OverheadM1A1')
-        # A code-native blue label matte covers the generated bitmap letters.
-        # Its donor-sampled colour keeps the source page's uncluttered caption.
         image=Image.open(root/'local-art/genesis/remastered/information-completion-v1'/(name+'-topdown-v1.png')).convert('RGB')
         background=list(image.getpixel((150,150)))
+        rows.append((name, x, mask, original, background, donor))
+    if any(r[2]!=rows[0][2] for r in rows):raise ValueError('Genesis labels differ')
+    out = font_dir if font_dir is not None else (root/'local-art/genesis/remastered/information-completion-v1')
+    path=out/'overhead-m1a1-caption-v1.ttf'
+    polys, raw = vector_face(rows[0][2],26,5,path,'OverheadM1A1',write=font_dir is not None)
+    art_sha = hashlib.sha256(raw).hexdigest()
+    captions=[]
+    for name, x, mask, original, background, donor in rows:
         captions.append({'page':name,'text':'M1A1','rect':[x+3,25,26,5],
             'clear_rect':[x+1,24,34,9],'original_rect':[x+3,25,25,5],
             'original_mask':[int(c==(255,255,255)) for c in original],
-            'art':'information-completion-v1/'+path.name,'art_sha256':sha(path),
+            'art':'information-completion-v1/'+path.name,'art_sha256':art_sha,
             'mask':mask,'contours':polys,'foreground':[238,238,238],
             'background':background,'glyph':'A','donor':str(donor.relative_to(root)),
             'donor_sha256':sha(donor),'donor_rect':[139,19,26,5]})
-    if any(c['mask']!=captions[0]['mask'] for c in captions):raise ValueError('Genesis labels differ')
     return captions
 
 def sha(path):
@@ -110,15 +149,20 @@ def observed_crew_frames(root):
     return {'full_rgb_sha256':pins,'capture':str(report_path.relative_to(root)),
             'capture_sha256':sha(report_path),'difference_bounds':[10,175,300,1]}
 
-def build(root=ROOT):
-    sprites = decode_bitmaps(decode_resource((root/'GAME/INFO.BMP').read_bytes()))
+def build(root=ROOT, *, font_dir=None):
+    info_path = root/'GAME/INFO.BMP'
+    if sha(info_path) != INFO_BMP_SHA256:
+        raise ValueError('Original INFO.BMP differs from pinned hash')
+    capture = root/'artifacts/pc-information-baseline-02'
+    baseline_report = json.loads((capture/'report.json').read_text())
+    if not baseline_report.get('checks') or not all(baseline_report['checks'].values()):
+        raise ValueError('PC information baseline report failed checks')
+    sprites = decode_bitmaps(decode_resource(info_path.read_bytes()))
     receipt = json.loads((root/'local-art/genesis/source/information-completion-v1/manifest.json').read_text())
     entries = []
     for name, index, x in PLACEMENTS:
-        capture = root/'artifacts/pc-information-baseline-02'
         source = Image.open(capture/(name+'.png')).convert('RGB')
-        fingerprint = hashlib.sha256(source.crop((0,0,320,175)).tobytes()).hexdigest()
-        if fingerprint != INFORMATION_PAGES[name]: raise ValueError('PC page differs: '+name)
+        fingerprint = _verify_page_175(source, name)
         sprite = sprites[index]
         count = 0
         for i,c in enumerate(sprite['pixels']):
@@ -142,16 +186,18 @@ def build(root=ROOT):
                         'loaded_source_proof':verify_loaded((capture/(name+'.bin')).read_bytes(),sprite),
                         'genesis_donor':donor})
     frames=[]
-    capture=root/'artifacts/pc-information-baseline-02'
     for name in ['ax','heat','sabot','coax','cannon','smoke']:
-        donor=root/'local-art/genesis/source/info-v1'/(
-            ('ammo-' if name in ['ax','heat','sabot'] else 'weapon-')+name+'-screen.png')
+        donor_rel = 'local-art/genesis/source/info-v1/'+(('ammo-' if name in ['ax','heat','sabot'] else 'weapon-')+name+'-screen.png')
+        donor=root/donor_rel
+        if sha(donor) != GENESIS_DONOR_PINS[donor_rel]:
+            raise ValueError('Genesis surround donor differs: '+name)
         image=Image.open(donor).convert('RGB')
         if any(image.getpixel((x,y))!=(0,0,0) for y in range(200) for x in range(8)):
             raise ValueError('Genesis outer background differs: '+name)
         footers=[]
         for suffix in ['', '-wait']:
             source=Image.open(capture/(name+suffix+'.png')).convert('RGB')
+            _verify_page_175(source, name)
             pin=hashlib.sha256(source.crop((0,175,320,200)).tobytes()).hexdigest()
             if pin not in footers: footers.append(pin)
         # Remove the PC outer bevel and green outer/title box, matching the
@@ -162,12 +208,18 @@ def build(root=ROOT):
                        'footer_rect':[0,175,320,25],'footer_sha256':footers,
                        'donor':str(donor.relative_to(root)),'donor_sha256':sha(donor),
                        'background_rgb':[0,0,0]})
-    return {'schema':1,'crew_frames':observed_crew_frames(root),'entries':entries,'frames':frames,'crew_captions':crew_captions(root),'overhead_captions':overhead_captions(root),'scope':'Three overhead selection diagrams, five Genesis-derived embedded caption contours and six Genesis-black outer page surrounds. Every visible PC value remains source-owned. Footer replacement additionally requires an exact observed footer hash; unknown footer bytes remain original.'}
+    return {'schema':1,'crew_frames':observed_crew_frames(root),'entries':entries,'frames':frames,'crew_captions':crew_captions(root,font_dir=font_dir),'overhead_captions':overhead_captions(root,font_dir=font_dir),'scope':'Three overhead selection diagrams, five Genesis-derived embedded caption contours and six Genesis-black outer page surrounds. Every visible PC value remains source-owned. Footer replacement additionally requires an exact observed footer hash; unknown footer bytes remain original.'}
 
 def main():
-    output=ROOT/'local-art/pc-information-completion-v1/information.json'
-    output.parent.mkdir(parents=True,exist_ok=True)
-    output.write_text(json.dumps(build(),indent=2)+'\n')
-    print(sha(output))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--output', type=Path, default=ROOT/'local-art/pc-information-completion-v1/information.json')
+    parser.add_argument('--font-dir', type=Path, default=ROOT/'local-art/genesis/remastered/information-completion-v1')
+    args = parser.parse_args()
+    if inside_source(args.output, ROOT) or inside_source(args.font_dir, ROOT):
+        raise ValueError('output must be outside original game sources')
+    data = build(ROOT, font_dir=args.font_dir)
+    args.output.parent.mkdir(parents=True,exist_ok=True)
+    args.output.write_text(json.dumps(data,indent=2)+'\n')
+    print(sha(args.output))
 
 if __name__=='__main__': main()

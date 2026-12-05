@@ -45,12 +45,22 @@ def tile_indices(vram: bytes, index: int, endian: str) -> list[int]:
 class VDP:
     def __init__(self, capture: Path):
         self.capture = capture
+        capture_root = capture.resolve()
         self.receipt = json.loads((capture / "receipt.json").read_text())
         self.endian = self.receipt["host_byteorder"]
         if self.endian not in ("little", "big") or self.receipt["pixel_format"] != 2:
             raise ValueError("This decoder requires a native-endian RGB565 core capture")
+        required = {"vram.bin", "cram.bin", "vsram.bin", "reg.bin"}
+        if not required <= set(self.receipt["files"]):
+            raise ValueError("Capture receipt missing required VDP memory files")
         for filename, digest in self.receipt["files"].items():
-            if hashlib.sha256((capture / filename).read_bytes()).hexdigest() != digest:
+            if (not isinstance(filename, str) or Path(filename).name != filename
+                    or filename in {".", ".."} or "/" in filename or "\\" in filename):
+                raise ValueError(f"Invalid capture filename: {filename}")
+            member = capture / filename
+            if member.is_symlink() or not member.resolve().is_relative_to(capture_root):
+                raise ValueError(f"Invalid capture path: {filename}")
+            if hashlib.sha256(member.read_bytes()).hexdigest() != digest:
                 raise ValueError(f"Capture integrity check failed: {filename}")
         self.vram = (capture / "vram.bin").read_bytes()
         self.cram = (capture / "cram.bin").read_bytes()
@@ -78,7 +88,7 @@ class VDP:
         return self.cache[descriptor]
 
     def plane(self, base: int, width: int, height: int, priority=None) -> Image.Image:
-        if base + width * height * 2 > 65536:
+        if base < 0 or width <= 0 or height <= 0 or base + width * height * 2 > 65536:
             raise ValueError("Nametable exceeds VRAM")
         result = Image.new("RGBA", (width * 8, height * 8))
         for y in range(height):
@@ -89,10 +99,12 @@ class VDP:
         return result
 
     def sprites(self):
-        base = (self.reg[5] & 0x7E) << 9
+        h40 = self.reg[12] & 0x81 == 0x81
+        base = (self.reg[5] & (0x7E if h40 else 0x7F)) << 9
+        limit = 80 if h40 else 64
         index, seen = 0, set()
         result = []
-        while index not in seen and len(seen) < 80:
+        while index < limit and index not in seen and len(seen) < limit:
             seen.add(index)
             offset = base + index * 8
             y, size_link, attribute, x = [word(self.vram, offset + n, self.endian) for n in (0, 2, 4, 6)]

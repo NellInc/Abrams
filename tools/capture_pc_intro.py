@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROOT_FOR_IMPORT = Path(__file__).resolve().parents[1]
 if str(ROOT_FOR_IMPORT) not in sys.path: sys.path.insert(0, str(ROOT_FOR_IMPORT))
-from tools.pc_reference_core import PcReferenceCore
+from tools.pc_reference_core import PcReferenceCore, core_suffix
 from tools.pc_live_state import SimStateReader
 from tools.pc_session import PresentationSession
 from tools.inspect_scenarios import decode_resource
@@ -37,13 +37,15 @@ def main():
         p.error('output must be outside source directories')
     args.output.mkdir(parents=True, exist_ok=False)
     manifest = json.loads((ROOT/'.runtime/pc-core/abrams-trace.json').read_text())
-    library = 'source-baseline.dylib' if args.mode == 'baseline' else 'abrams-trace.dylib'
+    library = ('source-baseline' if args.mode == 'baseline' else 'abrams-trace') + core_suffix()
+    reader = SimStateReader(ROOT/'GAME/SIM.EXE')
+    shapes = decode_resource((ROOT/'GAME/SHAPE.TBL').read_bytes())
+    records, images = [], {}
+    session = None
     core = PcReferenceCore(ROOT/'.runtime/pc-core'/library, ROOT/'.runtime/pc-core/abrams-ref.zip',
                            args.output/'saves', expected_sha256=manifest[args.mode+'_sha256'])
-    session = PresentationSession(core, SimStateReader(ROOT/'GAME/SIM.EXE'),
-                                  decode_resource((ROOT/'GAME/SHAPE.TBL').read_bytes()), trace=args.mode=='trace')
-    records, images = [], {}
     try:
+        session = PresentationSession(core, reader, shapes, trace=args.mode=='trace')
         core.run(240)
         core.restore(args.boot_state, expected_source_sha256=manifest['baseline_sha256'])
         core.run(1)
@@ -69,6 +71,12 @@ def main():
                   'records': records, 'images': images, 'transitions': session.transitions, 'checks': checks}
         if args.compare:
             other = json.loads(args.compare.read_text())
+            other_mode = 'baseline' if args.mode == 'trace' else 'trace'
+            checks['compared_opposite_pinned_core'] = (
+                other.get('mode') == other_mode and
+                other.get('core_sha256') == manifest[other_mode + '_sha256'] and
+                other.get('core_sha256') != core.core_sha256)
+            checks['same_boot_state'] = other.get('boot_state_sha256') == report['boot_state_sha256']
             checks['all_records_identical'] = records == other['records']
             checks['all_images_identical'] = images == other['images']
             checks['all_transitions_identical'] = session.transitions == other['transitions']
@@ -77,8 +85,11 @@ def main():
         print(json.dumps({'frames': len(records), 'unique_images': len(images), 'checks': checks}, indent=2))
         if not all(checks.values()): raise SystemExit(1)
     finally:
-        session.close()
-        core.close()
+        try:
+            if session is not None:
+                session.close()
+        finally:
+            core.close()
 
 
 if __name__ == '__main__': main()

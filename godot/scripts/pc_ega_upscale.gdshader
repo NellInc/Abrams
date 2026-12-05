@@ -35,5 +35,5 @@ vec4 ega_scale3x(sampler2D source, vec2 uv) {
 }
 
 void fragment() {
-	COLOR=ega_scale3x(ega_source,UV);
+	COLOR=ega_upscaled ? ega_scale3x(ega_source,UV) : texture(ega_source,UV);
 }

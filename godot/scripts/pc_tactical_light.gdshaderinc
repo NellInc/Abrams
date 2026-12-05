@@ -11,7 +11,11 @@ const vec3 TACTICAL_LIGHT_SUN=vec3(-0.58,0.34,0.74);
 // Invert that once so a written value lands on the intended 8-bit code (the
 // CPU does the same for ownership IDs in pc_colour.input_color).
 vec3 light_output(vec3 v) {
-    vec3 target=pow((clamp(v,0.0,1.0)+0.055)/1.055,vec3(2.4));
+    vec3 c=clamp(v,0.0,1.0);
+    if (!OUTPUT_IS_SRGB) {
+        return mix(c/12.92,pow((c+0.055)/1.055,vec3(2.4)),step(vec3(0.04045),c));
+    }
+    vec3 target=pow((c+0.055)/1.055,vec3(2.4));
     vec3 x=pow(target,vec3(1.0/2.2));
     for (int i=0;i<5;i++) {
         vec3 curve=x*(x*(x*0.305306011+0.682171111)+0.012522878);

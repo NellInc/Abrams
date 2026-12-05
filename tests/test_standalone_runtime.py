@@ -19,6 +19,20 @@ from tools.standalone import runtime
 HAS_PIL = importlib.util.find_spec('PIL') is not None
 
 
+def release_png_encoder():
+    """Byte pins for encoded recipes come from the shipped Pillow wheel, which
+    bundles zlib-ng. A Pillow built against another zlib writes the same
+    pixels in different compressed bytes."""
+    from PIL import features
+    return 'zlib-ng' in (features.version('zlib') or '')
+
+
+def decoded_pixels(data):
+    from PIL import Image
+    with Image.open(io.BytesIO(data)) as image:
+        return image.mode, image.size, image.tobytes()
+
+
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -826,9 +840,19 @@ class NativeDerivationTableTests(unittest.TestCase):
         from tools.standalone.build import native_derivations
         rom = ROM_PATH.read_bytes()
         inputs = runtime.DerivationInputs(game=REPO / 'GAME', rom=rom)
+        release_encoder = release_png_encoder()
+        pixels_only = []
         for row in native_derivations(REPO)['derived']:
             with self.subTest(path=row['path']):
-                self.assertEqual(digest(runtime.derive(row['recipe'], inputs)), row['sha256'])
+                data = runtime.derive(row['recipe'], inputs)
+                if release_encoder or row['recipe']['kind'] not in runtime.ENCODED_RECIPES:
+                    self.assertEqual(digest(data), row['sha256'])
+                    continue
+                # Another zlib: the pinned file must still decode to identical pixels.
+                pinned = REPO / row['path']
+                self.assertTrue(pinned.is_file() and digest(pinned.read_bytes()) == row['sha256'], 'pinned PNG present')
+                self.assertEqual(decoded_pixels(data), decoded_pixels(pinned.read_bytes()))
+                pixels_only.append(row['path'])
         pins = {row['path']: row['sha256'] for row in native_derivations(REPO)['derived']}
         # The loaders gate on these exact bytes; a derived file must satisfy them.
         self.assertIn(pins['local-art/genesis/source/effects-v1/effects.json'], (REPO / 'godot/scripts/pc_effect_art.gd').read_text())
@@ -854,6 +878,8 @@ class NativeDerivationTableTests(unittest.TestCase):
         plates = [row for row in native_derivations(REPO)['derived'] if row['recipe']['kind'] == 'genesis-plate']
         self.assertEqual(len(plates), 5)
         for row in plates: self.assertEqual(donors[row['path']], row['sha256'], row['path'])
+        if pixels_only:
+            self.skipTest(f'{len(pixels_only)} PNG byte pins need the shipped zlib-ng encoder; decoded pixels matched exactly')
 
     def test_ported_decoder_covers_every_token_and_refuses_wrapping_cases(self):
         def block(fields, count, width=0):
@@ -969,6 +995,70 @@ class RendererPreflightTests(unittest.TestCase):
             with self.assertRaisesRegex(runtime.subprocess.SubprocessError, '300 seconds') as caught:
                 runtime.renderer_preflight(['owned renderer'], {}, self.log)
         self.assertIn(str(self.log), str(caught.exception))
+
+
+class FrozenEntryTests(unittest.TestCase):
+    @unittest.skipUnless(HAS_PIL, 'entry.py pre-imports Pillow for frozen runtimes')
+    def test_bridge_host_allows_versioned_install_copy_and_rejects_untrusted_paths(self):
+        from tools.standalone import entry
+        temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        bundle = root / 'AbramsPortable'
+        home = root / 'profile'
+        build_id = 'b' * 64
+        bundled = bundle / 'kit/tools/pc_bridge_host.py'
+        bundled.parent.mkdir(parents=True)
+        bundled.write_text('# bridge host stub\n', encoding='utf-8')
+        (bundle / 'RUNTIME.json').write_text(json.dumps({'schema': 1, 'originals_included': False, 'build_id': build_id, 'files': []}), encoding='utf-8')
+        installed = home / 'versions' / build_id / 'tools/pc_bridge_host.py'
+        installed.parent.mkdir(parents=True)
+        installed.write_bytes(bundled.read_bytes())
+        other = root / 'other/pc_bridge_host.py'
+        other.parent.mkdir(parents=True)
+        other.write_bytes(bundled.read_bytes())
+        symlink_host = home / 'versions' / build_id / 'tools/link_pc_bridge_host.py'
+        if sys.platform != 'win32':
+            symlink_host.symlink_to(bundled)
+
+        def run_entry(target):
+            with patch.object(entry, 'bundle_path', return_value=bundle), \
+                 patch.object(entry.runpy, 'run_path') as run_path, \
+                 patch.object(entry.sys, 'argv', ['AbramsRuntime', str(target), '--backend', 'trace']), \
+                 patch.object(entry.sys, 'path', list(sys.path)), \
+                 patch.dict(os.environ, {'ABRAMS_DATA_HOME': str(home)}):
+                entry.main()
+                return Path(run_path.call_args[0][0])
+
+        self.assertEqual(run_entry(bundled), bundled.resolve())
+        self.assertEqual(run_entry(installed), installed.resolve())
+        with self.assertRaisesRegex(RuntimeError, 'Unexpected bridge entry point'):
+            run_entry(other)
+        if sys.platform != 'win32':
+            with self.assertRaisesRegex(RuntimeError, 'Unexpected bridge entry point'):
+                run_entry(symlink_host)
+        installed.write_text('# modified bridge host\n', encoding='utf-8')
+        with self.assertRaisesRegex(RuntimeError, 'Unexpected bridge entry point'):
+            run_entry(installed)
+
+    def test_explicit_game_dir_works_when_kit_root_has_no_originals(self):
+        game_dir = Path(__file__).resolve().parents[1] / 'GAME'
+        if not (game_dir / 'SIM.EXE').is_file():
+            self.skipTest('Local original PC GAME/ files unavailable')
+        from tools import pc_frontend_text, pc_guided_launch, pc_render_trace, pc_vehicle_catalog
+        temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
+        empty_kit = Path(temp.name)
+        with patch.object(pc_render_trace, 'ROOT', empty_kit), \
+             patch.object(pc_frontend_text, 'ROOT', empty_kit), \
+             patch.object(pc_vehicle_catalog, 'ROOT', empty_kit):
+            pc_render_trace.prewarm(game_dir)
+            collector = pc_render_trace.Collector(reader=None, game_dir=game_dir)
+            self.assertEqual(collector.game_dir, game_dir)
+            self.assertEqual(collector.guided.game_dir, game_dir)
+            self.assertIn('classes', pc_guided_launch.catalog(collector.guided.game_dir))
+            sources = pc_frontend_text.FrontendSources(game_dir)
+            frontend = pc_frontend_text.FrontendText(sources, game_dir=game_dir)
+            self.assertEqual(frontend.game_dir, game_dir)
+            self.assertIn('START', sources.profiles)
 
 
 if __name__ == '__main__':

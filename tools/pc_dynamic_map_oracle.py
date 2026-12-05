@@ -3,11 +3,18 @@
 import argparse,json,struct
 from pathlib import Path
 from unicorn.x86_const import UC_X86_REG_CS,UC_X86_REG_DS,UC_X86_REG_SS,UC_X86_REG_SP,UC_X86_REG_BP,UC_X86_REG_AX,UC_X86_REG_EFLAGS
-from pc_bearing_oracle import ROOT,LOAD,cpu,original_unpack,set_registers,run_until,sha256
-from source_guard import inside_source
+try:
+    from tools.pc_bearing_oracle import ROOT,LOAD,SIM_SHA256,cpu,original_unpack,set_registers,run_until,sha256
+    from tools.source_guard import inside_source
+except ModuleNotFoundError as error:
+    if error.name != 'tools': raise
+    from pc_bearing_oracle import ROOT,LOAD,SIM_SHA256,cpu,original_unpack,set_registers,run_until,sha256
+    from source_guard import inside_source
 
 def run():
- raw=(ROOT/'GAME/SIM.EXE').read_bytes();image,proof=original_unpack(raw);m=cpu();m.mem_write(LOAD*16,image)
+ raw=(ROOT/'GAME/SIM.EXE').read_bytes()
+ if sha256(raw)!=SIM_SHA256:raise ValueError('unknown SIM executable')
+ image,proof=original_unpack(raw);m=cpu();m.mem_write(LOAD*16,image)
  cases=[]
  for x,y in [(16,63),(157,63),(16,157),(157,157),(88,109)]:
   for color in range(16):

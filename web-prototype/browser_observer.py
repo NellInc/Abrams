@@ -91,6 +91,11 @@ class BrowserObserver:
         self.collector = None
         return {'mode': 'frontend'}
 
+    def reset_mode(self) -> None:
+        self.mode = None
+        self.collector = None
+        self.frontend = None
+
     def after_frame(self, packet: bytes, receipts: bytes, paired_ram: bytes,
                     current_ram: bytes, video: bytes, width: int, height: int,
                     pitch: int, final: bool = True) -> dict | None:
@@ -110,7 +115,8 @@ class BrowserObserver:
         # no original program, as desktop pc_bridge_host.original_exited. That
         # frame is flagged for Godot to close Play; it is never presented.
         exited = (active_program(paired_ram) is None and (width, height) != (320, 200)
-                  and pitch > 0 and len(video) == pitch * height)
+                  and 1 <= width <= 2048 and 1 <= height <= 2048
+                  and width * 4 <= pitch <= 16384 and len(video) == pitch * height)
         if not exited and ((width, height, pitch) != (320, 200, 1280) or len(video) != pitch * height):
             raise ValueError('invalid paired browser frame')
         expected = []
@@ -193,7 +199,9 @@ class BrowserObserver:
             state = self.reader.read(paired_ram, include_world=False)
         presentation = {'draw_pass': None,
                         'reason': 'original program has no active observed SIM view'}
-        if self.mode == 'sim' and self.collector and identity == self.identity:
+        if exited:
+            presentation = {'draw_pass': None, 'reason': 'original program exited to DOS'}
+        elif self.mode == 'sim' and self.collector and identity == self.identity:
             presentation = bark_view if verified else self.collector.paired_video(frame_video)
         elif self.mode == 'frontend' and self.frontend:
             candidate = self.frontend.paired_video(frame_video, paired_ram)
@@ -216,7 +224,7 @@ class BrowserObserver:
         # Play-only surface, as desktop --slim-samples: undrawn actors never
         # leave the observer.
         sample = slim_sample({'program': program, 'state': state, 'presentation': presentation,
-                              'audio': audio, 'events': count})
+                              'audio': audio, 'events': count, 'render_epoch': self.epoch})
         if exited: sample['original_exited'] = True
         return sample
 

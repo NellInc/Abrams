@@ -10,12 +10,19 @@ func _init()->void:
 	mouse_filter=Control.MOUSE_FILTER_IGNORE
 	resized.connect(queue_redraw)
 	hide()
+var _proved_crop:=PackedByteArray()
 func clear()->void:
+	_proved_crop=PackedByteArray()
 	packet.clear();rectangles.clear();hide();queue_redraw()
 static func integer(v)->bool:return (v is int or v is float) and is_finite(float(v)) and float(v)==floor(float(v))
 func set_frame(source:Image,presentation:Dictionary)->bool:
-	clear()
 	var item=presentation.get("dynamic_map")
+	if not packet.is_empty() and not _proved_crop.is_empty() and item is Dictionary and item.recursive_equal(packet,8) \
+			and presentation.get("page_offset")==packet.get("page_offset") and source!=null and source.get_size()==Vector2i(320,200):
+		var repeat:=source.get_region(MAP_RECT)
+		if repeat.get_format()!=Image.FORMAT_RGB8:repeat.convert(Image.FORMAT_RGB8)
+		if repeat.get_data()==_proved_crop:return true
+	clear()
 	if not item is Dictionary or item.get("schema")!=1 or item.get("source_sha256")!=SIM_SHA:return false
 	if not integer(item.get("mode")) or int(item.mode) not in [0,1]:return false
 	if not integer(item.get("page_offset")) or int(item.page_offset) not in [0,8192] or item.page_offset!=presentation.get("page_offset"):return false
@@ -23,7 +30,8 @@ func set_frame(source:Image,presentation:Dictionary)->bool:
 	for i in 4:
 		if not integer(item.rect[i]) or int(item.rect[i])!=[16,63,144,96][i]:return false
 	if source==null or source.get_size()!=Vector2i(320,200):return false
-	var crop:=source.get_region(MAP_RECT);crop.convert(Image.FORMAT_RGB8)
+	var crop:=source.get_region(MAP_RECT)
+	if crop.get_format()!=Image.FORMAT_RGB8:crop.convert(Image.FORMAT_RGB8)
 	var crop_bytes:=crop.get_data()
 	if crop_bytes!=_last_crop_bytes:
 		var hash:=HashingContext.new();hash.start(HashingContext.HASH_SHA256);hash.update(crop_bytes)
@@ -58,7 +66,7 @@ func set_frame(source:Image,presentation:Dictionary)->bool:
 		var r:=Rect2i(shape[0]);r.position-=MAP_RECT.position
 		proof.fill_rect(r,shape[1])
 	if proof.get_data()!=crop.get_data():return false
-	packet=item.duplicate(true);rectangles=shapes;show();queue_redraw();return true
+	packet=item.duplicate(true);rectangles=shapes;_proved_crop=crop_bytes;show();queue_redraw();return true
 func _draw()->void:
 	var factor:=size/Vector2(320,200)
 	for shape in rectangles:

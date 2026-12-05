@@ -14,14 +14,14 @@ class ReadinessBark:
         for event in events:
             if event['kind'] == 'reload_complete':
                 barrier = event.get('text_sequence')
-                self.pending = (frame,event) if isinstance(barrier,int) and barrier>=0 else None
+                self.pending = (frame,event) if type(barrier) is int and barrier>=0 else None
             elif event['kind'] == 'sound' and event.get('sample') == 'cannon':
                 self.pending = None  # A new accepted shot supersedes the old load.
         if not status.get('active'):
             self.pending = None
         if self.pending is None: return []
         completed,event = self.pending
-        if frame-completed > MAX_DELAY_FRAMES:
+        if frame < completed or frame-completed > MAX_DELAY_FRAMES:
             self.pending = None
             return []
         for run in presentation.get('text_runs',[]):

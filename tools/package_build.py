@@ -55,13 +55,15 @@ def boundary_guard():
     """
     boundary = git_boundary()
     known = boundary.known_inputs()
-    records = json.loads((boundary.ROOT / 'tools/package/game-inputs.json').read_text())['files']
+    records = json.loads((boundary.ROOT / 'tools/package/game-inputs.json').read_text(encoding='utf-8'))['files']
     from tools.package_setup import CONTENT_SHA
     pinned = {'GAME/' + r['name']: r['sha256'] for r in records} | {'.runtime/pc-core/abrams-ref.zip': CONTENT_SHA}
 
     def check(name, data, kind):
-        if kind == 'private' and pinned.get(name) == digest(data):
-            return
+        if kind == 'private' and name in pinned:
+            if digest(data) == pinned[name]:
+                return
+            raise ValueError(f'Boundary violation in {kind} kit member {name}: modified pinned original')
         problem = boundary.inspect_blob(data, known, name)
         if problem:
             raise ValueError(f'Boundary violation in {kind} kit member {name}: {problem}')
@@ -70,13 +72,14 @@ def boundary_guard():
 
 def validate_name(name, kind):
     p = PurePosixPath(name)
-    if not name or '\\' in name or p.is_absolute() or str(p) != name or '..' in p.parts:
+    if not name or '\\' in name or p.is_absolute() or str(p) != name or '..' in p.parts or not p.parts:
         raise ValueError(f'Unsafe package path: {name}')
     # Exclusions compare case-insensitively (APFS opens 'Godot/Data' as godot/data);
     # exemptions stay exact-case, so a miscased spelling fails closed.
     lower = name.lower()
     parts = [x.lower() for x in p.parts]
-    if any(x in BANNED or x.startswith('.env') or x.endswith('.env') for x in parts) or p.suffix.lower() in {'.state', '.pyc', '.log', '.tmp', '.pem', '.key', '.p12', '.pfx'}:
+    suffix = p.suffix.lower() or (p.name.lower() if p.name.startswith('.') else '')
+    if any(x in BANNED or x.startswith('.env') or x.endswith('.env') for x in parts) or suffix in {'.state', '.pyc', '.log', '.tmp', '.pem', '.key', '.p12', '.pfx'}:
         raise ValueError(f'Forbidden private state: {name}')
     if 'genesis' in parts and not (kind == 'private' and name.startswith(('local-art/genesis/', 'reference/genesis/'))):
         raise ValueError(f'Original ROM directory: {name}')
@@ -94,8 +97,13 @@ def validate_name(name, kind):
 
 
 def selected_files(root, kind):
+    try:
+        from tools.pc_state_store import is_link
+    except ModuleNotFoundError as error:
+        if error.name != 'tools': raise
+        from pc_state_store import is_link
     root = root.resolve()
-    manifest = json.loads((root / MANIFEST).read_text())
+    manifest = json.loads((root / MANIFEST).read_text(encoding='utf-8'))
     if manifest.get('schema') != 1:
         raise ValueError('Unsupported allowlist schema')
     names = list(manifest['source'])
@@ -107,7 +115,7 @@ def selected_files(root, kind):
     for name in names:
         validate_name(name, 'source' if name in manifest['source'] else 'private')
         path = root / name
-        if any((root.joinpath(*Path(name).parts[:i])).is_symlink() for i in range(1, len(Path(name).parts) + 1)):
+        if any(is_link(root.joinpath(*Path(name).parts[:i])) for i in range(1, len(Path(name).parts) + 1)):
             raise ValueError(f'Symlinks are excluded: {name}')
         if not path.is_file() or not path.resolve().is_relative_to(root.resolve()):
             raise ValueError(f'Missing regular allowlisted file: {name}')
@@ -188,7 +196,7 @@ def check_source_closure(root, names, include_assets=False):
     for name in names:
         path = root / name
         if path.suffix == '.gd':
-            text = path.read_text()
+            text = path.read_text(encoding='utf-8')
             for dependency in re.findall(r'(?<![A-Za-z_])(?:pre)?load\(\s*["\']res://([^"\']+)["\']\s*\)', text):
                 if dependency.endswith(('.gd', '.gdshader')) and 'godot/' + dependency not in selected:
                     raise ValueError(f'Missing code dependency: {name} -> godot/{dependency}')
@@ -204,13 +212,13 @@ def check_source_closure(root, names, include_assets=False):
                     raise ValueError(f'Missing code dependency: {name} -> godot/{dependency}')
         if path.suffix in {'.gdshader', '.gdshaderinc'}:
             # Every selected include is scanned in turn, so nested includes close too.
-            for dependency in re.findall(r'''^[ \t]*#include[ \t]+"res://([^"]+)"''', path.read_text(), re.MULTILINE):
+            for dependency in re.findall(r'''^[ \t]*#include[ \t]+"res://([^"]+)"''', path.read_text(encoding='utf-8'), re.MULTILINE):
                 if 'godot/' + dependency not in selected:
                     raise ValueError(f'Missing code dependency: {name} -> godot/{dependency}')
         if include_assets and path.suffix in {'.gd', '.tscn'}:
             # GDScript shader templates contain singly escaped quote delimiters.
             # Match the delimiter pair, preserving bounded path characters.
-            text = path.read_text()
+            text = path.read_text(encoding='utf-8')
             for match in re.finditer(r'''(?<!\\)(\\?)(["'])res://([^"'\\\r\n]+)\1\2''', text):
                 dependency = match.group(3)
                 if (name, dependency) in OPTIONAL_COMPARISON_INPUTS:
@@ -221,7 +229,7 @@ def check_source_closure(root, names, include_assets=False):
                 if '%' not in dependency and Path(dependency).suffix and 'godot/' + dependency not in selected:
                     raise ValueError(f'Missing resource dependency: {name} -> godot/{dependency}')
         if path.suffix == '.py':
-            for node in ast.walk(ast.parse(path.read_text(), filename=name)):
+            for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'), filename=name)):
                 level = getattr(node, 'level', 0) or 0
                 if isinstance(node, ast.Import):
                     modules = [a.name for a in node.names]
@@ -232,24 +240,32 @@ def check_source_closure(root, names, include_assets=False):
                     modules = [module] * bool(module) + [f'{module}.{a.name}'.strip('.') for a in node.names if a.name != '*']
                 else:
                     continue
+                parent = PurePosixPath(name).parent
                 for module in modules:
                     stem = module.replace('.', '/')
-                    # Bare absolute names also cover tools scripts that import siblings through sys.path.
-                    for candidate in (stem + '.py', stem + '/__init__.py', *(('tools/' + stem + '.py',) if not level else ())):
+                    # Bare absolute names also cover scripts that import siblings through sys.path.
+                    candidates = [stem + '.py', stem + '/__init__.py']
+                    if not level:
+                        candidates.extend(('tools/' + stem + '.py', 'tools/' + stem + '/__init__.py'))
+                        if parent.parts:
+                            prefix = parent.as_posix() + '/'
+                            candidates.extend((prefix + stem + '.py', prefix + stem + '/__init__.py'))
+                    for candidate in dict.fromkeys(candidates):
                         if (root / candidate).is_file() and candidate not in selected:
                             raise ValueError(f'Missing code dependency: {name} -> {candidate}')
 
 
 def verify_private_inputs(root):
     # Never package a modified original or a campaign overlay disguised as content.
-    records = json.loads((root / 'tools/package/game-inputs.json').read_text())['files']
+    records = json.loads((root / 'tools/package/game-inputs.json').read_text(encoding='utf-8'))['files']
     for record in records:
         if digest((root / 'GAME' / record['name']).read_bytes()) != record['sha256']:
             raise ValueError(f"Modified original input: {record['name']}")
     if digest((root / '.runtime/pc-core/abrams-ref.zip').read_bytes()) != 'c1821239d91a23883a44c4484ca13091479bf0c75347f01b8cb7b3a089565d05':
         raise ValueError('Unreviewed content ZIP')
-    core = json.loads((root / '.runtime/pc-core/abrams-trace.json').read_text())
-    if digest((root / '.runtime/pc-core/abrams-trace.dylib').read_bytes()) != core['trace_sha256']:
+    core = json.loads((root / '.runtime/pc-core/abrams-trace.json').read_text(encoding='utf-8'))
+    suffix = '.dylib' if sys.platform == 'darwin' else '.dll' if sys.platform == 'win32' else '.so'
+    if digest((root / '.runtime/pc-core' / ('abrams-trace' + suffix)).read_bytes()) != core['trace_sha256']:
         raise ValueError('Core differs from its build receipt')
     headers = {'trace': 'abrams_trace.h', 'ownership': 'abrams_vga_ownership.h',
                'plate_ownership': 'abrams_plate_ownership.h', 'state_overlay': 'abrams_state_overlay.h',
@@ -272,6 +288,12 @@ def verify(path, guard=None):
         names = archive.namelist()
         if len(names) != len(set(names)):
             raise ValueError('Duplicate archive member')
+        max_bytes = git_boundary().MAX_BYTES
+        for info in archive.infolist():
+            if (info.flag_bits & 1) or info.compress_type != zipfile.ZIP_STORED or info.compress_size != info.file_size or info.create_system != 3 or not stat.S_ISREG(info.external_attr >> 16):
+                raise ValueError(f'Noncanonical member type: {info.filename}')
+            if info.file_size > max_bytes:
+                raise ValueError(f'Oversized archive member: {info.filename}')
         receipt = json.loads(archive.read(RECEIPT))
         if receipt.get('schema') != 1 or receipt.get('kind') not in {'source', 'private'} or receipt.get('release_ready') is not False:
             raise ValueError('Invalid local review receipt')
@@ -284,9 +306,6 @@ def verify(path, guard=None):
             raise ValueError('Archive differs from embedded allowlist')
         if names != sorted(expected) + [RECEIPT]:
             raise ValueError('Archive members are not in canonical order')
-        for info in archive.infolist():
-            if info.compress_type != zipfile.ZIP_STORED or info.create_system != 3 or not stat.S_ISREG(info.external_attr >> 16):
-                raise ValueError(f'Noncanonical member type: {info.filename}')
         for row in receipt['files']:
             name = row['path']
             validate_name(name, 'source' if name in embedded['source'] else receipt['kind'])

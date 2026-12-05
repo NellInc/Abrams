@@ -36,16 +36,16 @@ Primary sources were fetched and read where marked *verified*. Items marked
 |---|---|---|---|---|
 | Shadow maps / cascades | Williams 1978 `[Unverified]` | Extra light-view pass per cascade | Needs every caster's depth from the sun, including actors the original hides. Their shadows would reveal them | Rejected |
 | Screen-space sun shadows | Bend Studio, Graham Aldridge: *Days Gone* (2019), SIGGRAPH 2023 deck and blog (*verified*) | 0.19 ms at 1440p on PS5 with 60 samples, using compute and LDS | Marches toward the projected light over the depth buffer, so it uses only visible depth and cannot see a concealed actor. The deck notes "individual samples should not fully shadow" | **Adopted** as a fragment version: 32 samples, quadratic spacing, per-pixel jitter |
-| SSAO estimators | Mittring 2007 `[Unverified]`; Bavoil and Sainz 2008 (HBAO); McGuire et al. 2011, Alchemy AO (*verified* estimator); Jimenez et al. 2016, GTAO (*verified*: 0.5 ms at 1080p on PS4, using spatio-temporal filtering) | 8–16 depth taps; GTAO also needs temporal accumulation | Same visible-depth property. There is no TAA here, and captures must stay deterministic | **Adopted**: Alchemy estimator with 8 taps and no temporal pass |
+| SSAO estimators | Mittring 2007 `[Unverified]`; Bavoil and Sainz 2008 (HBAO); McGuire et al. 2011, Alchemy AO (*verified* estimator); Jimenez et al. 2016, GTAO (*verified*: 0.5 ms at 1080p on PS4, using spatio-temporal filtering) | 8 to 16 depth taps; GTAO also needs temporal accumulation | Same visible-depth property. There is no TAA here, and captures must stay deterministic | **Adopted**: Alchemy estimator with 8 taps and no temporal pass |
 | Unsharp-masked depth ("depth darkening") | Luft, Colditz and Deussen 2006, *ACM TOG* 25(3) (*verified*) | One blurred-depth comparison | Distance-independent crease cue, but it also darkens far terrain around near silhouettes (halos), and its pixel radius has no physical scale | Not adopted |
 | Planar projected and blob shadows | Blinn 1988, "Me and My (Fake) Shadow" `[Unverified]` | Reuses existing geometry | The decorative plants already carry a soft ground footprint. Leaning it away from the sun gives grounding with no new pass and no overlap darkening | **Adopted** (plants only) |
 | Forgiving diffuse (half-Lambert, ambient cube) | Mitchell, McTaggart and Green 2006, *Shading in Valve's Source Engine* (slides *verified* to exist) | ALU only | Tactical material light already has hemispheric fill. Retuning it would move every accepted material contract | Not changed |
 | Large-scale sky visibility on slopes | Standard irradiance result: an unoccluded plane at slope θ sees (1+cos θ)/2 of the sky | ALU only | Hills read as flat cards; their feet should settle into the ground | **Adopted** as a bounded "relief" term |
 | Tone mapping (ACES, AgX, Khronos PBR Neutral) | Lottes, GDC 2016 (session *verified*); Khronos and AgX comparisons (secondary) | ALU only | These map HDR scene light to the display. Scenery here is already display-referred 8-bit sRGB | **Adopted** only as a bounded, hue-preserving contrast and vibrance grade; strengthened at Nell's request |
-| Bloom (pyramidal, dual filter) | Jimenez 2014, CoD: AW (*verified* abstract); Bjørge 2015, ARM (secondary) | 4–6 half-resolution passes | Spreads effect light over neighbouring pixels, including visible actors, lowering their contrast. The Tactical contract already excludes bloom | Rejected |
+| Bloom (pyramidal, dual filter) | Jimenez 2014, CoD: AW (*verified* abstract); Bjørge 2015, ARM (secondary) | 4 to 6 half-resolution passes | Spreads effect light over neighbouring pixels, including visible actors, lowering their contrast. The Tactical contract already excludes bloom | Rejected |
 | Dither noise | Jimenez 2014, interleaved gradient noise. The constants are reproduced from widely circulated secondary code and were not checked against the deck | ALU only | Fixed per pixel, so captures stay deterministic. The constants only seed the jitter, so a wrong digit would change the noise pattern, not correctness | Used for ray and AO jitter only |
 | Cloud shadows, gradient fog | *Firewatch* (Campo Santo, GDC 2015; secondary) | ALU only | Aerial perspective already exists. Cloud patches vary terrain contrast behind actors (a conspicuity change) | **Adopted** at Nell's request (2 November 2026): static, world-anchored patches on terrain only |
-| Actor shadows | (any of the above) | — | Extends a vehicle's visual footprint beyond its original silhouette, a spotting aid of the same class as the effect-ownership union reverted on 15 October | **Adopted** at Nell's request (2 November 2026), screen-space only, so only visible vehicle pixels cast |
+| Actor shadows | (any of the above) | N/A | Extends a vehicle's visual footprint beyond its original silhouette, a spotting aid of the same class as the effect-ownership union reverted on 15 October | **Adopted** at Nell's request (2 November 2026), screen-space only, so only visible vehicle pixels cast |
 
 Bend's downloadable code was not used or transliterated. The shader was written from the
 published description, so no third-party code licence applies (`release-rights.md`).
@@ -94,12 +94,12 @@ published description, so no third-party code licence applies (`release-rights.m
    verified-grass gate are unchanged.
 4. **Grade** (`pc_tactical_grade.gdshaderinc`, used by `pc_tandem_frame.gdshader`).
    Applied only inside the world rectangle, under the UI mask, while the light is active.
-   It is a luminance S-curve `l − 0.22·sin(2πl)/2π`, whose slope stays within 0.78–1.22,
+   It is a luminance S-curve `l − 0.22·sin(2πl)/2π`, whose slope stays within 0.78 to 1.22,
    strengthened from 0.10 at Nell's request. It also lifts muted colours by up to 30% and
    adds a warm-light, cool-shade split. The split tone carries no luminance and fades out
    toward white. An earlier draft let it clip near-white channels, which collapsed
    grey-ramp slope to 0.06; a numeric check caught this before any capture. Computed
-   luminance slopes over grey, olive, sky, road, red and grass ramps are 0.77–1.225, and
+   luminance slopes over grey, olive, sky, road, red and grass ramps are 0.77 to 1.225, and
    every channel is non-decreasing.
 5. **Gating.** Only the Play viewer enables the light. It needs Tactical, the Modern
    catalogue and the observed daylight horizon (sky 5 over ground 8). Thermal and other
@@ -124,14 +124,14 @@ Collected locally on 2 November 2026 (Apple GPU, gl_compatibility). Artefacts ar
   - the plant footprints changed pixels only on source terrain or ground background;
   - depth coverage matched the ownership mask at every pixel;
   - the source-depth encoding round-tripped with a worst error of 0 codes across
-    20–120,000 raw units;
+    20 to 120,000 raw units;
   - inserting a dynamic actor, or static scenery, wholly concealed behind a later static
     object (0 visible ownership pixels) left the lit scenery **byte-identical**;
   - a visible vehicle-sized card standing on open ground in a real view changed only
     terrain pixels beside it, all of them darker. Its own pixels stay unshaded;
   - every shader copy of the Tactical sun matches;
   - the production grade function, rendered over five 8-bit ramps, has no channel
-    reversal and stays within 0.76–1.24 luminance slope per 32-level stride, allowing one
+    reversal and stays within 0.76 to 1.24 luminance slope per 32-level stride, allowing one
     output step;
   - the retained final composition recomposes when the light is toggled on an identical
     packet, and switching back restores the frame byte for byte.

@@ -17,20 +17,41 @@
 # on any unicorn skip; VALIDATE_MAX_SKIPS=N fails above N skipped Python tests.
 # ABRAMS_ALLOW_GODOT_VERSION_MISMATCH=1 permits an engine other than 4.7.2.
 set -eu
+PYTHON=${ABRAMS_PYTHON:-python3}
+case $PYTHON in
+  /*) ;;
+  */*)
+    if [ -d "$(dirname -- "$PYTHON")" ]; then
+      PYTHON="$(CDPATH= cd -- "$(dirname -- "$PYTHON")" && pwd)/$(basename -- "$PYTHON")"
+    fi
+    ;;
+esac
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$ROOT"
 LIST=0
-if [ "${1:-}" = --list ]; then LIST=1; fi
-PYTHON=${ABRAMS_PYTHON:-python3}
+if [ "$#" -gt 1 ]; then
+  echo "usage: tools/validate.sh [--list]" >&2; exit 2
+fi
+case "${1:-}" in
+  '') ;;
+  --list) LIST=1 ;;
+  *) echo "usage: tools/validate.sh [--list]" >&2; exit 2 ;;
+esac
 GODOT_VERSION=4.7.2
 TIER=default
 # A mistyped limit must fail, not silently disable itself in a [ -gt ] test.
-for limit in VALIDATE_CHECK_TIMEOUT VALIDATE_MAX_SKIPS; do
+for limit in VALIDATE_CHECK_TIMEOUT VALIDATE_MAX_SKIPS VALIDATE_SOAK_SECONDS; do
   eval "value=\${$limit:-}"
   case $value in
     ''|*[!0-9]*) [ -z "$value" ] || { echo "FAIL: $limit must be a whole number, not '$value'" >&2; exit 2; } ;;
   esac
 done
+if [ -n "${VALIDATE_CHECK_TIMEOUT:-}" ] && [ "$VALIDATE_CHECK_TIMEOUT" -lt 1 ]; then
+  echo "FAIL: VALIDATE_CHECK_TIMEOUT must be >= 1, not '$VALIDATE_CHECK_TIMEOUT'" >&2; exit 2
+fi
+if [ -n "${VALIDATE_SOAK_SECONDS:-}" ] && [ "$VALIDATE_SOAK_SECONDS" -lt 1 ]; then
+  echo "FAIL: VALIDATE_SOAK_SECONDS must be >= 1, not '$VALIDATE_SOAK_SECONDS'" >&2; exit 2
+fi
 OUT="artifacts/validation-$(date -u +%Y%m%dT%H%M%SZ)"
 if [ "$LIST" = 0 ]; then mkdir -p "$OUT"; fi
 # A GDScript runtime error before quit() leaves Godot running forever; bound every check.
@@ -183,11 +204,27 @@ run_check() {
   fi
   echo "RUN $name" >&2
   start=$(date +%s)
-  # The pending alarm survives exec (godot.sh execs Godot), so SIGALRM ends the real process.
-  if perl -e 'alarm shift; exec @ARGV or exit 127' "$CHECK_TIMEOUT" "$@" > "$OUT/$name.log" 2>&1; then
+  # Run each check in its own process group so timeout ends any spawned children too.
+  if perl -MPOSIX=WIFEXITED,WEXITSTATUS,WIFSIGNALED,WTERMSIG -e '
+    my $t = shift;
+    my $pid = fork // exit 127;
+    if ($pid == 0) { setpgrp(0, 0); exec @ARGV or POSIX::_exit(127); }
+    $SIG{ALRM} = sub { kill "TERM", -$pid; select undef, undef, undef, 1; kill "KILL", -$pid; };
+    alarm $t;
+    waitpid($pid, 0);
+    my $s = $?;
+    exit(WIFEXITED($s) ? WEXITSTATUS($s) : WIFSIGNALED($s) ? 128 + WTERMSIG($s) : 1);
+  ' "$CHECK_TIMEOUT" "$@" > "$OUT/$name.log" 2>&1; then
     if grep -Eq 'SCRIPT ERROR:|Parse Error:|SHADER ERROR:|^ERROR:' "$OUT/$name.log"; then
       cat "$OUT/$name.log"
       echo "FAIL: $name (engine error despite successful process exit)" >&2
+      printf 'FAIL %s engine-error\n' "$name" >> "$OUT/results.txt"
+      exit 1
+    fi
+    if [ "$TIER" = native ] && ! grep -q 'Using Device:' "$OUT/$name.log"; then
+      cat "$OUT/$name.log"
+      echo "FAIL: $name (native check ran without a GPU renderer)" >&2
+      printf 'FAIL %s no-gpu-renderer\n' "$name" >> "$OUT/results.txt"
       exit 1
     fi
     if ! grep -Eq "$receipt" "$OUT/$name.log"; then
@@ -203,7 +240,7 @@ run_check() {
     grep -E 'NOT[_ ]RUN|^SKIP:' "$OUT/$name.log" | sed "s/^/NOT RUN in $name: /" >> "$OUT/results.txt" || true
     # A unittest check's skip count is recorded too (reference has its own line).
     if [ "$name" != reference ]; then
-      skipped=$(sed -n 's/^OK (skipped=\([0-9][0-9]*\))$/\1/p' "$OUT/$name.log" | tail -n 1)
+      skipped=$(sed -n 's/^OK (skipped=\([0-9][0-9]*\))$/\1/p' "$OUT/$name.log" | awk '{s+=$1} END {if (s>0) print s}')
       if [ -n "$skipped" ]; then printf 'SKIPPED %s total=%s\n' "$name" "$skipped" >> "$OUT/results.txt"; fi
     fi
   else
@@ -253,7 +290,8 @@ python_skips() {
 # Exact pixel receipts are only meaningful on the tested engine.
 godot_version() {
   [ "$LIST" = 1 ] && return 0
-  version=$(./tools/godot.sh --version 2>/dev/null | tail -n 1)
+  version_out=$(./tools/godot.sh --version 2>/dev/null) || { echo "FAIL: ./tools/godot.sh --version failed" >&2; exit 1; }
+  version=$(printf '%s\n' "$version_out" | tail -n 1)
   printf 'GODOT %s\n' "$version" >> "$OUT/results.txt"
   case $version in
     "$GODOT_VERSION".*) ;;
@@ -282,7 +320,7 @@ run_check pc_audio_assets "$PYTHON" tools/audit_pc_audio.py --output "$OUT/pc-au
 # there these checks are recorded as NOT RUN instead of failing on absent files.
 # test:local and the derived-art check print SKIP lines without local inputs.
 if [ "$LIST" = 1 ] || [ -f web-prototype/package.json ]; then
-  run_check web_prototype_unit npm --prefix web-prototype test
+  run_check web_prototype_unit env ABRAMS_PYTHON="$PYTHON" npm --prefix web-prototype test
   run_check web_service_worker node --test --test-reporter=tap web-prototype/test_service_worker.mjs
   run_check web_derived_art node web-prototype/test_derived_art.mjs
   run_check web_prototype_local npm --prefix web-prototype run test:local
@@ -430,17 +468,17 @@ if [ "${VALIDATE_NATIVE:-0}" = 1 ] || [ "$LIST" = 1 ]; then
         # used; three production-admission assertions and the pooled occluder
         # witness repeat. The original deadline remains unchanged.
         # shellcheck disable=SC2086
-        run_check pc_tactical_vehicles_native_0_scene ./tools/godot.sh $NATIVE --quit-after 1200 --script res://tests/test_pc_tactical_vehicles.gd -- --view-shard 0 --scene-only --output "$(fresh native/tactical-vehicles-0-scene)"
+        run_check pc_tactical_vehicles_native_0_scene ./tools/godot.sh $NATIVE --script res://tests/test_pc_tactical_vehicles.gd -- --view-shard 0 --scene-only --output "$(fresh native/tactical-vehicles-0-scene)"
         # shellcheck disable=SC2086
-        run_check pc_tactical_vehicles_native_0_views ./tools/godot.sh $NATIVE --quit-after 1200 --script res://tests/test_pc_tactical_vehicles.gd -- --view-shard 0 --defer-scene-contracts --output "$(fresh native/tactical-vehicles-0)"
+        run_check pc_tactical_vehicles_native_0_views ./tools/godot.sh $NATIVE --script res://tests/test_pc_tactical_vehicles.gd -- --view-shard 0 --defer-scene-contracts --output "$(fresh native/tactical-vehicles-0)"
       else
         # shellcheck disable=SC2086
-        run_check "pc_tactical_vehicles_native_$shard" ./tools/godot.sh $NATIVE --quit-after 1200 --script res://tests/test_pc_tactical_vehicles.gd -- --view-shard "$shard" --output "$(fresh native/tactical-vehicles-$shard)"
+        run_check "pc_tactical_vehicles_native_$shard" ./tools/godot.sh $NATIVE --script res://tests/test_pc_tactical_vehicles.gd -- --view-shard "$shard" --output "$(fresh native/tactical-vehicles-$shard)"
       fi
     done
   elif [ -f local-art/pc-tactical-vehicles-v1/manifest.json ]; then
     # shellcheck disable=SC2086
-    run_check pc_tactical_vehicles_native ./tools/godot.sh $NATIVE --quit-after 1200 --script res://tests/test_pc_tactical_vehicles.gd -- --output "$(fresh native/tactical-vehicles)"
+    run_check pc_tactical_vehicles_native ./tools/godot.sh $NATIVE --script res://tests/test_pc_tactical_vehicles.gd -- --output "$(fresh native/tactical-vehicles)"
   fi
   # shellcheck disable=SC2086
   run_check pc_modern_environment_native ./tools/godot.sh $NATIVE --script res://tests/test_pc_modern_environment.gd -- --output "$(fresh native/modern-environment)"

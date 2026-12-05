@@ -4,7 +4,9 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
+import tempfile
 try:
     from tools.source_guard import inside_source
 except ModuleNotFoundError as error:
@@ -32,7 +34,9 @@ def serialize(manifest: dict) -> str:
 
 def verify(root: Path, baseline: Path) -> list[str]:
     expected = json.loads(baseline.read_text())
-    if expected.get("schema") != 1 or expected.get("algorithm") != "sha256":
+    if not isinstance(expected, dict):
+        raise ValueError("manifest must be a JSON object")
+    if type(expected.get("schema")) is not int or expected.get("schema") != 1 or expected.get("algorithm") != "sha256":
         raise ValueError("unsupported manifest schema or algorithm")
     entries = expected.get("files")
     if not isinstance(entries, list):
@@ -44,7 +48,7 @@ def verify(root: Path, baseline: Path) -> list[str]:
         name = entry["path"]
         if (not isinstance(name, str) or not name or Path(name).is_absolute()
                 or ".." in Path(name).parts or name in wanted
-                or not isinstance(entry["size"], int) or entry["size"] < 0
+                or type(entry["size"]) is not int or entry["size"] < 0
                 or not isinstance(entry["sha256"], str) or len(entry["sha256"]) != 64
                 or any(c not in "0123456789abcdef" for c in entry["sha256"])):
             raise ValueError("unsafe or malformed manifest entry")
@@ -71,12 +75,25 @@ def main() -> int:
         source = args.root.resolve()
         if inside_source(args.manifest, ROOT) or inside_source(args.manifest, source.parent, (source.name,)):
             raise ValueError("manifest must be outside original sources and --root")
-        if args.manifest.exists():
+        if args.manifest.exists() or args.manifest.is_symlink():
             raise ValueError("baseline already exists; use --verify, or choose a new manifest path")
         manifest = inventory(args.root)
         args.manifest.parent.mkdir(parents=True, exist_ok=True)
-        with args.manifest.open("x") as stream:
-            stream.write(serialize(manifest))
+        tmp = None
+        try:
+            fd, tmp_name = tempfile.mkstemp(dir=args.manifest.parent, prefix=f".{args.manifest.name}.", suffix=".tmp")
+            tmp = Path(tmp_name)
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                stream.write(serialize(manifest))
+                stream.flush()
+                os.fsync(stream.fileno())
+            try:
+                os.link(tmp, args.manifest)
+            except FileExistsError as error:
+                raise ValueError("baseline already exists; use --verify, or choose a new manifest path") from error
+        finally:
+            if tmp is not None:
+                tmp.unlink(missing_ok=True)
         print(f"Inventoried {len(manifest['files'])} files: {args.manifest}")
         return 0
     except (ValueError, OSError) as error:

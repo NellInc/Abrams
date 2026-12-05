@@ -7,7 +7,7 @@ uniform bool tactical = false;
 
 void fragment() {
 	vec2 p = UV*vec2(320.0,200.0);
-	vec2 footprint = fwidth(p);
+	vec2 footprint = max(fwidth(p), vec2(1e-6));
 	float coverage = 0.0;
 	float inset_pixels = 0.0;
 	bool owned = false;

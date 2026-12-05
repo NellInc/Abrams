@@ -158,6 +158,12 @@ def main() -> int:
         source = args.root.resolve()  # Case, symlink and ".." aliases of the source directory count as inside it.
         if inside_source(args.out, ROOT) or inside_source(args.out, source.parent, (source.name,)):
             raise ValueError("outputs must be outside original sources and --root")
+        if args.out.is_symlink():
+            raise ValueError("outputs must not be symbolic links")
+        for name in NAMES:
+            for target in (args.out / f"{name}.bin", args.out / f"{name}.json"):
+                if target.is_symlink() or inside_source(target, ROOT) or inside_source(target, source.parent, (source.name,)):
+                    raise ValueError("outputs must not be symbolic links or inside original sources and --root")
         # Validate the entire batch before writing any output.
         batch = []
         for name in NAMES:

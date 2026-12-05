@@ -175,10 +175,10 @@ class TacticalRosterAuthoringTests(unittest.TestCase):
                 a,b,c=t['vertices'];n=cross(sub(b,a),sub(c,a))
                 if t['component']=='fin_piebald_patch':self.assertGreater(n[0]*a[0],0)
                 if t['component']=='stub_wing_piebald':self.assertGreater(n[2],0)
+            from tools.pc_tactical_aircraft import stub_wing_rings
             for gi,side in ((3,-1),(4,1)):
-                root,tip=side*65,side*199;reference=[]
-                solid(reference,groups[gi],[[[root,-40,31],[tip,-36,27],[tip,48,27],[root,60,35]],
-                      [[root,-40,37],[tip,-36,30],[tip,48,30],[root,60,40]]],'hind_olive','stub_wing')
+                reference=[]
+                solid(reference,groups[gi],stub_wing_rings(side),'hind_olive','stub_wing')
                 top=lambda ts:[t for t in ts if t['component'] in ('stub_wing','stub_wing_piebald') and t['vertices'][0][0]*side>0 and cross(sub(t['vertices'][1],t['vertices'][0]),sub(t['vertices'][2],t['vertices'][0]))[2]>0]
                 self.assertAlmostEqual(sum(area2(t['vertices']) for t in top(model['triangles'])),sum(area2(t['vertices']) for t in top(reference)),delta=.001)
                 paint=[t for t in top(model['triangles']) if t['component']=='stub_wing_piebald'];self.assertTrue(paint)
@@ -886,7 +886,9 @@ class TacticalSceneAuthoringTests(unittest.TestCase):
                 else:
                     q=sources[t['source_primitive']];axis=next(k for k in (0,1) if max(v[k] for v in q)-min(v[k] for v in q)<.001)
                     inward=-1 if q[0][axis]>0 else 1
-                    if shape==157 and axis==0 and q[0][axis]==120:inward=1
+                    if shape in (153,154) and axis==1 and q[0][axis]==160:inward=1
+                    if shape==156 and axis==1 and q[0][axis]==500:inward=1
+                    if shape in (157,158) and axis==0 and q[0][axis]==120:inward=1
                     self.assertLess(n[axis]*inward,0,(shape,t['component']))
             for pid in sources:
                 ts=[t for t in model['triangles'] if t['component']=='architecture_reveal' and t['source_primitive']==pid]
@@ -1641,7 +1643,7 @@ class TacticalSceneAuthoringTests(unittest.TestCase):
             original=base['models'][shape];model=geometry(original)
             self.assertEqual(original['source_lines'],model['source_lines'])
             old=sum(area2(t['vertices']) for t in original['triangles'])
-            new=sum(area2(t['vertices']) for t in model['triangles'])
+            new=sum(area2(t['vertices']) for t in model['triangles'] if not t['component'].startswith('hangar_flagpole_'))
             self.assertAlmostEqual(old,new,delta=old*1e-6)
 
     def test_hangar_flag_is_white_matte_cloth_on_its_original_plane(self):

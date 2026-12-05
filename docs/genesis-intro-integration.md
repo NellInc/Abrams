@@ -139,10 +139,10 @@ are asserted.
 ## Authored shot (16 October 2026)
 
 Nell reported that "the animation of the tank shot is missing". It is not
-missing: the original PC draws its four poses in 7 frames (404–411 on the neutral
-route, 421–428 after a cold boot), about 0.1 s, then holds the largest fireball
+missing: the original PC draws its four poses in 7 frames (404 to 411 on the neutral
+route, 421 to 428 after a cold boot), about 0.1 s, then holds the largest fireball
 under all eight credits. The Genesis shows the same four poses over 16 frames
-(238–254, about 0.27 s) and clears the fireball before its credits. Neither
+(238 to 254, about 0.27 s) and clears the fireball before its credits. Neither
 source has more animation to restore. Nell chose an authored animation
 (16 October 2026, "Animate it"). It is presentation only:
 

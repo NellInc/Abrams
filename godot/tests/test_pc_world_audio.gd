@@ -13,6 +13,19 @@ var output: String
 var native: bool = false
 
 func _initialize() -> void: run.call_deferred()
+var _started := Time.get_ticks_msec()
+func _process(_delta: float) -> bool:
+	# Fail instead of hanging forever if a native frame never completes.
+	if Time.get_ticks_msec()-_started > 180000:
+		printerr("FAIL: world audio verification wall-clock deadline");quit(2)
+	return false
+## macOS skips window drawing while the test window is occluded, so the next
+## frame_post_draw may never come. Force one draw; production after_draw still
+## runs from the frame_post_draw signal that force_draw emits.
+func post_draw() -> void:
+	await process_frame
+	RenderingServer.force_draw(false)
+	RenderingServer.force_sync()
 ## Paint the whole original pixel containing a display texel. These masks are
 ## exactly 5x the 256x97 clip, so one source pixel is a 5x5 texel block.
 func px(image: Image, x: int, y: int, colour: Color) -> void:
@@ -223,7 +236,7 @@ func native_checks(audio: Node, data: Dictionary, ui: Image) -> void:
 	for index: int in 8:
 		audio.apply_audio(packet(index+2))
 		audio.world_audio.observe(data,target,ui,audio.last_frame,audio.epoch)
-		await RenderingServer.frame_post_draw
+		await post_draw()
 		check(audio.world_audio.players.hind.playing,"postdraw production owner admits Hind")
 		samples.append(audio.world_audio.last_read_usec)
 	check(audio.world_audio.reads==1 and audio.world_audio.cache_hits==7,"eight unchanged source packets need only one GPU read")
@@ -232,11 +245,11 @@ func native_checks(audio: Node, data: Dictionary, ui: Image) -> void:
 	var reads: int=audio.world_audio.reads
 	ui.fill(Color.WHITE)
 	audio.world_audio.observe(data,target,ui,audio.last_frame,audio.epoch)
-	await RenderingServer.frame_post_draw
+	await post_draw()
 	check(audio.world_audio.reads==reads and not audio.world_audio.players.hind.playing,"new UI mask reclassifies cached ownership without leaking a hidden cue")
 	ui.fill(Color.BLACK)
 	audio.world_audio.observe(data,target,ui,audio.last_frame,audio.epoch)
-	await RenderingServer.frame_post_draw
+	await post_draw()
 	check(audio.world_audio.players.hind.playing and audio.world_audio.reads==reads,"valid cached proof can resume a still visible bed")
 	var hidden: Dictionary=data.duplicate(true)
 	var blocker: Dictionary=hidden.objects[0].duplicate(true)
@@ -244,41 +257,41 @@ func native_checks(audio: Node, data: Dictionary, ui: Image) -> void:
 	hidden.objects.append(blocker)
 	check(target.prepare(hidden,Vector2i(1280,485)),"new occluding ownership mesh prepares")
 	audio.world_audio.observe(hidden,target,ui,audio.last_frame,audio.epoch)
-	await RenderingServer.frame_post_draw
+	await post_draw()
 	check(audio.world_audio.reads==reads+1 and not audio.world_audio.players.hind.playing,"new occluder invalidates cached mask and silences Hind")
 	target.prepare(data,Vector2i(1280,485))
 	audio.world_audio.observe(data,target,ui,audio.last_frame,audio.epoch)
-	await RenderingServer.frame_post_draw
+	await post_draw()
 	audio.world_audio.observe(data,target,ui,audio.last_frame,audio.epoch)
 	check(audio.world_audio.pending.has("reuse_mask"),"cached proof remains queued until postdraw")
 	audio.set_transport_muted(true)
-	await RenderingServer.frame_post_draw
+	await post_draw()
 	check(not audio.world_audio.players.hind.playing and audio.world_audio._proof_mask==null,"mute cancels queued cached proof and clears its mask")
 	audio.set_transport_muted(false)
 	audio.world_audio.observe(data,target,ui,audio.last_frame,audio.epoch)
-	await RenderingServer.frame_post_draw
+	await post_draw()
 	audio.world_audio.observe(data,target,ui,audio.last_frame,audio.epoch)
 	audio.reset_timeline()
-	await RenderingServer.frame_post_draw
+	await post_draw()
 	check(not audio.world_audio.players.hind.playing and audio.world_audio._proof_mask==null,"restore/reset cancels queued cached proof")
 	audio.apply_audio(packet(20))
 	audio.world_audio.observe(data,target,ui,audio.last_frame,audio.epoch)
-	await RenderingServer.frame_post_draw
+	await post_draw()
 	# A newer packet without a world observation must cancel queued admission.
 	audio.world_audio.observe(data,target,ui,audio.last_frame,audio.epoch);audio.apply_audio(packet(30))
-	await RenderingServer.frame_post_draw
+	await post_draw()
 	check(not audio.world_audio.players.hind.playing,"invalid newer presentation silences old/queued world")
 	audio.world_audio.observe(data,target,ui,audio.last_frame,audio.epoch);audio.set_transport_muted(true)
-	await RenderingServer.frame_post_draw
+	await post_draw()
 	check(not audio.world_audio.players.hind.playing,"mute between queue and draw cannot restart")
 	audio.set_transport_muted(false)
 	audio.world_audio.observe(data,target,ui,audio.last_frame,audio.epoch);target.size=Vector2i(640,242)
-	await RenderingServer.frame_post_draw
+	await post_draw()
 	check(not audio.world_audio.players.hind.playing,"resize between queue and draw cannot restart")
 	target.size=Vector2i(1280,485)
 	audio.apply_audio(packet(40));audio.apply_audio(packet(20))
 	audio.world_audio.observe(data,target,ui,20,1)
-	await RenderingServer.frame_post_draw
+	await post_draw()
 	check(not audio.world_audio.players.hind.playing and audio.world_audio.pending.is_empty(),"old source packet cannot borrow current audio identity")
 	var visibility: Dictionary={"shown":true}
 	audio.world_audio.observe(data,target,ui,40,1,func():return visibility.shown)
@@ -1018,23 +1031,23 @@ func allied_native_checks(audio: Node, ui: Image) -> void:
 	check(target.prepare(data,Vector2i(1280,485)), "production owner mesh prepares both allied classes")
 	var world: RefCounted=audio.world_audio
 	ui.fill(Color.BLACK);audio.apply_audio(packet(2));world.observe(data,target,ui,audio.last_frame,audio.epoch)
-	await RenderingServer.frame_post_draw
+	await post_draw()
 	check(world.players.m113.playing and world.players.bradley.playing, "postdraw actual separate owners admit both allied classes simultaneously")
 	ui.fill(Color.WHITE);world.observe(data,target,ui,audio.last_frame,audio.epoch)
-	await RenderingServer.frame_post_draw
+	await post_draw()
 	check(not world.players.m113.playing and not world.players.bradley.playing, "postdraw opaque original UI silences both allied classes")
 	ui.fill(Color.BLACK);world.observe(data,target,ui,audio.last_frame,audio.epoch);audio.apply_audio(packet(3))
-	await RenderingServer.frame_post_draw
+	await post_draw()
 	check(not world.players.m113.playing and not world.players.bradley.playing, "new source frame cancels queued allied owner proof")
 	world.observe(data,target,ui,audio.last_frame,audio.epoch);audio.reset_timeline()
-	await RenderingServer.frame_post_draw
+	await post_draw()
 	check(not world.players.m113.playing and not world.players.bradley.playing and world.pending.is_empty(), "timeline epoch/reset cancels queued allied admission")
 	audio.apply_audio(packet(4));world.observe(data,target,ui,3,audio.epoch)
 	check(world.pending.is_empty() and not world.players.m113.playing and not world.players.bradley.playing, "old allied source frame cannot borrow current packet identity")
 	world.observe(data,target,ui,audio.last_frame,audio.epoch+1)
 	check(world.pending.is_empty(), "wrong allied source epoch never queues ownership")
 	world.observe(data,target,ui,audio.last_frame,audio.epoch);audio.set_transport_muted(true)
-	await RenderingServer.frame_post_draw
+	await post_draw()
 	check(not world.players.m113.playing and not world.players.bradley.playing and world.pending.is_empty(), "transport mute between queue/draw cancels both allied classes")
 	audio.set_transport_muted(false);world.refresh()
 	check(not world.players.m113.playing and not world.players.bradley.playing, "transport recovery cannot replay stale allied visibility")
@@ -1299,8 +1312,8 @@ func retained_field_checks(path: String) -> void:
 	frame.matrix_q14_columns = [16384,0,0,0,16384,0,0,0,16384];frame.world_position_raw = [0,0,0]
 	world.size = Camera.apply(camera,frame,Vector3.ZERO)*5;draw.apply_pass(data)
 	print("FIELD_STAGE: source_ready")
-	await RenderingServer.frame_post_draw
-	await RenderingServer.frame_post_draw
+	await post_draw()
+	await post_draw()
 	print("FIELD_STAGE: baseline_drawn")
 	var before: Image = world.get_texture().get_image()
 	print("FIELD_STAGE: world_readback_done ms="+str(Time.get_ticks_msec()))
@@ -1324,13 +1337,13 @@ func retained_field_checks(path: String) -> void:
 	audio.world_audio.observe(data,draw.ownership,ui,1,1)
 	stages.queued=retained_audio_state(audio)
 	print("FIELD_STAGE: observed ms="+str(Time.get_ticks_msec()))
-	await RenderingServer.frame_post_draw
+	await post_draw()
 	stages.after_draw=retained_audio_state(audio)
 	print("FIELD_STAGE: proof_drawn "+JSON.stringify(stages.after_draw))
 	check(audio.world_audio.admitted == ["field"] and audio.world_audio.players.field.playing, "retained original field admits through full production painter target")
 	check(world.get_texture().get_image().get_data() == before.get_data() and draw.ownership.get_texture().get_image().get_data() == owners.get_data() and JSON.stringify(data) == source_bytes, "field sound observation preserves production world, source and ownership bytes")
 	ui.fill(Color.WHITE);audio.world_audio.observe(data,draw.ownership,ui,1,1)
-	await RenderingServer.frame_post_draw
+	await post_draw()
 	stages.after_ui_cover=retained_audio_state(audio)
 	check(not audio.world_audio.players.field.playing, "original opaque UI silences retained field without source edits")
 	before.save_png(output.path_join("retained-field-world.png"));owners.save_png(output.path_join("retained-field-ownership.png"))

@@ -11,6 +11,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 IMPORT_MARKER = '.godot/abrams-kit-import.json'
@@ -79,19 +80,52 @@ def preflight(arguments, env, log_path):
     SCRIPT ERROR/Parse Error/SHADER ERROR never reaches gameplay, as in the
     standalone renderer_preflight; output is kept in the profile log.
     """
+    if log_path.is_symlink() or log_path.parent.is_symlink():
+        raise ValueError('Godot preflight log path cannot be a symlink')
     with log_path.open('ab') as log:
         start = log.tell()
         try:
             result = subprocess.run(arguments, env=env, stdout=log, stderr=subprocess.STDOUT, timeout=PREFLIGHT_TIMEOUT)
         except subprocess.TimeoutExpired as error:
             raise subprocess.SubprocessError(f'Godot preflight timed out after {PREFLIGHT_TIMEOUT} seconds. Details: {log_path}') from error
+    tail = b''
+    diagnostic = b''
     with log_path.open('rb') as log:
         log.seek(start)
-        output = log.read()
-    match = PREFLIGHT_ERRORS.search(output)
-    if result.returncode or match:
-        detail = (output[match.start():].split(b'\n', 1)[0][:512] if match else output[-2048:]).decode('utf-8', errors='replace').strip()
+        for chunk in iter(lambda: log.read(8192), b''):
+            prefix = (b' ' + tail[-128:]) if len(tail) > 128 and tail[-129:-128] != b'\n' else tail[-128:]
+            text = prefix + chunk
+            match = PREFLIGHT_ERRORS.search(text)
+            if match and not diagnostic:
+                diagnostic = text[match.start():].split(b'\n', 1)[0][:512]
+            tail = (tail + chunk)[-2048:]
+    if result.returncode or diagnostic:
+        detail = (diagnostic or tail).decode('utf-8', errors='replace').strip()
         raise subprocess.SubprocessError(f'Godot preflight failed (exit {result.returncode}). Details: {log_path}' + ('\n' + detail if detail else ''))
+
+
+def _write_marker(path, text):
+    with tempfile.NamedTemporaryFile(mode='w', dir=path.parent, prefix='.' + path.name, delete=False, encoding='utf-8') as stream:
+        temporary = Path(stream.name)
+        try:
+            stream.write(text)
+            stream.flush()
+            os.fsync(stream.fileno())
+        except BaseException:
+            stream.close()
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
+    try:
+        temporary.replace(path)
+    except BaseException:
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
 
 
 def import_stamp(root=ROOT, godot='', godot_bin=''):
@@ -117,11 +151,14 @@ def main():
         if any(a.split('=')[0] in {'--saves', '--output', '--trace', '--reference'} for a in game_args):
             raise ValueError('Use ABRAMS_DATA_HOME for a profile; legacy snapshot diagnostics are not packaged')
         home = Path(report['data_home'])
-        (home / 'saves').mkdir(parents=True, exist_ok=True)
-        (home / 'logs').mkdir(parents=True, exist_ok=True)
-        env = dict(os.environ, ABRAMS_PYTHON=sys.executable, GODOT_BIN=report['godot_bin'], PYTHONDONTWRITEBYTECODE='1')
-        log = home / 'logs/application.log'
+        saves, logs = home / 'saves', home / 'logs'
+        log = logs / 'application.log'
         project = ROOT / 'godot'
+        if any(path.is_symlink() for path in (saves, logs, log, project)):
+            raise ValueError('Profile directories, log file and godot project cannot be symlinks')
+        saves.mkdir(parents=True, exist_ok=True)
+        logs.mkdir(parents=True, exist_ok=True)
+        env = dict(os.environ, ABRAMS_PYTHON=sys.executable, GODOT_BIN=report['godot_bin'], PYTHONDONTWRITEBYTECODE='1')
         # Kits need an initial import, repeated only when the kit receipt or the
         # Godot engine changes or .godot is cleared; a checkout without a receipt
         # imports every time. No downloads or package installation.
@@ -129,12 +166,20 @@ def main():
         # The marker is never written through a link, as in the standalone renderer_import.
         if marker.parent.is_symlink() or marker.is_symlink():
             raise ValueError('Godot import cache godot/.godot and its kit marker cannot be symlinks')
-        if not stamp or not marker.is_file() or marker.read_text() != stamp + '\n':
+        current = None
+        if stamp and marker.is_file():
+            try:
+                current = marker.read_text(encoding='utf-8')
+            except (OSError, UnicodeDecodeError):
+                current = None
+        if not stamp or current != stamp + '\n':
             print(f'Abrams setup: importing Godot resources; this can take a few minutes. Log: {log}', file=sys.stderr, flush=True)
             preflight([report['godot_bin'], '--headless', '--path', str(project), '--editor', '--import'], env, log)
+            if marker.parent.is_symlink() or marker.is_symlink():
+                raise ValueError('Godot import cache godot/.godot and its kit marker cannot be symlinks')
             if stamp:
                 marker.parent.mkdir(exist_ok=True)
-                marker.write_text(stamp + '\n')
+                _write_marker(marker, stamp + '\n')
         # Script compilation is checked on every launch, as in the standalone app.
         preflight([report['godot_bin'], '--headless', '--path', str(project), '--script', 'res://scripts/pc_bridge_viewer.gd', '--check-only'], env, log)
         os.execve(str(ROOT / 'PC Bridge.command'), [str(ROOT / 'PC Bridge.command'), '--play', '--saves', str(home / 'saves'), '--output', str(home / 'logs'), *game_args], env)

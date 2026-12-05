@@ -131,6 +131,21 @@ void abrams_trace_configure(Bit16u load, AbramsTraceCallback callback) {
     abrams_orientation_active = false;
     abrams_reticle_active = false;
     abrams_target_active = false;
+    abrams_strut_page = 0;
+    abrams_driver_page = 0;
+    abrams_driver_tag = 0;
+    abrams_plate_begin = 0;
+    abrams_plate_end = 0;
+    abrams_plate_page = 0;
+    abrams_plate_copy_source = 0;
+    abrams_plate_copy_dest = 0;
+    memset(abrams_bitmap.preserve, 0, sizeof(abrams_bitmap.preserve));
+    abrams_bitmap_return_ip = abrams_bitmap_return_cs = 0;
+    abrams_plate_return_ip = abrams_plate_return_cs = 0;
+    abrams_plate_copy_return_ip = abrams_plate_copy_return_cs = 0;
+    memset(abrams_ui_rows, 0, sizeof(abrams_ui_rows));
+    abrams_ui_valid = false;
+    abrams_driver_seen = false;
     abrams_ownership.reset();
     abrams_plates.reset();
 }
@@ -940,7 +955,7 @@ static INLINE void AbramsTraceInstruction() {
                 abrams_plate_active = true;
             }
         } else {
-            if (ip == 0x1226 && reg_ax == 1 && abrams_plate_id == 9 &&
+            if (ip == 0x1226 && reg_ax == 1 && abrams_plate_id == 9 && abrams_plates.valid &&
                 (abrams_plate_page == 0 || abrams_plate_page == 8192)) {
                 // Success before RETF, hence before the caller draws menus.
                 // Direct backing-plane reads preserve every guest VGA latch.
@@ -1041,7 +1056,11 @@ static INLINE void AbramsTraceInstruction() {
     const Bit16u regs[12] = {reg_ax, reg_bx, reg_cx, reg_dx, reg_si, reg_di,
         reg_bp, reg_sp, SegValue(cs), SegValue(ds), SegValue(es), SegValue(ss)};
     if (event == 1) abrams_trace_callback(14, regs, (const Bit8u*)render.pal.rgb, 0, 16 * 4);
-    if (length) MEM_BlockRead((event == 1 || event == 17) ? 0 : (event == 15 ? SegPhys(ss) : ((event == 7 || event == 8) ? SegPhys(es) : base)) + start, abrams_trace_snapshot, length);
+    if (length) {
+        if ((event == 7 || event == 8) && (Bit32u(reg_di) + length > 65536u || SegPhys(es) + reg_di + length > 640u * 1024u)) return;
+        if (event == 15 && (Bit32u(reg_bp) + 16u > 65536u || SegPhys(ss) + reg_bp + 16u > 640u * 1024u)) return;
+        MEM_BlockRead((event == 1 || event == 17) ? 0 : (event == 15 ? SegPhys(ss) : ((event == 7 || event == 8) ? SegPhys(es) : base)) + start, abrams_trace_snapshot, length);
+    }
     abrams_trace_callback(event, regs, abrams_trace_snapshot, start, length);
 }
 

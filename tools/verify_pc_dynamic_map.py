@@ -2,19 +2,27 @@
 """Original keyboard-only map route: run it once per core (--mode), then --compare the trace and baseline reports."""
 import argparse,hashlib,json
 from pathlib import Path
-from pc_reference_core import PcReferenceCore
-from pc_live_state import SimStateReader,active_program
-from pc_render_trace import Collector
-from source_guard import inside_source
+try:
+ from tools.pc_reference_core import PcReferenceCore,core_suffix
+ from tools.pc_live_state import SimStateReader,active_program
+ from tools.pc_render_trace import Collector
+ from tools.source_guard import inside_source
+except ModuleNotFoundError as error:
+ if error.name!='tools':raise
+ from pc_reference_core import PcReferenceCore,core_suffix
+ from pc_live_state import SimStateReader,active_program
+ from pc_render_trace import Collector
+ from source_guard import inside_source
 ROOT=Path(__file__).resolve().parents[1]
-STEPS=[('start',20,[]),('commander-key',3,['f2']),('commander',90,[]),('map-toggle-key',3,['z']),('map-toggle',90,[]),('map-return-key',3,['z']),('map-return',90,[]),('driver-key',3,['f3']),('driver',60,[]),('commander-return-key',3,['f2']),('commander-return',90,[])]
+STEPS=[('start',20,[]),('commander-key',3,['f2']),('commander',90,[]),('map-toggle-key',3,['z']),('map-toggle',90,[]),('map-return-key',3,['z']),('map-return',90,[]),('driver-key',3,['f4']),('driver',60,[]),('commander-return-key',3,['f2']),('commander-return',90,[])]
 def run(mode,state,out):
  manifest=json.loads((ROOT/'.runtime/pc-core/abrams-trace.json').read_text());pin=manifest[mode+'_sha256'];reader=SimStateReader(ROOT/'GAME/SIM.EXE')
- core=PcReferenceCore(ROOT/'.runtime/pc-core'/('abrams-trace.dylib' if mode=='trace' else 'source-baseline.dylib'),ROOT/'.runtime/pc-core/abrams-ref.zip',out/'saves',expected_sha256=pin)
  collector=Collector(reader);rows=[];packets=[];stages={}
+ core=PcReferenceCore(ROOT/'.runtime/pc-core'/(('abrams-trace' if mode=='trace' else 'source-baseline')+core_suffix()),ROOT/'.runtime/pc-core/abrams-ref.zip',out/'saves',expected_sha256=pin)
  try:
   core.run(240);core.restore(state,expected_source_sha256=manifest['baseline_sha256']);core.run(1);core.pause_at_frame_end()
   initial=reader.read(core.conventional_memory())
+  if initial is None:raise ValueError('missing fingerprinted original SIM')
   if mode=='trace':collector.attach(core,initial['load_segment'])
   for stage,count,keys in STEPS:
    for n in range(count):
@@ -34,9 +42,11 @@ def run(mode,state,out):
   result={'mode':mode,'core_sha256':pin,'trace_header_sha256':manifest['trace_header_sha256'],'frames':rows,'stages':stages,'packets':packets,'observer':collector.dynamic_map.report()}
   (out/'report.json').write_text(json.dumps(result,indent=2)+'\n');return result
  finally:
-  core.pause_at_frame_end()
-  if mode=='trace':collector.detach(core)
-  core.close()
+  try:
+   core.pause_at_frame_end(check=False)
+   if mode=='trace':collector.detach(core)
+  finally:
+   core.close()
 def verify(trace_path,baseline_path,manifest_path=ROOT/'.runtime/pc-core/abrams-trace.json'):
  # Parity is only evidence when both runs saw identical guest RAM, video and input on the pinned cores.
  trace=json.loads(Path(trace_path).read_text());baseline=json.loads(Path(baseline_path).read_text())

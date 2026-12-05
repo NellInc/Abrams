@@ -142,7 +142,7 @@ class LauncherReleaseUI(unittest.TestCase):
         self.assertIn('BarlowCondensed-SemiBold.ttf', reader)
         self.assertIn('_extent(host)-Vector2i(48,48)', reader)
         self.assertNotIn('_entries("uncertainties"', reader)
-        self.assertIn('_spec_row(stack,SPEC_LABELS[field],specs[field])', reader)
+        self.assertIn('_spec_row(stack,SPEC_LABELS[field],specs[field],field)', reader)
         menu = (root/'godot/scripts/pc_play_menu.gd').read_text()
         self.assertIn('release_keys=true', menu.split('func _reader_changed',1)[1])
         self.assertIn('open_menus["reference"]=true', menu)

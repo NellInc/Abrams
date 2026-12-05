@@ -94,6 +94,7 @@ def main():
     ram = args.capture.read_bytes()
     result = verify(ram) | {'sim_sha256': SIM_SHA256, 'capture_sha256': hashlib.sha256(ram).hexdigest(),
         'scope': 'original span instructions; observed mode-2 VGA bit-mask writes; isolated colour/coverage cases'}
+    args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2) + '\n')
     print(json.dumps(result, indent=2))
 

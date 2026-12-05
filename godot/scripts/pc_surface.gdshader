@@ -69,9 +69,9 @@ float ground_noise(vec2 point) {
                mix(ground_hash(cell+vec2(0.0,1.0)),ground_hash(cell+vec2(1.0,1.0)),blend.x),blend.y);
 }
 
-float ground_grain(vec2 point) {
+float ground_grain_sample(vec2 point, vec2 dx, vec2 dy) {
     vec2 cells=point/2.5;
-    float footprint=max(length(dFdx(cells)),length(dFdy(cells)));
+    float footprint=max(length(dx/2.5),length(dy/2.5));
     // Fade before the grain can shimmer or form a distant screen-door pattern.
     return (ground_noise(cells)-0.5)*0.12*(1.0-smoothstep(0.35,1.25,footprint));
 }
@@ -146,6 +146,14 @@ float tactical_ground_broad_lod(vec2 footprint, float period, vec2 dimensions) {
 }
 
 vec3 tactical_meadow(vec3 base, vec2 ground, vec2 source_footprint, float light) {
+    // Mid-scale grass tuft weave bridges fine blades into distant meadow patches
+    // without shimmering; both layers fade cleanly below Nyquist.
+    float mid_pixel=max(source_footprint.x,source_footprint.y)/44.0;
+    float mid_fade=1.0-smoothstep(0.18,0.72,mid_pixel);
+    float tuft=ground_noise(ground/44.0)*0.65+ground_noise(ground/115.0+vec2(5.3,2.7))*0.35;
+    float dry=smoothstep(0.54,0.82,tuft);
+    float shade=1.0-smoothstep(0.18,0.46,tuft);
+    vec3 woven=mix(base*(1.0-0.11*shade*mid_fade),mix(base,vec3(0.56,0.58,0.28)*light,0.32),dry*mid_fade);
     vec2 p=ground/14.0;
     float footprint=max(source_footprint.x,source_footprint.y)/14.0;
     float fade=1.0-smoothstep(0.20,0.85,footprint);
@@ -156,13 +164,13 @@ vec3 tactical_meadow(vec3 base, vec2 ground, vec2 source_footprint, float light)
     float height=0.38+seed*0.40;
     float y=q.y+0.44;
     float lean=(seed-0.5)*0.55*y;
-    float width=0.055*(1.0-clamp(y/height,0.0,1.0));
+    float width=0.044*(1.0-clamp(y/height,0.0,1.0));
     float edge=max(footprint*0.45,0.006);
     float blade=1.0-smoothstep(width,width+edge,abs(q.x-lean));
     blade*=smoothstep(0.0,0.06,y)*(1.0-smoothstep(height-edge,height,y));
-    float clump=smoothstep(0.24,0.60,ground_noise(ground/170.0));
-    vec3 leaf=mix(vec3(0.21,0.29,0.14),vec3(0.39,0.47,0.25),seed);
-    return mix(base,leaf*light,blade*fade*clump*0.65*smoothstep(0.18,0.38,seed));
+    float clump=smoothstep(0.20,0.58,ground_noise(ground/170.0));
+    vec3 leaf=mix(vec3(0.28,0.34,0.14),vec3(0.50,0.55,0.24),seed);
+    return mix(woven,leaf*light,blade*fade*clump*0.64*smoothstep(0.16,0.36,seed));
 }
 
 // Existing road faces only. Aggregate is a material finish, never added stones,
@@ -173,8 +181,10 @@ vec3 tactical_road(vec3 base, vec2 ground, vec2 footprint, float middle) {
     float grain=ground_noise(ground/5.5)-0.5;
     float stones=smoothstep(0.06,0.34,grain);
     float pores=smoothstep(0.08,0.32,-grain);
-    base*=1.0+(middle-0.4546305661)*0.24;
-    return base+vec3((stones*0.035-pores*0.025)*fade);
+    float mid_fade=1.0-smoothstep(0.18,0.52,max(footprint.x,footprint.y)/22.0);
+    float mottle=(ground_noise(ground/22.0+vec2(3.1,7.4))-0.5)*0.055*mid_fade;
+    base*=1.0+(middle-0.4546305661)*0.34;
+    return base+vec3((stones*0.042-pores*0.030)*fade+mottle);
 }
 
 // A single world-angular sky supplies the background and opaque water/glass
@@ -237,7 +247,8 @@ vec3 tactical_water(vec2 water, vec2 footprint, vec3 face, vec3 to_eye, float br
     vec3 colour=mix(body,sky,reflection);
     // Broken broad wave highlights, modulated by the crossing field. They stay
     // below foam-white and disappear with the same filtered ripple footprint.
-    float crest=pow(0.5+0.5*sin(phase.x+sin(phase.y)*0.45),4.0);
+    float crest_wave=max(0.5+0.5*sin(phase.x+sin(phase.y)*0.45),0.0);
+    float crest=crest_wave*crest_wave;crest*=crest;
     crest*=0.55+0.45*sin(phase.y);
     colour+=vec3(0.014,0.022,0.018)*crest*fade.x*fade.y;
     vec3 halfway=normalize(vec3(-0.58,0.34,0.74))+to_eye;
@@ -621,6 +632,24 @@ vec3 tactical_soil(vec3 base, vec2 surface, vec2 dx, vec2 dy, vec3 face, vec3 ey
     vec3 lit=tactical_daylight(base,normal,eye,0.0);
     vec3 distant=tactical_daylight(base,face,eye,0.0);
     vec3 result=mix(distant,lit,near);
+    // Isotropic multi-scale hillside earth, weathered limestone-ochre and dry
+    // scrub-heath mottling break up bare slopes without stripes or shimmer.
+    float hill_pixel=max(footprint.x,footprint.y);
+    float broad_fade=1.0-smoothstep(0.22,0.85,hill_pixel/520.0);
+    float coarse_fade=1.0-smoothstep(0.20,0.75,hill_pixel/380.0);
+    float mid_fade=1.0-smoothstep(0.20,0.75,hill_pixel/150.0);
+    float fine_hill_fade=1.0-smoothstep(0.18,0.65,hill_pixel/58.0);
+    vec2 warp=vec2(ground_noise(surface/780.0+vec2(2.3,8.1)),ground_noise(surface/780.0+vec2(9.4,1.7)))-0.5;
+    vec2 hs=surface+warp*240.0;
+    float ridge_patch=ground_noise(hs/1050.0)*0.52+mix(0.5,ground_noise(hs/380.0+vec2(4.7,2.1)),coarse_fade)*0.33+mix(0.5,ground_noise(hs/150.0+vec2(11.3,6.9)),mid_fade)*0.15;
+    float grit=(ground_noise(hs/58.0+vec2(3.1,7.7))-0.5)*0.11*fine_hill_fade;
+    float heath=smoothstep(0.46,0.74,ridge_patch)*broad_fade;
+    float scree=smoothstep(0.56,0.80,ground_noise(hs/240.0+vec2(6.2,3.5)))*mid_fade;
+    vec3 hill_mod=mix(vec3(0.91,0.90,0.85),vec3(1.09,1.05,0.96),ridge_patch);
+    hill_mod=mix(hill_mod,vec3(0.86,0.96,0.70),heath*0.30);
+    hill_mod=mix(hill_mod,vec3(1.06,1.03,0.98),scree*0.18);
+    hill_mod*=1.0+grit;
+    result*=OUTPUT_IS_SRGB ? hill_mod : pow(hill_mod,vec3(2.2));
     if(modern_environment_polish && tactical_daylight_observed()) {
         vec3 tint=tactical_environment_tint(normal,0.55);
         result*=OUTPUT_IS_SRGB ? tint : pow(tint,vec3(2.2));
@@ -727,7 +756,8 @@ vec3 tactical_wheel(vec3 base, vec2 local, vec2 footprint) {
     float fade=1.0-smoothstep(0.10,0.32,pixel);
     float hub=1.0-smoothstep(0.20-pixel,0.20+pixel,radius);
     float rim=(1.0-smoothstep(0.026,0.026+pixel,abs(radius-0.72)))*fade;
-    float spokes=1.0-smoothstep(0.14,0.14+pixel*4.0,abs(sin(atan(local.y,local.x)*3.0)));
+    float spoke_angle=radius>0.001 ? atan(local.y,local.x) : 0.0;
+    float spokes=1.0-smoothstep(0.14,0.14+pixel*4.0,abs(sin(spoke_angle*3.0)));
     spokes*=smoothstep(0.22,0.22+pixel,radius)*(1.0-smoothstep(0.64-pixel,0.64+pixel,radius))*fade;
     float rubber=smoothstep(0.76-pixel,0.76+pixel,radius);
     float amount=1.0+hub*0.10+rim*0.15-spokes*0.22-rubber*0.18;
@@ -871,9 +901,14 @@ void fragment() {
     if ((UV.y > 20.08 && UV.y < 20.1) || (UV.y > 20.48 && UV.y < 20.51)) hind_footprint=fwidth(UV2);
     vec2 finish_footprint=vec2(0.0);
     vec2 finish_dx=vec2(0.0);vec2 finish_dy=vec2(0.0);
-    if (tactical_landscape && modern_active && ((UV.y>20.1 && UV.y<20.48) || (UV.y>19.55 && UV.y<19.95) || architecture_finish>0.5 || material_finish>0.5)) {
+    if ((tactical_landscape && modern_active && ((UV.y>20.1 && UV.y<20.48) || (UV.y>19.55 && UV.y<19.95) || architecture_finish>0.5 || material_finish>0.5)) ||
+            (UV.y>20.3 && UV.y<20.48 && detail_levels>1.0 && modern_surface_variation)) {
         finish_dx=dFdx(UV2);finish_dy=dFdy(UV2);
         finish_footprint=abs(finish_dx)+abs(finish_dy);
+    }
+    vec2 vehicle_dx=vec2(0.0);vec2 vehicle_dy=vec2(0.0);
+    if (UV.y>9.5 && UV.y<=13.5) {
+        vehicle_dx=dFdx(UV2);vehicle_dy=dFdy(UV2);
     }
     vec2 material_dx=vec2(0.0);
     vec2 material_dy=vec2(0.0);
@@ -882,15 +917,15 @@ void fragment() {
     }
     vec2 tree_dx=vec2(0.0);vec2 tree_dy=vec2(0.0);
     vec2 bark_footprint=vec2(0.0);
-    if (tactical_landscape && modern_active && UV.y>20.5 && UV.y<21.5) {
+    if (UV.y>20.5 && UV.y<21.5) {
         tree_dx=dFdx(UV2);tree_dy=dFdy(UV2);
         bark_footprint=abs(tree_dx)+abs(tree_dy);
     }
     vec3 local_view=camera_to_local*original_view;
     vec2 terrain_dx=vec2(0.0);vec2 terrain_dy=vec2(0.0);
     vec2 terrain_footprint=vec2(0.0);
-    if (tactical_landscape && modern_active &&
-            ((UV.y>0.5 && UV.y<3.5) || (UV.y>6.5 && UV.y<9.5) || (UV.y>13.5 && UV.y<14.5))) {
+    if ((modern_active || tactical_landscape || detail_levels > 1.0) &&
+            ((UV.y>0.5 && UV.y<3.5) || (UV.y>6.5 && UV.y<9.5) || (UV.y>13.5 && UV.y<14.5) || (UV.y>20.015 && UV.y<20.04))) {
         vec3 local=local_view;
         if (UV.y>2.5 && UV.y<3.5) {
             // Evaluate the same background z=0 projection before source clipping.
@@ -909,7 +944,7 @@ void fragment() {
     vec3 tactical_to_eye=vec3(0.0,0.0,1.0);
     float tactical_eye_pixel=0.0;
     vec3 tactical_position_dx=vec3(0.0);vec3 tactical_position_dy=vec3(0.0);
-    if (tactical_landscape && modern_active) {
+    if (tactical_landscape && modern_active && camera_basis_ready) {
         // Derivatives precede ownership discard, so cutout helper lanes remain
         // defined. Undo the source camera and its y sign, just as foliage does.
         vec3 relative=vec3(local_view.x,-local_view.y,local_view.z);
@@ -919,7 +954,8 @@ void fragment() {
             tactical_normal=normalize(face);
             if (dot(tactical_normal,relative)>0.0) tactical_normal=-tactical_normal;
         }
-        tactical_to_eye=-relative/max(length(relative),0.0001);
+        float rel_len=length(relative);
+        if (rel_len>0.0001) tactical_to_eye=-relative/rel_len;
         tactical_eye_pixel=max(length(dFdx(tactical_to_eye)),length(dFdy(tactical_to_eye)));
     }
     vec2 realism_uv=UV2;
@@ -928,8 +964,10 @@ void fragment() {
     bool realism_usable=true;
     if(UV.y>0.5 && UV.y<9.5 && !(UV.y>3.5 && UV.y<6.5)) {
         if(UV.y>2.5 && UV.y<3.5) {
-            realism_usable=world_origin.z>0.0 && realism_local.z< -0.0001;
-            if(realism_usable)realism_local*= -world_origin.z/realism_local.z;
+            realism_usable=camera_basis_ready && world_origin.z>0.0 && realism_local.z< -0.0001;
+            // Project unconditionally so 2x2 quad helper lanes across the
+            // horizon stay continuous for dFdx/dFdy mip selection.
+            realism_local*= -world_origin.z/min(realism_local.z,-0.0001);
         }
         vec3 position=world_origin+vec3(realism_local.x,-realism_local.y,realism_local.z);
         realism_uv=position.xy;
@@ -950,7 +988,12 @@ void fragment() {
     if(kind_is(UV.y,20.25) || kind_is(UV.y,20.125))realism_uv=UV2*0.8;
     vec2 realism_dx=vec2(0.0);vec2 realism_dy=vec2(0.0);
     if(tactical_landscape && tactical_realism_ready && modern_surface_variation && family>0.5) {
-        realism_dx=dFdx(realism_uv);realism_dy=dFdy(realism_uv);
+        if(kind_is(UV.y,21.0)) {
+            vec2 tree_scale=vec2(100.0,220.0)/realism_period(family);
+            realism_dx=tree_dx*tree_scale;realism_dy=tree_dy*tree_scale;
+        } else {
+            realism_dx=dFdx(realism_uv);realism_dy=dFdy(realism_uv);
+        }
     }
     vec4 horizon_footprint=vec4(0.0);
     if(tactical_landscape && modern_active && modern_environment_polish && camera_basis_ready && UV.y>15.5 && UV.y<16.5 && tactical_daylight_observed()) {
@@ -997,7 +1040,7 @@ void fragment() {
         // A tapered stem stays inside the original trunk plane. A bounded
         // pixel footprint prevents mipmapped alpha from erasing it at distance.
         float trunk_width=mix(0.07,0.05,clamp((0.995-UV2.y)/0.19,0.0,1.0));
-        float trunk_pixel=tactical_landscape ? bark_footprint.x : fwidth(UV2.x);
+        float trunk_pixel=bark_footprint.x;
         trunk_width=max(trunk_width,min(trunk_pixel*0.65,0.1));
         if (tactical_trunk) tree.a=abs(UV2.x-0.5)<=trunk_width ? 1.0 : 0.0;
         // Filtering must not erase the entire distant crown. The original
@@ -1044,9 +1087,9 @@ void fragment() {
         if (UV.y > 20.48 && UV.y < 20.51) ALBEDO=armour_livery(ALBEDO,UV2,hind_footprint);
         // The farm courtyard shares the restrained grass grain, keeping its
         // authored green. Source coordinates keep it fixed under camera motion.
-        if (UV.y > 20.015 && UV.y < 20.04 && modern_surface_variation) {
+        if (UV.y > 20.015 && UV.y < 20.04 && modern_surface_variation && camera_basis_ready) {
             vec2 ground=world_origin.xy+vec2(local_view.x,-local_view.y);
-            ALBEDO *= 1.0+ground_grain(ground)*0.5;
+            ALBEDO *= 1.0+ground_grain_sample(ground,terrain_dx,terrain_dy)*0.5;
         }
         // Small source-position-linked running-gear markings. Geometry and
         // outer silhouettes stay fixed; stationary camera changes add no phase.
@@ -1055,7 +1098,7 @@ void fragment() {
             // No photographic panels, normal maps, new geometry or lighting.
             float fade = 1.0-smoothstep(4096.0,16384.0,original_view.y);
             float coarse = textureLod(field_detail,UV2/1024.0,6.0).r-0.4323640162;
-            float grain = texture(road_detail,UV2/48.0).r-0.4546305661;
+            float grain = (tactical_landscape ? textureGrad(road_detail,UV2/48.0,finish_dx/48.0,finish_dy/48.0).r : texture(road_detail,UV2/48.0).r)-0.4546305661;
             vec3 warm = vec3(1.045,1.01,0.955);
             ALBEDO *= mix(vec3(1.0),warm,clamp(coarse*3.0+0.35,0.0,1.0)*fade);
             ALBEDO *= 1.0+(coarse*0.22+grain*0.12)*fade;
@@ -1067,7 +1110,7 @@ void fragment() {
             if (tactical_landscape && modern_surface_variation) ALBEDO=tactical_wheel(ALBEDO,UV2,finish_footprint);
             else {
                 float radius = length(UV2);
-                float spoke = abs(sin(atan(UV2.y,UV2.x)*3.0));
+                float spoke = abs(sin((radius>0.001 ? atan(UV2.y,UV2.x) : 0.0)*3.0));
                 if (radius>0.2 && radius<0.72 && spoke<0.2) ALBEDO *= 0.72;
             }
         } else if (UV.y > 20.1 && UV.y < 20.2) {
@@ -1091,14 +1134,16 @@ void fragment() {
             bool matte=UV.y>20.1 && UV.y<20.48;
             if (UV.y>19.55 && UV.y<19.95) {
                 ALBEDO=tactical_equipment(ALBEDO,UV2,finish_footprint,UV.y);
-                ALBEDO=tactical_textured_finish_light(ALBEDO,finish_normal,tactical_to_eye,UV.y<19.7 ? 0.008 : 0.0,family,length(original_view),tactical_eye_pixel,finish_sample.x);
+                if (camera_basis_ready) ALBEDO=tactical_textured_finish_light(ALBEDO,finish_normal,tactical_to_eye,UV.y<19.7 ? 0.008 : 0.0,family,length(original_view),tactical_eye_pixel,finish_sample.x);
             } else if (UV.y>20.006 && UV.y<20.010) {
-                if(modern_environment_polish && tactical_daylight_observed() && tactical_realism_ready && detail_levels>1.0) {
-                    finish_sample=realism_sample(realism_uv,realism_dx,realism_dy,family,length(realism_local));
-                    finish_sampled=true;
-                    ALBEDO=tactical_textured_glazing(ALBEDO,tactical_normal,tactical_to_eye,length(original_view),tactical_eye_pixel,finish_sample.x);
-                } else ALBEDO=tactical_glazing(ALBEDO,tactical_normal,tactical_to_eye,length(original_view),tactical_eye_pixel);
-            } else {
+                if (camera_basis_ready) {
+                    if(modern_environment_polish && tactical_daylight_observed() && tactical_realism_ready && detail_levels>1.0) {
+                        finish_sample=realism_sample(realism_uv,realism_dx,realism_dy,family,length(realism_local));
+                        finish_sampled=true;
+                        ALBEDO=tactical_textured_glazing(ALBEDO,tactical_normal,tactical_to_eye,length(original_view),tactical_eye_pixel,finish_sample.x);
+                    } else ALBEDO=tactical_glazing(ALBEDO,tactical_normal,tactical_to_eye,length(original_view),tactical_eye_pixel);
+                }
+            } else if (camera_basis_ready) {
                 ALBEDO=tactical_textured_finish_light(ALBEDO,finish_normal,tactical_to_eye,matte ? 0.0 : 0.028,family,length(original_view),tactical_eye_pixel,finish_sample.x);
             }
         }
@@ -1110,40 +1155,46 @@ void fragment() {
         // width; only the verified bridge framework's colour is replaced.
         ALBEDO=texture(modern_colours,vec2((UV.x+0.5)/modern_colour_count,0.5)).rgb;
     } else if (UV.y > 13.5 && UV.y < 14.5 && modern_active) {
-        vec3 local = local_view;
-        vec2 water = world_origin.xy+vec2(local.x,-local.y);
-        float broad = texture(field_detail,water/2048.0).r-0.4323640162;
-        float fine = texture(road_detail,water/vec2(384.0,96.0)).r-0.4546305661;
-        float fade = 1.0-smoothstep(2048.0,12288.0,length(local.xy));
-        // Calm directional ripples fade before they become subpixel shimmer.
-        // The original water plane and opaque visibility stay exactly intact.
-        float phase = water.y/38.0+sin(water.x/190.0)*0.45;
-        float ripple = sin(phase)*0.022*(1.0-smoothstep(0.15,0.8,fwidth(phase)));
         vec3 base = texture(material_means,vec2((round(UV.x)+0.5)/(pattern_width*0.5),16.5/detail_levels)).rgb;
-        ALBEDO = modern_surface_variation ? base*vec3(0.88,1.025,1.015)*(1.0+broad*0.25+(fine*0.16+ripple)*fade) : base;
-        if (modern_environment_polish && modern_surface_variation) {
-            float grazing=1.0-clamp(abs(normalize(local).z)*2.2,0.0,1.0);
-            vec3 sheen=OUTPUT_IS_SRGB ? vec3(0.60,0.73,0.76) : pow(vec3(0.60,0.73,0.76),vec3(2.2));
-            ALBEDO*=vec3(0.86,1.035,1.025);
-            ALBEDO=mix(ALBEDO,sheen,0.08+grazing*grazing*0.25);
-            // Restrained broad glints, derivative-filtered before they shimmer.
-            float glint=smoothstep(0.82,1.0,sin(phase*0.58+sin(water.x/270.0)*0.35));
-            glint*=fade*(1.0-smoothstep(0.12,0.65,fwidth(phase*0.58)));
-            ALBEDO+=vec3(0.022,0.031,0.031)*glint;
-            if (tactical_landscape) {
-                // Sky colour only: never reflect hidden actors or sample scene
-                // depth. Original opaque water coverage remains authoritative.
-                vec3 water_colour;
-                if(tactical_daylight_observed() && tactical_realism_ready && detail_levels>1.0) {
-                    finish_sample=realism_sample(realism_uv,realism_dx,realism_dy,family,length(realism_local));
-                    finish_sampled=true;
-                    water_colour=tactical_textured_water(water,terrain_footprint,tactical_normal,tactical_to_eye,broad,fine,tactical_eye_pixel,length(original_view),finish_sample.x);
-                } else water_colour=tactical_water(water,terrain_footprint,tactical_normal,tactical_to_eye,broad,fine,tactical_eye_pixel,length(original_view));
-                ALBEDO=OUTPUT_IS_SRGB ? water_colour : pow(water_colour,vec3(2.2));
+        if (!camera_basis_ready) {
+            ALBEDO = base;
+        } else {
+            vec3 local = local_view;
+            vec2 water = world_origin.xy+vec2(local.x,-local.y);
+            float broad = (tactical_landscape ? textureGrad(field_detail,water/2048.0,terrain_dx/2048.0,terrain_dy/2048.0).r : texture(field_detail,water/2048.0).r)-0.4323640162;
+            float fine = (tactical_landscape ? textureGrad(road_detail,water/vec2(384.0,96.0),terrain_dx/vec2(384.0,96.0),terrain_dy/vec2(384.0,96.0)).r : texture(road_detail,water/vec2(384.0,96.0)).r)-0.4546305661;
+            float fade = 1.0-smoothstep(2048.0,12288.0,length(local.xy));
+            // Calm directional ripples fade before they become subpixel shimmer.
+            // The original water plane and opaque visibility stay exactly intact.
+            float phase = water.y/38.0+sin(water.x/190.0)*0.45;
+            vec2 dphase = vec2(cos(water.x/190.0)*0.45/190.0,1.0/38.0);
+            float phase_fw = tactical_landscape ? abs(dot(dphase,terrain_dx))+abs(dot(dphase,terrain_dy)) : fwidth(phase);
+            float ripple = sin(phase)*0.022*(1.0-smoothstep(0.15,0.8,phase_fw));
+            ALBEDO = modern_surface_variation ? base*vec3(0.88,1.025,1.015)*(1.0+broad*0.25+(fine*0.16+ripple)*fade) : base;
+            if (modern_environment_polish && modern_surface_variation) {
+                float grazing=1.0-clamp(abs(normalize(local).z)*2.2,0.0,1.0);
+                vec3 sheen=OUTPUT_IS_SRGB ? vec3(0.60,0.73,0.76) : pow(vec3(0.60,0.73,0.76),vec3(2.2));
+                ALBEDO*=vec3(0.86,1.035,1.025);
+                ALBEDO=mix(ALBEDO,sheen,0.08+grazing*grazing*0.25);
+                // Restrained broad glints, derivative-filtered before they shimmer.
+                float glint=smoothstep(0.82,1.0,sin(phase*0.58+sin(water.x/270.0)*0.35));
+                glint*=fade*(1.0-smoothstep(0.12,0.65,tactical_landscape ? phase_fw*0.58 : fwidth(phase*0.58)));
+                ALBEDO+=vec3(0.022,0.031,0.031)*glint;
+                if (tactical_landscape) {
+                    // Sky colour only: never reflect hidden actors or sample scene
+                    // depth. Original opaque water coverage remains authoritative.
+                    vec3 water_colour;
+                    if(tactical_daylight_observed() && tactical_realism_ready && detail_levels>1.0) {
+                        finish_sample=realism_sample(realism_uv,realism_dx,realism_dy,family,length(realism_local));
+                        finish_sampled=true;
+                        water_colour=tactical_textured_water(water,terrain_footprint,tactical_normal,tactical_to_eye,broad,fine,tactical_eye_pixel,length(original_view),finish_sample.x);
+                    } else water_colour=tactical_water(water,terrain_footprint,tactical_normal,tactical_to_eye,broad,fine,tactical_eye_pixel,length(original_view));
+                    ALBEDO=OUTPUT_IS_SRGB ? water_colour : pow(water_colour,vec3(2.2));
+                }
             }
         }
     } else if (UV.y > 9.5) {
-        vec4 panel = texture(vehicle_panels,UV2);
+        vec4 panel = textureGrad(vehicle_panels,UV2,vehicle_dx,vehicle_dy);
         float mean = UV.y < 10.5 ? 0.2262180410 : (UV.y < 11.5 ? 0.2180028921 : 0.2656186350);
         float fade = 1.0-smoothstep(1024.0,4096.0,original_view.y);
         // Alpha controls detail only: transparent pixels retain the original
@@ -1188,7 +1239,7 @@ void fragment() {
     bool road=UV.y > 1.5 && UV.y < 2.5;
     bool grass=(UV.y > 0.5 && UV.y < 3.5 && !road && abs(UV.x-8.0)<0.25)
             || (UV.y > 6.5 && UV.y < 9.5 && abs(UV.x-19.0)<0.25);
-    bool terrain_usable=!(UV.y > 2.5 && UV.y < 3.5) || (world_origin.z > 0.0 && local_view.z < -0.0001);
+    bool terrain_usable=!(UV.y > 2.5 && UV.y < 3.5) || (camera_basis_ready && world_origin.z > 0.0 && local_view.z < -0.0001);
     if (modern_active && detail_levels > 1.0 && tactical_landscape && (grass || road) && terrain_usable) {
         // Tactical grass and road compute their full surface directly without
         // paying Modern's unused grain/mean/palette path first. Preserve the
@@ -1220,10 +1271,11 @@ void fragment() {
         float sun=0.70+0.36*max(dot(normal,normalize(vec3(-0.58,0.34,0.74))),0.0);
         float range=length(local.xy)/6000.0;
         float distance_fade=1.0/(1.0+range*range);
-        vec3 base=grass ? mix(vec3(0.24,0.30,0.16),vec3(0.39,0.45,0.27),patch)
-                        : mix(vec3(0.29,0.27,0.24),vec3(0.40,0.37,0.33),patch);
+        float meadow_patch=clamp(0.5+(patch-0.432)*1.65,0.0,1.0);
+        vec3 base=grass ? mix(vec3(0.32,0.37,0.16),vec3(0.56,0.60,0.27),meadow_patch)
+                        : mix(vec3(0.30,0.28,0.25),vec3(0.42,0.39,0.35),patch);
         if (road && modern_surface_variation) {
-            base=mix(vec3(0.29,0.29,0.27),vec3(0.40,0.39,0.35),patch);
+            base=mix(vec3(0.30,0.30,0.28),vec3(0.42,0.41,0.37),patch);
             base=tactical_road(base,ground,terrain_footprint,middle);
         }
         base*=mix(1.0,sun,distance_fade);
@@ -1240,7 +1292,7 @@ void fragment() {
             float upright=UV.y>6.5 && modern_surface_variation ? smoothstep(0.15,0.65,face.z) : 1.0;
             base=mix(base,meadow,upright);
         }
-        vec3 distant=road && modern_surface_variation ? vec3(0.46,0.46,0.42) : vec3(0.42,0.46,0.33);
+        vec3 distant=road && modern_surface_variation ? vec3(0.48,0.47,0.43) : vec3(0.50,0.54,0.36);
                     base=mix(base,distant,(1.0-distance_fade)*0.35);
         ALBEDO=OUTPUT_IS_SRGB ? base : pow(base,vec3(2.2));
     } else {
@@ -1270,7 +1322,7 @@ void fragment() {
                 if (!modern_active) detail=texture(hill_detail,hill_uv/768.0).r-hill_mean;
             }
             if (modern_active && !road) {
-                detail=modern_surface_variation ? ground_grain(grain_position) : 0.0;
+                detail=modern_surface_variation ? ground_grain_sample(grain_position,terrain_dx,terrain_dy) : 0.0;
                 if (tactical_landscape && modern_surface_variation) {
                     // The Range's prefiltered field atlas is confined to
                     // Tactical, leaving Modern's original grain untouched.
@@ -1305,7 +1357,7 @@ void fragment() {
             }
             if (usable) {
                 vec2 ground = world_origin.xy+vec2(local.x,-local.y);
-                float patch=road ? clamp((texture(field_detail,ground/4096.0).r-0.32)*2.5,0.0,1.0)
+                float patch=road ? clamp(((tactical_landscape ? textureGrad(field_detail,ground/4096.0,terrain_dx/4096.0,terrain_dy/4096.0).r : texture(field_detail,ground/4096.0).r)-0.32)*2.5,0.0,1.0)
                                 : ground_noise(ground/2048.0);
                 bool hill = UV.y > 6.5;
                 vec3 warm = hill ? vec3(1.075,1.025,0.945) : vec3(1.045,1.015,0.965);
@@ -1347,7 +1399,7 @@ void fragment() {
         vec3 tint=tactical_environment_tint(finish_normal,strength);
         ALBEDO*=OUTPUT_IS_SRGB ? tint : pow(tint,vec3(2.2));
     }
-    if(tactical_landscape && modern_active && modern_environment_polish && modern_surface_variation && tactical_daylight_observed() && world_origin.z>0.0) {
+    if(tactical_landscape && modern_active && modern_environment_polish && modern_surface_variation && tactical_daylight_observed() && camera_basis_ready && world_origin.z>0.0) {
         bool terrain=(UV.y>0.5 && UV.y<3.5) || (UV.y>6.5 && UV.y<9.5) || (UV.y>13.5 && UV.y<14.5);
         bool model=UV.y>19.5 && UV.y<21.5 && !(UV.y>20.04 && UV.y<20.08);
         if(terrain || model) {

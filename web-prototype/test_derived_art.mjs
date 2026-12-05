@@ -48,12 +48,14 @@ try {
 if (game) {
   const derived = await derivePcArt(originals);
   assert.deepEqual([...derived.keys()], [...PC_DERIVED]);
+  let compared = 0;
   for (const [path, bytes] of derived) {
     let local;
     try { local = await readFile(new URL(path, root)); }
     catch (error) { if (error.code !== 'ENOENT') throw error; console.log(`SKIP: no local desktop decode ${path}`); continue; }
     if (path.endsWith('.json')) assert.equal(hex(bytes), hex(local), `${path} must be byte-identical`);
     else assert.equal(hex(pngRgb(bytes)), pillowPixels(undefined, fileURLToPath(new URL(path, root))), `${path} pixels`);
+    compared++;
   }
   await assert.rejects(derivePcArt(new Map([...originals].filter(([name]) => name !== 'CLIP.BMP'))), /CLIP/);
   // Modern's SHAPE.TBL registry equals the Python decode (no local file needed)
@@ -70,7 +72,9 @@ if (game) {
   const foreign = new Map(originals); foreign.set('SHAPE.TBL', originals.get('SHAPE.TBL').slice(0, -1));
   await assert.rejects(derivePcArt(foreign), /Unsupported original SHAPE.TBL/);
   assert.throws(() => shapeRegistry(Uint8Array.of(2, 4, 0, 0, 0, 0)), /resource/);
-  console.log(`PASS: ${derived.size} visitor-derived PC recognition files match the desktop decodes`);
+  console.log(compared === derived.size
+    ? `PASS: ${derived.size} visitor-derived PC recognition files match the desktop decodes`
+    : `PASS: ${compared} of ${derived.size} visitor-derived PC recognition files match the desktop decodes; the rest have no local decode`);
 } else console.log('SKIP: PC derivation integration requires local GAME inputs');
 
 let rom;
@@ -85,5 +89,5 @@ if (rom) {
   if (local) assert.equal(hex(derived.get(GENESIS_DERIVED[0])), hex(local), 'effects.json must be byte-identical');
   else console.log('SKIP: no local desktop Genesis effects decode');
   await assert.rejects(deriveGenesisArt(rom.slice(1)), /Unsupported Genesis ROM/);
-  console.log('PASS: visitor-derived Genesis effects match the desktop decode');
+  if (local) console.log('PASS: visitor-derived Genesis effects match the desktop decode');
 } else console.log('SKIP: Genesis derivation integration requires the local ROM');

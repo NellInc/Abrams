@@ -47,6 +47,7 @@ class RemainingAudioTests(unittest.TestCase):
    self.assertEqual(CrewBarks().advance({'messages':[wrong]},{'active':True,'enabled':True,'backend':0}),[])
  def test_request_samples_are_original_bounded_pcm(self):
   receipt=json.loads((ROOT/'godot/assets/audio/pc_request_provenance.json').read_text())
+  self.assertEqual(receipt['builder_sha256'],hashlib.sha256((ROOT/'tools/build_pc_request_sounds.py').read_bytes()).hexdigest())
   for name,row in receipt['samples'].items():
    path=ROOT/'godot/assets/audio'/f'{name}.wav';self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(),row['sha256'])
    with wave.open(str(path),'rb') as wav:

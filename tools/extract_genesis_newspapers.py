@@ -115,17 +115,40 @@ def main():
         from source_guard import inside_source
     if inside_source(a.output, ROOT, ('GAME','GENESIS')):
         p.error('output must remain outside original source directories')
+    out_dir = a.output.resolve()
+    def checked_resource(rel):
+        if not isinstance(rel, str): raise ValueError('invalid resource file path')
+        path = out_dir / rel
+        if path.is_symlink(): raise ValueError('resource path must not be a symlink')
+        resolved = path.resolve()
+        if resolved == out_dir or not resolved.is_relative_to(out_dir):
+            raise ValueError('resource path escapes output directory')
+        return path
+    def checked_target(path):
+        if path.is_symlink() or inside_source(path, ROOT, ('GAME', 'GENESIS')):
+            raise ValueError(f'unsafe output path: {path}')
+        resolved = path.resolve()
+        if resolved == out_dir or not resolved.is_relative_to(out_dir):
+            raise ValueError(f'output path escapes output directory: {path}')
+        return path
     rom = (ROOT/'GENESIS/M-1 Abrams Battle Tank (USA, Europe).md').read_bytes()
     if hashlib.sha256(rom).hexdigest() != ROM_SHA: p.error('unsupported ROM')
     if a.render:
-        report = json.loads((a.output/'manifest.json').read_text())
-        for name, entry in report['entries'].items():
+        report = json.loads(checked_target(out_dir/'manifest.json').read_text())
+        if report.get('rom_sha256') != ROM_SHA: raise ValueError('manifest ROM pin differs')
+        entries = report.get('entries')
+        if not isinstance(entries, dict) or not set(entries) <= set(ENTRIES):
+            raise ValueError('unexpected manifest entries')
+        for name, entry in entries.items():
+            if not isinstance(entry, dict): raise ValueError('invalid manifest entry')
             resources = []
             for kind in ['tiles','map']:
-                data = (a.output/entry[kind]['file']).read_bytes()
-                if hashlib.sha256(data).hexdigest() != entry[kind]['sha256']: raise ValueError('decoded resource changed')
+                resource = entry.get(kind)
+                if not isinstance(resource, dict): raise ValueError('invalid manifest resource')
+                data = checked_resource(resource.get('file')).read_bytes()
+                if hashlib.sha256(data).hexdigest() != resource['sha256']: raise ValueError('decoded resource changed')
                 resources.append(data)
-            image = render(*resources, palette(rom)); path = a.output/(name+'-original.png')
+            image = render(*resources, palette(rom)); path = checked_target(out_dir/(name+'-original.png'))
             image.save(path); entry['image'] = path.name
             entry['image_sha256'] = hashlib.sha256(path.read_bytes()).hexdigest()
     else:
@@ -133,12 +156,12 @@ def main():
         entries = decode(rom)
         for name, entry in entries.items():
             for kind in ['tiles','map']:
-                resource = entry[kind]; path = a.output/(name+'-'+kind+'.bin')
+                resource = entry[kind]; path = checked_target(out_dir/(name+'-'+kind+'.bin'))
                 path.write_bytes(resource.pop('data')); resource['file'] = path.name
         report = {'schema':1, 'rom_sha256':ROM_SHA, 'unicorn':pinned_unicorn(), 'entries':entries,
                   'decoder':'unchanged M68000 9AFE/9B20; read-only ROM; isolated private RAM; bounded return',
                   'palette_commands':[0x58E8E,0x58FE6], 'scope':__doc__}
-    (a.output/'manifest.json').write_text(json.dumps(report, indent=2)+'\n')
+    checked_target(out_dir/'manifest.json').write_text(json.dumps(report, indent=2)+'\n')
     print('GENESIS_NEWSPAPERS:', len(report['entries']), 'original resources', 'rendered' if a.render else 'decoded')
 
 

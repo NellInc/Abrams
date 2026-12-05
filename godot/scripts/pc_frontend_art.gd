@@ -114,6 +114,7 @@ func load_sources(root_path: String) -> bool:
 	clear()
 	catalog.clear()
 	portraits.clear()
+	material.set_shader_parameter("office", null)
 	_decoded.clear()
 	_motor_masks={"plate":"","ui":"","valid":false,"runs":PackedInt32Array(),"count":0}
 	_motor_mask_key="";_scene_mask_key=""
@@ -143,9 +144,12 @@ func load_sources(root_path: String) -> bool:
 		if image==null or image.get_size()!=entry[2]: return false
 		if not textures.is_empty(): prepare_portrait(image)
 		textures.append(ImageTexture.create_from_image(image))
-	material.set_shader_parameter("office",textures[0])
 	portraits.assign(textures.slice(1))
-	if not _load_wilson_completion(root_path,data): return false
+	if not _load_wilson_completion(root_path,data):
+		portraits.clear()
+		material.set_shader_parameter("office", null)
+		return false
+	material.set_shader_parameter("office",textures[0])
 	catalog = data
 	return true
 
@@ -194,6 +198,7 @@ func _load_motor_pool(root_path: String) -> void:
 	motor_catalog.clear()
 	motor_indices.clear()
 	motor_expected_rgb.clear()
+	material.set_shader_parameter("motor_pool", null)
 	var path := root_path.path_join("local-art/pc-motor-pool-v1/motor-pool.json")
 	if not FileAccess.file_exists(path) or FileAccess.get_sha256(path)!=MOTOR_CATALOG_SHA: return
 	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
@@ -203,9 +208,9 @@ func _load_motor_pool(root_path: String) -> void:
 	if not FileAccess.file_exists(path) or FileAccess.get_sha256(path)!=MOTOR_ART_SHA: return
 	var image := Image.load_from_file(path)
 	if image==null or image.get_size()!=Vector2i(1586,992): return
-	material.set_shader_parameter("motor_pool",ImageTexture.create_from_image(image))
 	var packed := Marshalls.base64_to_raw(data.packed_indices_base64)
 	if packed.size()!=32000: return
+	material.set_shader_parameter("motor_pool",ImageTexture.create_from_image(image))
 	for byte in packed:
 		motor_indices.append(byte>>4)
 		motor_indices.append(byte&15)
@@ -374,14 +379,20 @@ func set_frame(source: Image, program: Dictionary, presentation: Dictionary={}, 
 
 func _set_art_frame(source: Image, program: Dictionary, presentation: Dictionary={}) -> bool:
 	clear()
-	if source==null or source.get_size()!=Vector2i(320,200): return false
-	if source.get_format()!=Image.FORMAT_RGB8: return false
+	if source==null or source.get_size()!=Vector2i(320,200):
+		intro_art.reset_shot()
+		return false
+	if source.get_format()!=Image.FORMAT_RGB8:
+		intro_art.reset_shot()
+		return false
 	if splash_aftermath_art.set_frame(source,program):
+		intro_art.reset_shot()
 		_show(source)
 		active={"scene":"splash_aftermath","name":splash_aftermath_art.active.name}
 		visible=true
 		return true
 	if newspaper_art.set_frame(source,program):
+		intro_art.reset_shot()
 		_show(source)
 		active={"scene":"newspaper","name":newspaper_art.active.name,"height":newspaper_art.active.height}
 		visible=true
@@ -403,6 +414,8 @@ func _set_art_frame(source: Image, program: Dictionary, presentation: Dictionary
 			if text_enabled: typography.set_information_page(source,information_art.active.text_runs)
 			visible = true
 			return true
+	else:
+		intro_art.reset_shot()
 	if map_art.set_frame(source,program,presentation):
 		_show(source)
 		active={"scene":"map_frame","name":"Mission summary frame"}

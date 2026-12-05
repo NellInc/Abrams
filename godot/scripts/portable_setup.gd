@@ -15,9 +15,12 @@ var import_kind := ""
 var held_error := ""
 var runtime := OS.get_environment("ABRAMS_PYTHON")
 const InterfaceTheme = preload("res://scripts/pc_interface_theme.gd")
+const OUTPUT_TAIL_BYTES := 65536
 var pc_state: Label
 var genesis_state: Label
 var layout_scale := 1.0
+var _base_scale := 1.0
+var _about_dialog: AcceptDialog
 var window_fitted := false
 var layout_shell: VBoxContainer
 var layout_column: VBoxContainer
@@ -34,6 +37,7 @@ func _initialize() -> void:
     var scale := 1.0
     if usable.x>0 and usable.y>0:
         scale = clampf(floorf(minf(usable.x*0.62/820.0, usable.y*0.85/700.0)*20.0)/20.0, 1.0, 3.0)
+    _base_scale = scale
     layout_scale = scale
     root.content_scale_factor = scale
     root.min_size = Vector2i(Vector2(600, 420)*scale)
@@ -46,7 +50,8 @@ func _initialize() -> void:
     background.color = Color("172126")
     background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     root.add_child(background)
-    var directory := ProjectSettings.globalize_path("res://").trim_suffix("/").get_base_dir()
+    var kit_dir := OS.get_environment("ABRAMS_KIT_DIR")
+    var directory := kit_dir if not kit_dir.is_empty() else ProjectSettings.globalize_path("res://").trim_suffix("/").get_base_dir()
     var cover_path := directory.path_join("branding/abrams-cover-remastered.png")
     if FileAccess.file_exists(cover_path):
         var image := Image.load_from_file(cover_path)
@@ -154,11 +159,22 @@ func _fit_height() -> void:
     # Eight units of slack absorb rounding, so the scrollbar never appears for a pixel.
     var needed := 64.0 + layout_column.get_combined_minimum_size().y + layout_shell.get_combined_minimum_size().y
     var usable := DisplayServer.screen_get_usable_rect(DisplayServer.window_get_current_screen()).size
-    if usable.y>0 and needed*layout_scale>usable.y*0.92:
-        layout_scale = maxf(0.75, usable.y*0.92/needed)
+    var previous_scale := layout_scale
+    var next_scale := _base_scale
+    if usable.y>0 and needed*next_scale>usable.y*0.92:
+        next_scale = clampf(usable.y*0.92/needed, 0.75, _base_scale)
+    var scale_changed := not is_equal_approx(next_scale, previous_scale)
+    if scale_changed:
+        layout_scale = next_scale
         root.content_scale_factor = layout_scale
         root.min_size = Vector2i(Vector2(600, 420)*layout_scale)
-    var fitted := Vector2i(roundi(820*layout_scale), ceili(maxf(needed, 420.0)*layout_scale))
+    var fitted_h := ceili(maxf(needed, 420.0)*layout_scale)
+    if usable.y>0: fitted_h = mini(fitted_h, usable.y)
+    var target_w := roundi(820*layout_scale)
+    var user_extra := maxi(0, root.size.x - roundi(820*previous_scale))
+    var fitted_w := target_w + roundi(float(user_extra) * (layout_scale / previous_scale)) if scale_changed else maxi(root.size.x, target_w)
+    if usable.x>0: fitted_w = mini(fitted_w, usable.x)
+    var fitted := Vector2i(fitted_w, fitted_h)
     if root.size!=fitted: root.size = fitted
 
 func _card(parent: Node) -> VBoxContainer:
@@ -261,7 +277,11 @@ func _run_runtime(arguments: PackedStringArray) -> Array:
         var chunk := stdio.get_buffer(65536)
         var error_chunk := errors.get_buffer(65536)
         output.append_array(chunk)
+        if output.size() > OUTPUT_TAIL_BYTES:
+            output = output.slice(output.size() - OUTPUT_TAIL_BYTES)
         diagnostics.append_array(error_chunk)
+        if diagnostics.size() > OUTPUT_TAIL_BYTES:
+            diagnostics = diagnostics.slice(diagnostics.size() - OUTPUT_TAIL_BYTES)
         if chunk.is_empty() and error_chunk.is_empty():
             # Read once more after exit, so nothing written before it is lost.
             if not running: break
@@ -277,6 +297,14 @@ func _run_runtime(arguments: PackedStringArray) -> Array:
 func _valid_status(result: Variant) -> bool:
     return result is Dictionary and typeof(result.get("pc_installed")) == TYPE_BOOL and typeof(result.get("genesis_enabled")) == TYPE_BOOL
 
+static func _json_text(result: Variant, key: String, fallback: String) -> String:
+    if not result is Dictionary:
+        return fallback
+    var value: Variant = (result as Dictionary).get(key)
+    if value is String and not (value as String).strip_edges().is_empty():
+        return value as String
+    return fallback
+
 ## request is the runtime operation: --status, --play, --game or --genesis.
 func _completed(code: int, output: String, request: String) -> void:
     if thread != null:
@@ -286,24 +314,25 @@ func _completed(code: int, output: String, request: String) -> void:
     if request == "--play" and code == 0:
         _request(["--status"])
         return
-    var result = JSON.parse_string(output)
+    var result: Variant = JSON.parse_string(output)
     if code != 0 and request != "--status":
         # A failed game, import or close changes nothing already verified. Keep
         # its message, then recheck so the card and buttons show the real state
         # instead of disabling Play on an intact installation.
-        held_error = str(result.get("error", output)) if result is Dictionary else output
+        held_error = _json_text(result, "error", output)
         if held_error.strip_edges() == "": held_error = "That action failed. Your originals and saves are unchanged."
         _request(["--status"])
         return
     installed = false
     genesis_state.text = "Genesis presentation · Optional"
     if code != 0:
-        message.text = str(result.get("error", output)) if result is Dictionary else output
+        message.text = _json_text(result, "error", output)
         if message.text.strip_edges() == "": message.text = "Setup failed. Choose Recheck installation to try again."
     elif _valid_status(result):
         installed = result.pc_installed
         message.text = "Ready. Your original files and saved profiles stay outside this installation." if installed else "Choose the supported original PC game folder to begin."
-        if str(result.get("problem", "")) != "": message.text = str(result.problem)
+        var problem: String = _json_text(result, "problem", "")
+        if not problem.is_empty(): message.text = problem
         genesis_state.text="Genesis presentation · Enabled" if installed and result.genesis_enabled else "Genesis presentation · Optional"
     else:
         message.text = "Setup returned an unexpected response. Choose Recheck installation. Existing saves have been preserved."
@@ -322,18 +351,29 @@ func _completed(code: int, output: String, request: String) -> void:
                 quit())
 
 func _about() -> void:
+    if is_instance_valid(_about_dialog):
+        _about_dialog.move_to_foreground()
+        _about_dialog.grab_focus()
+        return
     var about := AcceptDialog.new()
+    _about_dialog = about
     about.theme=InterfaceTheme.build()
     about.dialog_autowrap=true
     about.title = "About " + str(ProjectSettings.get_setting("application/config/name"))
     about.dialog_text = "Original game by Dynamix\nPublished by Electronic Arts\nFan Remastered by Nell Watson\nDedicated to David “Ming” Kenny\n\nIndependent, unofficial fan remaster. Original copyrights and trademarks remain with their respective rights holders. This project asserts no ownership or moral rights over the original game content and is not affiliated with or endorsed by its rights holders.\n\nRemaster contributions are free under the licences supplied in the notices folder. Original game content is required separately.\n\nhttps://github.com/NellInc/Abrams"
     root.add_child(about)
     about.popup_centered(Vector2i(600, 420))
-    about.confirmed.connect(about.queue_free)
-    about.close_requested.connect(about.queue_free)
-    about.canceled.connect(about.queue_free)
+    var dismiss := func():
+        if _about_dialog == about: _about_dialog = null
+        if is_instance_valid(about): about.queue_free()
+    about.confirmed.connect(dismiss)
+    about.close_requested.connect(dismiss)
+    about.canceled.connect(dismiss)
     var credits_button := about.add_button("Original game credits",false,"credits")
-    credits_button.pressed.connect(func(): InterfaceTheme.show_reference(root,"credits"))
+    credits_button.pressed.connect(func():
+        about.hide()
+        dismiss.call()
+        InterfaceTheme.show_reference(root,"credits"))
 
 func _close() -> void:
     if busy:

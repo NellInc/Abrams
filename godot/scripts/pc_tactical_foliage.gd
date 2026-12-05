@@ -14,6 +14,8 @@ var _grid_centers: Array[Vector2i] = [Vector2i.ZERO,Vector2i.ZERO]
 var _grid_cache: Array = [[],[]]
 var _grid_build_count := 0
 var _buffers: Array[PackedFloat32Array] = []
+var _scratch_depths: Array[PackedFloat32Array] = []
+var _scratch_floats: Array[PackedFloat32Array] = []
 var _allowed_bytes := PackedByteArray()
 var _allowed_texture: ImageTexture
 
@@ -36,6 +38,12 @@ func _init() -> void:
 		var buffer := PackedFloat32Array()
 		buffer.resize(cells*cells*STRIDE)
 		_buffers.append(buffer)
+		var depths := PackedFloat32Array()
+		depths.resize(cells*cells)
+		_scratch_depths.append(depths)
+		var scratch := PackedFloat32Array()
+		scratch.resize(cells*cells*STRIDE)
+		_scratch_floats.append(scratch)
 		node.material_override = material
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(node)
@@ -44,7 +52,7 @@ func _init() -> void:
 
 # Optional Blender-authored presentation meshes. Every absent or malformed asset
 # falls back independently, without changing the source admission/planting path.
-const WORLD_AUTHOR_SHA := "76788548500753d8f38fa4eb925544f38c237adb1c4439b9dd505d9f44512e9f"
+const WORLD_AUTHOR_SHA := "5e6109af1daa46154797bf7417f880e287cfef5a065634a54c92a1abff209d08"
 static func _authored_mesh(name: String) -> ArrayMesh:
 	var path := "res://assets/tactical_world_v1/"+name+".tres"
 	if ResourceLoader.exists(path):
@@ -83,7 +91,7 @@ static func _valid_authored_mesh(mesh: ArrayMesh, name: String) -> bool:
 
 func set_material_atlas(atlas: Texture2D) -> void:
 	material.set_shader_parameter("tactical_realism_ready",atlas!=null)
-	if atlas!=null:material.set_shader_parameter("tactical_realism_atlas",atlas)
+	material.set_shader_parameter("tactical_realism_atlas",atlas)
 
 # UV2 selects leaves, bark or the soft ground footprint without the instance
 # colour modulation used by MultiMesh. All three
@@ -181,11 +189,17 @@ func _planting_grid(layer: int, center: Vector2i, spacing: float, reach: int) ->
 			var patch:=Vector2i(floori(float(cell.x)/3.0),floori(float(cell.y)/3.0))
 			if seed<0.20+(1.0-seed_at(patch,719+layer))*0.56: continue
 			var ground:=(Vector2(cell)+Vector2(seed_at(cell,17),seed_at(cell,53)))*spacing
-			grid.append([ground,seed,Basis(Vector3.UP,seed*TAU)])
+			# Shape variation belongs to each fixed seed, never camera position or
+			# elapsed time. Pre-compose it with the fixed yaw in plant axes.
+			var shape:=Vector3(0.86+seed*0.28,0.90+seed*0.20,1.14-seed*0.28)
+			grid.append([ground.x,ground.y,seed,Basis(Vector3.UP,seed*TAU)*Basis.from_scale(shape/64.0)])
 	_grid_centers[layer]=center
 	_grid_cache[layer]=grid
 	_grid_build_count+=1
 	return grid
+
+static func _finite_num(value: Variant) -> bool:
+	return (value is int or value is float) and is_finite(float(value))
 
 ## ground_owners: object indices drawn as open ground this frame although the
 ## original painted them (a kill's impact sprite replaced by its blast, see
@@ -198,88 +212,150 @@ func prepare(data: Dictionary, mapping: Dictionary, ownership: Texture2D, ground
 	var background: Dictionary = data.background if data.get("background") is Dictionary else {}
 	var colors: Array = background.colors if background.get("colors") is Array else []
 	if background.get("kind","")!="horizon" or colors.size()!=2 or int(colors[0])!=5 or int(colors[1])!=8: return
-	var frame: Dictionary = data.camera
-	var origin: Vector3 = mapping.origin
-	if origin.z<=0.0: return
-	var view: Basis = mapping.inverse.inverse()
-	var axis := Basis(Vector3.RIGHT,Vector3.FORWARD,Vector3.UP)
-	var orientation := axis*view*axis.inverse()
-	var clip := Rect2(Vector2(frame.clip[0],frame.clip[1]),Vector2(frame.clip[2]-frame.clip[0]+1,frame.clip[3]-frame.clip[1]+1))
-	# Only positively identified, flat field surfaces join the ground backdrop.
-	# No actor, road, water, slope or uncertain source polygon is admitted.
-	var allowed := Image.create(data.objects.size()+1,1,false,Image.FORMAT_RGBA8)
-	allowed.set_pixel(0,0,Color.WHITE)
-	for i in data.objects.size():
-		var object: Dictionary = data.objects[i]
-		var flat: bool = object.get("polygons",[]).size()==1 and not object.has("sprite") and object.get("round_forms",[]).is_empty()
-		for polygon: Dictionary in object.get("polygons",[]):
-			flat = flat and Terrain.surface_kind(object,polygon)==1 and int(object.get("root",-1))==5109
-			for raw: Array in polygon.camera_vertices:
-				var local: Vector3 = mapping.inverse*Vector3(raw[0],raw[1],raw[2])
-				flat = flat and absf(local.z+origin.z)<1.0
-		if flat or i in ground_owners: allowed.set_pixel(i+1,0,Color.WHITE)
-	var a := Vector2(background.line[0][0],background.line[0][1])
-	var b := Vector2(background.line[1][0],background.line[1][1])
+	var raw_camera: Variant = data.get("camera")
+	var raw_objects: Variant = data.get("objects")
+	if not raw_camera is Dictionary or not raw_objects is Array: return
+	var frame: Dictionary = raw_camera
+	var objects: Array = raw_objects
+	var raw_origin: Variant = mapping.get("origin")
+	var raw_inverse: Variant = mapping.get("inverse")
+	if not raw_origin is Vector3 or not raw_inverse is Basis: return
+	var origin: Vector3 = raw_origin
+	if not origin.is_finite() or origin.z<=0.0: return
+	var line_val: Variant = background.get("line")
+	if not line_val is Array or line_val.size()!=2: return
+	var line: Array = line_val
+	if not line[0] is Array or line[0].size()<2 or not line[1] is Array or line[1].size()<2: return
+	if not _finite_num(line[0][0]) or not _finite_num(line[0][1]) or not _finite_num(line[1][0]) or not _finite_num(line[1][1]): return
+	var a := Vector2(float(line[0][0]),float(line[0][1]))
+	var b := Vector2(float(line[1][0]),float(line[1][1]))
 	if a.x>b.x:
 		var swap := a; a=b; b=swap
 	var delta := b-a
-	if absf(delta.x)<0.001: return
+	if absf(delta.x)<0.001 or not delta.is_finite(): return
+	var near_val: Variant = frame.get("near_raw")
+	var focal_val: Variant = frame.get("focal_pixels")
+	if not _finite_num(near_val) or not _finite_num(focal_val): return
+	var near_raw: float = float(near_val)
+	var focal: float = float(focal_val)
+	if near_raw<=0.0 or focal<=0.0: return
+	var center_val: Variant = frame.get("center")
+	if not center_val is Array or center_val.size()!=2 or not _finite_num(center_val[0]) or not _finite_num(center_val[1]): return
+	var cx: float = float(center_val[0])
+	var cy: float = float(center_val[1])
+	var clip_val: Variant = frame.get("clip")
+	if not clip_val is Array or clip_val.size()!=4: return
+	for k in 4:
+		if not _finite_num(clip_val[k]): return
+	var clip_x0: float = float(clip_val[0])
+	var clip_y0: float = float(clip_val[1])
+	var clip_w: float = float(clip_val[2])-clip_x0+1.0
+	var clip_h: float = float(clip_val[3])-clip_y0+1.0
+	if not is_finite(clip_w) or not is_finite(clip_h) or clip_w<=0.0 or clip_h<=0.0: return
+	var inv_basis: Basis = raw_inverse
+	if not inv_basis.is_finite(): return
+	var inv_det: float = inv_basis.determinant()
+	if not is_finite(inv_det) or absf(inv_det)<=1e-6: return
+	var view: Basis = inv_basis.inverse()
+	if not view.is_finite(): return
+	var axis := Basis(Vector3.RIGHT,Vector3.FORWARD,Vector3.UP)
+	var orientation := axis*view*axis.inverse()
+	var clip := Rect2(Vector2(clip_x0,clip_y0),Vector2(clip_w,clip_h))
+	# Only positively identified, flat field surfaces join the ground backdrop.
+	# No actor, road, water, slope or uncertain source polygon is admitted.
+	var obj_count := objects.size()
+	var allowed_bytes := PackedByteArray()
+	allowed_bytes.resize((obj_count+1)*4)
+	allowed_bytes[0]=255; allowed_bytes[1]=255; allowed_bytes[2]=255; allowed_bytes[3]=255
+	var origin_z := origin.z
+	for i in obj_count:
+		var flat: bool = i in ground_owners
+		if not flat:
+			var object: Dictionary = objects[i]
+			var polys: Array = object.get("polygons",[])
+			if polys.size()==1 and not object.has("sprite") and object.get("round_forms",[]).is_empty() and int(object.get("root",-1))==5109:
+				var polygon: Dictionary = polys[0]
+				if Terrain.surface_kind(object,polygon)==1:
+					flat = true
+					for raw: Array in polygon.camera_vertices:
+						var local: Vector3 = inv_basis*Vector3(raw[0],raw[1],raw[2])
+						if not local.is_finite() or absf(local.z+origin_z)>=1.0:
+							flat = false
+							break
+		if flat:
+			var off := (i+1)*4
+			allowed_bytes[off]=255; allowed_bytes[off+1]=255; allowed_bytes[off+2]=255; allowed_bytes[off+3]=255
 	material.set_shader_parameter("source_ownership",ownership)
 	# The whitelist only changes with the object list; identical bytes keep the
 	# uploaded texture, and a changed list gets a fresh exact one.
-	if _allowed_texture==null or allowed.get_data()!=_allowed_bytes:
-		_allowed_bytes=allowed.get_data()
-		_allowed_texture=ImageTexture.create_from_image(allowed)
-		material.set_shader_parameter("allowed_ground",_allowed_texture)
-	material.set_shader_parameter("owner_count",float(allowed.get_width()))
+	if _allowed_texture==null or allowed_bytes!=_allowed_bytes:
+		_allowed_bytes=allowed_bytes
+		var allowed_img := Image.create_from_data(obj_count+1,1,false,Image.FORMAT_RGBA8,allowed_bytes)
+		if _allowed_texture!=null and DisplayServer.get_name()!="headless" and int(_allowed_texture.get_width())==obj_count+1:
+			_allowed_texture.update(allowed_img)
+		else:
+			_allowed_texture=ImageTexture.create_from_image(allowed_img)
+			material.set_shader_parameter("allowed_ground",_allowed_texture)
+	material.set_shader_parameter("owner_count",float(obj_count+1))
 	material.set_shader_parameter("source_origin",clip.position)
 	material.set_shader_parameter("source_dimensions",clip.size)
-	material.set_shader_parameter("source_center",Vector2(frame.center[0],frame.center[1]))
-	material.set_shader_parameter("source_focal",float(frame.focal_pixels))
-	material.set_shader_parameter("camera_to_local",mapping.inverse)
-	material.set_shader_parameter("source_eye_height",origin.z)
+	material.set_shader_parameter("source_center",Vector2(cx,cy))
+	material.set_shader_parameter("source_focal",focal)
+	material.set_shader_parameter("camera_to_local",inv_basis)
+	material.set_shader_parameter("source_eye_height",origin_z)
 	material.set_shader_parameter("horizon",Vector3(-delta.y,delta.x,delta.y*a.x-delta.x*a.y)/delta.length())
-	var origin_xy := Vector2(origin.x,origin.y)
-	var near_cutoff := float(frame.near_raw)+32.0
-	var cx := float(frame.center[0])
-	var cy := float(frame.center[1])
-	var focal := float(frame.focal_pixels)
+	var ox := origin.x
+	var oy := origin.y
+	var near_cutoff := near_raw+32.0
+	var clip_x1 := clip.end.x
+	var clip_y1 := clip.end.y
+	var neg_origin_z := -origin_z
 	for layer in 2:
 		var spacing: float = LAYERS[layer][0]
 		var radius: float = LAYERS[layer][1]
 		var radius_sq: float = radius*radius
-		var center := Vector2i(floori(origin.x/spacing),floori(origin.y/spacing))
+		var fade_start: float = radius*0.76
+		var center := Vector2i(floori(ox/spacing),floori(oy/spacing))
 		var reach := ceili(radius/spacing)
-		var instances: Array = []
+		var scratch_depths: PackedFloat32Array = _scratch_depths[layer]
+		var scratch_floats: PackedFloat32Array = _scratch_floats[layer]
+		var order: Array[int] = []
+		var flayer := float(layer)
 		for planted: Array in _planting_grid(layer,center,spacing,reach):
-			var ground: Vector2=planted[0]
-			var dist_sq := ground.distance_squared_to(origin_xy)
-			if dist_sq>radius_sq: continue
-			var raw: Vector3 = view*Vector3(ground.x-origin.x,origin.y-ground.y,-origin.z)
+			var dx: float = float(planted[0]) - ox
+			var dy: float = oy - float(planted[1])
+			var dist_sq := dx*dx + dy*dy
+			if dist_sq>=radius_sq: continue
+			var raw: Vector3 = view*Vector3(dx,dy,neg_origin_z)
 			if raw.y<near_cutoff: continue
-			var projected := Vector2(cx+raw.x*focal/raw.y,cy-raw.z*focal/raw.y)
-			if not clip.has_point(projected): continue
-			var seed: float=planted[1]
-			var distance := sqrt(dist_sq)
-			var size_factor := (0.7+seed*0.9)*(1.0-smoothstep(radius*0.76,radius,distance))
-			# Shape variation belongs to each fixed seed, never camera position or
-			# elapsed time. Apply it in plant axes before the captured camera basis.
-			var shape:=Vector3(0.86+seed*0.28,0.90+seed*0.20,1.14-seed*0.28)
-			var transform := Transform3D(orientation*planted[2]*Basis.from_scale(shape*size_factor/64.0),Vector3(raw.x,raw.z,-raw.y)/64.0)
-			instances.append([raw.y,transform,(projected-clip.position)/clip.size,seed])
+			var proj_x := cx + raw.x*focal/raw.y
+			if proj_x<clip_x0 or proj_x>=clip_x1: continue
+			var proj_y := cy - raw.z*focal/raw.y
+			if proj_y<clip_y0 or proj_y>=clip_y1: continue
+			var seed: float = planted[2]
+			var sf := (0.7+seed*0.9)*(1.0-smoothstep(fade_start,radius,sqrt(dist_sq)))
+			if sf<=0.001: continue
+			var mb: Basis = orientation * (planted[3] as Basis)
+			var idx := order.size()
+			order.append(idx)
+			scratch_depths[idx] = raw.y
+			var base := idx * STRIDE
+			scratch_floats[base]=mb.x.x*sf;scratch_floats[base+1]=mb.y.x*sf;scratch_floats[base+2]=mb.z.x*sf;scratch_floats[base+3]=raw.x/64.0
+			scratch_floats[base+4]=mb.x.y*sf;scratch_floats[base+5]=mb.y.y*sf;scratch_floats[base+6]=mb.z.y*sf;scratch_floats[base+7]=raw.z/64.0
+			scratch_floats[base+8]=mb.x.z*sf;scratch_floats[base+9]=mb.y.z*sf;scratch_floats[base+10]=mb.z.z*sf;scratch_floats[base+11]=-raw.y/64.0
+			scratch_floats[base+12]=(proj_x-clip_x0)/clip_w;scratch_floats[base+13]=(proj_y-clip_y0)/clip_h;scratch_floats[base+14]=seed;scratch_floats[base+15]=flayer
 		# Transparent draw order is far to near; convex lobes have backface culling.
-		instances.sort_custom(func(left,right): return left[0]>right[0])
+		order.sort_custom(func(a: int, b: int) -> bool: return scratch_depths[a] > scratch_depths[b])
 		var mm: MultiMesh = plants[layer].multimesh
 		var buffer: PackedFloat32Array = _buffers[layer]
-		for i in instances.size():
-			var t: Transform3D = instances[i][1]
-			var at: int = i*STRIDE
-			buffer[at]=t.basis.x.x;buffer[at+1]=t.basis.y.x;buffer[at+2]=t.basis.z.x;buffer[at+3]=t.origin.x
-			buffer[at+4]=t.basis.x.y;buffer[at+5]=t.basis.y.y;buffer[at+6]=t.basis.z.y;buffer[at+7]=t.origin.y
-			buffer[at+8]=t.basis.x.z;buffer[at+9]=t.basis.y.z;buffer[at+10]=t.basis.z.z;buffer[at+11]=t.origin.z
-			buffer[at+12]=instances[i][2].x;buffer[at+13]=instances[i][2].y;buffer[at+14]=instances[i][3];buffer[at+15]=float(layer)
+		var count := order.size()
+		for i in count:
+			var src := order[i] * STRIDE
+			var dst := i * STRIDE
+			for k in STRIDE:
+				buffer[dst + k] = scratch_floats[src + k]
 		# Instances past visible_instance_count keep stale data and are not drawn.
 		mm.buffer = buffer
-		mm.visible_instance_count = instances.size()
-		instance_count += instances.size()
+		mm.visible_instance_count = count
+		instance_count += count
 	visible = instance_count>0

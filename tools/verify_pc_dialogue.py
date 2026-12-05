@@ -9,10 +9,10 @@ import hashlib
 import json
 from pathlib import Path
 try:
-    from tools.verify_pc_audio_trace import CORE_MANIFEST, ROOT, check_core_pins, inside_source, load_manifest
+    from tools.verify_pc_audio_trace import CORE_MANIFEST, ROOT, check_core_pins, inside_source, load_manifest, recorded
 except ModuleNotFoundError as error:
     if error.name != 'tools': raise
-    from verify_pc_audio_trace import CORE_MANIFEST, ROOT, check_core_pins, inside_source, load_manifest
+    from verify_pc_audio_trace import CORE_MANIFEST, ROOT, check_core_pins, inside_source, load_manifest, recorded
 
 
 def verify(trace,baseline,manifest=None):
@@ -79,7 +79,7 @@ def verify_warnings(trace,baseline):
         'same_baseline_core':trace['state_core_sha256']==baseline['core_sha256'],
         'all_1060_inputs_RAM_video_and_queued_states_equal':len(trace['frames'])==1060 and trace['frames']==baseline['frames'],
         'committed_station_reload_smoke_and_mute_inputs':[f['keys'] for f in trace['frames']]==keys,
-        'same_final_state_and_SIM_program':trace['final_state']==baseline['final_state'] and trace['final_program']==baseline['final_program'] and trace['final_program']['name']=='SIM',
+        'same_final_state_and_SIM_program':trace['final_state']==baseline['final_state'] and trace['final_program']==baseline['final_program'] and (trace['final_program'] or {}).get('name')=='SIM',
         'three_original_assignments_one_epoch':len(epochs)==1 and [m['id'] for m in epochs[0]['assignments']]==[1,2,3],
         'three_complete_visible_messages':sorted(first)==[1,2,3],
         'exact_first_visible_frame_identity_and_sound_gate':[(e['frame_index'],e['message_id'],e['enabled']) for e in barks]==expected,
@@ -112,7 +112,7 @@ def verify_radio(trace,baseline):
         'same_baseline_core':trace['state_core_sha256']==baseline['core_sha256'],
         'all_3716_inputs_RAM_video_and_queued_states_equal':len(trace['frames'])==3716 and trace['frames']==baseline['frames'],
         'committed_driving_station_retrieval_and_mute_inputs':[f['keys'] for f in trace['frames']]==keys,
-        'same_final_state_and_SIM_program':trace['final_state']==baseline['final_state'] and trace['final_program']==baseline['final_program'] and trace['final_program']['name']=='SIM',
+        'same_final_state_and_SIM_program':trace['final_state']==baseline['final_state'] and trace['final_program']==baseline['final_program'] and (trace['final_program'] or {}).get('name')=='SIM',
         'one_queue_three_retrievals_one_SIM_epoch':len(epochs)==1 and [(m['id'],m['ip']) for m in radio]==[(3,0x3c90),(4,0x3f73),(5,0x3f73),(6,0x3f73)] and all(m['speaker'] is None and m['parts']==[{'pointer':48334,'text':expected_text}] for m in radio),
         'unopened_queue_never_disclosed_or_spoken':3 not in first and all(e['message_id']!=3 for e in barks),
         'one_source_notification_without_speech':len(alerts)==1 and all(alerts[0].get(k)==v for k,v in {'frame_index':2614,'ip':0x9107,'return_ip':0x3c97,'value':11,'voice':None,'enabled':True}.items()),
@@ -132,8 +132,9 @@ def main():
     a=p.parse_args()
     if inside_source(a.output,ROOT): p.error('output must be outside original sources')
     result=verify(json.loads(a.trace.read_text()),json.loads(a.baseline.read_text()),load_manifest(a.manifest))
-    result['inputs']=[{'path':str(f),'sha256':hashlib.sha256(f.read_bytes()).hexdigest()} for f in (a.trace,a.baseline)]
+    result['inputs']=[{'path':recorded(f,ROOT),'sha256':hashlib.sha256(f.read_bytes()).hexdigest()} for f in (a.trace,a.baseline)]
     result.update(passed=all(result['checks'].values()),trace_sha256=result['inputs'][0]['sha256'],baseline_sha256=result['inputs'][1]['sha256'])
+    a.output.parent.mkdir(parents=True,exist_ok=True)
     a.output.write_text(json.dumps(result,indent=2)+'\n')
     print(json.dumps({'checks':result['checks'],'text_epochs':result['text_epochs']},indent=2))
     if not all(result['checks'].values()):raise SystemExit(1)

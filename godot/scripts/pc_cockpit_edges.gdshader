@@ -4,7 +4,7 @@ render_mode unshaded;
 uniform sampler2D ui_mask : filter_nearest, repeat_disable;
 uniform sampler2D plate_mask : filter_nearest, repeat_disable;
 uniform sampler2D driver_mask : filter_nearest, repeat_disable;
-uniform sampler2D donor : filter_nearest, repeat_disable;
+uniform sampler2D donor : filter_linear, repeat_disable;
 uniform sampler2D world_texture : filter_nearest, repeat_disable;
 uniform bool driver_enabled=false;
 uniform bool rail_verified=false;
@@ -14,8 +14,10 @@ uniform bool tactical_interior=false;
 uniform vec2 tactical_armour_shift=vec2(0.0);
 #include "res://scripts/pc_tactical_dynamics.gdshaderinc"
 uniform int station=3;
-uniform vec2 frame_size;
-uniform vec2 camera_size;
+uniform vec2 camera_size = vec2(320.0, 200.0);
+// The compositor grades the world it shows; edge pixels blend the same graded world.
+uniform bool tactical_grade=false;
+#include "res://scripts/pc_tactical_grade.gdshaderinc"
 varying vec2 point;
 varying float direction;
 void vertex() { point=VERTEX;direction=COLOR.r>0.5 ? -1.0 : 1.0; }
@@ -36,6 +38,11 @@ float driver_y(float y) {
 	if(y<127.0)return mix(60.0,112.0,(y-77.0)/50.0);
 	if(y<187.0)return mix(112.0,172.0,(y-127.0)/60.0);
 	return mix(172.0,192.0,(y-187.0)/13.0);
+}
+vec4 sample_station_plate(sampler2D tex, vec2 uv) {
+	if (tactical_interior) return texture(tex, uv);
+	vec2 dims = vec2(textureSize(tex, 0));
+	return texture(tex, (clamp(floor(uv * dims), vec2(0.0), dims - vec2(1.0)) + 0.5) / dims);
 }
 vec3 paint(vec4 art,vec2 p) {
 	if(tactical_interior)return field_round_barrel(art.rgb,p,station);
@@ -88,10 +95,10 @@ void fragment() {
 			if(claim.b==255.0)sample_p.x-=claim.r+claim.g*256.0-16384.0;
 		}
 		if(!tactical_interior)sample_p=sample_p.y<18.0?vec2(50.0,0.5):vec2(sample_p.x,driver_y(sample_p.y));
-	} else if(rail(p) && p.x>=183.0)sample_p=vec2(190.0,119.0);
+	} else if((rail(p) && p.x>=183.0) || (!owned && rail(art_pixel) && art_pixel.x>=183.0))sample_p=vec2(190.0,119.0);
 	vec2 uv=sample_p/vec2(320,200);
 	if(tactical_interior)uv=station==4 ? field_driver_uv(sample_p) : field_cupola_uv(sample_p);
-	vec3 art=paint(texture(donor,uv),sample_p);
+	vec3 art=paint(sample_station_plate(donor,uv),sample_p);
 	if(tactical_interior) {
 		// A subpixel black ink line follows the existing barrel contour.
 		// RGB only: coverage, geometry and all source/world ownership stay exact.
@@ -111,6 +118,7 @@ void fragment() {
 		float ink=clamp(stroke/max(coverage,0.00001),0.0,1.0);
 		if(end_profile)art=mix(art,vec3(0.0),ink*barrel);
 	}
-	vec3 world=texture(world_texture,visible/camera_size).rgb;
+	vec3 world=texture(world_texture,visible/max(camera_size,vec2(1.0))).rgb;
+	if(tactical_grade)world=tactical_grade_colour(world);
 	COLOR=vec4(mix(world,art,coverage),safe?1.0:0.0);
 }

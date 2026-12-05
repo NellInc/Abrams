@@ -37,6 +37,8 @@ func clear() -> void:
 	active = false
 	corners_verified = false
 	material.set_shader_parameter("corners_verified",false)
+	material.set_shader_parameter("world_texture",null)
+	material.set_shader_parameter("tactical_grade",false)
 	hide()
 
 func set_hud_style(style: String) -> void:
@@ -51,18 +53,26 @@ static func corner_pixels() -> Array[Vector2i]:
 				for p in [Vector2i(32+x,13+y),Vector2i(287-x,13+y),Vector2i(32+x,109-y),Vector2i(287-x,109-y)]: _cached_corner_pixels.append(p)
 	return _cached_corner_pixels
 
-func set_frame(source: Image, ui: Image, tags: Image, camera: Rect2i, world: Texture2D = null) -> void:
+func set_frame(source: Image, ui: Image, tags: Image, camera: Rect2i, world: Texture2D = null, ui_bytes_in: PackedByteArray = PackedByteArray(), tag_bytes_in: PackedByteArray = PackedByteArray(), source_rgb_in: PackedByteArray = PackedByteArray()) -> void:
 	clear()
 	if camera!=CAMERA or world==null: return
 	for im in [source,ui,tags]:
 		if im==null or im.get_size()!=Vector2i(320,200): return
-	var owners := ui.get_data()
-	var bits := tags.get_data()
 	var l8_masks := ui.get_format() == Image.FORMAT_L8 and tags.get_format() == Image.FORMAT_L8
+	var owners := ui_bytes_in if (l8_masks and ui_bytes_in.size() == 64000) else ui.get_data()
+	var bits := tag_bytes_in if (l8_masks and tag_bytes_in.size() == 64000) else tags.get_data()
+	var fast_rgb := l8_masks and source.get_format() == Image.FORMAT_RGB8
+	var source_rgb := source_rgb_in if (fast_rgb and source_rgb_in.size() == 192000) else (source.get_data() if fast_rgb else PackedByteArray())
 	var grey_rgba := Color8(85,85,85).to_rgba32()
 	corners_verified = true
 	for p in corner_pixels():
-		if l8_masks:
+		if fast_rgb:
+			var index := p.y*320+p.x
+			var p3 := index*3
+			if owners[index]!=255 or bits[index]!=0 or source_rgb[p3]!=85 or source_rgb[p3+1]!=85 or source_rgb[p3+2]!=85:
+				corners_verified = false
+				break
+		elif l8_masks:
 			var index := p.y*320+p.x
 			if owners[index]!=255 or bits[index]!=0 or source.get_pixelv(p).to_rgba32()!=grey_rgba:
 				corners_verified = false
@@ -131,7 +141,7 @@ func _screw(p: Vector2) -> void:
 	draw_line(c-Vector2(0,r*0.51),c+Vector2(0,r*0.51),Color("1b1e20"),w,true)
 
 func _draw() -> void:
-	if not active: return
+	if not active or size.x <= 0.0 or size.y <= 0.0: return
 	# Enclose the old donor's rim; the shader clips all visible world pixels.
 	# The dark inner lip absorbs the PC's coarse grey corner steps.
 	_rounded(Rect2(29.5,11.0,261,101.8),Color("0c101a"),8)

@@ -54,10 +54,22 @@ const checkpointRows = new Map();
 globalThis.indexedDB = {open() {
   const request = {};
   request.result = {close() {}, transaction() {
-    const tx = {objectStore() { return {
-      get(slot) { const result = {}; queueMicrotask(() => { result.result = checkpointRows.get(slot); result.onsuccess?.(); tx.oncomplete?.(); }); return result; },
-      put(value, slot) { const result = {}; queueMicrotask(() => { checkpointRows.set(slot, structuredClone(value)); result.onsuccess?.(); tx.oncomplete?.(); }); return result; },
-    }; }};
+    let pending = 0;
+    const tx = {};
+    const schedule = fn => {
+      pending++;
+      const result = {};
+      queueMicrotask(() => {
+        fn(result);
+        result.onsuccess?.();
+        if (--pending === 0) tx.oncomplete?.();
+      });
+      return result;
+    };
+    tx.objectStore = () => ({
+      get(slot) { return schedule(result => { result.result = checkpointRows.get(slot); }); },
+      put(value, slot) { return schedule(() => { checkpointRows.set(slot, structuredClone(value)); }); },
+    });
     return tx;
   }};
   queueMicrotask(() => request.onsuccess());

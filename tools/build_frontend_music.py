@@ -32,7 +32,11 @@ def digest(path):
 
 def read_percussion(source):
     """Bind extracted samples to both their receipt and the supplied ROM."""
-    from tools.extract_genesis_samples import ROM_HASH, sample_bytes
+    try:
+        from tools.extract_genesis_samples import ROM_HASH, sample_bytes
+    except ModuleNotFoundError as error:
+        if error.name != 'tools': raise
+        from extract_genesis_samples import ROM_HASH, sample_bytes
     rom = (ROOT/'GENESIS/M-1 Abrams Battle Tank (USA, Europe).md').read_bytes()
     if hashlib.sha256(rom).hexdigest() != ROM_HASH:
         raise ValueError('Unsupported source ROM')
@@ -49,6 +53,8 @@ def read_percussion(source):
             if wav.getnchannels()!=1 or wav.getsampwidth()!=1:
                 raise ValueError('Wrong native PCM format')
             raw, rate = wav.readframes(wav.getnframes()), wav.getframerate()
+        if rate <= 0:
+            raise ValueError('Invalid native WAV sample rate')
         if raw != sample_bytes(rom, entry['header_offset']):
             raise ValueError('Native percussion differs from original ROM')
         # Linear resampling of one dry sample, with a short endpoint taper.
@@ -111,21 +117,26 @@ def score(context):
 
 
 def write_wave(path, left, right):
+    if not left or len(left) != len(right):
+        raise ValueError('Invalid stereo waveform')
     peak=max(max(abs(x) for x in left),max(abs(x) for x in right),1e-9)
     scale=min(1.0,0.72/peak)
     samples=array('h')
     for a,b in zip(left,right): samples.extend((round(a*scale*32767),round(b*scale*32767)))
+    rms=math.sqrt(sum(float(x)**2 for x in samples)/len(samples))/32767
     if struct.pack('=H',1)!=struct.pack('<H',1): samples.byteswap()
     with wave.open(str(path),'wb') as wav:
         wav.setparams((2,2,RATE,0,'NONE','not compressed'))
         wav.writeframes(samples.tobytes())
     return {'sha256':digest(path),'frames':len(left),'sample_rate':RATE,'channels':2,
         'seconds':len(left)/RATE,'peak':peak*scale,'gain_applied':scale,
-        'rms':math.sqrt(sum(float(x)**2 for x in samples)/len(samples))/32767,
+        'rms':rms,
         'boundary_delta':max(abs(left[0]-left[-1]),abs(right[0]-right[-1]))*scale}
 
 
 def build(source, output):
+    if inside_source(output, ROOT):
+        raise ValueError('output must be outside original sources')
     percussion, receipts=read_percussion(source)
     output.mkdir(parents=True,exist_ok=False)
     tracks={}

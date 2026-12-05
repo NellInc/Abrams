@@ -86,9 +86,14 @@ function loadMap(src) {
 // cache lookup. With Save-Data on, maps load only when a mission is selected.
 const saveData = typeof navigator !== "undefined" && navigator.connection?.saveData === true;
 let mapsWarmed = false;
+let observer;
+let picker;
 function warmMaps() {
   if (mapsWarmed) return;
   mapsWarmed = true;
+  observer?.disconnect();
+  picker?.removeEventListener?.("pointerenter", warmMaps);
+  picker?.removeEventListener?.("focusin", warmMaps);
   const initial = mapLinks.filter(link => link.href === initialMapSource);
   [...initial, ...mapLinks.filter(link => link.href !== initialMapSource)].forEach(link => {
     loadMap(link.href).then(image => {
@@ -100,13 +105,13 @@ const scenarioSection = document.querySelector("#scenarios");
 if (!saveData) {
   if (typeof IntersectionObserver !== "function" || !scenarioSection) warmMaps();
   else {
-    const observer = new IntersectionObserver(entries => {
+    observer = new IntersectionObserver(entries => {
       if (!entries.some(entry => entry.isIntersecting)) return;
       observer.disconnect();
       warmMaps();
     }, { rootMargin: "1500px 0px" });
     observer.observe(scenarioSection);
-    const picker = document.querySelector(".scenario-picker");
+    picker = document.querySelector(".scenario-picker");
     picker?.addEventListener("pointerenter", warmMaps, { once: true });
     picker?.addEventListener("focusin", warmMaps, { once: true });
   }
@@ -138,7 +143,9 @@ async function enableMaps() {
       mapLinks.forEach(item => item.removeAttribute("aria-current"));
       link.setAttribute("aria-current", "true");
       mapStatus.textContent = `${scenario.name} map selected.`;
-      if (typeof history !== "undefined") history.replaceState(null, "", `#scenario-${scenario.slug}`);
+      if (typeof history !== "undefined") {
+        try { history.replaceState(null, "", `#scenario-${scenario.slug}`); } catch {}
+      }
       if (reveal && typeof matchMedia === "function" && matchMedia("(max-width: 800px)").matches)
         mapPanel.scrollIntoView?.({ block: "nearest", behavior: reducedMotion() ? "auto" : "smooth" });
     } catch {
@@ -167,11 +174,25 @@ async function enableMaps() {
 enableMaps();
 
 const trailer = document.querySelector("#trailer-player");
+const trailerCaption = document.querySelector("#trailer-caption");
+const initialTrailerHTML = trailerCaption && "innerHTML" in trailerCaption ? trailerCaption.innerHTML : undefined;
+const initialTrailerText = trailerCaption ? trailerCaption.textContent : undefined;
+let trailerErrored = false;
 const showTrailerError = () => {
-  document.querySelector("#trailer-caption").textContent = "The trailer could not load. Reload the page or try another browser.";
+  trailerErrored = true;
+  if (trailerCaption) trailerCaption.textContent = "The trailer could not load. Reload the page or try another browser.";
+};
+const clearTrailerError = () => {
+  if (!trailerErrored || !trailerCaption) return;
+  trailerErrored = false;
+  if (initialTrailerHTML !== undefined) trailerCaption.innerHTML = initialTrailerHTML;
+  else trailerCaption.textContent = initialTrailerText;
 };
 trailer.addEventListener("error", showTrailerError);
+trailer.addEventListener("loadedmetadata", clearTrailerError);
+trailer.addEventListener("canplay", clearTrailerError);
 trailer.querySelector?.("source:last-of-type")?.addEventListener("error", showTrailerError);
+if (trailer.error || trailer.networkState === 3) showTrailerError();
 
 // S5: downloads have equal weight without JavaScript; promote the visitor's own
 // desktop platform when it can be detected. Phones and tablets promote nothing.
@@ -183,13 +204,21 @@ async function desktopPlatform() {
   const agent = navigator.userAgent || "";
   if (/Android|iPhone|iPad|iPod|CrOS/.test(agent) || (/Mac/.test(navigator.platform || "") && navigator.maxTouchPoints > 1)) return "";
   const name = (navigator.userAgentData?.platform || navigator.platform || agent).toLowerCase();
-  if (name.includes("win")) return "windows";
+  const win = name.includes("win");
   const mac = name.includes("mac");
-  if (!mac && !name.includes("linux")) return "";
+  if (!win && !mac && !name.includes("linux")) return "";
   const reported = `${navigator.platform || ""} ${agent}`.toLowerCase();
   let hints = {};
-  if (typeof navigator.userAgentData?.getHighEntropyValues === "function")
-    hints = await navigator.userAgentData.getHighEntropyValues(["architecture", "bitness"]);
+  if (typeof navigator.userAgentData?.getHighEntropyValues === "function") {
+    try {
+      hints = await navigator.userAgentData.getHighEntropyValues(["architecture", "bitness"]) || {};
+    } catch { hints = {}; }
+  }
+  if (win) {
+    if (hints.bitness === "32" || (hints.architecture && hints.architecture !== "x86")) return "";
+    if (!hints.bitness && !/win64|wow64|x64|x86_64|amd64/.test(reported)) return "";
+    return "windows";
+  }
   if (mac) return hints.architecture === "arm" ? "macos" : "";
   const x86_64 = hints.architecture ? hints.architecture === "x86" && hints.bitness !== "32" : /x86_64|amd64/.test(reported);
   return x86_64 ? "linux" : "";

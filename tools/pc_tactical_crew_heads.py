@@ -14,10 +14,10 @@ FINISHES={
     'crew_head_eye':('skin',(162,157,130),None),
     'crew_head_iris':('rubber',(40,47,37),None),
     'crew_head_brow':('cloth_shadow',(77,66,45),None),
-    'crew_head_helmet':('equipment',(91,107,68),None),
-    'crew_head_rim':('leather',(57,67,43),None),
-    'crew_head_strap':('webbing',(81,82,56),None),
-    'crew_head_collar':('cloth',(87,101,65),None),
+    'crew_head_helmet':('equipment',(68,84,54),None),
+    'crew_head_rim':('leather',(46,56,38),None),
+    'crew_head_strap':('leather',(74,56,39),None),
+    'crew_head_collar':('cloth',(112,102,68),None),
 }
 MATERIALS.update({k:list(v[1]) for k,v in FINISHES.items()})
 
@@ -28,15 +28,17 @@ def geometry(base,master=False):
     out=[];n=40 if master else 20
     def face(points,material,component):
         add_face(out,points,'crew_head_'+material,command['command_offset'],[],'crew_head_'+component)
-    def loft(stations,material,component,count=n):
+    def loft(stations,material,component,count=n,closed_loop=False):
         rings=[[[x+rx*math.cos(j*math.tau/count),y+ry*math.sin(j*math.tau/count),z] for j in range(count)] for x,y,z,rx,ry in stations]
-        for a,b in zip(rings,rings[1:]):
+        pairs=list(zip(rings,rings[1:]))+([(rings[-1],rings[0])] if closed_loop else [])
+        for a,b in pairs:
             for j in range(count):
                 k=(j+1)%count;face([a[j],a[k],b[k],b[j]],material,component)
-        for ring,station,reverse in ((rings[0],stations[0],True),(rings[-1],stations[-1],False)):
-            for j in range(count):
-                t=[list(station[:3]),ring[j],ring[(j+1)%count]]
-                face(t[::-1] if reverse else t,material,component+'_end')
+        if not closed_loop:
+            for ring,station,reverse in ((rings[0],stations[0],True),(rings[-1],stations[-1],False)):
+                for j in range(count):
+                    t=[list(station[:3]),ring[j],ring[(j+1)%count]]
+                    face(t[::-1] if reverse else t,material,component+'_end')
     def oval(c,r,material,component,count=12,rows=6):
         stations=[]
         for i in range(rows+1):
@@ -136,7 +138,7 @@ def geometry(base,master=False):
     # A closed folded cloth collar covers the ragged neck insertion line.
     # Working if its upper rim surrounds skin and the lower band enters the tunic.
     loft([(0,10.8,-14.2,4.4,2.85),(0,10.4,-12.5,4.4,3.0),
-          (0,10.4,-12.5,4.05,2.65),(0,10.8,-14.2,4.05,2.5)],'collar','collar')
+          (0,10.4,-12.5,4.05,2.65),(0,10.8,-14.2,4.05,2.5)],'collar','collar',closed_loop=True)
     seated_surface_count=len(out)
     def cheek_y(x,z):
         return skin_y(x,z)-.14
@@ -167,7 +169,8 @@ def geometry(base,master=False):
         oval((side*4.0,eye_y-.39,-.86),(.29,.11,.26),'iris','iris',8,4)
         # Eyebrows follow the recessed socket instead of floating ahead of it.
         for x0,x1 in zip((2.1,3.1,4.1,5.1),(3.1,4.1,5.1,6.1)):
-            face([[side*x,cheek_y(side*x,z)-.03,z] for x,z in ((x0,.62),(x1,.62),(x1,.84),(x0,.84))],'brow','brow')
+            points=[[side*x,cheek_y(side*x,z)-.03,z] for x,z in ((x0,.62),(x1,.62),(x1,.84),(x0,.84))]
+            face(points if side>0 else points[::-1],'brow','brow')
         oval((side*.85,skin_y(side*.85,-4.5)-.08,-4.5),(.26,.15,.12),'skin_shadow','nostril',8,4)
         # Straps sit on the cheeks and turn under the jaw.
         strap=[]

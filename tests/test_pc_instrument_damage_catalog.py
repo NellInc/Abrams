@@ -5,7 +5,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from PIL import Image
+import json
+from PIL import Image, features
 from tools.pc_instrument_damage_catalog import difference_mask
 
 
@@ -117,15 +118,35 @@ class DamageCatalogTests(unittest.TestCase):
             for i in range(5): _cc_copy(CATALOG / f'damage-{i}.png', out)
             subprocess.run([sys.executable, str(TOOL), '--source', str(source), '--out', str(out)],
                            check=True, capture_output=True)
-            for name in [f'difference-{i}.png' for i in range(5)] + ['manifest.json']:
-                self.assertEqual((out / name).read_bytes(), (CATALOG / name).read_bytes(), name)
+            # Shipped Pillow bundles zlib-ng; another zlib writes identical pixels
+            # in different compressed bytes, so compare decoded pixels there.
+            release = 'zlib-ng' in (features.version('zlib') or '')
+            def same_png(a, b, name):
+                if release:
+                    self.assertEqual(a.read_bytes(), b.read_bytes(), name)
+                else:
+                    with Image.open(a) as x, Image.open(b) as y:
+                        self.assertEqual((x.mode, x.size, x.tobytes()), (y.mode, y.size, y.tobytes()), name)
+            for i in range(5):
+                same_png(out / f'difference-{i}.png', CATALOG / f'difference-{i}.png', f'difference-{i}.png')
+            built = json.loads((out / 'manifest.json').read_text())
+            pinned = json.loads((CATALOG / 'manifest.json').read_text())
+            if not release:
+                # Mask file hashes are encoder bytes; everything else must match.
+                self.assertEqual([m['file'] for m in built['masks']], [m['file'] for m in pinned['masks']])
+                built['masks'] = pinned['masks']
+            self.assertEqual(built, pinned, 'manifest.json')
+            if release:
+                self.assertEqual((out / 'manifest.json').read_bytes(), (CATALOG / 'manifest.json').read_bytes())
             # By default the PNGs land beside the .bin fixtures, where the Godot
             # STATUS damage and Tactical HUD tests load them.
             for name in [f'{kind}-{bits:02}.png' for kind in ('state', 'tags') for bits in range(32)]:
-                self.assertEqual((source / name).read_bytes(), (SOURCE / name).read_bytes(), name)
+                same_png(source / name, SOURCE / name, name)
             pngs = Path(tmp) / 'pngs'
             subprocess.run([sys.executable, str(TOOL), '--source', str(source), '--out', str(out),
                             '--pngs', str(pngs)], check=True, capture_output=True)
-            self.assertEqual((pngs / 'state-31.png').read_bytes(), (SOURCE / 'state-31.png').read_bytes())
+            same_png(pngs / 'state-31.png', SOURCE / 'state-31.png', 'state-31.png')
+            if not release:
+                self.skipTest('PNG byte pins need the shipped zlib-ng encoder; decoded pixels and manifest matched exactly')
 
 if __name__ == '__main__': unittest.main()

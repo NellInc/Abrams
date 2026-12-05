@@ -2,6 +2,7 @@
 from collections import deque
 from functools import lru_cache
 import json
+from pathlib import Path
 import struct
 try:
     from tools.pc_vehicle_catalog import source_catalog
@@ -12,13 +13,19 @@ except ModuleNotFoundError as error:
     from pc_world import read_objects
 
 
-@lru_cache(maxsize=1)
-def catalog():
-    return source_catalog()[0]
+@lru_cache(maxsize=4)
+def _cached_catalog(key):
+    return source_catalog(Path(key))[0] if key is not None else source_catalog()[0]
+
+
+def catalog(game_dir=None):
+    key = str(Path(game_dir).resolve()) if game_dir is not None else None
+    return _cached_catalog(key)
 
 
 def receipt_capability(core_sha256, directory):
-    if not core_sha256: return False
+    if not isinstance(core_sha256, str) or len(core_sha256) != 64 or any(c not in '0123456789abcdef' for c in core_sha256):
+        return False
     for path in (directory/'abrams-trace.json', directory/'previous'/core_sha256/'abrams-trace.json'):
         try: info = json.loads(path.read_text())
         except (OSError, ValueError): continue
@@ -79,8 +86,9 @@ def links(ds, source):
 
 
 class GuidedLaunches:
-    def __init__(self, source=None, shapes=None):
+    def __init__(self, source=None, shapes=None, game_dir=None):
         self.source, self.shapes = source, shapes
+        self.game_dir = Path(game_dir) if game_dir is not None else None
         self.enabled = False
         self.frame = self.epoch = None
         self.token = 0
@@ -114,7 +122,7 @@ class GuidedLaunches:
         try:
             self.load_segment = load
             ds = ram[(load+0x19e0)*16:(load+0x19e0)*16+65536]
-            rows = links(ds,self.source or catalog())
+            rows = links(ds,self.source or catalog(self.game_dir))
             self.frozen.append((sequence,{control:(identity,self.revision(identity)) for control,identity in rows.items()}))
         except (ValueError,IndexError,struct.error):
             self.frozen.append((sequence,{}))
@@ -132,7 +140,7 @@ class GuidedLaunches:
             if registers[7]<4 or registers[7]+2>65536 or registers[11]*16+registers[7]+2>640*1024: return None
             if backend!=ds[0x35ac]: return None
             control,actor = word(ds,0x777e),word(ds,0x7776)
-            identity = links(ds,self.source or catalog()).get(control)
+            identity = links(ds,self.source or catalog(self.game_dir)).get(control)
             if not identity or registers[1]!=control or identity['actor_pointer']!=actor: return None
             projectile = pool(ds,word(ds,control+15))
             target,player = pool(ds,word(ds,0x5fc6)),pool(ds,word(ds,0x799b))

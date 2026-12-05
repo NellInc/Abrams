@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
 """Produce a local Godot Web Play export plus authored-asset pack."""
 from pathlib import Path
+import os
 import shutil
 import subprocess
+import sys
 import re
 import tempfile
 import fnmatch
 import json
+_HERE = str(Path(__file__).resolve().parent)
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
 from build_remaster_assets import (GODOT_FILES, generated_lock, output_identity,
                                    install_outputs, stage_assets, fingerprint)
 
@@ -44,6 +49,7 @@ def _cc_build():
         os.chflags(dst, 0, follow_symlinks=False)  # clones inherit the source's flags (e.g. uchg)
         if name == 'copy2':
             _cc_shutil.copystat(src, dst, follow_symlinks=follow)
+            os.chflags(dst, 0, follow_symlinks=False)  # copystat copies st_flags back on macOS
         else:
             if name == 'copy':
                 _cc_shutil.copymode(src, dst, follow_symlinks=follow)
@@ -97,7 +103,24 @@ def patch_audio_shutdown(text: str) -> str:
     Working if: pending/rejected/absent worklet cleanup settles, the context
     closes last, and the real browser emits its normal exit callback.
     """
-    replacements = [('close_async:function(resolve,reject){const ctx=GodotAudio.ctx;GodotAudio.ctx=null;if(!ctx){resolve();return}if(GodotAudio.interval){clearInterval(GodotAudio.interval);GodotAudio.interval=0}if(GodotAudio.input){GodotAudio.input.disconnect();GodotAudio.input=null}let closed=Promise.resolve();if(GodotAudio.driver){closed=GodotAudio.driver.close()}closed.then(function(){return ctx.close()}).then(function(){ctx.onstatechange=null;resolve()}).catch(function(e){ctx.onstatechange=null;GodotRuntime.error("Error closing AudioContext",e);resolve()})}', 'close_async:function(resolve,reject){const ctx=GodotAudio.ctx;if(!ctx){resolve();return}if(GodotAudio.interval){clearInterval(GodotAudio.interval);GodotAudio.interval=0}if(GodotAudio.input){GodotAudio.input.disconnect();GodotAudio.input=null}function finish(){ctx.onstatechange=null;if(GodotAudio.ctx===ctx){GodotAudio.ctx=null}resolve()}const closed=Promise.resolve().then(function(){if(GodotAudio.driver){return GodotAudio.driver.close()}});closed.catch(function(e){GodotRuntime.error("Error closing audio driver",e)}).then(function(){return ctx.close()}).then(finish).catch(function(e){GodotRuntime.error("Error closing AudioContext",e);finish()})}'), ('close:function(){return new Promise(function(resolve,reject){if(GodotAudioWorklet.promise===null){return}const p=GodotAudioWorklet.promise;p.then(function(){GodotAudioWorklet.worklet.port.postMessage({cmd:"stop",data:null});GodotAudioWorklet.worklet.disconnect();GodotAudioWorklet.worklet.port.onmessage=null;GodotAudioWorklet.worklet=null;GodotAudioWorklet.promise=null;resolve()}).catch(function(err){GodotRuntime.error(err)})})}', 'close:function(){return new Promise(function(resolve,reject){const p=GodotAudioWorklet.promise;function finish(){const node=GodotAudioWorklet.worklet;if(node){node.port.onmessage=null;try{node.port.postMessage({cmd:"stop",data:null})}catch(e){GodotRuntime.error(e)}try{node.disconnect()}catch(e){GodotRuntime.error(e)}}GodotAudioWorklet.worklet=null;GodotAudioWorklet.promise=null;GodotAudioWorklet.ring_buffer=null;resolve()}if(p===null){finish();return}p.then(finish,function(err){GodotRuntime.error(err);finish()})})}')]
+    replacements = [
+        (
+            'close_async:function(resolve,reject){const ctx=GodotAudio.ctx;GodotAudio.ctx=null;if(!ctx){resolve();return}if(GodotAudio.interval){clearInterval(GodotAudio.interval);GodotAudio.interval=0}if(GodotAudio.input){GodotAudio.input.disconnect();GodotAudio.input=null}let closed=Promise.resolve();if(GodotAudio.driver){closed=GodotAudio.driver.close()}closed.then(function(){return ctx.close()}).then(function(){ctx.onstatechange=null;resolve()}).catch(function(e){ctx.onstatechange=null;GodotRuntime.error("Error closing AudioContext",e);resolve()})}',
+            'close_async:function(resolve,reject){if(GodotAudio._closing){GodotAudio._closing.then(resolve,resolve);return}const ctx=GodotAudio.ctx;if(!ctx){resolve();return}if(GodotAudio.interval){clearInterval(GodotAudio.interval);GodotAudio.interval=0}if(GodotAudio.input){GodotAudio.input.disconnect();GodotAudio.input=null}let done;GodotAudio._closing=new Promise(function(r){done=r});function finish(){ctx.onstatechange=null;if(GodotAudio.ctx===ctx){GodotAudio.ctx=null}GodotAudio._closing=null;done();resolve()}const closed=Promise.resolve().then(function(){if(GodotAudio.driver){return GodotAudio.driver.close()}});closed.catch(function(e){GodotRuntime.error("Error closing audio driver",e)}).then(function(){return ctx.close()}).then(finish).catch(function(e){GodotRuntime.error("Error closing AudioContext",e);finish()})}',
+        ),
+        (
+            'start:function(in_buf,out_buf,state){GodotAudioWorklet.promise.then(function(){const node=GodotAudioWorklet.worklet;node.connect(GodotAudio.ctx.destination);node.port.postMessage({cmd:"start",data:[state,in_buf,out_buf]});node.port.onmessage=function(event){GodotRuntime.error(event.data)}})}',
+            'start:function(in_buf,out_buf,state){if(!GodotAudioWorklet.promise){return}GodotAudioWorklet.promise.then(function(){const node=GodotAudioWorklet.worklet;if(!node||!GodotAudio.ctx){return}node.connect(GodotAudio.ctx.destination);node.port.postMessage({cmd:"start",data:[state,in_buf,out_buf]});node.port.onmessage=function(event){GodotRuntime.error(event.data)}}).catch(function(err){GodotRuntime.error(err)})}',
+        ),
+        (
+            'GodotAudioWorklet.ring_buffer=new RingBuffer;GodotAudioWorklet.promise.then(function(){const node=GodotAudioWorklet.worklet;const buffer=GodotRuntime.heapSlice(HEAPF32,p_out_buf,p_out_size);node.connect(GodotAudio.ctx.destination);node.port.postMessage({cmd:"start_nothreads",data:[buffer,p_in_size]});node.port.onmessage=function(event){if(!GodotAudioWorklet.worklet){return}if(event.data["cmd"]==="read"){const read=event.data["data"];GodotAudioWorklet.ring_buffer.consumed(read,GodotAudioWorklet.worklet.port)}else if(event.data["cmd"]==="input"){const buf=event.data["data"];if(buf.length>p_in_size){GodotRuntime.error("Input chunk is too big");return}GodotAudioWorklet.ring_buffer.receive(buf)}else{GodotRuntime.error(event.data)}}})}',
+            'GodotAudioWorklet.ring_buffer=new RingBuffer;if(!GodotAudioWorklet.promise){return}GodotAudioWorklet.promise.then(function(){const node=GodotAudioWorklet.worklet;if(!node||!GodotAudio.ctx){return}const buffer=GodotRuntime.heapSlice(HEAPF32,p_out_buf,p_out_size);node.connect(GodotAudio.ctx.destination);node.port.postMessage({cmd:"start_nothreads",data:[buffer,p_in_size]});node.port.onmessage=function(event){if(!GodotAudioWorklet.worklet){return}if(event.data["cmd"]==="read"){const read=event.data["data"];GodotAudioWorklet.ring_buffer.consumed(read,GodotAudioWorklet.worklet.port)}else if(event.data["cmd"]==="input"){const buf=event.data["data"];if(buf.length>p_in_size){GodotRuntime.error("Input chunk is too big");return}GodotAudioWorklet.ring_buffer.receive(buf)}else{GodotRuntime.error(event.data)}}}).catch(function(err){GodotRuntime.error(err)})}',
+        ),
+        (
+            'close:function(){return new Promise(function(resolve,reject){if(GodotAudioWorklet.promise===null){return}const p=GodotAudioWorklet.promise;p.then(function(){GodotAudioWorklet.worklet.port.postMessage({cmd:"stop",data:null});GodotAudioWorklet.worklet.disconnect();GodotAudioWorklet.worklet.port.onmessage=null;GodotAudioWorklet.worklet=null;GodotAudioWorklet.promise=null;resolve()}).catch(function(err){GodotRuntime.error(err)})})}',
+            'close:function(){return new Promise(function(resolve,reject){const p=GodotAudioWorklet.promise;function finish(){const node=GodotAudioWorklet.worklet;if(node){node.port.onmessage=null;try{node.port.postMessage({cmd:"stop",data:null})}catch(e){GodotRuntime.error(e)}try{node.disconnect()}catch(e){GodotRuntime.error(e)}}GodotAudioWorklet.worklet=null;GodotAudioWorklet.promise=null;GodotAudioWorklet.ring_buffer=null;resolve()}if(p===null){finish();return}p.then(finish,function(err){GodotRuntime.error(err);finish()})})}',
+        ),
+    ]
     for original, replacement in replacements:
         if text.count(original) != 1:
             raise ValueError('Godot audio loader changed; review the shutdown patch')
@@ -167,9 +190,16 @@ def stage_export(stage, web):
     preset = preset.replace('../.runtime/godot-web-templates/',
                             str(ROOT / '.runtime/godot-web-templates') + '/')
     (stage / 'export_presets.cfg').write_text(preset)
+    raw_timeout = os.environ.get('ABRAMS_EXPORT_TIMEOUT', '').strip()
+    try:
+        export_timeout = int(raw_timeout) if raw_timeout else 300
+    except ValueError:
+        raise SystemExit('ABRAMS_EXPORT_TIMEOUT must be a positive integer') from None
+    if export_timeout <= 0:
+        raise SystemExit('ABRAMS_EXPORT_TIMEOUT must be a positive integer')
     result = subprocess.run([str(GODOT), '--headless', '--audio-driver', 'Dummy', '--path', str(stage),
                              '--export-release', 'Abrams Web local', str(web / 'index.html')],
-                            capture_output=True, text=True, cwd=ROOT, timeout=300)
+                            capture_output=True, text=True, cwd=ROOT, timeout=export_timeout)
     log = result.stdout + '\n' + result.stderr
     (stage.parent / 'export.log').write_text(log)
     if result.returncode or re.search(r'\b(?:SCRIPT ERROR|Parse Error|SHADER ERROR|ERROR:)', log, re.I):

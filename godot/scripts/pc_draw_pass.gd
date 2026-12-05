@@ -59,17 +59,19 @@ var modern_enabled := false:
 		modern_enabled=value
 var tactical_landscape := false:
 	set(value):
-		if tactical_landscape!=value:clear_mesh_cache()
+		var was: bool = tactical_landscape
+		if was!=value:clear_mesh_cache()
 		tactical_landscape=value
 		if not value and tactical_vehicle_view!=null:tactical_vehicle_view.clear()
 		# Its source classes enter the ownership mesh, so only a rebuild adds it.
 		if not value and tactical_light!=null:tactical_light.clear()
 		if value and _modern_active:
-			# The light itself needs a rebuild; until then footprints stay upright.
-			tactical_foliage.material.set_shader_parameter("sun_footprint",tactical_light.active)
-			tactical_foliage.prepare(_foliage_pass,_foliage_mapping,ownership.get_texture())
-			tactical_effects.prepare(_foliage_pass,_foliage_mapping,ownership.get_texture(),modern_assets,effect_art)
-			_effects_inputs={"rows":TacticalEffects.inputs(_foliage_pass).duplicate(true)}
+			if not was:
+				# The light itself needs a rebuild; until then footprints stay upright.
+				tactical_foliage.material.set_shader_parameter("sun_footprint",tactical_light.active)
+				tactical_foliage.prepare(_foliage_pass,_foliage_mapping,ownership.get_texture(),_blast_built)
+				tactical_effects.prepare(_foliage_pass,_foliage_mapping,ownership.get_texture(),modern_assets,effect_art,[],_pass_actors,_blast_built)
+				_effects_inputs={"rows":TacticalEffects.inputs(_foliage_pass,_pass_actors).duplicate(true)}
 		else:
 			tactical_foliage.clear()
 			tactical_effects.clear()
@@ -77,7 +79,7 @@ var tactical_landscape := false:
 		if mesh_node!=null and mesh_node.mesh!=null and mesh_node.mesh.get_surface_count()>0:
 			var active: Material=mesh_node.mesh.surface_get_material(0)
 			if active is ShaderMaterial:
-				active.set_shader_parameter("tactical_landscape",value)
+				active.set_shader_parameter("tactical_landscape",_modern_active and value)
 				refresh_surface_shader(active)
 				if retain_render_target and get_viewport() is SubViewport:
 					get_viewport().render_target_update_mode=SubViewport.UPDATE_ONCE
@@ -87,7 +89,12 @@ var screen_light_enabled := false:
 	set(value):
 		if screen_light_enabled!=value: clear_mesh_cache()
 		screen_light_enabled=value
-		if not value and tactical_light!=null: tactical_light.clear()
+		if not value:
+			if tactical_light!=null: tactical_light.clear()
+			if tactical_foliage!=null and tactical_foliage.material!=null:
+				tactical_foliage.material.set_shader_parameter("sun_footprint",false)
+			if retain_render_target and get_viewport() is SubViewport:
+				get_viewport().render_target_update_mode=SubViewport.UPDATE_ONCE
 var modern_assets = ModernAssets.new()
 var tactical_vehicle_assets = TacticalVehicleAssets.new()
 var tactical_vehicle_view = TacticalVehicleView.new()
@@ -129,11 +136,85 @@ var _pattern_texture: Texture2D
 var _mean_texture: Texture2D
 var render_warnings: Array[String] = []
 const DISPLAY_SCALE := 64.0
+# Verified extra terrain hill & plateau tiles in pinned GAME/SHAPE.TBL (9 high-mountain
+# brown tiles + 23 green hill/plateau tiles; strictly Tactical-only so TerrainStyle.HILLS
+# and all non-Tactical modes stay bit-for-bit unchanged).
+const TACTICAL_EXTRA_HILLS := {
+	74: [7585, {7603: 28, 7611: 19, 7619: 19}],
+	75: [7717, {7731: 19}],
+	76: [7786, {7800: 19}],
+	77: [7855, {7869: 19}],
+	78: [7924, {7938: 19}],
+	79: [7993, {8009: 28, 8017: 19}],
+	82: [8341, {8357: 17, 8364: 26}],
+	83: [8438, {8454: 19, 8461: 28}],
+	84: [8535, {8551: 19, 8558: 28}],
+	85: [8632, {8648: 28, 8656: 19}],
+	86: [8736, {8752: 28, 8760: 19}],
+	87: [8840, {8856: 28, 8864: 19}],
+	88: [8944, {8960: 28, 8968: 19}],
+	89: [9048, {9062: 17}],
+	90: [9124, {9140: 19, 9147: 28}],
+	91: [9221, {9239: 28, 9247: 19, 9255: 19}],
+	92: [9340, {9358: 28, 9366: 19, 9374: 19}],
+	93: [9459, {9475: 28, 9483: 19}],
+	94: [9563, {9577: 26}],
+	95: [9632, {9650: 28, 9658: 19, 9666: 19}],
+	97: [9896, {9912: 28, 9919: 19}],
+	98: [9993, {10009: 28, 10016: 19}],
+	99: [10090, {10106: 28, 10113: 19}],
+	100: [10187, {10203: 28, 10210: 19}],
+	101: [10284, {10304: 28, 10311: 19, 10319: 19, 10327: 19}],
+	102: [10419, {10435: 28, 10443: 19}],
+	104: [10681, {10695: 17}],
+	105: [10750, {10764: 17}],
+	106: [10819, {10833: 26}],
+	107: [10888, {10902: 17}],
+	109: [11333, {11347: 26}],
+	110: [11402, {11416: 26}]}
+const TACTICAL_EXTRA_VERTICAL := {
+	7611: 9, 7619: 9, 8017: 8, 8364: 8, 8461: 8, 8558: 8, 8656: 9, 8760: 9,
+	8864: 9, 8968: 9, 9147: 8, 9247: 9, 9255: 8, 9366: 9, 9374: 8, 9483: 9,
+	9658: 8, 9666: 8, 9919: 8, 10016: 8, 10113: 8, 10210: 8, 10311: 8, 10319: 9,
+	10327: 8, 10443: 8}
+
+const TACTICAL_EXTRA_GRASS_SLOPES := {
+	72: [7295, {7317: 8, 7325: 8, 7333: 8, 7341: 8, 7349: 8}],
+	73: [7459, {7479: 8, 7486: 8, 7493: 8, 7500: 8}]}
+
+static func _tactical_extra_hill_kind(object: Dictionary, polygon: Dictionary) -> int:
+	if object.get("dynamic_instance", true) or not object.get("static_path", false): return 0
+	var fill_mode: Variant = polygon.get("fill_mode", 0)
+	var camera_vertices: Variant = polygon.get("camera_vertices", [])
+	if not (fill_mode is int or fill_mode is float) or int(fill_mode) == 0 or not camera_vertices is Array or camera_vertices.size() < 3: return 0
+	var raw_shape: Variant = object.get("shape_index", -1)
+	var raw_primitive: Variant = polygon.get("primitive", -1)
+	var colors: Variant = polygon.get("colors", [])
+	if not (raw_shape is int or raw_shape is float) or not (raw_primitive is int or raw_primitive is float): return 0
+	if not colors is Array or colors.size() != 2: return 0
+	var shape: int = int(raw_shape)
+	var raw_root: Variant = object.get("root", -1)
+	if not (raw_root is int or raw_root is float): return 0
+	var primitive: int = int(raw_primitive)
+	if shape in TACTICAL_EXTRA_GRASS_SLOPES and int(raw_root) == TACTICAL_EXTRA_GRASS_SLOPES[shape][0]:
+		var exp_g: int = TACTICAL_EXTRA_GRASS_SLOPES[shape][1].get(primitive, -1)
+		if exp_g >= 0 and int(colors[0]) == exp_g and int(colors[1]) == exp_g: return 1
+	if not shape in TACTICAL_EXTRA_HILLS: return 0
+	if int(raw_root) != TACTICAL_EXTRA_HILLS[shape][0]: return 0
+	var expected: int = TACTICAL_EXTRA_HILLS[shape][1].get(primitive, -1)
+	if expected >= 0 and int(colors[0]) == expected and int(colors[1]) == expected:
+		return TACTICAL_EXTRA_VERTICAL.get(primitive, 7)
+	return 0
 var mesh_node: MeshInstance3D
 var polygon_count := 0
 var dynamic_polygon_count := 0
 var sprite_count := 0
 var source_points: Array = []
+var record_source_points := true
+var _surface_mesh := ArrayMesh.new()
+var _wireframe_mesh := ArrayMesh.new()
+var _surface_material := ShaderMaterial.new()
+var _wireframe_material := StandardMaterial3D.new()
 
 func _init() -> void:
 	_modern_shader = Shader.new()
@@ -145,6 +226,8 @@ func _init() -> void:
 	mesh_node = MeshInstance3D.new()
 	add_child(mesh_node)
 	mesh_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_wireframe_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_wireframe_material.albedo_color = Color("82a7a0")
 	add_child(ownership)
 	add_child(tactical_foliage)
 	add_child(tactical_effects)
@@ -158,6 +241,8 @@ func _groundlight_source() -> String:
 	var edits:Dictionary={
 		"#include \"res://scripts/pc_tactical_effect_finish.gdshaderinc\"":"#include \"res://scripts/pc_tactical_effect_finish.gdshaderinc\"\n#include \"res://scripts/pc_tactical_polish.gdshaderinc\"",
 		"                    crown=tactical_crown(tree.rgb,UV2,UV.x);":"                    crown=tactical_polish_crown(tactical_crown(tree.rgb,UV2,UV.x),UV2,UV.x,bark_footprint);",
+		"    return mix(colour,lit,cloud*0.40);":"    if(coherent)return tactical_polish_sky_clouds(colour,lit,world_direction,height,p,shape,cloud);\n    return mix(colour,lit,cloud*0.40);",
+		"    colour=mix(colour,hedge_colour,hedge);":"    if(modern_environment_polish && modern_surface_variation)hedge_colour=tactical_polish_horizon_hedge(hedge_colour,lane,elevation,top,pixel_x,pixel_y);\n    colour=mix(colour,hedge_colour,hedge);",
 		"                foliage=mix(tactical_crown(tree.rgb,tree_uv,seed),vec3(0.52,0.60,0.50),0.22);":"                foliage=mix(tactical_polish_crown(tactical_crown(tree.rgb,tree_uv,seed),tree_uv,seed,abs(tree_dx)+abs(tree_dy)),vec3(0.52,0.60,0.50),0.22);",
 		"            ALBEDO=OUTPUT_IS_SRGB ? bark : pow(bark,vec3(2.2));":"            if(modern_environment_polish && modern_surface_variation && tactical_daylight_observed())bark=tactical_polish_collar(bark,UV2,bark_footprint);\n            ALBEDO=OUTPUT_IS_SRGB ? bark : pow(bark,vec3(2.2));",
 		"        ALBEDO*=OUTPUT_IS_SRGB ? tint : pow(tint,vec3(2.2));":"        ALBEDO*=OUTPUT_IS_SRGB ? tint : pow(tint,vec3(2.2));\n        ALBEDO=tactical_polish_finish_colour(ALBEDO,tactical_normal,family,finish_sample.x,realism_dx,realism_dy,tactical_position_dx,tactical_position_dy,length(realism_local),tactical_eye_pixel,tactical_realism_ready && realism_usable && finish_sampled);",
@@ -166,12 +251,13 @@ func _groundlight_source() -> String:
 		"    vec3 result=tactical_daylight(base,normal,eye,0.0);":"    vec3 result=tactical_daylight(base,normal,eye,0.0);\n    float rough_gain=tactical_rough_gain(normal,eye,family,texture_gain,distance,eye_pixel);\n    result*=OUTPUT_IS_SRGB ? vec3(rough_gain) : vec3(pow(rough_gain,2.2));",
 		"vec3 tactical_soil(vec3 base, vec2 surface, vec2 dx, vec2 dy, vec3 face, vec3 eye, float kind, float distance) {":"#include \"res://scripts/pc_tactical_groundlight.gdshaderinc\"\n\nvec3 tactical_soil(vec3 base, vec2 surface, vec2 dx, vec2 dy, vec3 face, vec3 eye, float kind, float distance,vec3 atlas_slope,float atlas_gain,bool brown,vec3 world_point,float eye_pixel) {",
 		"    vec3 normal=tactical_slope_normal(face,vec2(sx,sy)*fine_fade,kind);":"    vec3 normal=tactical_slope_normal(face,vec2(sx,sy)*fine_fade,kind);\n    normal=tactical_terrain_normal(face,normal,atlas_slope,10.0);",
-		"    base*=OUTPUT_IS_SRGB ? tint : pow(tint,vec3(2.2));\n    vec3 lit=tactical_daylight(base,normal,eye,0.0);":"    if(brown) {\n        vec2 colour_filters=vec2(tactical_ground_colour_fade(dx,dy,96.0),tactical_ground_detail(footprint,256.0)/(1.0+pow(distance/24000.0,2.0)));\n        vec3 earth=tactical_hill_earth(face,world_point,vec3(broad,middle,fine),colour_filters,atlas_gain,hill_mean);\n        base=OUTPUT_IS_SRGB ? earth : pow(earth,vec3(2.2));\n    } else base*=OUTPUT_IS_SRGB ? tint : pow(tint,vec3(2.2));\n    vec3 lit=tactical_daylight(base,normal,eye,0.0);\n    float rough_near=tactical_rough_gain(normal,eye,10.0,atlas_gain,distance,eye_pixel);\n    lit*=OUTPUT_IS_SRGB ? vec3(rough_near) : vec3(pow(rough_near,2.2));",
-		"    vec3 distant=tactical_daylight(base,face,eye,0.0);":"    vec3 distant=tactical_daylight(base,face,eye,0.0);\n    float rough_far=tactical_rough_gain(face,eye,10.0,atlas_gain,distance,eye_pixel);\n    distant*=OUTPUT_IS_SRGB ? vec3(rough_far) : vec3(pow(rough_far,2.2));",
+		"    base*=OUTPUT_IS_SRGB ? tint : pow(tint,vec3(2.2));\n    vec3 lit=tactical_daylight(base,normal,eye,0.0);":"    vec3 hill_lit_normal=normal;\n    vec3 hill_far_normal=face;\n    if(brown) {\n        vec2 colour_filters=vec2(tactical_ground_colour_fade(dx,dy,96.0),tactical_ground_detail(footprint,960.0)/(1.0+pow(distance/32000.0,2.0)));\n        vec3 earth=tactical_hill_earth(face,world_point,vec3(broad,middle,fine),colour_filters,atlas_gain,hill_mean);\n        float hill_px=max(distance*max(eye_pixel,0.0004),1.0);\n        earth=tactical_hill_highres(earth,face,world_point,hill_px,distance);\n        hill_lit_normal=tactical_hill_normal(face,normal,world_point,hill_px,distance);\n        hill_far_normal=tactical_hill_normal(face,face,world_point,hill_px,distance);\n        base=OUTPUT_IS_SRGB ? earth : pow(earth,vec3(2.2));\n    } else base*=OUTPUT_IS_SRGB ? tint : pow(tint,vec3(2.2));\n    vec3 lit=tactical_daylight(base,hill_lit_normal,eye,0.0);\n    float rough_near=tactical_rough_gain(hill_lit_normal,eye,10.0,atlas_gain,distance,eye_pixel);\n    lit*=OUTPUT_IS_SRGB ? vec3(rough_near) : vec3(pow(rough_near,2.2));",
+		"    vec3 distant=tactical_daylight(base,face,eye,0.0);":"    vec3 distant=tactical_daylight(base,hill_far_normal,eye,0.0);\n    float rough_far=tactical_rough_gain(hill_far_normal,eye,10.0,atlas_gain,distance,eye_pixel);\n    distant*=OUTPUT_IS_SRGB ? vec3(rough_far) : vec3(pow(rough_far,2.2));",
 		"    vec3 finish_normal=tactical_normal;":"    vec3 terrain_atlas_slope=vec3(0.0);\n    bool terrain_finish=tactical_landscape && modern_active && modern_environment_polish && modern_surface_variation &&\n        tactical_realism_ready && detail_levels>1.0 && tactical_daylight_observed() && realism_usable && realism_ground(family) &&\n        ((UV.y>0.5 && UV.y<3.5) || (UV.y>6.5 && UV.y<9.5));\n    if(terrain_finish) {\n        finish_sample=realism_sample(realism_uv,realism_dx,realism_dy,family,length(realism_local));\n        finish_sampled=true;\n        vec3 face=UV.y>2.5 && UV.y<3.5 ? vec3(0.0,0.0,1.0) : tactical_normal;\n        terrain_atlas_slope=tactical_terrain_slope(face,finish_sample.yz,realism_uv,UV.y,family);\n    }\n    vec3 finish_normal=tactical_normal;",
 		"                    vec3 normal=tactical_slope_normal(face,vec2(slope_x,slope_y)*fine_fade,UV.y);":"                    vec3 normal=tactical_slope_normal(face,vec2(slope_x,slope_y)*fine_fade,UV.y);\n                    if(terrain_finish)normal=tactical_terrain_normal(face,normal,terrain_atlas_slope,family);",
-		"                    base=mix(base,distant,(1.0-distance_fade)*0.35);":"                    base=mix(base,distant,(1.0-distance_fade)*0.35);\n                    if(terrain_finish)base*=tactical_rough_gain(normal,tactical_to_eye,family,finish_sample.x,length(realism_local),tactical_eye_pixel);\n                    if(road && terrain_finish)base=tactical_asphalt_light(base,normal,tactical_to_eye,finish_sample.x,length(realism_local),tactical_eye_pixel);\n                    if(road && terrain_finish)base=tactical_polish_road_edge(base,UV2,terrain_dx,terrain_dy,length(realism_local));",
-		"                ALBEDO=tactical_soil(ALBEDO,surface,terrain_dx,terrain_dy,tactical_normal,tactical_to_eye,UV.y,length(local.xy));":"                ALBEDO=tactical_soil(ALBEDO,surface,terrain_dx,terrain_dy,tactical_normal,tactical_to_eye,UV.y,length(local.xy),terrain_atlas_slope,finish_sample.x,terrain_finish && (abs(UV.x-17.0)<0.25 || abs(UV.x-26.0)<0.25),position,tactical_eye_pixel);"
+		"                    base=mix(base,distant,(1.0-distance_fade)*0.35);":"                    if(road && terrain_finish)base=tactical_road_highres(base,ground,UV2,terrain_footprint,length(realism_local),tactical_eye_pixel);\n                    if(grass && terrain_finish)base=tactical_meadow_highres(base,ground,terrain_footprint,length(realism_local),tactical_eye_pixel,UV.y>6.5);\n                    base=mix(base,distant,(1.0-distance_fade)*0.35);\n                    if(terrain_finish)base*=tactical_rough_gain(normal,tactical_to_eye,family,finish_sample.x,length(realism_local),tactical_eye_pixel);\n                    if(road && terrain_finish)base=tactical_asphalt_light(base,normal,tactical_to_eye,finish_sample.x,length(realism_local),tactical_eye_pixel);\n                    if(road && terrain_finish)base=tactical_polish_road_edge(base,UV2,terrain_dx,terrain_dy,length(realism_local));",
+		"                ALBEDO=tactical_soil(ALBEDO,surface,terrain_dx,terrain_dy,tactical_normal,tactical_to_eye,UV.y,length(local.xy));":"                ALBEDO=tactical_soil(ALBEDO,surface,terrain_dx,terrain_dy,tactical_normal,tactical_to_eye,UV.y,length(local.xy),terrain_atlas_slope,finish_sample.x,terrain_finish && (abs(UV.x-17.0)<0.25 || abs(UV.x-26.0)<0.25),position,tactical_eye_pixel);",
+		"            if (tactical_landscape) ALBEDO=tactical_structure(ALBEDO,UV2,finish_footprint,UV.y);":"            if (tactical_landscape) {\n                ALBEDO=tactical_structure(ALBEDO,UV2,finish_footprint,UV.y);\n                vec3 sw_tint=tactical_structure_weathering_tint(UV2,finish_footprint,UV.y,length(original_view),tactical_eye_pixel);\n                ALBEDO*=OUTPUT_IS_SRGB ? sw_tint : pow(sw_tint,vec3(2.2));\n            }"
 	}
 	for anchor:String in edits:
 		if code.count(anchor)!=1:
@@ -202,11 +288,18 @@ func refresh_surface_shader(active:Material) -> void:
 func load_modern_assets(root: String) -> bool:
 	clear_mesh_cache()
 	var loaded: bool = modern_assets.load_assets(root)
-	if loaded and tactical_vehicle_assets.load_detail(root) and OS.has_feature("web"):
-		tactical_vehicle_assets.release_cpu_geometry()
-	tactical_material_textures = modern_assets.material_textures.duplicate()
-	tactical_material_atlas=modern_assets.material_atlas
-	tactical_foliage.set_material_atlas(tactical_material_atlas)
+	if not loaded:
+		modern_assets.ready = false
+		tactical_vehicle_assets.clear_detail()
+		tactical_material_textures.clear()
+		tactical_material_atlas = null
+		tactical_foliage.set_material_atlas(null)
+	else:
+		if tactical_vehicle_assets.load_detail(root) and OS.has_feature("web"):
+			tactical_vehicle_assets.release_cpu_geometry()
+		tactical_material_textures = modern_assets.material_textures.duplicate()
+		tactical_material_atlas = modern_assets.material_atlas
+		tactical_foliage.set_material_atlas(tactical_material_atlas)
 	modern_status = modern_assets.status
 	modern_prewarmed = false
 	modern_prewarm_rows.clear()
@@ -216,6 +309,11 @@ func load_modern_assets(root: String) -> bool:
 	if loaded and DisplayServer.get_name()!="headless":
 		modern_prewarmed = _prewarm_modern()
 		if not modern_prewarmed:
+			modern_assets.ready = false
+			tactical_vehicle_assets.clear_detail()
+			tactical_material_textures.clear()
+			tactical_material_atlas = null
+			tactical_foliage.set_material_atlas(null)
 			modern_status="Modern GPU warmup unavailable"
 			return false
 	return loaded
@@ -276,7 +374,7 @@ func _mesh_config() -> Array:
 		tactical_material_atlas,tactical_material_textures,modern_assets,modern_assets.revision,modern_assets.ready,modern_assets.colour_texture,modern_assets.tree_texture,
 		terrain_style,terrain_style.textures if terrain_style else {},terrain_style.hill_texture if terrain_style else null,
 		effect_art,effect_art.atlas if effect_art else null,effect_art.correction if effect_art else null,
-		effect_art.sources if effect_art else {},effect_art.bounds if effect_art else {},
+		effect_art.revision if effect_art else -1,effect_art.loaded if effect_art else false,
 		vehicle_art,vehicle_art.atlas if vehicle_art else null,vehicle_art.regions if vehicle_art else [],
 		vehicle_art.genesis_palette if vehicle_art else []]
 
@@ -284,8 +382,8 @@ func apply_pass(pass_data: Dictionary) -> void:
 	var started: int=Time.get_ticks_usec() if profile_builds else 0
 	render_warnings.assign([REPLAY_INCOMPLETE])
 	last_apply_timings_usec={"reused":false,"ownership":0,"mapping":0,"tree_mapping":0,"upload":0,"foliage":0,"effects":0} if profile_builds else {}
-	var cacheable: bool = solid_enabled and pass_data.get("camera") is Dictionary and pass_data.get("materials") is Array and pass_data.get("palette_rgb") is Array and pass_data.get("objects") is Array and not pass_data.objects.is_empty()
-	if modern_enabled and not modern_assets.ready: cacheable=false
+	var cacheable: bool = pass_data.get("camera") is Dictionary and pass_data.get("objects") is Array and not pass_data.objects.is_empty() and (not solid_enabled or (pass_data.get("materials") is Array and pass_data.get("palette_rgb") is Array))
+	if solid_enabled and modern_enabled and not modern_assets.ready: cacheable=false
 	var config: Array = _mesh_config() if cacheable else []
 	var render_input := pass_data.duplicate(false)
 	# Delivery/audit fields do not enter geometry, colour, ownership or motion.
@@ -308,8 +406,13 @@ func apply_pass(pass_data: Dictionary) -> void:
 	# sequence/hash-only identity. In-place edits and restored slot reuse miss.
 	# A kill blast starting or ending changes which impact sprites are drawn
 	# without changing the pass, so the replaced set is part of the cache key.
-	var blast_current: Dictionary=tactical_effects.blast_sprites(pass_data,actors) if tactical_landscape and _modern_active else {}
-	if cacheable and not _cached_pass.is_empty() and mesh_node.mesh!=null and _cached_config==config and _cached_pass.recursive_equal(render_input,64) and blast_current==_blast_built:
+	var cache_hit := false
+	if cacheable and not _cached_pass.is_empty() and mesh_node.mesh!=null and _cached_pass.objects.size()==pass_data.objects.size() and _cached_config==config and _cached_pass.recursive_equal(render_input,64):
+		if tactical_landscape and _modern_active:
+			tactical_effects.observe_pass(pass_data,modern_assets,not _foliage_mapping.is_empty() and ownership.get_texture()!=null)
+		var blast_current: Dictionary=tactical_effects.blast_sprites(pass_data,actors) if tactical_landscape and _modern_active else {}
+		cache_hit = blast_current==_blast_built
+	if cache_hit:
 		if _modern_active:
 			_foliage_pass=pass_data
 			# A source smoke-clock or actor-identity change updates only the small
@@ -317,7 +420,7 @@ func apply_pass(pass_data: Dictionary) -> void:
 			# Preserve the existing terrain/actor mesh cache.
 			if tactical_landscape and not _effects_inputs.recursive_equal(effects_input,64):
 				var effects_started: int=Time.get_ticks_usec() if profile_builds else 0
-				tactical_effects.prepare(pass_data,_foliage_mapping,ownership.get_texture(),modern_assets,effect_art,[],actors)
+				tactical_effects.prepare(pass_data,_foliage_mapping,ownership.get_texture(),modern_assets,effect_art,[],actors,_blast_built)
 				if profile_builds: last_apply_timings_usec.effects=Time.get_ticks_usec()-effects_started
 				_effects_inputs=effects_input.duplicate(true)
 				if retain_render_target and get_viewport() is SubViewport:
@@ -327,7 +430,7 @@ func apply_pass(pass_data: Dictionary) -> void:
 		render_warnings.assign(_cached_warnings)
 		mesh_reuse_count += 1
 		_motion_misses=0
-		_previous_prekey=[pass_data.camera.duplicate(true),pass_data.objects.size()]
+		_previous_prekey=[_cached_pass.camera,pass_data.objects.size()]
 		if profile_builds:
 			last_apply_timings_usec.reused=true
 			last_apply_timings_usec.total=Time.get_ticks_usec()-started
@@ -336,9 +439,12 @@ func apply_pass(pass_data: Dictionary) -> void:
 	if profile_builds: last_apply_timings_usec.cache_check=Time.get_ticks_usec()-started
 	clear_mesh_cache()
 	if cacheable:
-		var prekey: Array=[pass_data.camera.duplicate(true),pass_data.objects.size()]
-		_motion_misses=0 if prekey==_previous_prekey else _motion_misses+1
-		_previous_prekey=prekey
+		var same_prekey: bool = _previous_prekey.size()==2 and _previous_prekey[1]==pass_data.objects.size() and _previous_prekey[0]==pass_data.camera
+		if same_prekey:
+			_motion_misses = 0
+		else:
+			_motion_misses += 1
+			_previous_prekey = [pass_data.camera.duplicate(true), pass_data.objects.size()]
 	mesh_build_count += 1
 	if retain_render_target and get_viewport() is SubViewport:
 		get_viewport().render_target_update_mode=SubViewport.UPDATE_ONCE
@@ -394,8 +500,8 @@ func apply_pass(pass_data: Dictionary) -> void:
 			polygon_count += 1
 			# A zero-angle dynamic actor can use the original static arithmetic
 			# shortcut. Allocation identity and transform path are distinct.
-			if bool(object.get("dynamic_instance", not bool(object.static_path))): dynamic_polygon_count += 1
-			source_points.append_array(points)
+			if bool(object.get("dynamic_instance", not bool(object.get("static_path",false)))): dynamic_polygon_count += 1
+			if record_source_points: source_points.append_array(points)
 			var edges: int = points.size() if points.size() > 2 else 1
 			for i in edges:
 				vertices.append(camera_point(points[i]))
@@ -407,13 +513,10 @@ func apply_pass(pass_data: Dictionary) -> void:
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_LINES, arrays)
-	var material := StandardMaterial3D.new()
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.albedo_color = Color("82a7a0")
-	mesh.surface_set_material(0, material)
-	mesh_node.mesh = mesh
+	_wireframe_mesh.clear_surfaces()
+	_wireframe_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_LINES, arrays)
+	_wireframe_mesh.surface_set_material(0, _wireframe_material)
+	mesh_node.mesh = _wireframe_mesh
 
 func _apply_surfaces(pass_data: Dictionary, effects_input: Dictionary) -> void:
 	tactical_vehicle_view.clear()
@@ -422,23 +525,29 @@ func _apply_surfaces(pass_data: Dictionary, effects_input: Dictionary) -> void:
 	dynamic_polygon_count = 0
 	source_points.clear()
 	if not pass_data.get("camera") is Dictionary: return
-	if not pass_data.get("materials") is Array or not pass_data.get("palette_rgb") is Array:
+	if not pass_data.get("materials") is Array or not pass_data.get("palette_rgb") is Array or pass_data.palette_rgb.size() != 16:
 		render_warnings.append("Original material/palette observation unavailable")
 		return
 	var frame: Dictionary = pass_data.camera
+	var objects: Array = pass_data.objects
+	var obj_count := objects.size()
+	var is_terrain_flags := PackedByteArray()
 	_modern_active = modern_enabled and modern_assets.ready and modern_assets.supported_palette(pass_data.palette_rgb)
 	if _modern_active:
 		var owner_started: int=Time.get_ticks_usec() if profile_builds else 0
+		is_terrain_flags.resize(obj_count)
 		var guarded_owners:Dictionary={}
 		var vehicle_masks:bool=tactical_landscape and tactical_vehicle_assets.ready
-		if vehicle_masks:
-			# Original queue IDs, before terrain underpaint reordering. Protect all
-			# nonterrain source pixels, including unsupported/fallback objects.
-			for index in pass_data.objects.size():
-				if not modern_assets.is_terrain(pass_data.objects[index]):guarded_owners[index+1]=true
+		for index in obj_count:
+			var terrain_obj: bool = modern_assets.is_terrain(objects[index])
+			is_terrain_flags[index] = 1 if terrain_obj else 0
+			if vehicle_masks and not terrain_obj:
+				# Original queue IDs, before terrain underpaint reordering. Protect all
+				# nonterrain source pixels, including unsupported/fallback objects.
+				guarded_owners[index+1]=true
 		var pose_overrides:Dictionary=tactical_vehicle_view.admit_poses(tactical_vehicle_assets,pass_data) if vehicle_masks else {}
 		var light_classes:Dictionary=TacticalLight.classes(pass_data,modern_assets) if _screen_light_eligible(pass_data) else {}
-		_modern_active = ownership.prepare(pass_data,Vector2i(get_viewport().get_visible_rect().size),null,tactical_vehicle_assets.protected_lines if vehicle_masks else {},guarded_owners,tactical_vehicle_assets.protected_surfaces if vehicle_masks else {},pose_overrides,light_classes)
+		_modern_active = ownership.prepare(pass_data,Vector2i(get_viewport().get_visible_rect().size),null,tactical_vehicle_assets.protected_lines if vehicle_masks else {},guarded_owners,tactical_vehicle_assets.protected_surfaces if vehicle_masks else {},pose_overrides,light_classes,true)
 		if profile_builds: last_apply_timings_usec.ownership=Time.get_ticks_usec()-owner_started
 	var palette: Array = presentation_palette if presentation_palette.size() == 16 else pass_data.palette_rgb
 	if modern_enabled: palette = ModernAssets.DAY_PALETTE if _modern_active else pass_data.palette_rgb
@@ -495,29 +604,35 @@ func _apply_surfaces(pass_data: Dictionary, effects_input: Dictionary) -> void:
 	# through; ownership is unchanged). See pc_tactical_effects.blast_sprites.
 	var blast_replaced: Dictionary={}
 	if _modern_active and tactical_landscape:
-		tactical_effects.observe_pass(pass_data,modern_assets)
+		tactical_effects.observe_pass(pass_data,modern_assets,not mapping.is_empty() and ownership.get_texture()!=null)
 		blast_replaced=tactical_effects.blast_sprites(pass_data,_pass_actors)
 	_blast_built=blast_replaced
-	for index in pass_data.objects.size():
-		if _modern_active and modern_assets.is_terrain(pass_data.objects[index]): ordered_objects.append(index)
-	for index in pass_data.objects.size():
-		if not _modern_active or not modern_assets.is_terrain(pass_data.objects[index]): ordered_objects.append(index)
+	for index in obj_count:
+		if _modern_active and is_terrain_flags[index] == 1: ordered_objects.append(index)
+	for index in obj_count:
+		if not _modern_active or is_terrain_flags[index] == 0: ordered_objects.append(index)
+	var cached_ordered: Array = ownership.last_ordered if _modern_active and ownership.last_ordered.size() == obj_count else []
+	var cached_tris: Dictionary = ownership.last_triangles if _modern_active else {}
+	var cached_rruns: Dictionary = ownership.last_round_runs if _modern_active else {}
+	var ownership_tex: Texture2D = ownership.get_texture() if _modern_active else null
 	for index: int in ordered_objects:
-		var object: Dictionary = pass_data.objects[index]
-		var vehicle_detail:bool=tactical_landscape and tactical_vehicle_assets.ready and int(object.get("shape_index",-1)) in tactical_vehicle_assets.models
-		_owner = index+1 if _modern_active and not modern_assets.is_terrain(object) else 0
+		var object: Dictionary = objects[index]
+		var obj_shape := int(object.get("shape_index",-1))
+		var obj_is_terrain := _modern_active and is_terrain_flags[index] == 1
+		var vehicle_detail:bool=tactical_landscape and tactical_vehicle_assets.ready and obj_shape in tactical_vehicle_assets.models
+		_owner = index+1 if _modern_active and not obj_is_terrain else 0
 		if _modern_active and _owner in tactical_vehicle_view.pose_admitted:
-			modern_triangle_count+=tactical_vehicle_view.submit_pose(tactical_vehicle_assets,_owner,ownership.get_texture(),vehicle_basis)
+			modern_triangle_count+=tactical_vehicle_view.submit_pose(tactical_vehicle_assets,_owner,ownership_tex,vehicle_basis)
 			modern_polygon_count+=object.get("polygons",[]).size()
 			source_round_count+=1
 			for polygon:Dictionary in object.get("polygons",[]):
 				polygon_count+=1
-				if bool(object.get("dynamic_instance",not bool(object.static_path))):dynamic_polygon_count+=1
-				source_points.append_array(polygon.camera_vertices)
+				if bool(object.get("dynamic_instance",not bool(object.get("static_path",false)))):dynamic_polygon_count+=1
+				if record_source_points: source_points.append_array(polygon.camera_vertices)
 			continue
 		# A pose-bearing model is atomic: failed admission uses only the common
 		# incumbent renderer, never its new geometry inside an old upright mask.
-		if int(object.get("shape_index",-1)) in tactical_vehicle_assets.gpu_poses:vehicle_detail=false
+		if obj_shape in tactical_vehicle_assets.gpu_poses:vehicle_detail=false
 		if object.get("sprite") is Dictionary and index in blast_replaced:
 			sprite_count += 1
 		elif object.get("sprite") is Dictionary:
@@ -535,15 +650,20 @@ func _apply_surfaces(pass_data: Dictionary, effects_input: Dictionary) -> void:
 		var object_facets: Array = []
 		var source_layer := 0
 		var gear_anchor: float = float(_motion_anchors[index]) if _modern_active and index<_motion_anchors.size() and _motion_anchors[index]!=null else NAN
-		if vehicle_detail and _modern_active:modern_triangle_count+=tactical_vehicle_view.prepare_object(tactical_vehicle_assets,object,frame,_owner,ownership.get_texture(),vehicle_basis)
-		for item: Dictionary in SourceCommands.ordered(object):
+		if vehicle_detail and _modern_active:modern_triangle_count+=tactical_vehicle_view.prepare_object(tactical_vehicle_assets,object,frame,_owner,ownership_tex,vehicle_basis)
+		var ordered_cmds: Array = cached_ordered[index] if not cached_ordered.is_empty() else SourceCommands.ordered(object)
+		var base_key := index << 16
+		var is_dynamic := bool(object.get("dynamic_instance", not bool(object.get("static_path", false))))
+		for item_idx in ordered_cmds.size():
+			var item: Dictionary = ordered_cmds[item_idx]
 			source_layer += 1
 			if item.kind=="round_form":
-				var runs := SourceCommands.round_runs(item.data,frame)
-				var head:bool=_modern_active and modern_assets.supported_palette(pass_data.palette_rgb) and SourceCommands.crew_head(object,item.data)
+				var rkey := base_key | item_idx
+				var runs: Array = cached_rruns[rkey] if rkey in cached_rruns else SourceCommands.round_runs(item.data,frame)
+				var head:bool=_modern_active and SourceCommands.crew_head(object,item.data)
 				if not runs.is_empty(): source_round_count += 1
 				if head and vehicle_detail and not runs.is_empty():
-					var head_triangles:int=tactical_vehicle_view.submit_head(tactical_vehicle_assets,object,item.data,frame,_owner,ownership.get_texture(),vehicle_basis)
+					var head_triangles:int=tactical_vehicle_view.submit_head(tactical_vehicle_assets,object,item.data,frame,_owner,ownership_tex,vehicle_basis)
 					if head_triangles>0:
 						modern_triangle_count+=head_triangles
 						continue
@@ -562,15 +682,15 @@ func _apply_surfaces(pass_data: Dictionary, effects_input: Dictionary) -> void:
 			var points: Array = polygon.camera_vertices
 			if points.size() < 2: continue
 			polygon_count += 1
-			if bool(object.get("dynamic_instance", not bool(object.static_path))): dynamic_polygon_count += 1
-			source_points.append_array(points)
+			if is_dynamic: dynamic_polygon_count += 1
+			if record_source_points: source_points.append_array(points)
 			var fill := int(polygon.get("fill_mode", 0)) != 0 and points.size() >= 3
 			var mapping_started: int=Time.get_ticks_usec() if profile_builds else 0
 			# The object sort below breaks depth ties by painter_order, so the
 			# per-face presort would be redundant work.
 			var vehicle_triangles:=0
 			if vehicle_detail and fill and _modern_active:
-				vehicle_triangles=-1 if int(polygon.get("fill_mode",0))==1 and tactical_vehicle_view.covers(_owner,int(polygon.get("primitive",-1))) else tactical_vehicle_view.submit(tactical_vehicle_assets,object,polygon,frame,_owner,ownership.get_texture(),vehicle_basis,source_layer)
+				vehicle_triangles=-1 if int(polygon.get("fill_mode",0))==1 and tactical_vehicle_view.covers(_owner,int(polygon.get("primitive",-1))) else tactical_vehicle_view.submit(tactical_vehicle_assets,object,polygon,frame,_owner,ownership_tex,vehicle_basis,source_layer)
 			var facets: Array = modern_assets.mapping(object,polygon,frame,pass_data.palette_rgb,false,gear_anchor,false) if fill and _modern_active and vehicle_triangles==0 else []
 			if vehicle_triangles!=0:
 				modern_polygon_count+=1;modern_triangle_count+=maxi(0,vehicle_triangles)
@@ -584,7 +704,7 @@ func _apply_surfaces(pass_data: Dictionary, effects_input: Dictionary) -> void:
 				# Weapon crews are overlapping, coplanar two-sided source sheets.
 				# Use the observed primitive painter slots within their ownership
 				# mask. Invented thickness or depth ties would corrupt the pose.
-				if int(object.get("shape_index",-1)) in [161,162]:
+				if obj_shape in [161,162]:
 					for facet: Dictionary in facets:
 						facet.realism_family=roundi(fmod(float(facet.kind),1.0)*64.0) if float(facet.kind)>=24.0 else 0
 						facet.kind=20.0625
@@ -596,9 +716,12 @@ func _apply_surfaces(pass_data: Dictionary, effects_input: Dictionary) -> void:
 				modern_tree_count += 1
 				_add_tree(vertices,materials,tree,modern_assets.tree_colour_variant(object,frame))
 			if fill and facets.is_empty() and tree.is_empty() and vehicle_triangles==0:
-				if _modern_active and not modern_assets.is_terrain(object): modern_fallback_polygon_count += 1
-				var triangles: Array = SurfaceGeometry.triangle_vertices(points, frame)
+				if _modern_active and not obj_is_terrain: modern_fallback_polygon_count += 1
+				var tkey := base_key | item_idx
+				var triangles: Array = cached_tris[tkey] if tkey in cached_tris else SurfaceGeometry.triangle_vertices(points, frame)
 				var kind: int = TerrainStyle.surface_kind(object,polygon,hills) if terrain_active else 0
+				if kind == 0 and terrain_active and _modern_active and tactical_landscape and hills:
+					kind = _tactical_extra_hill_kind(object, polygon)
 				if terrain_active and _modern_active and modern_assets.water_surface(object,polygon): kind=14
 				if kind==14 and not triangles.is_empty():
 					_river_present=true
@@ -610,7 +733,7 @@ func _apply_surfaces(pass_data: Dictionary, effects_input: Dictionary) -> void:
 					if not panel.uv.is_empty(): triangles=SurfaceGeometry.textured_triangles(points,panel.uv,frame)
 					kind=panel.kind
 					vehicle_polygon_count+=1
-				var road_edges:Array=_road_edge_coordinates(points,triangles) if _modern_active and kind==2 and int(object.get("shape_index",-1)) in [50,51] else []
+				var road_edges:Array=_road_edge_coordinates(points,triangles) if _modern_active and kind==2 and obj_shape in [50,51] else []
 				_add_triangles(vertices, materials, triangles, int(polygon.colors[1]), pass_data.materials.size(),kind,road_edges)
 			if (not fill or polygon.colors[0] != polygon.colors[1]) and tree.is_empty() and facets.is_empty() and vehicle_triangles==0:
 				var edges: int = points.size() if points.size() > 2 else 1
@@ -625,17 +748,38 @@ func _apply_surfaces(pass_data: Dictionary, effects_input: Dictionary) -> void:
 		# catalogue triangle order, explicitly.
 		object_facets.sort_custom(func(a,b): return a.depth>b.depth or (a.depth==b.depth and a.painter_order<b.painter_order))
 		for facet: Dictionary in object_facets: _add_modern(vertices,materials,facet)
-	if vertices.is_empty(): return
+	ownership.last_ordered.clear()
+	ownership.last_triangles.clear()
+	ownership.last_round_runs.clear()
+	if vertices.is_empty():
+		tactical_vehicle_view.clear()
+		ownership.clear()
+		return
 	var upload_started: int=Time.get_ticks_usec() if profile_builds else 0
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices
 	arrays[Mesh.ARRAY_TEX_UV] = materials
 	arrays[Mesh.ARRAY_TEX_UV2] = _effect_uvs
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	var material := ShaderMaterial.new()
-	material.shader = _modern_shader if _modern_active else SurfaceShader
+	_surface_mesh.clear_surfaces()
+	_surface_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var background:Dictionary=pass_data.background if pass_data.get("background") is Dictionary else {}
+	var background_colours:Array=background.colors if background.get("colors") is Array else []
+	var horizon_line := Vector3.ZERO
+	# Browser JSON decodes numbers as floats; Array equality is type-sensitive.
+	if background.get("kind","")=="horizon" and background_colours.size()==2 and int(background_colours[0])==5 and int(background_colours[1])==8:
+		var a:=Vector2(background.line[0][0],background.line[0][1])
+		var b:=Vector2(background.line[1][0],background.line[1][1])
+		if a.x>b.x:
+			var swap:=a;a=b;b=swap
+		var delta:=b-a
+		if delta.length()>0.0:
+			horizon_line=Vector3(-delta.y,delta.x,delta.y*a.x-delta.x*a.y)/delta.length()
+	var groundlight_eligible: bool = _modern_active and tactical_landscape and _groundlight_shader!=null and tactical_material_atlas!=null and levels>1 and Vector2(horizon_line.x,horizon_line.y).length_squared()>0.5
+	var selected_shader: Shader = (_groundlight_shader if groundlight_eligible else _modern_shader) if _modern_active else SurfaceShader
+	var material := _surface_material
+	if material.shader != selected_shader:
+		material.shader = selected_shader
 	material.set_shader_parameter("modern_active",_modern_active)
 	material.set_shader_parameter("tactical_landscape",_modern_active and tactical_landscape)
 	material.set_shader_parameter("modern_surface_variation",true)
@@ -645,11 +789,20 @@ func _apply_surfaces(pass_data: Dictionary, effects_input: Dictionary) -> void:
 		material.set_shader_parameter("source_ownership",ownership.get_texture())
 		material.set_shader_parameter("modern_colours",modern_assets.colour_texture)
 		material.set_shader_parameter("modern_colour_count",float(modern_assets.colour_indices.size()))
-		if modern_assets.tree_texture!=null: material.set_shader_parameter("modern_tree",modern_assets.tree_texture)
+		material.set_shader_parameter("modern_tree",modern_assets.tree_texture)
 		material.set_shader_parameter("tactical_realism_ready",tactical_material_atlas!=null)
-		if tactical_material_atlas!=null:material.set_shader_parameter("tactical_realism_atlas",tactical_material_atlas)
+		material.set_shader_parameter("tactical_realism_atlas",tactical_material_atlas)
 		material.set_shader_parameter("tactical_material_ready",tactical_material_textures.size()==3)
-		for name in tactical_material_textures:material.set_shader_parameter("tactical_"+str(name)+"_detail",tactical_material_textures[name])
+		for name in ["steel","plaster","stone"]:material.set_shader_parameter("tactical_"+name+"_detail",tactical_material_textures.get(name,null))
+	else:
+		material.set_shader_parameter("source_ownership",null)
+		material.set_shader_parameter("modern_colours",null)
+		material.set_shader_parameter("modern_colour_count",0.0)
+		material.set_shader_parameter("modern_tree",null)
+		material.set_shader_parameter("tactical_realism_ready",false)
+		material.set_shader_parameter("tactical_realism_atlas",null)
+		material.set_shader_parameter("tactical_material_ready",false)
+		for name in ["steel","plaster","stone"]:material.set_shader_parameter("tactical_"+name+"_detail",null)
 	material.set_shader_parameter("material_patterns",_pattern_texture)
 	material.set_shader_parameter("pattern_width",float(_pattern_texture.get_width()))
 	material.set_shader_parameter("detail_levels",float(levels))
@@ -676,27 +829,17 @@ func _apply_surfaces(pass_data: Dictionary, effects_input: Dictionary) -> void:
 	if camera_basis_ready:
 		material.set_shader_parameter("camera_to_local",basis.inverse)
 		material.set_shader_parameter("world_origin",basis.origin)
+	else:
+		material.set_shader_parameter("camera_to_local",Basis(Vector3.ZERO,Vector3.ZERO,Vector3.ZERO))
+		material.set_shader_parameter("world_origin",Vector3.ZERO)
 	if _modern_active and _screen_light_eligible(pass_data):
 		tactical_light.prepare(ownership,frame,basis)
 	material.set_shader_parameter("source_origin", Vector2(frame.clip[0], frame.clip[1]))
 	material.set_shader_parameter("source_dimensions", Vector2(frame.clip[2] - frame.clip[0] + 1, frame.clip[3] - frame.clip[1] + 1))
 	material.set_shader_parameter("source_focal_pixels",float(frame.focal_pixels))
-	# The host sends background null for a page whose background event has not
-	# arrived; that pass is warned above and has no horizon to classify.
-	var background:Dictionary=pass_data.background if pass_data.get("background") is Dictionary else {}
-	var background_colours:Array=background.colors if background.get("colors") is Array else []
-	# Browser JSON decodes numbers as floats; Array equality is type-sensitive.
-	if background.get("kind","")=="horizon" and background_colours.size()==2 and int(background_colours[0])==5 and int(background_colours[1])==8:
-		var a:=Vector2(background.line[0][0],background.line[0][1])
-		var b:=Vector2(background.line[1][0],background.line[1][1])
-		if a.x>b.x:
-			var swap:=a;a=b;b=swap
-		var delta:=b-a
-		if delta.length()>0.0:
-			material.set_shader_parameter("source_horizon_line",Vector3(-delta.y,delta.x,delta.y*a.x-delta.x*a.y)/delta.length())
-	refresh_surface_shader(material)
-	mesh.surface_set_material(0, material)
-	mesh_node.mesh = mesh
+	material.set_shader_parameter("source_horizon_line",horizon_line)
+	_surface_mesh.surface_set_material(0, material)
+	mesh_node.mesh = _surface_mesh
 	if profile_builds: last_apply_timings_usec.upload=Time.get_ticks_usec()-upload_started
 	if _modern_active:
 		_foliage_pass=pass_data
@@ -708,7 +851,7 @@ func _apply_surfaces(pass_data: Dictionary, effects_input: Dictionary) -> void:
 			if profile_builds:
 				last_apply_timings_usec.foliage=Time.get_ticks_usec()-prepare_started
 				prepare_started=Time.get_ticks_usec()
-			tactical_effects.prepare(pass_data,mapping,ownership.get_texture(),modern_assets,effect_art,effect_mappings,_pass_actors)
+			tactical_effects.prepare(pass_data,mapping,ownership.get_texture(),modern_assets,effect_art,effect_mappings,_pass_actors,blast_replaced)
 			if profile_builds: last_apply_timings_usec.effects=Time.get_ticks_usec()-prepare_started
 			# apply_pass already walked these inputs for its cache check.
 			_effects_inputs=effects_input.duplicate(true)
@@ -800,11 +943,20 @@ func _add_triangles(vertices: PackedVector3Array, materials: PackedVector2Array,
 	if material < 0 or material >= count:
 		render_warnings.append("Unsupported original material %d" % material)
 		return
-	for i in points.size():
-		var point:Array=points[i]
-		vertices.append(camera_point(point))
-		materials.append(Vector2(material,kind+_owner*32))
-		_effect_uvs.append(road_edges[i] if kind==2 and road_edges.size()==points.size() else (Vector2(point[3],point[4]) if kind>=10 and point.size()==5 else Vector2.ZERO))
+	var n := points.size()
+	if n == 0: return
+	var base := vertices.size()
+	vertices.resize(base + n)
+	materials.resize(base + n)
+	_effect_uvs.resize(base + n)
+	var mat_uv := Vector2(material, kind + _owner * 32)
+	var use_road := kind == 2 and road_edges.size() == n
+	var use_uv := kind >= 10
+	for i in n:
+		var point: Array = points[i]
+		vertices[base + i] = Vector3(float(point[0]), float(point[2]), -float(point[1])) / DISPLAY_SCALE
+		materials[base + i] = mat_uv
+		_effect_uvs[base + i] = road_edges[i] if use_road else (Vector2(point[3], point[4]) if use_uv and point.size() == 5 else Vector2.ZERO)
 
 func _add_effect(vertices: PackedVector3Array, materials: PackedVector2Array, effect: Dictionary, frame: Dictionary) -> void:
 	var rect: Rect2 = effect.rect
@@ -823,22 +975,46 @@ func _add_modern(vertices: PackedVector3Array, materials: PackedVector2Array, fa
 	var colour_idx: int = int(modern_assets.colour_packed_indices.get(packed_rgb,-1))
 	if colour_idx < 0:
 		colour_idx = modern_assets.colour_indices[modern_assets.colour_key(rgb)]
-	var material_uv:=Vector2(colour_idx,float(facet.get("kind",20))+_owner*32)
-	for point: Array in facet.points:
-		vertices.append(camera_point(point))
-		materials.append(material_uv)
+	var facet_kind := float(facet.get("kind",20))
+	var material_uv:=Vector2(colour_idx,facet_kind+_owner*32)
+	var pts: Array = facet.points
+	var n := pts.size()
+	if n == 0: return
+	var base := vertices.size()
+	vertices.resize(base + n)
+	materials.resize(base + n)
+	_effect_uvs.resize(base + n)
+	var has_flat := facet.has("flat_source_layer")
+	var flat_layer := float(facet.flat_source_layer) if has_flat else 0.0
+	var rfam := int(facet.get("realism_family",0)) if has_flat else 0
+	var rfam_off := 128.0 + float(rfam) * 512.0
+	for i in n:
+		var point: Array = pts[i]
+		vertices[base + i] = Vector3(float(point[0]), float(point[2]), -float(point[1])) / DISPLAY_SCALE
+		materials[base + i] = material_uv
 		# Verified crew U is -30..45 and V is -90..25. A 512-wide band
 		# carries the family independently of owner-packed kind precision.
 		# The vertex shader restores integer painter depth before interpolation.
-		_effect_uvs.append(Vector2(float(facet.flat_source_layer)+clampf((float(point[3])+512.0)/1024.0,0.001,0.999),float(point[4])+128.0+float(facet.realism_family)*512.0) if facet.has("flat_source_layer") and int(facet.get("realism_family",0))>0 and point.size()==5 else Vector2(float(facet.flat_source_layer),0) if facet.has("flat_source_layer") else Vector2(point[3],point[4]) if point.size()==5 else Vector2.ZERO)
-	modern_triangle_count += facet.points.size()/3
-	if float(facet.get("kind",20))>20.1 and float(facet.get("kind",20))<20.3: modern_running_gear_triangles += facet.points.size()/3
+		if has_flat:
+			_effect_uvs[base + i] = Vector2(flat_layer+clampf((float(point[3])+512.0)/1024.0,0.001,0.999),float(point[4])+rfam_off) if rfam>0 and point.size()==5 else Vector2(flat_layer,0)
+		else:
+			_effect_uvs[base + i] = Vector2(point[3],point[4]) if point.size()==5 else Vector2.ZERO
+	modern_triangle_count += n/3
+	if facet_kind>20.1 and facet_kind<20.3: modern_running_gear_triangles += n/3
 
 func _add_tree(vertices: PackedVector3Array, materials: PackedVector2Array, points: Array, variant: float = 0.5) -> void:
-	for point: Array in points:
-		vertices.append(camera_point(point))
-		materials.append(Vector2(variant,21+_owner*32))
-		_effect_uvs.append(Vector2(point[3],point[4]))
+	var n := points.size()
+	if n == 0: return
+	var base := vertices.size()
+	vertices.resize(base + n)
+	materials.resize(base + n)
+	_effect_uvs.resize(base + n)
+	var mat_uv := Vector2(variant, 21 + _owner * 32)
+	for i in n:
+		var point: Array = points[i]
+		vertices[base + i] = Vector3(float(point[0]), float(point[2]), -float(point[1])) / DISPLAY_SCALE
+		materials[base + i] = mat_uv
+		_effect_uvs[base + i] = Vector2(point[3], point[4])
 
 func _prewarm_modern() -> bool:
 	if _groundlight_shader==null:return false
@@ -935,22 +1111,50 @@ func _prewarm_modern() -> bool:
 		var admitted:bool=image!=null and image.get_size()==Vector2i(64,64) and image.get_pixel(32,32).a>0.01
 		modern_prewarm_rows.append({"program":label,"render_usec":Time.get_ticks_usec()-begin,"admitted":admitted})
 		complete=complete and admitted
-	# The shade quad multiplies, so it is admitted when it darkens an opaque
-	# target: one terrain texel, seen level at eye height, loses open sky.
-	RenderingServer.viewport_set_transparent_background(warm,false)
-	var depth_texel:=Image.create(1,1,false,Image.FORMAT_RGBA8)
+	# Warm the half-res trace pass on transparent target, then feed its output
+	# into the multiplicative bilateral upsample pass on an opaque target.
+	var depth_texel:=Image.create(2,2,false,Image.FORMAT_RGBA8)
 	var code:=1+int(floor(clampf((log(500.0)/log(2.0)-4.0)/14.0,0.0,1.0)*4194302.0+0.5))
-	depth_texel.set_pixel(0,0,Color8(code>>14,(code>>6)&255,(code&63)*4+2,255))
+	depth_texel.fill(Color8(code>>14,(code>>6)&255,(code&63)*4+2,255))
+	var depth_texture:=ImageTexture.create_from_image(depth_texel)
+	var trace_material:=ShaderMaterial.new()
+	trace_material.shader=TacticalLight.LightShader
+	trace_material.set_shader_parameter("source_depth",depth_texture)
+	trace_material.set_shader_parameter("source_origin",Vector2.ZERO)
+	trace_material.set_shader_parameter("source_dimensions",Vector2.ONE)
+	trace_material.set_shader_parameter("source_center",Vector2(0.5,0.5))
+	trace_material.set_shader_parameter("source_focal_pixels",1.0)
+	trace_material.set_shader_parameter("camera_to_local",Basis.IDENTITY)
+	trace_material.set_shader_parameter("eye_height",64.0)
+	var quad_arrays:=[]
+	quad_arrays.resize(Mesh.ARRAY_MAX)
+	quad_arrays[Mesh.ARRAY_VERTEX]=PackedVector3Array([Vector3(-2,-2,-2),Vector3(2,-2,-2),Vector3(2,2,-2),Vector3(-2,-2,-2),Vector3(2,2,-2),Vector3(-2,2,-2)])
+	quad_arrays[Mesh.ARRAY_TEX_UV]=PackedVector2Array([Vector2(0,0),Vector2(1,0),Vector2(1,1),Vector2(0,0),Vector2(1,1),Vector2(0,1)])
+	quad_arrays[Mesh.ARRAY_TEX_UV2]=PackedVector2Array([Vector2.ZERO,Vector2.ZERO,Vector2.ZERO,Vector2.ZERO,Vector2.ZERO,Vector2.ZERO])
+	mesh.clear_surfaces();mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,quad_arrays)
+	mesh.surface_set_material(0,trace_material)
+	var trace_begin:=Time.get_ticks_usec()
+	RenderingServer.force_draw(false);RenderingServer.force_sync()
+	var trace_image:=RenderingServer.texture_2d_get(RenderingServer.viewport_get_texture(warm))
+	var trace_pixel:Color=trace_image.get_pixel(32,32) if trace_image!=null and trace_image.get_size()==Vector2i(64,64) else Color(0,0,0,0)
+	var trace_admitted:bool=trace_pixel.a>0.5 and trace_pixel.r<0.99
+	modern_prewarm_rows.append({"program":"tactical-light-trace","render_usec":Time.get_ticks_usec()-trace_begin,"admitted":trace_admitted})
+	complete=complete and trace_admitted
+	RenderingServer.viewport_set_transparent_background(warm,false)
+	var light_texel:=Image.create(1,1,false,Image.FORMAT_RGBA8)
+	light_texel.fill(trace_pixel if trace_admitted else Color(1,1,1,1))
+	var light_buffer_tex:=ImageTexture.create_from_image(light_texel)
 	var light_material:=ShaderMaterial.new()
-	light_material.shader=TacticalLight.LightShader
-	light_material.set_shader_parameter("source_depth",ImageTexture.create_from_image(depth_texel))
+	light_material.shader=TacticalLight.UpsampleShader
+	light_material.set_shader_parameter("source_depth",depth_texture)
+	light_material.set_shader_parameter("light_buffer",light_buffer_tex)
 	light_material.set_shader_parameter("source_origin",Vector2.ZERO)
 	light_material.set_shader_parameter("source_dimensions",Vector2.ONE)
 	light_material.set_shader_parameter("source_center",Vector2(0.5,0.5))
 	light_material.set_shader_parameter("source_focal_pixels",1.0)
 	light_material.set_shader_parameter("camera_to_local",Basis.IDENTITY)
 	light_material.set_shader_parameter("eye_height",64.0)
-	mesh.clear_surfaces();mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	mesh.clear_surfaces();mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,quad_arrays)
 	mesh.surface_set_material(0,light_material)
 	var light_begin:=Time.get_ticks_usec()
 	var shaded:Array[float]=[]

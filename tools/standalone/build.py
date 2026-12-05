@@ -230,8 +230,29 @@ def native_derivations(root):
 
 def native_excluded(name, table):
     if name in NATIVE_RAW_WHITELIST: return False
-    return (name.startswith(NATIVE_EXCLUDED_PREFIXES) or name in table['excluded']
-            or name in {row['path'] for row in table['derived']})
+    lower = name.lower()
+    excluded_prefixes = tuple(prefix.lower() for prefix in NATIVE_EXCLUDED_PREFIXES)
+    excluded = {path.lower() for path in table['excluded']}
+    derived = {row['path'].lower() for row in table['derived']}
+    return lower.startswith(excluded_prefixes) or lower in excluded or lower in derived
+
+
+def verify_godot_notices(path):
+    """Ensure licenses.gd wrote a valid, non-empty Godot licence payload."""
+    from tools.standalone.runtime import regular
+    if not regular(path):
+        raise ValueError('Godot licence extraction did not produce a regular Godot.json')
+    try:
+        data = json.loads(path.read_text(encoding='utf-8'))
+    except (ValueError, UnicodeDecodeError, OSError) as error:
+        raise ValueError('Godot licence extraction produced invalid JSON: ' + str(error)) from error
+    if not isinstance(data, dict):
+        raise ValueError('Godot licence extraction did not produce a JSON object')
+    for key, expected_type in (('godot', str), ('components', list), ('licenses', dict)):
+        value = data.get(key)
+        if not isinstance(value, expected_type) or not value:
+            raise ValueError('Godot licence extraction is missing non-empty ' + key)
+    return data
 
 
 def check_native_payload(rows, table):
@@ -254,9 +275,9 @@ def clone_file(source, destination):
 
 def payload(root):
     names = package_build.selected_files(root, 'private')
-    package_build.check_source_closure(root, names, include_assets=True)
     package_build.verify_private_inputs(root)
-    original_hashes = {row['sha256'] for row in json.loads((root/'tools/package/game-inputs.json').read_text())['files']} | {CONTENT_SHA, ROM_SHA}
+    empty_sha256 = hashlib.sha256(b'').hexdigest()
+    original_hashes = {row['sha256'] for row in json.loads((root/'tools/package/game-inputs.json').read_text(encoding='utf-8'))['files'] if row['sha256'] != empty_sha256} | {CONTENT_SHA, ROM_SHA}
     table = native_derivations(root)
     # The app is the tester handoff, so it carries the review kits' boundary
     # scan (fingerprints, LFS pointers, credentials). Pinned originals at their
@@ -267,11 +288,12 @@ def payload(root):
         if name.startswith('GAME/') or name == '.runtime/pc-core/abrams-ref.zip' or native_excluded(name, table): continue
         data = (root/name).read_bytes()
         digest = hashlib.sha256(data).hexdigest()
-        if digest in original_hashes:
+        if data and digest in original_hashes:
             raise ValueError('An original input appears outside the excluded locations: '+name)
         guard(name, data, 'standalone')
         chosen.append({'path':name, 'sha256':digest, 'size':(root/name).stat().st_size,
                        'mode':0o755 if name.endswith(('.command','.sh')) else 0o644})
+    package_build.check_source_closure(root, [r['path'] for r in chosen], include_assets=True)
     check_native_payload(chosen, table)
     return chosen
 
@@ -282,12 +304,12 @@ out={}
 for package in ['Pillow','PyInstaller']:
  d=m.distribution(package)
  for f in d.files:
-  if '.dist-info/licenses/' in str(f) and d.locate_file(f).is_file():out[package+'/'+str(f).split('/licenses/')[1]]=d.locate_file(f).read_text()
+  if '.dist-info/licenses/' in str(f) and d.locate_file(f).is_file():out[package+'/'+str(f).split('/licenses/')[1]]=d.locate_file(f).read_text(encoding='utf-8')
 for p in [pathlib.Path(sysconfig.get_path('stdlib'))/'LICENSE.txt',pathlib.Path(sys.base_prefix)/'LICENSE.txt']:
- if p.is_file():out['Python/LICENSE.txt']=p.read_text();break
+ if p.is_file():out['Python/LICENSE.txt']=p.read_text(encoding='utf-8');break
 else:raise RuntimeError('Python licence text not found')
 print(json.dumps(out,indent=2))'''
-PROBE_CODE = 'import sys,PyInstaller,PIL;print(PyInstaller.__version__);print(PIL.__version__);print(sys.version.split()[0]);print(sys.implementation.cache_tag)'
+PROBE_CODE = 'import sys,PyInstaller,PIL;print(PyInstaller.__version__);print(PIL.__version__);print(sys.version.split()[0]);print(sys.implementation.cache_tag);print(",".join(sorted(sys.stdlib_module_names)))'
 
 
 def freeze(cache, python, target="macos"):
@@ -295,18 +317,30 @@ def freeze(cache, python, target="macos"):
     destination = cache/'dist/AbramsRuntime'
     marker = cache/'frozen.json'
     notices = cache/'Python-runtime.json'
-    # The frozen binary contains only the entry point, standard library and Pillow.
-    # Project modules remain verified data files in the external installation.
-    modules = set()
-    for path in (ROOT/'tools').rglob('*.py'):
-        for node in ast.walk(ast.parse(path.read_text())):
-            candidates = [alias.name for alias in node.names] if isinstance(node, ast.Import) else ([node.module] if isinstance(node, ast.ImportFrom) and not node.level and node.module else [])
-            modules.update(name for name in candidates if name.split('.')[0] in sys.stdlib_module_names)
     # Probe the selected interpreter before any cache reuse, so a different
     # Python or package release can never reuse an older frozen runtime.
-    probe = subprocess.check_output([str(python), '-c', PROBE_CODE], text=True).split()
-    if len(probe) != 4 or probe[:2] != ['6.22.3', '12.0.0']:
+    probe_lines = subprocess.check_output([str(python), '-c', PROBE_CODE], text=True).splitlines()
+    probe = [line.strip() for line in probe_lines if line.strip()]
+    if len(probe) not in (4, 5) or probe[:2] != ['6.22.3', '12.0.0']:
         raise ValueError('Expected PyInstaller 6.22.3 and Pillow 12.0.0 in isolated build interpreter')
+    stdlib_names = set(probe[4].split(',')) if len(probe) == 5 else getattr(sys, 'stdlib_module_names', frozenset())
+    # The frozen binary contains only the entry point, standard library and Pillow.
+    # Project modules remain verified data files in the external installation.
+    allowlist_path = ROOT / 'tools/package/allowlist.json'
+    if allowlist_path.is_file():
+        allowlist = json.loads(allowlist_path.read_text(encoding='utf-8'))
+        allowed_py = sorted({
+            ROOT / rel for group in ('source', 'private')
+            for rel in allowlist.get(group, [])
+            if rel.startswith('tools/') and rel.endswith('.py') and (ROOT / rel).is_file()
+        })
+    else:
+        allowed_py = sorted((ROOT / 'tools').rglob('*.py'))
+    modules = set()
+    for path in allowed_py:
+        for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):
+            candidates = [alias.name for alias in node.names] if isinstance(node, ast.Import) else ([node.module] if isinstance(node, ast.ImportFrom) and not node.level and node.module else [])
+            modules.update(name for name in candidates if name.split('.')[0] in stdlib_names)
     config = {'entry_sha256':sha(ROOT/'tools/standalone/entry.py'), 'stdlib':sorted(modules), 'pyinstaller':probe[0], 'pillow':probe[1],
               'python':probe[2], 'cache_tag':probe[3], 'target':target, 'machine':platform.machine()}
     if native: config['python_options'] = ['X utf8']
@@ -334,17 +368,34 @@ def verify(bundle):
     manifest=json.loads((resources/'RUNTIME.json').read_text())
     from tools.standalone.runtime import valid_payload
     valid_payload(resources, manifest)
-    check_native_payload(manifest['files'], native_derivations(ROOT))
-    banned={CONTENT_SHA,ROM_SHA} | {r['sha256'] for r in json.loads((resources/'kit/tools/package/game-inputs.json').read_text())['files']}
+    table=native_derivations(ROOT)
+    check_native_payload(manifest['files'], table)
+    # The checkout's inventory is authoritative; a bundle cannot weaken its own denylist.
+    empty_sha256=hashlib.sha256(b'').hexdigest()
+    banned={CONTENT_SHA,ROM_SHA} | {r['sha256'] for r in json.loads((resources/'kit/tools/package/game-inputs.json').read_text(encoding='utf-8'))['files'] if r['sha256'] != empty_sha256}
+    trusted=ROOT/'tools/package/game-inputs.json'
+    if trusted.is_file(): banned|={r['sha256'] for r in json.loads(trusted.read_text(encoding='utf-8'))['files'] if r['sha256'] != empty_sha256}
+    banned|={row['sha256'] for row in table['derived']}
     banned|={row['sha256'] for row in manifest.get('derived',[])}
+    kit=resources/'kit'
+    expected_kit={row['path'] for row in manifest['files']}
+    actual_kit=set()
     machos=0; count=0; total=0
     for path in bundle.rglob('*'):
         if path.is_symlink():
+            if path.is_relative_to(kit):
+                raise ValueError('Unexpected symlink in app kit: '+str(path))
             if not path.resolve().is_relative_to(bundle.resolve()): raise ValueError('External bundle symlink: '+str(path))
             continue
         if not path.is_file():continue
-        count+=1; total+=path.stat().st_size
-        if sha(path) in banned:raise ValueError('Original content embedded in app: '+str(path))
+        if path.is_relative_to(kit):
+            rel=path.relative_to(kit).as_posix()
+            if native_excluded(rel, table):
+                raise ValueError('Original-derived data embedded in app: '+rel)
+            actual_kit.add(rel)
+        size=path.stat().st_size
+        count+=1; total+=size
+        if size > 0 and sha(path) in banned:raise ValueError('Original content embedded in app: '+str(path))
         with path.open('rb') as stream:magic=stream.read(4)
         if magic not in [b'\xcf\xfa\xed\xfe',b'\xfe\xed\xfa\xcf',b'\xca\xfe\xba\xbe',b'\xbe\xba\xfe\xca']:continue
         machos+=1
@@ -354,6 +405,10 @@ def verify(bundle):
             if library.startswith('/') and not library.startswith(('/usr/lib/','/System/Library/')):
                 raise ValueError('External non-system dylib dependency: '+library+' in '+str(path))
         subprocess.run(['codesign','--verify',str(path)],check=True,capture_output=True)
+    if actual_kit != expected_kit:
+        unmanifested=sorted(actual_kit - expected_kit)
+        missing=sorted(expected_kit - actual_kit)
+        raise ValueError('Unmanifested app kit files: '+', '.join((unmanifested or missing)[:5]))
     subprocess.run(['codesign','--verify','--deep','--strict',str(bundle)],check=True,capture_output=True)
     return {'schema':1,'bundle':str(bundle),'build_id':manifest['build_id'],'files':count,'bytes':total,
             'mach_o_files':machos,'originals_included':False,'external_non_system_dylibs':0,'release_ready':False,
@@ -362,7 +417,7 @@ def verify(bundle):
 
 def build(output, godot, python, cache):
     if sys.platform!='darwin' or os.uname().machine!='arm64':raise ValueError('This builder targets native ARM64 macOS only')
-    if output.suffix!='.app' or output.exists():raise ValueError('Output must be a new .app path')
+    if output.suffix!='.app' or output.exists() or output.is_symlink():raise ValueError('Output must be a new .app path')
     if shutil.disk_usage(ROOT).free<2*1024**3:raise ValueError('At least 2 GiB of free build space required; no prior artifacts are removed')
     rows=payload(ROOT)
     frozen=freeze(cache,python)
@@ -377,7 +432,13 @@ def build(output, godot, python, cache):
         if sha(dest)!=row['sha256']:raise ValueError('Source changed during assembly: '+row['path'])
     _cc_copytree(frozen,resources/'runtime/AbramsRuntime',symlinks=True,copy_function=clone_file)
     # Copy/thin, never change the user's installed Godot application.
-    subprocess.run(['lipo',str(godot),'-thin','arm64','-output',str(renderer)],check=True)
+    archs=subprocess.check_output(['lipo','-archs',str(godot)],text=True).split()
+    if 'arm64' not in archs:
+        raise ValueError('Godot binary has no arm64 slice')
+    if archs == ['arm64']:
+        clone_file(godot,renderer)
+    else:
+        subprocess.run(['lipo',str(godot),'-thin','arm64','-output',str(renderer)],check=True)
     renderer.chmod(0o755)
     subprocess.run(['swiftc','-O','-target','arm64-apple-macosx14.0','-module-cache-path',str(cache/'swift-modules'),str(ROOT/'tools/standalone/Launcher.swift'),'-o',str(macos/'Abrams')],check=True)
     icon_source=ROOT/'branding/abrams-icon.png'
@@ -396,7 +457,9 @@ def build(output, godot, python, cache):
     for name in ['LICENSE','NOTICE.md']:
         _cc_copyfile(ROOT/name,notices/name)
     _cc_copytree(ROOT/'LICENSES',notices/'LICENSES')
-    subprocess.run([str(godot),'--headless','--audio-driver','Dummy','--path',str(ROOT/'godot'),'--script',str(ROOT/'tools/standalone/licenses.gd'),'--',str(notices/'Godot.json')],check=True)
+    godot_notices=notices/'Godot.json'
+    subprocess.run([str(godot),'--headless','--audio-driver','Dummy','--path',str(ROOT/'godot'),'--script',str(ROOT/'tools/standalone/licenses.gd'),'--',str(godot_notices)],check=True)
+    verify_godot_notices(godot_notices)
     _cc_copyfile(ROOT/'.runtime/dosbox-pure-source/LICENSE',notices/'DOSBox-Pure-LICENSE.txt')
     # Licence texts captured from the interpreter that produced this frozen runtime.
     _cc_copyfile(cache/'Python-runtime.json',notices/'Python-runtime.json')
@@ -437,6 +500,8 @@ def main():
     elif a.verify:result=verify(a.verify.resolve())
     else:
         if not all([a.output,a.godot,a.python]):p.error('--output, --godot and --python are required')
+        from tools.source_guard import inside_source
+        if any(inside_source(path) for path in (a.output.resolve(),a.cache.resolve())): p.error('refusing to write inside original sources or pinned evidence')
         result=build(a.output.resolve(),a.godot.resolve(),a.python.absolute(),a.cache.resolve())
     print(json.dumps(result,indent=2))
 

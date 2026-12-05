@@ -20,6 +20,8 @@ except ModuleNotFoundError as error:
     from inspect_scenarios import decode_resource, parse_shape_table
     from source_guard import inside_source
 
+ROOT = Path(__file__).resolve().parents[1]
+
 
 def inspect_shapes(data: bytes) -> dict:
     directory = parse_shape_table(data)
@@ -171,9 +173,13 @@ def primitive_vertices(shape: dict, primitive: dict) -> list[list[int]]:
     shift = shape["header_byte_2"]
     if not 0 <= shift <= 15:
         raise ValueError("unsupported packed-vector shift")
+    vectors = shape["vectors_i16le"]
     result = []
     for encoded in primitive["encoded_indices"]:
-        vector = shape["vectors_i16le"][encoded & 127]
+        index = encoded & 127
+        if index >= len(vectors):
+            raise ValueError("primitive index exceeds vector count")
+        vector = vectors[index]
         if encoded & 128:
             # The original uses only each word's low byte, wraps at 16 bits,
             # then performs an arithmetic right shift by header byte 2.
@@ -199,14 +205,28 @@ def main() -> int:
     parser.add_argument("--export-cube", action="store_true")
     args = parser.parse_args()
     source_dir = args.source.resolve().parent
-    if inside_source(args.output) or inside_source(args.output, source_dir.parent, (source_dir.name,)):
+    out_dir = args.output.resolve().parent
+    if any(inside_source(path, ROOT) or inside_source(path, source_dir.parent, (source_dir.name,))
+           for path in (args.output, args.output.parent, out_dir)):
         parser.error("output must be outside source directory")
-    result = inspect_shapes(decode_resource(args.source.read_bytes()))
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(result, indent=2) + "\n")
+    if args.output.is_symlink():
+        parser.error("output must not be a symbolic link")
+    cube_path = out_dir / "shape-166-cube.obj"
     if args.export_cube:
-        output = args.output.parent / "shape-166-cube.obj"
-        output.write_text(cube_obj(result["shapes"][166]))
+        if cube_path.is_symlink():
+            parser.error("cube output must not be a symbolic link")
+        if inside_source(cube_path, ROOT) or inside_source(cube_path, source_dir.parent, (source_dir.name,)):
+            parser.error("output must be outside source directory")
+    result = inspect_shapes(decode_resource(args.source.read_bytes()))
+    cube_text = None
+    if args.export_cube:
+        if len(result["shapes"]) <= 166:
+            raise ValueError("shape table does not contain shape 166")
+        cube_text = cube_obj(result["shapes"][166])
+    out_dir.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(json.dumps(result, indent=2) + "\n")
+    if cube_text is not None:
+        cube_path.write_text(cube_text)
     shapes = result["shapes"]
     print(f"Parsed {len(shapes)} shape records; {sum(bool(s['vector_count']) for s in shapes)} with vectors; "
           f"{sum(len(s['primitives']) for s in shapes)} primitive lists")

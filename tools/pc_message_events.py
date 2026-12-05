@@ -22,7 +22,7 @@ class MessageAssignments:
             raise ValueError('invalid original message snapshot')
         if ip not in CREW_IPS+RADIO_IPS:raise ValueError('unknown original message assignment')
         ds=regs['ds']*16
-        if ds+65536>len(ram):raise ValueError('original message data outside RAM')
+        if ds<0 or ds+65536>len(ram):raise ValueError('original message data outside RAM')
         def word(at):return struct.unpack_from('<H',ram,ds+at)[0]
         def string(pointer):
             if not pointer:return None

@@ -33,18 +33,27 @@ def transform(vector, matrix, mode):
     """SIM 0b4d:1175, signed Q14 matrix with original word wrapping."""
     if mode == 0:
         return list(vector)
-    return [signed16(sum(vector[j] * matrix[j * 3 + i] for j in range(3)) >> 14)
-            for i in range(3)]
+    x, y, z = vector[0], vector[1], vector[2]
+    return [
+        (((x * matrix[0] + y * matrix[3] + z * matrix[6]) >> 14) + 32768) % 65536 - 32768,
+        (((x * matrix[1] + y * matrix[4] + z * matrix[7]) >> 14) + 32768) % 65536 - 32768,
+        (((x * matrix[2] + y * matrix[5] + z * matrix[8]) >> 14) + 32768) % 65536 - 32768,
+    ]
 
 
 def select_root(shape: dict, projected_size: int) -> dict:
     selectors = shape["selectors"]
+    if not selectors:
+        raise ValueError("shape has no selectors")
     selected = selectors[-1]
     for item in selectors:
         if signed16(item["word"]) <= signed16(projected_size):
             selected = item
             break
-    return next(root for root in shape["roots"] if root["offset"] == selected["target"])
+    root = next((root for root in shape["roots"] if root["offset"] == selected["target"]), None)
+    if root is None:
+        raise ValueError(f"missing root for selector target {selected['target']}")
+    return root
 
 
 def select_static_faces(shape: dict, projected_size: int, delta: list[int]) -> dict:
@@ -75,6 +84,9 @@ def select_static_faces(shape: dict, projected_size: int, delta: list[int]) -> d
 
 
 def read_camera(ram: bytes, ds: int, objects: dict | None = None) -> dict | None:
+    if ds < 0 or ds + 0x8DD4 > len(ram):
+        return None
+
     def words(at, count=1, signed=True):
         return list(struct.unpack_from("<" + ("h" if signed else "H") * count, ram, ds + at))
 
@@ -118,7 +130,10 @@ def static_faces_for_state(state: dict, shapes: list) -> list:
         if pointer not in objects:
             continue
         obj = objects[pointer]
+        shape_index = obj["shape_index"]
+        if type(shape_index) is not int or not 0 <= shape_index < len(shapes):
+            raise ValueError(f"shape_index {shape_index} out of range")
         delta = [signed16(a - b) for a, b in zip(obj["position_local_raw"], camera["position_local_raw"])]
-        faces = select_static_faces(shapes[obj["shape_index"]], obj["projected_size_raw"], delta)
+        faces = select_static_faces(shapes[shape_index], obj["projected_size_raw"], delta)
         result.append({"pointer": pointer, "world_entry_offset": obj["world_entry_offset"], **faces})
     return result

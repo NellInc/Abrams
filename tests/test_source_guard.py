@@ -68,6 +68,9 @@ class SourceGuardTests(unittest.TestCase):
         self.assertEqual(sorted(self.root.rglob('*')), before)
 
     def test_bootstrap_rejects_miscased_output_before_mkdir(self):
+        import importlib.util
+        if importlib.util.find_spec('PIL') is None:
+            self.skipTest('requires Pillow')
         import tools.bootstrap_pc_source as bootstrap
         stderr = io.StringIO()
         with mock.patch.object(bootstrap, 'ROOT', self.root), \

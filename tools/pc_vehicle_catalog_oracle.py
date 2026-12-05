@@ -58,4 +58,6 @@ def verify(ram):
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--capture',type=Path,required=True);p.add_argument('--output',type=Path,required=True);a=p.parse_args()
     if inside_source(a.output,ROOT): p.error('output must be outside original sources')
-    result=verify(a.capture.read_bytes());a.output.write_text(json.dumps(result,indent=2)+'\n');print(json.dumps(result,indent=2))
+    result=verify(a.capture.read_bytes())
+    a.output.parent.mkdir(parents=True,exist_ok=True)
+    a.output.write_text(json.dumps(result,indent=2)+'\n');print(json.dumps(result,indent=2))

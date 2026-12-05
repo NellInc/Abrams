@@ -4,16 +4,17 @@ import struct
 from collections import Counter
 try:
     from tools.pc_live_state import SIM_SHA256
-    from tools.pc_pixel_bytes import bgrx_rect_rgb, indexed_rgb
+    from tools.pc_pixel_bytes import BgrxRectProof, has_invalid_ega16, indexed_rgb
 except ModuleNotFoundError as error:
     if error.name != 'tools': raise
     from pc_live_state import SIM_SHA256
-    from pc_pixel_bytes import bgrx_rect_rgb, indexed_rgb
+    from pc_pixel_bytes import BgrxRectProof, has_invalid_ega16, indexed_rgb
 RECT=(16,63,144,96)
+_COLOR_RUNS = tuple(bytes([c]) * 144 for c in range(16))
 
 class MapRuns:
     def __init__(self):
-        self.terrain={};self.pages={};self.pending=None;self.markers=[];self.counts=Counter()
+        self.terrain={};self.pages={};self.pending=None;self.markers=[];self.counts=Counter();self._proof_cache=None
     def begin(self,raw):
         if len(raw)!=6: raise ValueError('invalid map begin')
         page,color,station,mode,video=struct.unpack('<H4B',raw)
@@ -35,12 +36,15 @@ class MapRuns:
         elif caller in (0x1197,0x1263,0x1279):
             valid &= (mode==0 and caller==0x1197 and x1==x2) or (mode==1 and [x1,y1,x2,y2]==[87,110+(caller==0x1279),88,110+(caller==0x1279)])
             if caller in (0x1197,0x1263): self.markers=[];self.pages.pop(page,None)
-            self.markers.append((page,mode,line,valid))
+            if len(self.markers)<8:
+                self.markers.append((caller,page,mode,line,valid))
+            else:
+                self.markers[-1]=(caller,page,mode,line,False)
         else: raise ValueError('unknown map caller')
     def finish(self,raw,caller):
         if len(raw)!=10+144*96: raise ValueError('invalid map readback')
         x,y,w,h,page=struct.unpack_from('<5H',raw);pixels=bytes(raw[10:])
-        if (x,y,w,h)!=RECT or page not in (0,8192) or max(pixels)>15: raise ValueError('invalid map readback bounds')
+        if (x,y,w,h)!=RECT or page not in (0,8192) or has_invalid_ega16(pixels): raise ValueError('invalid map readback bounds')
         if caller==0x1052:
             p=self.pending;self.pending=None
             if p is None:
@@ -48,20 +52,20 @@ class MapRuns:
             if not p['valid'] or p['page']!=page: self.counts['rejected']+=1;return
             expected=bytearray([p['color']])*(w*h)
             for x1,y1,x2,_,color in p['lines']:
-                expected[(y1-y)*w+x1-x:(y1-y)*w+x2-x+1]=bytes([color])*(x2-x1+1)
+                expected[(y1-y)*w+x1-x:(y1-y)*w+x2-x+1]=_COLOR_RUNS[color][:x2-x1+1]
             if expected!=pixels: self.counts['raster_mismatch']+=1;return
             self.terrain[page]={'background':p['color'],'lines':p['lines']}
             self.counts['terrain_completed']+=1;return
         if caller not in (0x11ae,0x1285): raise ValueError('unknown map completion')
         mode=int(caller==0x1285);markers=self.markers;self.markers=[]
-        if len(markers)!=(2 if mode else 1) or any(not valid or pg!=page or md!=mode for pg,md,_,valid in markers):return
+        if [c for c,*_ in markers]!=([0x1263,0x1279] if mode else [0x1197]) or any(not valid or pg!=page or md!=mode for _,pg,md,_,valid in markers):return
         terrain=self.terrain.get(page) if mode==0 else None
         if mode==0 and terrain is None:return
-        lines=[entry[2] for entry in markers]
+        lines=[entry[3] for entry in markers]
         if terrain:
             expected=bytearray([terrain['background']])*(w*h)
             for x1,y1,x2,_,color in terrain['lines']+lines:
-                expected[(y1-y)*w+x1-x:(y1-y)*w+x2-x+1]=bytes([color])*(x2-x1+1)
+                expected[(y1-y)*w+x1-x:(y1-y)*w+x2-x+1]=_COLOR_RUNS[color][:x2-x1+1]
             if expected!=pixels:self.counts['raster_mismatch']+=1;return
         elif any(pixels[(py-y)*w+px-x]!=color for x1,py,x2,_,color in lines for px in range(x1,x2+1)):return
         self.pages[page]=({'schema':1,'source_sha256':SIM_SHA256,'rect':list(RECT),'page_offset':page,
@@ -71,9 +75,18 @@ class MapRuns:
     def scanout(self,page):return self.pages.get(page)
     def present(self,candidate,raw,width,height,palette):
         if candidate is None or (width,height)!=(320,200) or not palette or len(palette)!=16:return {}
-        item,pixels=candidate;actual=bgrx_rect_rgb(raw,width,height,RECT)
-        if indexed_rgb(pixels,palette)!=actual:self.counts['frame_mismatch']+=1;return {}
+        item,pixels=candidate
+        palette_key=tuple(tuple(c) for c in palette)
+        cached=self._proof_cache
+        if cached is not None and cached[0]==pixels and cached[1]==palette_key:
+            proof,digest=cached[2],cached[3]
+        else:
+            expected=indexed_rgb(pixels,palette)
+            proof=BgrxRectProof(expected,width,height,RECT)
+            digest=hashlib.sha256(expected).hexdigest()
+            self._proof_cache=(bytes(pixels),palette_key,proof,digest)
+        if not proof.matches(raw):self.counts['frame_mismatch']+=1;return {}
         self.counts['presented']+=1
-        return item|{'pixel_sha256':hashlib.sha256(actual).hexdigest(),'palette_rgb':palette,
+        return item|{'pixel_sha256':digest,'palette_rgb':palette,
             'basis':'original map primitives, completed map readback and exact scanout RGB'}
     def report(self):return dict(self.counts)

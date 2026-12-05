@@ -7,11 +7,11 @@ from pathlib import Path
 from PIL import Image
 try:
     from tools.pc_plate_trace import PlateLoads, PLATE_IDS
-    from tools.source_guard import inside_source
+    from tools.source_guard import inside_source, recorded
 except ModuleNotFoundError as error:
     if error.name != 'tools': raise
     from pc_plate_trace import PlateLoads, PLATE_IDS
-    from source_guard import inside_source
+    from source_guard import inside_source, recorded
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -30,7 +30,9 @@ def verify(report_path):
             mask = mask_image.tobytes()
         if hashlib.sha256(mask).hexdigest() != metadata['mask_sha256']: raise ValueError('mask capture differs from paired scanout')
         with Image.open(report_path.parent / sample['mask']) as ui_image:
+            if ui_image.mode != 'L' or ui_image.size != (320,200): raise ValueError('invalid UI mask PNG')
             ui = ui_image.tobytes()
+        if hashlib.sha256(ui).hexdigest() != presentation['ui_overlay']['mask_sha256']: raise ValueError('UI mask capture differs from paired scanout')
         with Image.open(report_path.parent / sample['image']) as frame:
             if frame.size != (320,200): raise ValueError('unsupported original dimensions')
             rgb = list(frame.convert('RGB').getdata())
@@ -55,7 +57,7 @@ def verify(report_path):
         frames.append({'stage':sample['stage'],'pixels':checked,'plates':counts})
         total += checked
     if total == 0: raise ValueError('no replaceable plate pixels were verified')
-    return {'capture':str(report_path),'frames':frames,'pixels_checked':total,
+    return {'capture':recorded(report_path,ROOT),'frames':frames,'pixels_checked':total,
             'scope':'all attributed pixels in captured samples equal original source plate at same coordinate; no completeness claim'}
 
 
@@ -66,5 +68,6 @@ if __name__ == '__main__':
     args = parser.parse_args()
     if inside_source(args.output,ROOT): parser.error('output must be outside original sources')
     result = verify(args.report)
+    args.output.parent.mkdir(parents=True,exist_ok=True)
     args.output.write_text(json.dumps(result,indent=2)+'\n')
     print(json.dumps({'frames':len(result['frames']),'pixels_checked':result['pixels_checked']}))

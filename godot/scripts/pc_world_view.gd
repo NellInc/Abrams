@@ -15,6 +15,10 @@ static func coordinates(raw: Array) -> Vector3:
 
 func set_geometry(shapes: Dictionary) -> void:
 	geometry = shapes
+	meshes.clear()
+	for node in instances.values():
+		if node.has_meta("selection"):
+			node.remove_meta("selection")
 	material = StandardMaterial3D.new()
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	material.albedo_color = Color("82a7a0")
@@ -46,8 +50,14 @@ func apply_state(state: Dictionary) -> Vector3:
 	var present := {}
 	var selection := {}
 	var filtered := state.has("render_static_faces")
-	for item in state.get("render_static_faces", []):
-		selection[int(item.world_entry_offset)] = item.primitive_ids
+	var raw_faces: Variant = state.get("render_static_faces")
+	if raw_faces is Array:
+		for item: Variant in raw_faces:
+			if not item is Dictionary: continue
+			var raw_offset: Variant = item.get("world_entry_offset")
+			var raw_primitives: Variant = item.get("primitive_ids")
+			if (raw_offset is int or raw_offset is float) and raw_primitives is Array:
+				selection[int(raw_offset)] = raw_primitives
 	for object in state.world.static:
 		var identity := int(object.world_entry_offset)
 		var shape := int(object.shape_index)
@@ -64,11 +74,17 @@ func apply_state(state: Dictionary) -> Vector3:
 			var signature := str(shape) + ":" + str(selection[identity])
 			if node.get_meta("selection", "") != signature:
 				var polygons: Array = []
-				for primitive in selection[identity]:
-					polygons.append(geometry[str(shape)][str(int(primitive))])
+				var shape_polys: Variant = geometry.get(str(shape), {})
+				if shape_polys is Dictionary:
+					for primitive in selection[identity]:
+						var pid := str(int(primitive))
+						if shape_polys.has(pid):
+							polygons.append(shape_polys[pid])
 				node.mesh = _mesh(polygons)
 				node.set_meta("selection", signature)
 		else:
+			if node.has_meta("selection"):
+				node.remove_meta("selection")
 			node.mesh = meshes[shape]
 		node.position = coordinates(object.world_position_raw) - anchor
 	for identity in instances.keys():

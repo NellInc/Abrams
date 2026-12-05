@@ -63,10 +63,33 @@ def atomic_write(path, raw, before_replace=None):
         # Runs only once the new bytes are durable, so a full disk or failed
         # write leaves everything it would touch unchanged.
         if before_replace: before_replace()
-        os.replace(name, path)
+        for attempt in range(10 if sys.platform == 'win32' else 1):
+            try:
+                os.replace(name, path)
+                break
+            except PermissionError:
+                if sys.platform != 'win32' or attempt == 9:
+                    raise
+                time.sleep(0.02 * (attempt + 1))
         sync_parent(path.parent)
     finally:
-        if os.path.exists(name): os.unlink(name)
+        if os.path.exists(name):
+            try: os.unlink(name)
+            except OSError: pass
+
+
+def unlink_retry(path):
+    path = Path(path)
+    for attempt in range(10 if sys.platform == 'win32' else 1):
+        try:
+            path.unlink()
+            return
+        except FileNotFoundError:
+            return
+        except PermissionError:
+            if sys.platform != 'win32' or attempt == 9:
+                raise
+            time.sleep(0.02 * (attempt + 1))
 
 
 def read_bounded(path, limit):
@@ -163,15 +186,7 @@ class StateStore:
         if is_link(path): raise ValueError('slot must not be a symlink or junction')
         return path
 
-    def read(self, slot, previous=False):
-        path = self.path(slot)
-        if previous:
-            # The archive write() kept when this numbered slot was overwritten.
-            if not 1 <= slot <= 5: raise ValueError('Only numbered slots keep an overwritten archive')
-            path = path.with_suffix('.previous.zip')
-            if is_link(path): raise ValueError('slot must not be a symlink or junction')
-        if not path.exists(): raise ValueError(f'Slot {slot} has no overwritten archive' if previous else f'Slot {slot} is empty')
-        raw = read_bounded(path, sum(LIMITS.values()) + sum(OPTIONAL_LIMITS.values()) + 65536)
+    def _parse_archive(self, raw):
         try:
             with zipfile.ZipFile(io.BytesIO(raw)) as archive:
                 infos = archive.infolist()
@@ -184,13 +199,21 @@ class StateStore:
                     if item.file_size > member_limits.get(item.filename, 65536) or item.flag_bits & 1:
                         raise ValueError('checkpoint member exceeds limit or is encrypted')
                 manifest = json.loads(_read_member(archive, 'manifest.json', 65536))
-                if not isinstance(manifest, dict): raise ValueError('invalid checkpoint manifest')
-                if manifest.get('compatibility') not in self.accepted:
+                if (not isinstance(manifest, dict) or not isinstance(manifest.get('saved_at'), str)
+                        or not isinstance(manifest.get('program'), str)):
+                    raise ValueError('invalid checkpoint manifest')
+                compat = manifest.get('compatibility')
+                if (not isinstance(compat, dict) or type(compat.get('schema')) is not int
+                        or type(compat.get('pointer_bits')) is not int or compat not in self.accepted):
                     raise ValueError('Checkpoint belongs to a different core, game, or platform')
                 files = {name: _read_member(archive, name, limit) for name, limit in member_limits.items() if name in names}
         except DAMAGED as error: raise ValueError(f'damaged checkpoint: {error}') from error
         if not files['state.bin']: raise ValueError('empty native checkpoint')
-        if manifest.get('files') != {name: {'size': len(data), 'sha256': sha(data)} for name, data in files.items()}:
+        expected_files = {name: {'size': len(data), 'sha256': sha(data)} for name, data in files.items()}
+        manifest_files = manifest.get('files')
+        if (not isinstance(manifest_files, dict)
+                or not all(isinstance(entry, dict) and type(entry.get('size')) is int for entry in manifest_files.values())
+                or manifest_files != expected_files):
             raise ValueError('Checkpoint integrity check failed')
         resume = json.loads(files['resume.json'])
         if (not isinstance(resume, dict) or type(resume.get('frame')) is not int or resume['frame'] < 0
@@ -206,22 +229,40 @@ class StateStore:
         validate_disk(files['campaign.zip'])
         return manifest, files
 
+    def read(self, slot, previous=False):
+        path = self.path(slot)
+        if previous:
+            # The archive write() kept when this numbered slot was overwritten.
+            if not 1 <= slot <= 5: raise ValueError('Only numbered slots keep an overwritten archive')
+            path = path.with_suffix('.previous.zip')
+            if is_link(path): raise ValueError('slot must not be a symlink or junction')
+        if not path.exists(): raise ValueError(f'Slot {slot} has no overwritten archive' if previous else f'Slot {slot} is empty')
+        raw = read_bounded(path, sum(LIMITS.values()) + sum(OPTIONAL_LIMITS.values()) + 65536)
+        return self._parse_archive(raw)
+
     def write(self, slot, capture):
+        target = self.path(slot)
         files = {name: read_bounded(Path(capture) / name, limit) for name, limit in LIMITS.items()}
         files.update({name: read_bounded(Path(capture) / name, limit)
                       for name, limit in OPTIONAL_LIMITS.items() if (Path(capture) / name).exists()})
         validate_disk(files['campaign.zip'])
         resume = json.loads(files['resume.json'])
+        if not isinstance(resume, dict) or not isinstance(resume.get('packet'), dict):
+            raise ValueError('invalid checkpoint resume metadata')
         packet = resume['packet']
-        program = packet.get('program') or {}
+        program = packet.get('program')
+        if program is not None and not isinstance(program, dict):
+            raise ValueError('invalid checkpoint resume metadata')
+        program = program or {}
         manifest = {'compatibility': self.compatibility, 'saved_at': time.strftime('%Y-%m-%d %H:%M:%S', time.localtime()),
-                    'program': program.get('name', 'Original game'), 'sequence': resume['sequence'],
+                    'program': program.get('name', 'Original game'), 'sequence': resume.get('sequence'),
                     'files': {name: {'size': len(data), 'sha256': sha(data)} for name, data in files.items()}}
         buffer = io.BytesIO()
         with zipfile.ZipFile(buffer, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
             archive.writestr('manifest.json', json.dumps(manifest))
             for name, raw in files.items(): archive.writestr(name, raw)
-        target = self.path(slot)
+        payload = buffer.getvalue()
+        self._parse_archive(payload)
         # Only numbered slots offer their overwritten archive. Recovery slot 0 is
         # replaced on every load and its predecessor is never listed or read.
         def keep_overwritten():
@@ -230,8 +271,10 @@ class StateStore:
             # must not replace an overwritten archive that still can.
             try: self.read(slot)
             except (ValueError, OSError): return
-            atomic_write(target.with_suffix('.previous.zip'), read_bounded(target, sum(LIMITS.values()) + sum(OPTIONAL_LIMITS.values()) + 65536))
-        atomic_write(target, buffer.getvalue(), keep_overwritten)
+            previous_path = target.with_suffix('.previous.zip')
+            if is_link(previous_path): raise ValueError('slot must not be a symlink or junction')
+            atomic_write(previous_path, read_bounded(target, sum(LIMITS.values()) + sum(OPTIONAL_LIMITS.values()) + 65536))
+        atomic_write(target, payload, keep_overwritten)
         self._slot_cache.pop(target, None)
         self._slot_cache.pop(target.with_suffix('.previous.zip'), None)
         self.read(slot)
@@ -291,4 +334,4 @@ class StateStore:
         validate_disk(raw)
         if is_link(self.disk): raise ValueError('campaign overlay must not be a symlink or junction')
         if raw: atomic_write(self.disk, raw)
-        elif self.disk.exists(): self.disk.unlink()
+        elif self.disk.exists(): unlink_retry(self.disk)

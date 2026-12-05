@@ -12,13 +12,15 @@ from pathlib import Path
 import re
 try:
     from tools.check_crew_transcripts import normalized,wording_matches
-    from tools.generate_crew_voice import validate_wav,pronounce_headings,PREFERRED
+    from tools.generate_crew_voice import FALLBACK,PREFERRED,validate_wav,pronounce_headings
     from tools.pc_crew_voice import SCRIPT,DAMAGE,WARNINGS,RADIO,REMAINING
+    from tools.pc_state_store import atomic_write
 except ModuleNotFoundError as error:
     if error.name != 'tools': raise
     from check_crew_transcripts import normalized,wording_matches
-    from generate_crew_voice import validate_wav,pronounce_headings,PREFERRED
+    from generate_crew_voice import FALLBACK,PREFERRED,validate_wav,pronounce_headings
     from pc_crew_voice import SCRIPT,DAMAGE,WARNINGS,RADIO,REMAINING
+    from pc_state_store import atomic_write
 
 DIGITS='zero one two three four five six seven eight nine'.split()
 ROOT=Path(__file__).resolve().parents[1]
@@ -85,6 +87,10 @@ def prepare(source,script_path=SCRIPT,*,source_script=None,repair=None,additiona
         if batch['script']['cues'].get(name)!=cue:raise ValueError('selected generation cue differs from current script')
         if batch['script']['roles'].get(cue['role'])!=script['roles'].get(cue['role']):raise ValueError('selected generation casting differs from current script')
         voice=batch['manifest']['voices'][name];folder=batch['source']
+        role=script['roles'][cue['role']]
+        if voice.get('generator') not in (PREFERRED,FALLBACK):raise ValueError('unexpected generator for '+name)
+        if voice.get('role')!=cue['role'] or voice.get('voice')!=role['voice']:raise ValueError('voice casting differs for '+name)
+        if voice.get('direction')!=role['style']+' '+cue['direction']:raise ValueError('voice direction differs for '+name)
         raw=(folder/f'voice_{name}.wav').read_bytes();metrics=validate_wav(raw)
         if any(voice[k]!=v for k,v in metrics.items()):raise ValueError('generated WAV differs from receipt')
         if voice['text']!=cue['caption']:raise ValueError('caption differs')
@@ -93,11 +99,15 @@ def prepare(source,script_path=SCRIPT,*,source_script=None,repair=None,additiona
         transcript=batch['qa']['results'][name];delivery=batch['delivery'].get(name)
         check_take(voice,transcript,delivery)
         path=dest/f'voice_{name}.wav';previous={}
-        if path.exists() and (current:=path.read_bytes())!=raw:
+        if path.exists():
+            current=path.read_bytes()
             current_sha=hashlib.sha256(current).hexdigest()
-            if name not in repaired or (installed.get(name) or {}).get('sha256')!=current_sha:
-                raise ValueError('refusing to replace different installed voice')
-            previous={'previous_take_sha256':current_sha}
+            if current!=raw:
+                if name not in repaired or (installed.get(name) or {}).get('sha256')!=current_sha:
+                    raise ValueError('refusing to replace different installed voice')
+                previous={'previous_take_sha256':current_sha}
+            elif name in repaired and (installed.get(name) or {}).get('previous_take_sha256'):
+                previous={'previous_take_sha256':installed[name]['previous_take_sha256']}
         payloads[path]=raw
         voices[name]=voice|previous|{'source_master':_repo_rel(folder/f'voice_{name}.wav'),
             'generation_script_sha256':batch['manifest']['script_sha256'],
@@ -120,8 +130,11 @@ def main():
     provenance=ROOT/'godot/assets/audio'/f'pc_{a.bank}_provenance.json'
     payloads,receipt=prepare(a.source,{'crew':SCRIPT,'damage':DAMAGE,'warning':WARNINGS,'radio':RADIO,'remaining':REMAINING}[a.bank],source_script=a.source_script,repair=a.repair_source,additional=a.additional_source,receipt_path=provenance)
     if not a.dry_run:
-        for path,raw in payloads.items():path.write_bytes(raw)
-        provenance.write_text(json.dumps(receipt,indent=2)+'\n')
+        for path in (*payloads,provenance):
+            if path.is_symlink():
+                raise ValueError(f'refusing to write through symbolic link: {path}')
+        for path,raw in payloads.items():atomic_write(path,raw)
+        atomic_write(provenance,(json.dumps(receipt,indent=2)+'\n').encode('utf-8'))
     print(f'{len(payloads)} PC {a.bank} takes verified'+(' (dry run)' if a.dry_run else ' and installed'))
 
 

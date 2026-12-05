@@ -45,11 +45,24 @@ var art_root := ""
 ## The Web edition publishes no original Genesis captures, so its Extras viewer
 ## shows the remasters alone instead of a missing-file page for every original.
 var can_compare := true
+var _original_layer: Control
+var _original_panel_rect := Rect2()
+var _original_panel_active := false
 
 func _ready() -> void:
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	_original_layer = Control.new()
+	_original_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_original_layer.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_original_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_original_layer.draw.connect(_draw_original_layer)
+	add_child(_original_layer)
 	# main.tscn turns auto_accept_quit off for its audio drain; the flag outlives the scene change, so accept close here.
 	if not embedded: get_tree().auto_accept_quit = true
-	if art_root.is_empty(): art_root = ProjectSettings.globalize_path("res://").trim_suffix("/").get_base_dir().path_join("local-art/genesis")
+	if art_root.is_empty():
+		# The Web edition installs published art at the filesystem root.
+		var base := "/" if OS.has_feature("web") else ProjectSettings.globalize_path("res://").trim_suffix("/").get_base_dir()
+		art_root = base.path_join("local-art/genesis")
 	var root := art_root
 	for entry in ART:
 		_index_art(root.path_join("source/"+entry.source),entry.source)
@@ -126,31 +139,66 @@ func _add_button(label: String, area: Rect2, action: Callable) -> Button:
 	controls.append({"node":button,"area":area})
 	return button
 
+func _sync_original_layer() -> void:
+	_original_panel_active = false
+	if size.x > 0.0 and size.y > 0.0:
+		var sx := size.x / 1600.0
+		var sy := size.y / 900.0
+		var entry: Dictionary = ART[page]
+		if side_by_side and can_compare:
+			var base_aspect := 1.0 if entry.get("square", false) else (3.0 if entry.get("wide", false) else 1.6)
+			var orig_aspect := float(entry.get("source_aspect", base_aspect))
+			var margin_x := 40.0 * sx
+			var gap := 40.0 * sx
+			var panel_w := maxf(16.0, (size.x - margin_x * 2.0 - gap) * 0.5)
+			var panel_top := 82.0 * sy
+			var panel_h := maxf(16.0, 700.0 * sy)
+			_original_panel_rect = _fit_in_box(Rect2(margin_x, panel_top, panel_w, panel_h), orig_aspect)
+			_original_panel_active = true
+		elif original:
+			var aspect := 1.0 if entry.get("square", false) else (3.0 if entry.get("wide", false) else 1.6)
+			if entry.has("source_aspect"):
+				aspect = float(entry.source_aspect)
+			var margin_x := 40.0 * sx
+			var content_box := Rect2(margin_x, 63.0 * sy, maxf(16.0, size.x - margin_x * 2.0), maxf(16.0, 765.0 * sy))
+			_original_panel_rect = _fit_in_box(content_box, aspect)
+			_original_panel_active = true
+	if is_instance_valid(_original_layer):
+		_original_layer.queue_redraw()
+	queue_redraw()
+
 func _layout() -> void:
 	var scale_factor := size/Vector2(1600,900)
+	var uniform := minf(scale_factor.x,scale_factor.y)
+	var base_font := maxi(11,int(roundf(16.0*uniform)))
 	for item in controls:
-		item.node.position = item.area.position*scale_factor
-		item.node.size = item.area.size*scale_factor
-		item.node.add_theme_font_size_override("font_size",maxi(12,int(16*scale_factor.y)))
-	queue_redraw()
+		var btn: Button = item.node
+		btn.position = item.area.position*scale_factor
+		btn.size = item.area.size*scale_factor
+		var fs := base_font
+		var pad: float = btn.get_theme_stylebox("normal").get_minimum_size().x + 8.0
+		while fs > 7 and font.get_string_size(btn.text,HORIZONTAL_ALIGNMENT_LEFT,-1,fs).x + pad > btn.size.x:
+			fs -= 1
+		btn.add_theme_font_size_override("font_size",fs)
+	_sync_original_layer()
 
 func _change(direction: int) -> void:
 	page = posmod(page+direction,ART.size())
 	_ensure_page_loaded(page)
-	queue_redraw()
+	_sync_original_layer()
 
 func _toggle() -> void:
 	if not can_compare: return
 	side_by_side = false
 	original = not original
 	_ensure_page_loaded(page)
-	queue_redraw()
+	_sync_original_layer()
 
 func _toggle_split() -> void:
 	if not can_compare: return
 	side_by_side = not side_by_side
 	_ensure_page_loaded(page)
-	queue_redraw()
+	_sync_original_layer()
 
 func _back() -> void:
 	if embedded: return_requested.emit()
@@ -166,11 +214,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_HOME:
 			page = 0
 			_ensure_page_loaded(page)
-			queue_redraw()
+			_sync_original_layer()
 		KEY_END:
 			page = ART.size() - 1
 			_ensure_page_loaded(page)
-			queue_redraw()
+			_sync_original_layer()
 		KEY_S: _toggle_split()
 		_: return
 	if get_viewport(): get_viewport().set_input_as_handled()
@@ -188,19 +236,28 @@ func _input(event: InputEvent) -> void:
 			_change(1)
 			get_viewport().set_input_as_handled()
 
-func _draw_art_panel(entry: Dictionary, rect: Rect2, show_original: bool) -> void:
+func _draw_original_layer() -> void:
+	if not _original_panel_active or size.x <= 0.0 or size.y <= 0.0: return
+	var u := minf(size.x / 1600.0, size.y / 900.0)
+	var status_size := maxi(11, int(roundf(18.0 * u)))
+	_draw_art_panel_on(_original_layer, ART[page], _original_panel_rect, true, status_size)
+
+func _draw_art_panel(entry: Dictionary, rect: Rect2, show_original: bool, msg_font_size: int = 18) -> void:
+	_draw_art_panel_on(self, entry, rect, show_original, msg_font_size)
+
+func _draw_art_panel_on(canvas: CanvasItem, entry: Dictionary, rect: Rect2, show_original: bool, msg_font_size: int = 18) -> void:
 	var key: String = entry.source if show_original else entry.remaster
 	if textures.has(key):
-		draw_texture_rect(textures[key], rect, false)
+		canvas.draw_texture_rect(textures[key], rect, false)
 		if entry.has("portrait_source"):
 			var portrait: String = entry.portrait_source if show_original else entry.portrait_remaster
 			if textures.has(portrait):
 				var p_rect := Rect2(rect.position + Vector2(80, 32) * (rect.size / Vector2(320, 200)), Vector2(136, 128) * (rect.size / Vector2(320, 200)))
-				draw_texture_rect(textures[portrait], p_rect, false)
+				canvas.draw_texture_rect(textures[portrait], p_rect, false)
 			else:
-				draw_string(font, rect.position + Vector2(20, rect.size.y * 0.5), errors.get(portrait, ""), HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color("e7b566"))
+				canvas.draw_multiline_string(font, rect.position + Vector2(20, rect.size.y * 0.5), errors.get(portrait, ""), HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 40.0, msg_font_size, -1, Color("e7b566"))
 	else:
-		draw_string(font, rect.position + Vector2(20, rect.size.y * 0.5), errors.get(key, "Local artwork missing. See docs/genesis-art-workflow.md."), HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color("e7b566"))
+		canvas.draw_multiline_string(font, rect.position + Vector2(20, rect.size.y * 0.5), errors.get(key, "Local artwork missing. See docs/genesis-art-workflow.md."), HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 40.0, msg_font_size, -1, Color("e7b566"))
 
 func _fit_in_box(box: Rect2, aspect: float) -> Rect2:
 	var w: float = box.size.x
@@ -212,35 +269,46 @@ func _fit_in_box(box: Rect2, aspect: float) -> Rect2:
 
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO,size),Color("111413"))
-	draw_set_transform(Vector2.ZERO,0,size/Vector2(1600,900))
+	var sx := size.x / 1600.0
+	var sy := size.y / 900.0
+	var u := minf(sx, sy)
 	var entry: Dictionary = ART[page]
 	var label: String = entry.name
-	draw_string(heading,Vector2(32,39),label,HORIZONTAL_ALIGNMENT_LEFT,-1,30,Color("e1e4cd"))
+	var title_size := maxi(14, int(roundf(30.0 * u)))
+	var meta_size := maxi(11, int(roundf(16.0 * u)))
+	var counter_size := maxi(11, int(roundf(17.0 * u)))
+	var status_size := maxi(11, int(roundf(18.0 * u)))
+	draw_string(heading,Vector2(32.0*sx,39.0*sy),label,HORIZONTAL_ALIGNMENT_LEFT,-1,title_size,Color("e1e4cd"))
 	var counter := "%d / %d" % [page + 1, ART.size()]
-	draw_string(font,Vector2(1470,35),counter,HORIZONTAL_ALIGNMENT_RIGHT,98,17,Color("e7b566"))
-	draw_string(font,Vector2(760,35),"PC GAMEPLAY  /  GENESIS VISUAL REFERENCE",HORIZONTAL_ALIGNMENT_LEFT,-1,16,Color("a6b2a2"))
+	draw_string(font,Vector2(1470.0*sx,35.0*sy),counter,HORIZONTAL_ALIGNMENT_RIGHT,98.0*sx,counter_size,Color("e7b566"))
+	var subtitle := "PC GAMEPLAY  /  GENESIS VISUAL REFERENCE"
+	var title_right := 32.0*sx + heading.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,title_size).x + 24.0*u
+	var sub_x := maxf(760.0*sx, title_right)
+	var sub_max := 1460.0*sx - sub_x
+	if sub_max > 80.0:
+		draw_string(font,Vector2(sub_x,35.0*sy),subtitle,HORIZONTAL_ALIGNMENT_LEFT,sub_max,meta_size,Color("a6b2a2"))
+	var status_max := maxf(40.0, 1248.0*sx - 1015.0*sx)
 	if side_by_side and can_compare:
-		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 		var base_aspect := 1.0 if entry.get("square", false) else (3.0 if entry.get("wide", false) else 1.6)
-		var orig_aspect := float(entry.get("source_aspect", base_aspect))
-		var left_rect := _fit_in_box(Rect2(40, 82, 740, 700), orig_aspect)
-		var right_rect := _fit_in_box(Rect2(820, 82, 740, 700), base_aspect)
-		_draw_art_panel(entry, left_rect, true)
-		_draw_art_panel(entry, right_rect, false)
-		draw_line(Vector2(800, 72), Vector2(800, 804), Color(0.55, 0.62, 0.53, 0.35), 1.5)
-		draw_string(font, Vector2(40, 816), "ORIGINAL GENESIS", HORIZONTAL_ALIGNMENT_CENTER, 740, 17, Color("a6b2a2"))
-		draw_string(font, Vector2(820, 816), "LOCAL REMASTER", HORIZONTAL_ALIGNMENT_CENTER, 740, 17, Color("e7b566"))
-		draw_string(font, Vector2(1015, 868), "SIDE BY SIDE", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color("e7b566"))
+		var margin_x := 40.0 * sx
+		var gap := 40.0 * sx
+		var panel_w := maxf(16.0, (size.x - margin_x * 2.0 - gap) * 0.5)
+		var panel_top := 82.0 * sy
+		var panel_h := maxf(16.0, 700.0 * sy)
+		var right_rect := _fit_in_box(Rect2(margin_x + panel_w + gap, panel_top, panel_w, panel_h), base_aspect)
+		_draw_art_panel(entry, right_rect, false, status_size)
+		draw_line(Vector2(size.x * 0.5, 72.0 * sy), Vector2(size.x * 0.5, 804.0 * sy), Color(0.55, 0.62, 0.53, 0.35), maxf(1.0, 1.5 * u))
+		draw_string(font, Vector2(margin_x, 816.0 * sy), "ORIGINAL GENESIS", HORIZONTAL_ALIGNMENT_CENTER, panel_w, counter_size, Color("a6b2a2"))
+		draw_string(font, Vector2(margin_x + panel_w + gap, 816.0 * sy), "LOCAL REMASTER", HORIZONTAL_ALIGNMENT_CENTER, panel_w, counter_size, Color("e7b566"))
+		draw_string(font, Vector2(1015.0 * sx, 868.0 * sy), "SIDE BY SIDE", HORIZONTAL_ALIGNMENT_LEFT, status_max, status_size, Color("e7b566"))
 	else:
-		var art_rect := Rect2(188,63,1224,765) # Native 8:5 framing retained.
-		if entry.get("square",false): art_rect=Rect2(417.5,63,765,765)
-		if entry.get("wide",false): art_rect=Rect2(188,241.5,1224,408)
-		if original and entry.has("source_aspect"):
-			var height: float=1224.0/float(entry.source_aspect)
-			art_rect=Rect2(188,445.5-height/2,1224,height)
-		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST if original else CanvasItem.TEXTURE_FILTER_LINEAR
-		_draw_art_panel(entry, art_rect, original)
-		draw_string(font,Vector2(1015,868),"ORIGINAL GENESIS" if original else "LOCAL REMASTER",HORIZONTAL_ALIGNMENT_LEFT,-1,18,Color("e7b566"))
+		if not original:
+			var aspect := 1.0 if entry.get("square", false) else (3.0 if entry.get("wide", false) else 1.6)
+			var margin_x := 40.0 * sx
+			var content_box := Rect2(margin_x, 63.0 * sy, maxf(16.0, size.x - margin_x * 2.0), maxf(16.0, 765.0 * sy))
+			var art_rect := _fit_in_box(content_box, aspect)
+			_draw_art_panel(entry, art_rect, false, status_size)
+		draw_string(font,Vector2(1015.0*sx,868.0*sy),"ORIGINAL GENESIS" if original else "LOCAL REMASTER",HORIZONTAL_ALIGNMENT_LEFT,status_max,status_size,Color("e7b566"))
 
 func _capture() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -267,7 +335,7 @@ func _capture() -> void:
 		for mode in [false,true]:
 			original = mode
 			side_by_side = false
-			queue_redraw()
+			_sync_original_layer()
 			await get_tree().process_frame
 			await RenderingServer.frame_post_draw
 			var result := get_viewport().get_texture().get_image().save_png(output.path_join("%02d-%s.png" % [page+1,"original" if original else "remaster"]))

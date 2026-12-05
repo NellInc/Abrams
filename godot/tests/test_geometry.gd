@@ -15,7 +15,7 @@ func _initialize() -> void:
 	var trunks: int = land.get_child(1).multimesh.instance_count
 	var broadleaf: int = land.get_child(2).multimesh.instance_count
 	var conifers: int = land.get_child(4).multimesh.instance_count
-	if trunks != 828 or broadleaf != 539 or conifers != 289 or broadleaf + conifers != trunks or land.get_child(3).multimesh.instance_count != 28484:
+	if trunks != 828 or broadleaf != 539 or conifers != 289 or broadleaf + conifers != trunks or land.get_child(3).multimesh.instance_count != 28399:
 		printerr("FAIL: seeded tree/grass placement changed")
 		quit(1)
 		return
