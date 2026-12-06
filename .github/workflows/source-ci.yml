@@ -1,13 +1,17 @@
 name: Source-only safeguards
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: abrams-source-ci-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   source-only:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 10
     env:
       PYTHONDONTWRITEBYTECODE: '1'
