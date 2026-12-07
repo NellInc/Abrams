@@ -12,14 +12,14 @@ final class GlassPanel: NSVisualEffectView {
         layer?.cornerRadius = 12
         layer?.masksToBounds = true
         layer?.borderWidth = 1
-        layer?.borderColor = NSColor.white.withAlphaComponent(0.16).cgColor
+        layer?.borderColor = NSColor(calibratedRed: 0.38, green: 0.47, blue: 0.36, alpha: 0.42).cgColor
         refreshTransparency()
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(refreshTransparency), name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
     }
     required init?(coder: NSCoder) { fatalError("Programmatic view") }
     @objc func refreshTransparency() {
         let opaque = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
-        layer?.backgroundColor = NSColor(calibratedRed: 0.09, green: 0.12, blue: 0.15, alpha: opaque ? 1 : 0.58).cgColor
+        layer?.backgroundColor = NSColor(calibratedRed: 0.06, green: 0.10, blue: 0.075, alpha: opaque ? 1 : 0.72).cgColor
         for view in window?.contentView?.subviews ?? [] where view is LauncherBackdrop { view.needsDisplay = true }
     }
     deinit { NSWorkspace.shared.notificationCenter.removeObserver(self) }
@@ -29,13 +29,20 @@ final class LauncherBackdrop: NSView {
     var artwork: NSImage?
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override func draw(_ dirtyRect: NSRect) {
-        NSColor(calibratedRed: 0.06, green: 0.08, blue: 0.10, alpha: 1).setFill()
+        NSColor(calibratedRed: 0.04, green: 0.07, blue: 0.05, alpha: 1).setFill()
         bounds.fill()
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency,
               let artwork, artwork.size.width > 0, artwork.size.height > 0 else { return }
         let scale = max(bounds.width / artwork.size.width, bounds.height / artwork.size.height)
         let size = NSSize(width: artwork.size.width * scale, height: artwork.size.height * scale)
-        artwork.draw(in: NSRect(x: (bounds.width-size.width)/2, y: (bounds.height-size.height)/2, width: size.width, height: size.height), from: .zero, operation: .sourceOver, fraction: 0.18)
+        artwork.draw(in: NSRect(x: (bounds.width-size.width)/2, y: (bounds.height-size.height)/2, width: size.width, height: size.height), from: .zero, operation: .sourceOver, fraction: 0.22)
+        if let veil = NSGradient(colors: [
+            NSColor(calibratedRed: 0.04, green: 0.07, blue: 0.05, alpha: 0.72),
+            NSColor(calibratedRed: 0.04, green: 0.07, blue: 0.05, alpha: 0.28),
+            NSColor(calibratedRed: 0.04, green: 0.07, blue: 0.05, alpha: 0.62)
+        ]) {
+            veil.draw(in: bounds, angle: 90)
+        }
     }
 }
 
@@ -83,9 +90,11 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var dataHome: String?
     let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "M1 Abrams Battle Tank Fan Remaster"
     let githubURL = URL(string: "https://github.com/NellInc/Abrams")!
-    let cream = NSColor(calibratedRed: 0.95, green: 0.91, blue: 0.81, alpha: 1)
-    let muted = NSColor(calibratedRed: 0.69, green: 0.73, blue: 0.76, alpha: 1)
-    let accent = NSColor(calibratedRed: 0.84, green: 0.27, blue: 0.24, alpha: 1)
+    let cream = NSColor(calibratedRed: 0.91, green: 0.92, blue: 0.84, alpha: 1)
+    let muted = NSColor(calibratedRed: 0.60, green: 0.65, blue: 0.57, alpha: 1)
+    let gold = NSColor(calibratedRed: 0.91, green: 0.71, blue: 0.40, alpha: 1)
+    let ready = NSColor(calibratedRed: 0.56, green: 0.82, blue: 0.49, alpha: 1)
+    let accent = NSColor(calibratedRed: 0.66, green: 0.45, blue: 0.14, alpha: 1)
     let runtime = Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/runtime/AbramsRuntime/AbramsRuntime")
     var version: String {
         let info = Bundle.main.infoDictionary ?? [:]
@@ -146,7 +155,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     func configure(_ target: NSWindow) {
         target.appearance = NSAppearance(named: .darkAqua)
-        target.backgroundColor = NSColor(calibratedRed: 0.07, green: 0.10, blue: 0.14, alpha: 1)
+        target.backgroundColor = NSColor(calibratedRed: 0.04, green: 0.07, blue: 0.05, alpha: 1)
         target.titlebarAppearsTransparent = true
         target.isReleasedWhenClosed = false
     }
@@ -191,7 +200,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         view.addSubview(icon)
         label(appName, frame: R(x: 150, y: 511, width: 580, height: 58), size: 25, weight: .bold, in: view)
         label("Original game by Dynamix · Published by Electronic Arts", frame: R(x: 152, y: 477, width: 575, height: 24), size: 14, color: muted, in: view)
-        label("YOUR GAME FILES", frame: R(x: 32, y: 433, width: 400, height: 18), size: 11, weight: .semibold, color: muted, in: view)
+        label("YOUR GAME FILES", frame: R(x: 32, y: 433, width: 400, height: 18), size: 11, weight: .semibold, color: gold, in: view)
         let pc = card(R(x: 30, y: 319, width: 700, height: 105), in: view)
         label("Original PC game", frame: R(x: 18, y: 65, width: 265, height: 24), size: 17, weight: .semibold, in: pc)
         pcState.frame = R(x: 293, y: 69, width: 170, height: 17)
@@ -251,10 +260,10 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if let home = result["data_home"] as? String, !home.isEmpty { dataHome = home }
         pcReady = pc
         pcState.stringValue = pc ? "VERIFIED" : "REQUIRED TO PLAY"
-        pcState.textColor = pc ? .systemGreen : cream
+        pcState.textColor = pc ? ready : gold
         pcState.setAccessibilityValue(pc ? "Verified and ready" : "Required, not installed")
         genesisState.stringValue = genesis ? "ENABLED · OPTIONAL" : "OPTIONAL"
-        genesisState.textColor = genesis ? .systemGreen : muted
+        genesisState.textColor = genesis ? ready : muted
         genesisState.setAccessibilityValue(genesis ? "Optional Genesis presentation enabled" : "Optional, not installed")
         pcButton.title = pc ? "Change PC folder…" : "Choose PC folder…"
         pcButton.setAccessibilityLabel(pcButton.title)
@@ -548,10 +557,10 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         label(appName, frame: R(x: 140, y: 495 + extra, width: 452, height: 34), size: 20, weight: .bold, in: view)
         label("Independent, unofficial fan remaster", frame: R(x: 142, y: 467 + extra, width: 447, height: 25), size: 14, color: muted, in: view)
         label(version, frame: R(x: 142, y: 443 + extra, width: 445, height: 20), size: 12, color: muted, in: view)
-        label("Dedicated to David “Ming” Kenny", frame: R(x: 32, y: 400 + extra, width: 555, height: 29), size: 19, weight: .semibold, in: view)
+        label("Dedicated to David “Ming” Kenny", frame: R(x: 32, y: 400 + extra, width: 555, height: 29), size: 19, weight: .semibold, color: gold, in: view)
         label("Original game by Dynamix.", frame: R(x: 32, y: 369 + extra, width: 555, height: 22), size: 14, color: muted, in: view)
         label("Fan Remastered by Nell Watson", frame: R(x: 32, y: 343 + extra, width: 555, height: 22), size: 14, weight: .semibold, in: view)
-        label("Original creators", frame: R(x: 32, y: 308 + extra, width: 555, height: 27), size: 19, weight: .semibold, color: cream, in: view)
+        label("Original creators", frame: R(x: 32, y: 308 + extra, width: 555, height: 27), size: 19, weight: .semibold, color: gold, in: view)
         let scroll = NSScrollView(frame: R(x: 32, y: 83, width: 555, height: 221 + extra))
         scroll.hasVerticalScroller = needed > 221 + extra; scroll.autohidesScrollers = true; scroll.drawsBackground = false
         scroll.documentView = text; view.addSubview(scroll)

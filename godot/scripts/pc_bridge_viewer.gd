@@ -795,7 +795,7 @@ func _build_ui() -> void:
 	root.add_child(canvas)
 	canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var background := ColorRect.new()
-	background.color = Color("141b1d")
+	background.color = Color("0c1510")
 	canvas.add_child(background)
 	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var margin := MarginContainer.new()

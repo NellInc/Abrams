@@ -124,7 +124,10 @@ var effect_art: RefCounted
 var vehicle_art: RefCounted
 var vehicle_polygon_count := 0
 var effect_art_ids: Array[int] = []
+var _surface_vertices := PackedVector3Array()
+var _surface_materials := PackedVector2Array()
 var _effect_uvs := PackedVector2Array()
+var _surface_vcount := 0
 var terrain_active := false
 var camera_basis_ready := false
 var terrain_polygon_count := 0
@@ -136,6 +139,7 @@ var _pattern_texture: Texture2D
 var _mean_texture: Texture2D
 var render_warnings: Array[String] = []
 const DISPLAY_SCALE := 64.0
+const INV_DISPLAY_SCALE := 1.0 / 64.0
 # Verified extra terrain hill & plateau tiles in pinned GAME/SHAPE.TBL (9 high-mountain
 # brown tiles + 23 green hill/plateau tiles; strictly Tactical-only so TerrainStyle.HILLS
 # and all non-Tactical modes stay bit-for-bit unchanged).
@@ -554,9 +558,7 @@ func _apply_surfaces(pass_data: Dictionary, effects_input: Dictionary) -> void:
 		if profile_builds: last_apply_timings_usec.ownership=Time.get_ticks_usec()-owner_started
 	var palette: Array = presentation_palette if presentation_palette.size() == 16 else pass_data.palette_rgb
 	if modern_enabled: palette = ModernAssets.DAY_PALETTE if _modern_active else pass_data.palette_rgb
-	var vertices := PackedVector3Array()
-	var materials := PackedVector2Array()
-	_effect_uvs.clear()
+	_surface_vcount = 0
 	var material_count: int = pass_data.materials.size()
 	var mapping: Dictionary = terrain_style.mapping(frame,pass_data.palette_rgb) if terrain_style else {}
 	terrain_active = not mapping.is_empty()
@@ -593,7 +595,7 @@ func _apply_surfaces(pass_data: Dictionary, effects_input: Dictionary) -> void:
 			var kind := 3 if terrain_active and pass_data.background.kind == "horizon" and int(background.material) == 8 else 0
 			# Only the observed daylight sky, never a blue actor or ground face.
 			if _modern_active and terrain_active and int(background.material)==5: kind=16
-			_add_triangles(vertices, materials, SurfaceGeometry.triangle_vertices(points, frame), int(background.material), pass_data.materials.size(),kind)
+			_add_triangles(SurfaceGeometry.triangle_vertices(points, frame), int(background.material), pass_data.materials.size(),kind)
 	else:
 		render_warnings.append("Original background observation unavailable")
 	# Original terrain is the underpaint. Every actor, including a fallback,
@@ -645,12 +647,12 @@ func _apply_surfaces(pass_data: Dictionary, effects_input: Dictionary) -> void:
 			effect_mappings[index]=effect
 			if not effect.is_empty():
 				effect_art_ids.append(effect.index)
-				_add_effect(vertices,materials,effect,frame)
+				_add_effect(effect,frame)
 			else:
 				for run: Dictionary in SurfaceGeometry.sprite_runs(object.sprite, frame):
 					var points: Array = []
 					for point: Vector2 in run.points: points.append(SurfaceGeometry.unproject(point, 1024.0, frame))
-					_add_triangles(vertices, materials, SurfaceGeometry.triangle_vertices(points, frame), material_count + int(run.color), material_count + 16)
+					_add_triangles(SurfaceGeometry.triangle_vertices(points, frame), material_count + int(run.color), material_count + 16)
 		var object_facets: Array = []
 		var source_layer := 0
 		var gear_anchor: float = float(_motion_anchors[index]) if _modern_active and index<_motion_anchors.size() and _motion_anchors[index]!=null else NAN
@@ -680,7 +682,7 @@ func _apply_surfaces(pass_data: Dictionary, effects_input: Dictionary) -> void:
 						for point:Vector2 in run.points:uv.append((point-Vector2(item.data.center[0],item.data.center[1]))/Vector2(item.data.horizontal_radius,item.data.radius))
 						triangles=SurfaceGeometry.textured_triangles(points,uv,frame)
 					else:triangles=SurfaceGeometry.triangle_vertices(points,frame)
-					_add_triangles(vertices,materials,triangles,material_count+int(run.color),material_count+16,23 if head else 22)
+					_add_triangles(triangles,material_count+int(run.color),material_count+16,23 if head else 22)
 				continue
 			var polygon: Dictionary=item.data
 			var points: Array = polygon.camera_vertices
@@ -718,7 +720,7 @@ func _apply_surfaces(pass_data: Dictionary, effects_input: Dictionary) -> void:
 					object_facets.append(facet)
 			if not tree.is_empty():
 				modern_tree_count += 1
-				_add_tree(vertices,materials,tree,modern_assets.tree_colour_variant(object,frame))
+				_add_tree(tree,modern_assets.tree_colour_variant(object,frame))
 			if fill and facets.is_empty() and tree.is_empty() and vehicle_triangles==0:
 				if _modern_active and not obj_is_terrain: modern_fallback_polygon_count += 1
 				var tkey := base_key | item_idx
@@ -747,33 +749,33 @@ func _apply_surfaces(pass_data: Dictionary, effects_input: Dictionary) -> void:
 					if not lake.is_empty():
 						triangles=lake.triangles
 						road_edges=lake.edges
-				_add_triangles(vertices, materials, triangles, int(polygon.colors[1]), pass_data.materials.size(),kind,road_edges)
+				_add_triangles(triangles, int(polygon.colors[1]), pass_data.materials.size(),kind,road_edges)
 			if (not fill or polygon.colors[0] != polygon.colors[1]) and tree.is_empty() and facets.is_empty() and vehicle_triangles==0:
 				var edges: int = points.size() if points.size() > 2 else 1
 				var bridge_colour:int=modern_assets.bridge_line_colour_index(object,polygon,pass_data.palette_rgb) if _modern_active else -1
 				for i in edges:
 					var line_points:=SurfaceGeometry.line_vertices(points[i],points[(i+1)%points.size()],frame)
-					if bridge_colour>=0:_add_triangles(vertices,materials,line_points,bridge_colour,modern_assets.colour_indices.size(),15)
-					else:_add_triangles(vertices,materials,line_points,int(polygon.colors[0]),pass_data.materials.size())
+					if bridge_colour>=0:_add_triangles(line_points,bridge_colour,modern_assets.colour_indices.size(),15)
+					else:_add_triangles(line_points,int(polygon.colors[0]),pass_data.materials.size())
 		# Sort the refined geometry across the whole original object rather than
 		# keeping bevels/wheels trapped in separate source primitive slots.
 		# sort_custom is unstable: equal depths keep source face order, then
 		# catalogue triangle order, explicitly.
 		object_facets.sort_custom(func(a,b): return a.depth>b.depth or (a.depth==b.depth and a.painter_order<b.painter_order))
-		for facet: Dictionary in object_facets: _add_modern(vertices,materials,facet)
+		for facet: Dictionary in object_facets: _add_modern(facet)
 	ownership.last_ordered.clear()
 	ownership.last_triangles.clear()
 	ownership.last_round_runs.clear()
-	if vertices.is_empty():
+	if _surface_vcount == 0:
 		tactical_vehicle_view.clear()
 		ownership.clear()
 		return
 	var upload_started: int=Time.get_ticks_usec() if profile_builds else 0
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = vertices
-	arrays[Mesh.ARRAY_TEX_UV] = materials
-	arrays[Mesh.ARRAY_TEX_UV2] = _effect_uvs
+	arrays[Mesh.ARRAY_VERTEX] = _surface_vertices.slice(0, _surface_vcount)
+	arrays[Mesh.ARRAY_TEX_UV] = _surface_materials.slice(0, _surface_vcount)
+	arrays[Mesh.ARRAY_TEX_UV2] = _effect_uvs.slice(0, _surface_vcount)
 	_surface_mesh.clear_surfaces()
 	_surface_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	var background:Dictionary=pass_data.background if pass_data.get("background") is Dictionary else {}
@@ -1145,37 +1147,48 @@ static func _tactical_lake_geometry(original: Array, triangles: Array, frame: Di
 	if out_tris.is_empty(): return {}
 	return {"triangles": out_tris, "edges": out_edges}
 
-func _add_triangles(vertices: PackedVector3Array, materials: PackedVector2Array, points: Array, material: int, count: int, kind: int = 0, road_edges: Array = []) -> void:
+func _reserve_surface(needed: int) -> void:
+	if needed > _surface_vertices.size():
+		var cap := maxi(needed, maxi(512, _surface_vertices.size() * 2))
+		_surface_vertices.resize(cap)
+		_surface_materials.resize(cap)
+		_effect_uvs.resize(cap)
+
+func _add_triangles(points: Array, material: int, count: int, kind: int = 0, road_edges: Array = []) -> void:
 	if material < 0 or material >= count:
 		render_warnings.append("Unsupported original material %d" % material)
 		return
 	var n := points.size()
 	if n == 0: return
-	var base := vertices.size()
-	vertices.resize(base + n)
-	materials.resize(base + n)
-	_effect_uvs.resize(base + n)
+	var base := _surface_vcount
+	_surface_vcount = base + n
+	_reserve_surface(_surface_vcount)
 	var mat_uv := Vector2(material, kind + _owner * 32)
 	var use_road := (kind == 2 or kind == 14) and road_edges.size() == n
 	var use_uv := kind >= 10
 	for i in n:
 		var point: Array = points[i]
-		vertices[base + i] = Vector3(float(point[0]), float(point[2]), -float(point[1])) / DISPLAY_SCALE
-		materials[base + i] = mat_uv
+		_surface_vertices[base + i] = Vector3(float(point[0]) * INV_DISPLAY_SCALE, float(point[2]) * INV_DISPLAY_SCALE, -float(point[1]) * INV_DISPLAY_SCALE)
+		_surface_materials[base + i] = mat_uv
 		_effect_uvs[base + i] = road_edges[i] if use_road else (Vector2(point[3], point[4]) if use_uv and point.size() == 5 else Vector2.ZERO)
 
-func _add_effect(vertices: PackedVector3Array, materials: PackedVector2Array, effect: Dictionary, frame: Dictionary) -> void:
+func _add_effect(effect: Dictionary, frame: Dictionary) -> void:
 	var rect: Rect2 = effect.rect
 	var target: Rect2 = effect.target
 	var uv: Rect2 = effect.source_uv
 	var points := [rect.position,Vector2(rect.end.x,rect.position.y),rect.end,Vector2(rect.position.x,rect.end.y)]
-	for index in [0,1,2,0,2,3]:
-		var point: Vector2 = points[index]
-		vertices.append(camera_point(SurfaceGeometry.unproject(point,1024.0,frame)))
-		materials.append(Vector2(float(effect.donor)+1.0,4+_owner*32))
-		_effect_uvs.append(uv.position+(point-target.position)/target.size*uv.size)
+	var base := _surface_vcount
+	_surface_vcount = base + 6
+	_reserve_surface(_surface_vcount)
+	var mat_uv := Vector2(float(effect.donor)+1.0,4+_owner*32)
+	var indices := [0,1,2,0,2,3]
+	for k in 6:
+		var point: Vector2 = points[indices[k]]
+		_surface_vertices[base + k] = camera_point(SurfaceGeometry.unproject(point,1024.0,frame))
+		_surface_materials[base + k] = mat_uv
+		_effect_uvs[base + k] = uv.position+(point-target.position)/target.size*uv.size
 
-func _add_modern(vertices: PackedVector3Array, materials: PackedVector2Array, facet: Dictionary) -> void:
+func _add_modern(facet: Dictionary) -> void:
 	var rgb: Array = facet.color
 	var packed_rgb: int = (int(rgb[0])<<16)|(int(rgb[1])<<8)|int(rgb[2])
 	var colour_idx: int = int(modern_assets.colour_packed_indices.get(packed_rgb,-1))
@@ -1186,18 +1199,17 @@ func _add_modern(vertices: PackedVector3Array, materials: PackedVector2Array, fa
 	var pts: Array = facet.points
 	var n := pts.size()
 	if n == 0: return
-	var base := vertices.size()
-	vertices.resize(base + n)
-	materials.resize(base + n)
-	_effect_uvs.resize(base + n)
+	var base := _surface_vcount
+	_surface_vcount = base + n
+	_reserve_surface(_surface_vcount)
 	var has_flat := facet.has("flat_source_layer")
 	var flat_layer := float(facet.flat_source_layer) if has_flat else 0.0
 	var rfam := int(facet.get("realism_family",0)) if has_flat else 0
 	var rfam_off := 128.0 + float(rfam) * 512.0
 	for i in n:
 		var point: Array = pts[i]
-		vertices[base + i] = Vector3(float(point[0]), float(point[2]), -float(point[1])) / DISPLAY_SCALE
-		materials[base + i] = material_uv
+		_surface_vertices[base + i] = Vector3(float(point[0]) * INV_DISPLAY_SCALE, float(point[2]) * INV_DISPLAY_SCALE, -float(point[1]) * INV_DISPLAY_SCALE)
+		_surface_materials[base + i] = material_uv
 		# Verified crew U is -30..45 and V is -90..25. A 512-wide band
 		# carries the family independently of owner-packed kind precision.
 		# The vertex shader restores integer painter depth before interpolation.
@@ -1208,18 +1220,17 @@ func _add_modern(vertices: PackedVector3Array, materials: PackedVector2Array, fa
 	modern_triangle_count += n/3
 	if facet_kind>20.1 and facet_kind<20.3: modern_running_gear_triangles += n/3
 
-func _add_tree(vertices: PackedVector3Array, materials: PackedVector2Array, points: Array, variant: float = 0.5) -> void:
+func _add_tree(points: Array, variant: float = 0.5) -> void:
 	var n := points.size()
 	if n == 0: return
-	var base := vertices.size()
-	vertices.resize(base + n)
-	materials.resize(base + n)
-	_effect_uvs.resize(base + n)
+	var base := _surface_vcount
+	_surface_vcount = base + n
+	_reserve_surface(_surface_vcount)
 	var mat_uv := Vector2(variant, 21 + _owner * 32)
 	for i in n:
 		var point: Array = points[i]
-		vertices[base + i] = Vector3(float(point[0]), float(point[2]), -float(point[1])) / DISPLAY_SCALE
-		materials[base + i] = mat_uv
+		_surface_vertices[base + i] = Vector3(float(point[0]) * INV_DISPLAY_SCALE, float(point[2]) * INV_DISPLAY_SCALE, -float(point[1]) * INV_DISPLAY_SCALE)
+		_surface_materials[base + i] = mat_uv
 		_effect_uvs[base + i] = Vector2(point[3], point[4])
 
 func _prewarm_modern() -> bool:

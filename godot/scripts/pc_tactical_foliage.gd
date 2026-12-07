@@ -12,18 +12,26 @@ var material: ShaderMaterial
 var instance_count := 0
 var _grid_centers: Array[Vector2i] = [Vector2i.ZERO,Vector2i.ZERO]
 var _grid_ready: Array[bool] = [false,false]
-# Structure-of-Arrays (SoA) per-layer planting cache for zero-unboxing frustum
-# culling and incremental strip updates as the tank drives across cell edges.
-var _grid_cx: Array[PackedInt32Array] = [PackedInt32Array(),PackedInt32Array()]
-var _grid_cy: Array[PackedInt32Array] = [PackedInt32Array(),PackedInt32Array()]
-var _grid_gx: Array[PackedFloat32Array] = [PackedFloat32Array(),PackedFloat32Array()]
-var _grid_gy: Array[PackedFloat32Array] = [PackedFloat32Array(),PackedFloat32Array()]
-var _grid_seed: Array[PackedFloat32Array] = [PackedFloat32Array(),PackedFloat32Array()]
-var _grid_basis: Array = [[],[]]
+# Pre-allocated toroidal 2D cell tables per layer: O(perimeter) zero-copy updates
+# when driving across cell boundaries and analytical frustum-wedge culling without
+# scanning out-of-view quadrants or copying through an intermediate scratch buffer.
+var _grid_side: Array[int] = [0,0]
+var _cell_active: Array[PackedByteArray] = [PackedByteArray(),PackedByteArray()]
+var _cell_gx: Array[PackedFloat32Array] = [PackedFloat32Array(),PackedFloat32Array()]
+var _cell_gy: Array[PackedFloat32Array] = [PackedFloat32Array(),PackedFloat32Array()]
+var _cell_seed: Array[PackedFloat32Array] = [PackedFloat32Array(),PackedFloat32Array()]
+var _cell_basis0: Array[Basis] = []
+var _cell_basis1: Array[Basis] = []
 var _grid_build_count := 0
 var _buffers: Array[PackedFloat32Array] = []
-var _scratch_floats: Array[PackedFloat32Array] = []
 var _sort_keys: Array[PackedInt64Array] = []
+var _vis_slot: Array[PackedInt32Array] = []
+var _vis_rx: Array[PackedFloat32Array] = []
+var _vis_ry: Array[PackedFloat32Array] = []
+var _vis_rz: Array[PackedFloat32Array] = []
+var _vis_px: Array[PackedFloat32Array] = []
+var _vis_py: Array[PackedFloat32Array] = []
+var _vis_sf: Array[PackedFloat32Array] = []
 var _allowed_bytes := PackedByteArray()
 var _allowed_texture: ImageTexture
 
@@ -41,17 +49,29 @@ func _init() -> void:
 		# Allocate the whole planting grid once. Each rebuild uploads one buffer
 		# and draws its leading visible_instance_count, never reallocating.
 		var cells: int = 2*ceili(LAYERS[layer][1]/LAYERS[layer][0])+1
-		node.multimesh.instance_count = cells*cells
+		var total_cells: int = cells*cells
+		_grid_side[layer] = cells
+		_cell_active[layer].resize(total_cells)
+		_cell_gx[layer].resize(total_cells)
+		_cell_gy[layer].resize(total_cells)
+		_cell_seed[layer].resize(total_cells)
+		if layer==0: _cell_basis0.resize(total_cells)
+		else: _cell_basis1.resize(total_cells)
+		node.multimesh.instance_count = total_cells
 		node.multimesh.visible_instance_count = 0
 		var buffer := PackedFloat32Array()
-		buffer.resize(cells*cells*STRIDE)
+		buffer.resize(total_cells*STRIDE)
 		_buffers.append(buffer)
-		var scratch := PackedFloat32Array()
-		scratch.resize(cells*cells*STRIDE)
-		_scratch_floats.append(scratch)
 		var keys := PackedInt64Array()
-		keys.resize(cells*cells)
+		keys.resize(total_cells)
 		_sort_keys.append(keys)
+		var slots := PackedInt32Array(); slots.resize(total_cells); _vis_slot.append(slots)
+		var rx := PackedFloat32Array(); rx.resize(total_cells); _vis_rx.append(rx)
+		var ry := PackedFloat32Array(); ry.resize(total_cells); _vis_ry.append(ry)
+		var rz := PackedFloat32Array(); rz.resize(total_cells); _vis_rz.append(rz)
+		var px := PackedFloat32Array(); px.resize(total_cells); _vis_px.append(px)
+		var py := PackedFloat32Array(); py.resize(total_cells); _vis_py.append(py)
+		var sf := PackedFloat32Array(); sf.resize(total_cells); _vis_sf.append(sf)
 		node.material_override = material
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(node)
@@ -201,47 +221,101 @@ static func _seed_xy(cx: int, cy: int, salt: int) -> float:
 	value = ((value ^ (value>>13))*1274126177) & 0x7fffffff
 	return float(value & 65535)/65535.0
 
-func _append_planted_cell(layer: int, cx: int, cy: int, spacing: float, drift: float, out_cx: PackedInt32Array, out_cy: PackedInt32Array, out_gx: PackedFloat32Array, out_gy: PackedFloat32Array, out_seed: PackedFloat32Array, out_basis: Array) -> void:
-	var seed := _seed_xy(cx,cy,198803+layer)
-	# Sweeping organic Fulda meadow drifts: fuller grass clumps inside lush
-	# drifts (~2.3x richer pasture within the exact pre-allocated MultiMesh)
-	# contrasted against sunlit grazed clearings; shrubs stay naturally spaced.
-	var cutoff := (0.20+(1.0-drift)*0.56) if layer==0 else (0.14+(1.0-drift)*0.62)
-	if seed<cutoff: return
-	var gx := (float(cx)+_seed_xy(cx,cy,17))*spacing
-	var gy := (float(cy)+_seed_xy(cx,cy,53))*spacing
-	if layer==1:
-		# Gentle botanical clump attraction pulls neighbouring grass tufts into
-		# organic 3-to-5-tuft meadow clusters instead of lonely uniform dots.
-		var clx := cx >> 1
-		var cly := cy >> 1
-		var tx := (float(clx)*2.0+0.5+_seed_xy(clx,cly,311))*spacing
-		var ty := (float(cly)*2.0+0.5+_seed_xy(clx,cly,389))*spacing
-		var w := 0.34*drift
-		gx = gx+(tx-gx)*w
-		gy = gy+(ty-gy)*w
-	# Richer natural botanical size & silhouette diversity per fixed cell seed,
-	# preserving the tested local X/Y proportion invariant for shrubs.
-	var w_seed := _seed_xy(cx,cy,97+layer)
-	var h_seed := _seed_xy(cx,cy,131+layer)
-	var shape: Vector3
-	if layer==0:
-		var size_mult := 0.72+w_seed*0.56
-		var z_mult := 0.78+h_seed*0.56
-		shape = Vector3((0.86+seed*0.28)*size_mult,(0.90+seed*0.20)*size_mult,(0.86+(1.0-seed)*0.28)*z_mult)
-	else:
-		shape = Vector3((0.68+w_seed*0.64)*(0.86+drift*0.32),(0.62+h_seed*0.78)*(0.82+drift*0.38),(0.72+(1.0-w_seed)*0.54)*(0.86+drift*0.32))
-	var orient := Basis(Vector3.UP,seed*TAU)
-	if layer==1:
-		# Subtle prevailing Fulda valley breeze lean on taller pasture grass.
-		var sway := (0.04+0.12*h_seed)*drift
-		orient = Basis(Vector3(0.45,0.0,0.893),sway)*orient
-	out_cx.append(cx); out_cy.append(cy)
-	out_gx.append(gx); out_gy.append(gy); out_seed.append(seed)
-	out_basis.append(orient*Basis.from_scale(shape/64.0))
+func _fill_strip(layer: int, x0: int, x1: int, y0: int, y1: int, spacing: float, inv_scale: float, d_min_x: int, d_min_y: int, dw: int, dlattice: PackedFloat32Array) -> void:
+	if x0>x1 or y0>y1: return
+	var side: int = _grid_side[layer]
+	var active: PackedByteArray = _cell_active[layer]
+	var gx_arr: PackedFloat32Array = _cell_gx[layer]
+	var gy_arr: PackedFloat32Array = _cell_gy[layer]
+	var seed_arr: PackedFloat32Array = _cell_seed[layer]
+	var basis_arr: Array[Basis] = _cell_basis0 if layer==0 else _cell_basis1
+	var salt_main: int = 198803+layer
+	var salt_w: int = 97+layer
+	var salt_h: int = 131+layer
+	var is_grass: bool = layer==1
+	var inv65535 := 1.0/65535.0
+	var inv64 := 1.0/64.0
+	var sway_axis := Vector3(0.45,0.0,0.893)
+	for cy in range(y0,y1+1):
+		var sy := cy%side
+		if sy<0: sy+=side
+		var row_base := sy*side
+		var py := float(cy)*inv_scale
+		var iy := floori(py)
+		var fy := py-float(iy)
+		fy = fy*fy*(3.0-2.0*fy)
+		var row0 := (iy-d_min_y)*dw
+		var row1 := row0+dw
+		var cy_hash := cy*19349663
+		var cly := cy>>1
+		var cly_hash := cly*19349663
+		var sx := x0%side
+		if sx<0: sx+=side
+		for cx in range(x0,x1+1):
+			var slot := row_base+sx
+			sx+=1
+			if sx==side: sx=0
+			var cx_hash := cx*73856093
+			var v0: int = cx_hash ^ cy_hash ^ salt_main
+			v0 = ((v0 ^ (v0>>13))*1274126177) & 0x7fffffff
+			var seed := float(v0 & 65535)*inv65535
+			var px := float(cx)*inv_scale
+			var ix := floori(px)
+			var fx := px-float(ix)
+			fx = fx*fx*(3.0-2.0*fx)
+			var lx := ix-d_min_x
+			var a0 := dlattice[row0+lx]
+			var a := a0+(dlattice[row0+lx+1]-a0)*fx
+			var b0 := dlattice[row1+lx]
+			var b := b0+(dlattice[row1+lx+1]-b0)*fx
+			var drift := a+(b-a)*fy
+			var cutoff := (0.14+(1.0-drift)*0.62) if is_grass else (0.20+(1.0-drift)*0.56)
+			if seed<cutoff:
+				active[slot] = 0
+				continue
+			var v1: int = cx_hash ^ cy_hash ^ 17
+			v1 = ((v1 ^ (v1>>13))*1274126177) & 0x7fffffff
+			var gx := (float(cx)+float(v1 & 65535)*inv65535)*spacing
+			var v2: int = cx_hash ^ cy_hash ^ 53
+			v2 = ((v2 ^ (v2>>13))*1274126177) & 0x7fffffff
+			var gy := (float(cy)+float(v2 & 65535)*inv65535)*spacing
+			if is_grass:
+				var clx := cx>>1
+				var clx_hash := clx*73856093
+				var v3: int = clx_hash ^ cly_hash ^ 311
+				v3 = ((v3 ^ (v3>>13))*1274126177) & 0x7fffffff
+				var v4: int = clx_hash ^ cly_hash ^ 389
+				v4 = ((v4 ^ (v4>>13))*1274126177) & 0x7fffffff
+				var tx := (float(clx)*2.0+0.5+float(v3 & 65535)*inv65535)*spacing
+				var ty := (float(cly)*2.0+0.5+float(v4 & 65535)*inv65535)*spacing
+				var w := 0.34*drift
+				gx = gx+(tx-gx)*w
+				gy = gy+(ty-gy)*w
+			var vw: int = cx_hash ^ cy_hash ^ salt_w
+			vw = ((vw ^ (vw>>13))*1274126177) & 0x7fffffff
+			var w_seed := float(vw & 65535)*inv65535
+			var vh: int = cx_hash ^ cy_hash ^ salt_h
+			vh = ((vh ^ (vh>>13))*1274126177) & 0x7fffffff
+			var h_seed := float(vh & 65535)*inv65535
+			var shape: Vector3
+			if is_grass:
+				shape = Vector3((0.68+w_seed*0.64)*(0.86+drift*0.32),(0.62+h_seed*0.78)*(0.82+drift*0.38),(0.72+(1.0-w_seed)*0.54)*(0.86+drift*0.32))
+			else:
+				var size_mult := 0.72+w_seed*0.56
+				var z_mult := 0.78+h_seed*0.56
+				shape = Vector3((0.86+seed*0.28)*size_mult,(0.90+seed*0.20)*size_mult,(0.86+(1.0-seed)*0.28)*z_mult)
+			var orient := Basis(Vector3.UP,seed*TAU)
+			if is_grass:
+				var sway := (0.04+0.12*h_seed)*drift
+				orient = Basis(sway_axis,sway)*orient
+			active[slot] = 1
+			gx_arr[slot] = gx
+			gy_arr[slot] = gy
+			seed_arr[slot] = seed
+			basis_arr[slot] = orient*Basis.from_scale(shape*inv64)
 
 func _update_planting_grid(layer: int, center: Vector2i, spacing: float, reach: int) -> void:
-	# Two bounded SoA grids contain only deterministic world placement. Camera
+	# Toroidal 2D cell tables hold only deterministic world placement. Camera
 	# projection, distance fade and same-frame ownership are never cached.
 	if _grid_ready[layer] and _grid_centers[layer]==center: return
 	var min_x := center.x-reach; var max_x := center.x+reach
@@ -261,58 +335,22 @@ func _update_planting_grid(layer: int, center: Vector2i, spacing: float, reach: 
 		var lrow := ly*dw
 		for lx in dw:
 			dlattice[lrow+lx] = _seed_xy(d_min_x+lx,wy,dsalt)
-	var new_cx := PackedInt32Array()
-	var new_cy := PackedInt32Array()
-	var new_gx := PackedFloat32Array()
-	var new_gy := PackedFloat32Array()
-	var new_seed := PackedFloat32Array()
-	var new_basis: Array = []
-	var prev_ok := _grid_ready[layer]
 	var prev_center := _grid_centers[layer]
-	var pmin_x := prev_center.x-reach; var pmax_x := prev_center.x+reach
-	var pmin_y := prev_center.y-reach; var pmax_y := prev_center.y+reach
-	var reuse := prev_ok and absi(center.x-prev_center.x)<=reach and absi(center.y-prev_center.y)<=reach
+	var reuse := _grid_ready[layer] and absi(center.x-prev_center.x)<=reach and absi(center.y-prev_center.y)<=reach
 	if reuse:
-		# Retain every already-computed plant still inside the shifted window;
-		# driving across one cell boundary only computes the newly entered strip.
-		var old_cx: PackedInt32Array = _grid_cx[layer]
-		var old_cy: PackedInt32Array = _grid_cy[layer]
-		var old_gx: PackedFloat32Array = _grid_gx[layer]
-		var old_gy: PackedFloat32Array = _grid_gy[layer]
-		var old_seed: PackedFloat32Array = _grid_seed[layer]
-		var old_basis: Array = _grid_basis[layer]
-		for i in old_cx.size():
-			var ox_c := old_cx[i]; var oy_c := old_cy[i]
-			if ox_c>=min_x and ox_c<=max_x and oy_c>=min_y and oy_c<=max_y:
-				new_cx.append(ox_c); new_cy.append(oy_c)
-				new_gx.append(old_gx[i]); new_gy.append(old_gy[i]); new_seed.append(old_seed[i])
-				new_basis.append(old_basis[i])
-	for cy in range(min_y,max_y+1):
-		var py := float(cy)*inv_scale
-		var iy := floori(py)
-		var fy := py-float(iy)
-		fy = fy*fy*(3.0-2.0*fy)
-		var row0 := (iy-d_min_y)*dw
-		var row1 := row0+dw
-		var old_row := reuse and cy>=pmin_y and cy<=pmax_y
-		for cx in range(min_x,max_x+1):
-			if old_row and cx>=pmin_x and cx<=pmax_x: continue
-			var px := float(cx)*inv_scale
-			var ix := floori(px)
-			var fx := px-float(ix)
-			fx = fx*fx*(3.0-2.0*fx)
-			var lx := ix-d_min_x
-			var a0 := dlattice[row0+lx]
-			var a := a0+(dlattice[row0+lx+1]-a0)*fx
-			var b0 := dlattice[row1+lx]
-			var b := b0+(dlattice[row1+lx+1]-b0)*fx
-			var drift := a+(b-a)*fy
-			_append_planted_cell(layer,cx,cy,spacing,drift,new_cx,new_cy,new_gx,new_gy,new_seed,new_basis)
+		# Toroidal indexing keeps every surviving cell in place with zero copies;
+		# only the newly entered perimeter strips are generated.
+		var pmin_x := prev_center.x-reach; var pmax_x := prev_center.x+reach
+		var pmin_y := prev_center.y-reach; var pmax_y := prev_center.y+reach
+		if min_y<pmin_y: _fill_strip(layer,min_x,max_x,min_y,pmin_y-1,spacing,inv_scale,d_min_x,d_min_y,dw,dlattice)
+		if max_y>pmax_y: _fill_strip(layer,min_x,max_x,pmax_y+1,max_y,spacing,inv_scale,d_min_x,d_min_y,dw,dlattice)
+		var oy0 := maxi(min_y,pmin_y); var oy1 := mini(max_y,pmax_y)
+		if min_x<pmin_x: _fill_strip(layer,min_x,pmin_x-1,oy0,oy1,spacing,inv_scale,d_min_x,d_min_y,dw,dlattice)
+		if max_x>pmax_x: _fill_strip(layer,pmax_x+1,max_x,oy0,oy1,spacing,inv_scale,d_min_x,d_min_y,dw,dlattice)
+	else:
+		_fill_strip(layer,min_x,max_x,min_y,max_y,spacing,inv_scale,d_min_x,d_min_y,dw,dlattice)
 	_grid_centers[layer]=center
 	_grid_ready[layer]=true
-	_grid_cx[layer]=new_cx; _grid_cy[layer]=new_cy
-	_grid_gx[layer]=new_gx; _grid_gy[layer]=new_gy; _grid_seed[layer]=new_seed
-	_grid_basis[layer]=new_basis
 	_grid_build_count+=1
 
 static func _finite_num(value: Variant) -> bool:
@@ -389,16 +427,17 @@ func prepare(data: Dictionary, mapping: Dictionary, ownership: Texture2D, ground
 		var flat: bool = i in ground_owners
 		if not flat:
 			var object: Dictionary = objects[i]
-			var polys: Array = object.get("polygons",[])
-			if polys.size()==1 and not object.has("sprite") and object.get("round_forms",[]).is_empty() and int(object.get("root",-1))==5109:
-				var polygon: Dictionary = polys[0]
-				if Terrain.surface_kind(object,polygon)==1:
-					flat = true
-					for raw: Array in polygon.camera_vertices:
-						var local: Vector3 = inv_basis*Vector3(raw[0],raw[1],raw[2])
-						if not local.is_finite() or absf(local.z+origin_z)>=1.0:
-							flat = false
-							break
+			if int(object.get("root",-1))==5109 and not object.has("sprite"):
+				var polys: Array = object.get("polygons",[])
+				if polys.size()==1 and object.get("round_forms",[]).is_empty():
+					var polygon: Dictionary = polys[0]
+					if Terrain.surface_kind(object,polygon)==1:
+						flat = true
+						for raw: Array in polygon.camera_vertices:
+							var local: Vector3 = inv_basis*Vector3(raw[0],raw[1],raw[2])
+							if not local.is_finite() or absf(local.z+origin_z)>=1.0:
+								flat = false
+								break
 		if flat:
 			var off := (i+1)*4
 			allowed_bytes[off]=255; allowed_bytes[off+1]=255; allowed_bytes[off+2]=255; allowed_bytes[off+3]=255
@@ -433,51 +472,117 @@ func prepare(data: Dictionary, mapping: Dictionary, ownership: Texture2D, ground
 	var vxy := view.x.y; var vyy := view.y.y; var vzy_z := view.z.y*neg_origin_z
 	var vxz := view.x.z; var vyz := view.y.z; var vzz_z := view.z.z*neg_origin_z
 	var inv64 := 1.0/64.0
+	# Exact ground-plane linear half-planes (valid for arbitrary 3D view rotation):
+	# 0: near plane  (raw_y >= near_cutoff)
+	# 1: left clip   (raw_x*focal - (clip_x0 - cx)*raw_y >= 0)
+	# 2: right clip  ((clip_x1 - cx)*raw_y - raw_x*focal >= 0)
+	# 3: bottom clip (raw_z*focal + (clip_y1 - cy)*raw_y >= 0)
+	var hp0_a := vxy; var hp0_b := vyy; var hp0_c := vzy_z-near_cutoff
+	var kx0 := clip_x0-cx
+	var hp1_a := vxx*focal-kx0*vxy; var hp1_b := vyx*focal-kx0*vyy; var hp1_c := vzx_z*focal-kx0*vzy_z
+	var kx1 := clip_x1-cx
+	var hp2_a := kx1*vxy-vxx*focal; var hp2_b := kx1*vyy-vyx*focal; var hp2_c := kx1*vzy_z-vzx_z*focal
+	var ky1 := clip_y1-cy
+	var hp3_a := vxz*focal+ky1*vxy; var hp3_b := vyz*focal+ky1*vyy; var hp3_c := vzz_z*focal+ky1*vzy_z
 	for layer in 2:
 		var spacing: float = LAYERS[layer][0]
+		var inv_spacing := 1.0/spacing
 		var radius: float = LAYERS[layer][1]
 		var radius_sq: float = radius*radius
 		var fade_start: float = radius*0.76
-		var center := Vector2i(floori(ox/spacing),floori(oy/spacing))
-		var reach := ceili(radius/spacing)
+		var fade_start_sq: float = fade_start*fade_start
+		var center := Vector2i(floori(ox*inv_spacing),floori(oy*inv_spacing))
+		var reach := ceili(radius*inv_spacing)
 		_update_planting_grid(layer,center,spacing,reach)
-		var gx_arr: PackedFloat32Array = _grid_gx[layer]
-		var gy_arr: PackedFloat32Array = _grid_gy[layer]
-		var seed_arr: PackedFloat32Array = _grid_seed[layer]
-		var basis_arr: Array = _grid_basis[layer]
-		var scratch_floats: PackedFloat32Array = _scratch_floats[layer]
+		var side: int = _grid_side[layer]
+		var active: PackedByteArray = _cell_active[layer]
+		var gx_arr: PackedFloat32Array = _cell_gx[layer]
+		var gy_arr: PackedFloat32Array = _cell_gy[layer]
+		var seed_arr: PackedFloat32Array = _cell_seed[layer]
+		var basis_arr: Array[Basis] = _cell_basis0 if layer==0 else _cell_basis1
 		var keys: PackedInt64Array = _sort_keys[layer]
+		var vis_slot: PackedInt32Array = _vis_slot[layer]
+		var vis_rx: PackedFloat32Array = _vis_rx[layer]
+		var vis_ry: PackedFloat32Array = _vis_ry[layer]
+		var vis_rz: PackedFloat32Array = _vis_rz[layer]
+		var vis_px: PackedFloat32Array = _vis_px[layer]
+		var vis_py: PackedFloat32Array = _vis_py[layer]
+		var vis_sf: PackedFloat32Array = _vis_sf[layer]
 		var flayer := float(layer)
 		var count := 0
-		var total_planted := gx_arr.size()
-		for p in total_planted:
-			var dx := gx_arr[p]-ox
-			var dy := oy-gy_arr[p]
-			var raw_y := vxy*dx+vyy*dy+vzy_z
-			if raw_y<near_cutoff: continue
-			var dist_sq := dx*dx+dy*dy
-			if dist_sq>=radius_sq: continue
-			var inv_y := focal/raw_y
-			var raw_x := vxx*dx+vyx*dy+vzx_z
-			var proj_x := cx+raw_x*inv_y
-			if proj_x<clip_x0 or proj_x>=clip_x1: continue
-			var raw_z := vxz*dx+vyz*dy+vzz_z
-			var proj_y := cy-raw_z*inv_y
-			if proj_y<clip_y0 or proj_y>=clip_y1: continue
-			var seed := seed_arr[p]
-			var sf := (0.7+seed*0.9)*(1.0-smoothstep(fade_start,radius,sqrt(dist_sq)))
-			if sf<=0.001: continue
-			var mb: Basis = orientation*(basis_arr[p] as Basis)
-			# Pack descending depth (1/1024 source-unit precision) + index into a
-			# 64-bit integer so C++ PackedInt64Array.sort() replaces GDScript lambdas.
-			var depth_key := 0x7fffffff-mini(int(raw_y*1024.0),0x7fffffff)
-			keys[count] = (depth_key<<16)|count
-			var base := count*STRIDE
-			scratch_floats[base]=mb.x.x*sf; scratch_floats[base+1]=mb.y.x*sf; scratch_floats[base+2]=mb.z.x*sf; scratch_floats[base+3]=raw_x*inv64
-			scratch_floats[base+4]=mb.x.y*sf; scratch_floats[base+5]=mb.y.y*sf; scratch_floats[base+6]=mb.z.y*sf; scratch_floats[base+7]=raw_z*inv64
-			scratch_floats[base+8]=mb.x.z*sf; scratch_floats[base+9]=mb.y.z*sf; scratch_floats[base+10]=mb.z.z*sf; scratch_floats[base+11]=-raw_y*inv64
-			scratch_floats[base+12]=(proj_x-clip_x0)*inv_clip_w; scratch_floats[base+13]=(proj_y-clip_y0)*inv_clip_h; scratch_floats[base+14]=seed; scratch_floats[base+15]=flayer
-			count+=1
+		var min_x := center.x-reach; var max_x := center.x+reach
+		var min_y := center.y-reach; var max_y := center.y+reach
+		var pad0 := (absf(hp0_a)+absf(hp0_b))*spacing*1.02
+		var pad1 := (absf(hp1_a)+absf(hp1_b))*spacing*1.02
+		var pad2 := (absf(hp2_a)+absf(hp2_b))*spacing*1.02
+		var pad3 := (absf(hp3_a)+absf(hp3_b))*spacing*1.02
+		for cell_y in range(min_y,max_y+1):
+			var dy_mid := oy-(float(cell_y)+0.5)*spacing
+			var dy_near := maxf(0.0,absf(dy_mid)-spacing)
+			if dy_near>=radius: continue
+			var chord := sqrt(maxf(0.0,radius_sq-dy_near*dy_near))+spacing
+			var dx_lo := -chord; var dx_hi := chord
+			var rhs0 := hp0_b*dy_mid+hp0_c+pad0
+			if hp0_a>1e-6: dx_lo=maxf(dx_lo,-rhs0/hp0_a)
+			elif hp0_a<-1e-6: dx_hi=minf(dx_hi,-rhs0/hp0_a)
+			elif rhs0<0.0: continue
+			if dx_lo>dx_hi: continue
+			var rhs1 := hp1_b*dy_mid+hp1_c+pad1
+			if hp1_a>1e-6: dx_lo=maxf(dx_lo,-rhs1/hp1_a)
+			elif hp1_a<-1e-6: dx_hi=minf(dx_hi,-rhs1/hp1_a)
+			elif rhs1<0.0: continue
+			if dx_lo>dx_hi: continue
+			var rhs2 := hp2_b*dy_mid+hp2_c+pad2
+			if hp2_a>1e-6: dx_lo=maxf(dx_lo,-rhs2/hp2_a)
+			elif hp2_a<-1e-6: dx_hi=minf(dx_hi,-rhs2/hp2_a)
+			elif rhs2<0.0: continue
+			if dx_lo>dx_hi: continue
+			var rhs3 := hp3_b*dy_mid+hp3_c+pad3
+			if hp3_a>1e-6: dx_lo=maxf(dx_lo,-rhs3/hp3_a)
+			elif hp3_a<-1e-6: dx_hi=minf(dx_hi,-rhs3/hp3_a)
+			elif rhs3<0.0: continue
+			if dx_lo>dx_hi: continue
+			var cx_lo := maxi(min_x,floori((ox+dx_lo)*inv_spacing-0.5))
+			var cx_hi := mini(max_x,ceili((ox+dx_hi)*inv_spacing-0.5))
+			if cx_lo>cx_hi: continue
+			var sy := cell_y%side
+			if sy<0: sy+=side
+			var row_base := sy*side
+			var sx := cx_lo%side
+			if sx<0: sx+=side
+			for cell_x in range(cx_lo,cx_hi+1):
+				var slot := row_base+sx
+				sx+=1
+				if sx==side: sx=0
+				if active[slot]==0: continue
+				var dx := gx_arr[slot]-ox
+				var dy := oy-gy_arr[slot]
+				var raw_y := vxy*dx+vyy*dy+vzy_z
+				if raw_y<near_cutoff: continue
+				var dist_sq := dx*dx+dy*dy
+				if dist_sq>=radius_sq: continue
+				var inv_y := focal/raw_y
+				var raw_x := vxx*dx+vyx*dy+vzx_z
+				var proj_x := cx+raw_x*inv_y
+				if proj_x<clip_x0 or proj_x>=clip_x1: continue
+				var raw_z := vxz*dx+vyz*dy+vzz_z
+				var proj_y := cy-raw_z*inv_y
+				if proj_y<clip_y0 or proj_y>=clip_y1: continue
+				var seed := seed_arr[slot]
+				var sf := (0.7+seed*0.9) if dist_sq<=fade_start_sq else (0.7+seed*0.9)*(1.0-smoothstep(fade_start,radius,sqrt(dist_sq)))
+				if sf<=0.001: continue
+				# Pack descending depth (1/1024 source-unit precision) + visit index into a
+				# 64-bit integer so C++ PackedInt64Array.sort() replaces GDScript lambdas.
+				var depth_key := 0x7fffffff-mini(int(raw_y*1024.0),0x7fffffff)
+				keys[count] = (depth_key<<16)|count
+				vis_slot[count] = slot
+				vis_rx[count] = raw_x
+				vis_ry[count] = raw_y
+				vis_rz[count] = raw_z
+				vis_px[count] = proj_x
+				vis_py[count] = proj_y
+				vis_sf[count] = sf
+				count+=1
 		# Transparent draw order is far to near; convex lobes have backface culling.
 		var mm: MultiMesh = plants[layer].multimesh
 		if count>0:
@@ -485,12 +590,16 @@ func prepare(data: Dictionary, mapping: Dictionary, ownership: Texture2D, ground
 			active_keys.sort()
 			var buffer: PackedFloat32Array = _buffers[layer]
 			for i in count:
-				var src := (active_keys[i]&0xffff)*STRIDE
+				var vi := active_keys[i]&0xffff
+				var slot := vis_slot[vi]
+				var sf := vis_sf[vi]
+				var mb: Basis = orientation*basis_arr[slot]
+				var mx := mb.x*sf; var my := mb.y*sf; var mz := mb.z*sf
 				var dst := i*STRIDE
-				buffer[dst]=scratch_floats[src]; buffer[dst+1]=scratch_floats[src+1]; buffer[dst+2]=scratch_floats[src+2]; buffer[dst+3]=scratch_floats[src+3]
-				buffer[dst+4]=scratch_floats[src+4]; buffer[dst+5]=scratch_floats[src+5]; buffer[dst+6]=scratch_floats[src+6]; buffer[dst+7]=scratch_floats[src+7]
-				buffer[dst+8]=scratch_floats[src+8]; buffer[dst+9]=scratch_floats[src+9]; buffer[dst+10]=scratch_floats[src+10]; buffer[dst+11]=scratch_floats[src+11]
-				buffer[dst+12]=scratch_floats[src+12]; buffer[dst+13]=scratch_floats[src+13]; buffer[dst+14]=scratch_floats[src+14]; buffer[dst+15]=scratch_floats[src+15]
+				buffer[dst]=mx.x; buffer[dst+1]=my.x; buffer[dst+2]=mz.x; buffer[dst+3]=vis_rx[vi]*inv64
+				buffer[dst+4]=mx.y; buffer[dst+5]=my.y; buffer[dst+6]=mz.y; buffer[dst+7]=vis_rz[vi]*inv64
+				buffer[dst+8]=mx.z; buffer[dst+9]=my.z; buffer[dst+10]=mz.z; buffer[dst+11]=-vis_ry[vi]*inv64
+				buffer[dst+12]=(vis_px[vi]-clip_x0)*inv_clip_w; buffer[dst+13]=(vis_py[vi]-clip_y0)*inv_clip_h; buffer[dst+14]=seed_arr[slot]; buffer[dst+15]=flayer
 			# Instances past visible_instance_count keep stale data and are not drawn.
 			mm.buffer = buffer
 		mm.visible_instance_count = count
