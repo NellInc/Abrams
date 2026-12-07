@@ -102,7 +102,8 @@ vec3 water_bathymetry(vec3 deep_col, float shore_dist, float width) {
 	vec3 shallow=vec3(0.24,0.47,0.53);
 	float shelf=1.0-smoothstep(0.0,0.95,shore_dist);
 	vec3 col=mix(deep_col,shallow,shelf*0.72);
-	float echo=exp(-pow((shore_dist-0.38)/0.13,2.0));
+	float echo_t=(shore_dist-0.38)/0.13;
+	float echo=exp(-(echo_t*echo_t));
 	col=mix(col,vec3(0.42,0.67,0.68),echo*0.28);
 	float bank_line=1.0-smoothstep(width*0.40,width*1.65,shore_dist);
 	return mix(col,vec3(0.62,0.85,0.81),bank_line*0.78);
@@ -223,8 +224,10 @@ void fragment() {
 	colour=mix(colour,colour*(material_owned?1.16:1.08),rule*(material_owned?0.40:0.42));
 	if (material_owned) {
 		colour=mix(colour,colour*1.24+vec3(0.02,0.025,0.015),cross_tick*0.48);
-		float fold_x=exp(-pow(min(abs(p.x-48.0),abs(p.x-96.0))/1.35,2.0));
-		float fold_y=exp(-pow(abs(p.y-48.0)/1.35,2.0));
+		float fx=min(abs(p.x-48.0),abs(p.x-96.0))/1.35;
+		float fy=abs(p.y-48.0)/1.35;
+		float fold_x=exp(-(fx*fx));
+		float fold_y=exp(-(fy*fy));
 		float fold=clamp(fold_x+fold_y,0.0,1.0);
 		colour*=1.0-fold*0.055;
 		vec2 vuv=UV*2.0-1.0;

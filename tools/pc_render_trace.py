@@ -58,6 +58,7 @@ except ModuleNotFoundError as error:
 ROOT = Path(__file__).resolve().parents[1]
 CALLBACK = C.CFUNCTYPE(None, C.c_uint32, C.POINTER(C.c_uint16), C.c_void_p, C.c_uint32, C.c_uint32)
 FULL_UI_BYTES = bytes(255) + b'\xff'
+_NZ_TO_1 = bytes([0] + [1] * 255)
 EMPTY_DRIVER_MASK = bytes(320 * 200 * 3)
 INVALID_DRIVER_HIGH = bytes(int(i > 127) for i in range(256))
 INVALID_PLATE = bytes(int(i > len(PLATE_IDS)) for i in range(256))
@@ -143,7 +144,9 @@ class Collector:
         self.mask_png_cache = {}
         self._ui_cache = None
         self._plate_cache = None
+        self._plate_meta_cache = None
         self._driver_cache = None
+        self._driver_meta_cache = None
         self._video_hash_cache = None
         self._presented_raw = None
         self._presented_for_raw = None
@@ -594,9 +597,66 @@ class Collector:
         return raw.count(0) + raw.count(255) == len(raw)
 
     @staticmethod
+    def _nonzero_spans(raw):
+        marked = raw.translate(_NZ_TO_1)
+        spans = []
+        pos = 0
+        n = len(marked)
+        while True:
+            start = marked.find(1, pos)
+            if start < 0:
+                break
+            end = marked.find(0, start)
+            if end < 0:
+                spans.append((start, n, n - start))
+                break
+            spans.append((start, end, end - start))
+            pos = end
+        return tuple(spans)
+
+    @staticmethod
+    def _spans_outside_ui(spans, ui):
+        if not spans:
+            return False
+        if ui.count(255) == len(ui):
+            return False
+        return any(ui.count(255, lo, hi) != ln for lo, hi, ln in spans)
+
+    @staticmethod
+    def _driver_spans_if_valid(raw):
+        low, high, mask = raw[0::3], raw[1::3], raw[2::3]
+        n = len(mask)
+        if mask.count(0) + mask.count(255) != n or high.translate(INVALID_DRIVER_HIGH).count(1):
+            return None
+        spans = []
+        pos = 0
+        while pos < n:
+            start = mask.find(255, pos)
+            if start < 0:
+                rem = n - pos
+                if low.count(0, pos, n) != rem or high.count(0, pos, n) != rem:
+                    return None
+                break
+            if start > pos:
+                gap = start - pos
+                if low.count(0, pos, start) != gap or high.count(0, pos, start) != gap:
+                    return None
+            end = mask.find(0, start)
+            if end < 0:
+                spans.append((start, n, n - start))
+                break
+            spans.append((start, end, end - start))
+            pos = end
+        return tuple(spans)
+
+    @staticmethod
     def outside_ui(raw, ui):
         # Each byte is an independent bit lane. Only exactly 255 grants UI
         # ownership, preserving the old predicate even for malformed UI bytes.
+        if len(raw) == len(ui):
+            if ui.count(255) == len(ui):
+                return False
+            return Collector._spans_outside_ui(Collector._nonzero_spans(raw), ui)
         owned = ui.translate(FULL_UI_BYTES)
         return bool(int.from_bytes(raw, 'little') & ~int.from_bytes(owned, 'little'))
 
@@ -605,6 +665,11 @@ class Collector:
         # Exact full-byte proof of no driver writes. No offsets or ownership
         # bits exist in this common non-driver frame, regardless of UI values.
         if raw == EMPTY_DRIVER_MASK: return True
+        if len(raw) % 3 == 0 and len(raw) // 3 == len(ui):
+            spans = Collector._driver_spans_if_valid(raw)
+            if spans is None:
+                return False
+            return not Collector._spans_outside_ui(spans, ui)
         low, high, mask = raw[0::3], raw[1::3], raw[2::3]
         if not Collector.binary_mask(mask) or high.translate(INVALID_DRIVER_HIGH).count(1): return False
         if Collector.outside_ui(mask, ui): return False
@@ -680,11 +745,21 @@ class Collector:
                 if cached is not None and cached[0] == raw and cached[1] == self.scanout_ui_bits:
                     has_driver, mask_png, mask_sha = cached[2], cached[3], cached[4]
                 else:
-                    if not self.safe_driver_mask(raw, self.scanout_ui_bits):
-                        raise ValueError('unsafe original driver provenance')
-                    has_driver = bool(raw[2::3].count(255))
-                    mask_png = self.mask_png(event, raw) if has_driver else None
-                    mask_sha = hashlib.sha256(raw).hexdigest() if has_driver else None
+                    meta = self._driver_meta_cache
+                    if meta is not None and meta[0] == raw:
+                        spans, has_driver, mask_png, mask_sha = meta[1], meta[2], meta[3], meta[4]
+                        if has_driver and self._spans_outside_ui(spans, self.scanout_ui_bits):
+                            raise ValueError('unsafe original driver provenance')
+                    else:
+                        spans = self._driver_spans_if_valid(raw)
+                        if spans is None:
+                            raise ValueError('unsafe original driver provenance')
+                        has_driver = bool(spans)
+                        if has_driver and self._spans_outside_ui(spans, self.scanout_ui_bits):
+                            raise ValueError('unsafe original driver provenance')
+                        mask_png = self.mask_png(event, raw) if has_driver else None
+                        mask_sha = hashlib.sha256(raw).hexdigest() if has_driver else None
+                        self._driver_meta_cache = (bytes(raw), spans, has_driver, mask_png, mask_sha)
                     self._driver_cache = (bytes(raw), bytes(self.scanout_ui_bits), has_driver, mask_png, mask_sha)
             self.driver_mask_slot = slot_or_page
             if self.scanout:
@@ -705,13 +780,21 @@ class Collector:
                 if cached is not None and cached[0] == raw and cached[1] == self.scanout_ui_bits:
                     mask_png, mask_sha, plate_counts = cached[2], cached[3], cached[4]
                 else:
-                    plate_counts = tuple(raw.count(i + 1) for i in range(len(PLATE_IDS)))
-                    if raw.count(0) + sum(plate_counts) != 64000:
-                        raise ValueError('invalid plate provenance mask')
-                    if self.outside_ui(raw, self.scanout_ui_bits):
-                        raise ValueError('plate mask covers original world pixels')
-                    mask_png = self.mask_png(event, raw)
-                    mask_sha = hashlib.sha256(raw).hexdigest()
+                    meta = self._plate_meta_cache
+                    if meta is not None and meta[0] == raw:
+                        spans, mask_png, mask_sha, plate_counts = meta[1], meta[2], meta[3], meta[4]
+                        if self._spans_outside_ui(spans, self.scanout_ui_bits):
+                            raise ValueError('plate mask covers original world pixels')
+                    else:
+                        plate_counts = tuple(raw.count(i + 1) for i in range(len(PLATE_IDS)))
+                        if raw.count(0) + sum(plate_counts) != 64000:
+                            raise ValueError('invalid plate provenance mask')
+                        spans = self._nonzero_spans(raw)
+                        if self._spans_outside_ui(spans, self.scanout_ui_bits):
+                            raise ValueError('plate mask covers original world pixels')
+                        mask_png = self.mask_png(event, raw)
+                        mask_sha = hashlib.sha256(raw).hexdigest()
+                        self._plate_meta_cache = (bytes(raw), spans, mask_png, mask_sha, plate_counts)
                     self._plate_cache = (bytes(raw), bytes(self.scanout_ui_bits), mask_png, mask_sha, plate_counts)
             self.plate_mask_slot = slot_or_page
             if self.scanout:
@@ -735,7 +818,6 @@ class Collector:
             self.scanout = None
             self.ui_mask_slot = None
             self.plate_mask_slot = None
-            self.driver_mask_slot = None
             self.driver_mask_slot = None
             self.scanout_ui_bits = b''
         elif event == 12:

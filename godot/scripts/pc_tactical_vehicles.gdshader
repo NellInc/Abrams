@@ -35,9 +35,11 @@ vec3 tv_out(vec3 srgb) {
     return OUTPUT_IS_SRGB ? c : pow(c,vec3(2.2));
 }
 
+// Pre-normalized daylight sun direction: normalize(vec3(-0.58, 0.34, 0.74)).
+const vec3 TV_SUN_DIR = vec3(-0.5802790, 0.3401635, 0.7403560);
+
 vec3 tactical_daylight(vec3 base,vec3 normal,vec3 eye,float sheen) {
-    vec3 sun_dir=normalize(vec3(-0.58,0.34,0.74));
-    float sun=max(dot(normal,sun_dir),0.0);
+    float sun=max(dot(normal,TV_SUN_DIR),0.0);
     float sky=clamp(normal.z*0.5+0.5,0.0,1.0);
     float ground_bounce=clamp(-normal.z,0.0,1.0);
     // Crisp sculptural European afternoon sunlight vs cool cerulean open-sky shadow fill
@@ -67,8 +69,8 @@ float tv_noise(vec2 p) {
 // extra textures or actor reflections) for Fresnel IBL on armour, metal, and glass.
 vec3 tactical_vehicle_env(vec3 ray,float rough) {
     vec3 d=ray/max(length(ray),0.0001);
-    vec3 sun_dir=normalize(vec3(-0.58,0.34,0.74));
-    float warm=pow(max(dot(d,sun_dir),0.0),2.0);
+    float sdot=max(dot(d,TV_SUN_DIR),0.0);
+    float warm=sdot*sdot;
     vec3 horizon=mix(vec3(0.74,0.80,0.855),vec3(0.86,0.83,0.755),warm);
     vec3 zenith=vec3(0.32,0.58,0.86);
     float h=clamp(d.z,0.0,1.0);
@@ -79,8 +81,9 @@ vec3 tactical_vehicle_env(vec3 ray,float rough) {
     float cl=smoothstep(0.40,0.72,tv_noise(cp+vec2(4.7,9.2))*0.64+tv_noise(cp*2.4+vec2(11.3,5.1))*0.36)*smoothstep(0.0,0.12,h)*(1.0-rough*0.85);
     sky=mix(sky,vec3(0.98,0.985,0.95),cl*0.60);
     // Soft sunlit aureole + pale horizon sky-band sheen for crisp windshield reflections.
-    float h_band=exp(-pow((d.z-0.05)/0.14,2.0))*(1.0-rough*0.75);
-    sky+=vec3(0.24,0.215,0.15)*pow(max(dot(d,sun_dir),0.0),5.5)*(1.0-rough*0.65)+vec3(0.14,0.165,0.18)*h_band;
+    float hb=(d.z-0.05)/0.14;
+    float h_band=exp(-(hb*hb))*(1.0-rough*0.75);
+    sky+=vec3(0.24,0.215,0.15)*pow(sdot,5.5)*(1.0-rough*0.65)+vec3(0.14,0.165,0.18)*h_band;
     vec3 meadow=mix(vec3(0.27,0.31,0.18),vec3(0.16,0.20,0.12),clamp(-d.z,0.0,1.0));
     vec3 env=mix(meadow,sky,smoothstep(-0.12,0.12,d.z));
     // Rough satin surfaces sample a wider blurred lobe toward neutral sky/meadow.
@@ -265,17 +268,18 @@ vec3 tactical_vehicle_response(vec2 uv,vec2 dx,vec2 dy,vec3 face,vec3 eye,vec3 p
     // Deep cool European open-sky cavity AO inside recessed panel seams, louvres & wheel wells.
     vec3 occ_tint=mix(vec3(0.26,0.32,0.43),vec3(1.0),occlusion);
     vec3 lit=tactical_daylight(weathered,normal,eye,0.0)*tv_out(occ_tint);
-    vec3 light=normalize(vec3(-0.58,0.34,0.74));
-    vec3 sum=light+eye;
+    vec3 sum=TV_SUN_DIR+eye;
     vec3 halfway=sum/max(length(sum),0.0001);
-    float ndl=max(dot(normal,light),0.0);
+    float ndl=max(dot(normal,TV_SUN_DIR),0.0);
     float ndv=max(dot(normal,eye),0.05);
     float ndh=max(dot(normal,halfway),0.0);
     float vdh=clamp(dot(eye,halfway),0.0,1.0);
-    float a2=pow(rough,4.0);
+    float r2=rough*rough;
+    float a2=r2*r2;
     float denom=ndh*ndh*(a2-1.0)+1.0;
     float distribution=a2/max(3.14159265*denom*denom,0.00001);
-    float k=pow(rough+1.0,2.0)/8.0;
+    float r1=rough+1.0;
+    float k=(r1*r1)*0.125;
     float geometry=(ndv/(ndv*(1.0-k)+k))*(ndl/(ndl*(1.0-k)+k));
     vec3 f0=mix(vec3(0.04),weathered,metallic);
     float omt=1.0-vdh;
@@ -374,9 +378,9 @@ void fragment() {
         float dens=0.35+0.65*clamp(abs(dz)<0.002 ? (ea+eb)*0.5 : (ea-eb)/(dz*0.69314718),0.0,1.0);
         float haze=clamp((1.0-exp2(-max(dist-600.0,0.0)/9000.0))*dens*0.14,0.0,0.14);
         vec3 dir=relative/max(dist,0.0001);
-        vec3 sun_h=normalize(vec3(-0.58,0.34,0.74));
-        float warm=pow(max(dot(dir,sun_h),0.0),2.0);
-        float cool=pow(max(dot(dir,-sun_h),0.0),2.0);
+        float hd=dot(dir,TV_SUN_DIR);
+        float warm=max(hd,0.0); warm*=warm;
+        float cool=max(-hd,0.0); cool*=cool;
         vec3 air=mix(vec3(0.71,0.77,0.825),vec3(0.825,0.81,0.745),warm)*mix(vec3(1.0),vec3(0.985,1.0,1.012),cool);
         ALBEDO=mix(ALBEDO,tv_out(air),haze);
     }

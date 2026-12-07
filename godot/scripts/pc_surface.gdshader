@@ -239,7 +239,9 @@ vec3 tactical_water(vec2 water, vec2 footprint, vec3 face, vec3 to_eye, float br
     slope+=capillary*cos(dot(water,capillary)-9.0*tactical_water_phase)*0.22*small_fade;
     vec3 normal=normalize(face+vec3(-slope*2.6,0.0));
     float facing=clamp(dot(normal,to_eye),0.0,1.0);
-    float reflection=0.025+pow(1.0-facing,5.0)*0.68;
+    float fres_e=1.0-facing;
+    float fres_e2=fres_e*fres_e;
+    float reflection=0.025+(fres_e2*fres_e2*fres_e)*0.68;
     vec3 ray=reflect(-to_eye,normal);
     vec3 sky=tactical_daylight_observed() ? tactical_sky_colour(ray) : mix(vec3(0.72,0.80,0.76),vec3(0.40,0.59,0.67),smoothstep(0.0,0.75,max(ray.z,0.0)));
     vec3 body=mix(vec3(0.12,0.23,0.21),vec3(0.23,0.27,0.18),clamp(0.45+broad*1.6,0.0,1.0));

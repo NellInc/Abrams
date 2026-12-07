@@ -50,6 +50,8 @@ static var _outside_cache: Dictionary = {}
 # The previous call's complete inputs. Byte-identical inputs give byte-identical
 # verdicts, so the whole proof is skipped only for an exact repeat.
 var _memo_key: Array = []
+var _has_plate_tags := PackedByteArray()
+var _has_plate_cached: Dictionary = {}
 var orientation = OrientationArt.new()
 const PLATES = {
 	1:["gps-bin","cd54a3984a855a804a08a32833c2ca694e73f42bd643943d365ad5be710e66ed"],
@@ -255,12 +257,20 @@ func set_frame(source: Image, ui: Image, tags: Image, diagram: Dictionary = {}, 
 	var tag_bytes := tag_bytes_in if (l8_masks and tag_bytes_in.size() == 64000) else (tags.get_data() if l8_masks else PackedByteArray())
 	var fast_rgb := l8_masks and source.get_format() == Image.FORMAT_RGB8
 	var source_rgb := source_rgb_in if (fast_rgb and source_rgb_in.size() == 192000) else (source.get_data() if fast_rgb else PackedByteArray())
-	var has_plate: Dictionary = {
-		1: (not l8_masks) or tag_bytes.find(1) >= 0,
-		2: (not l8_masks) or tag_bytes.find(2) >= 0,
-		4: (not l8_masks) or tag_bytes.find(4) >= 0,
-		5: (not l8_masks) or tag_bytes.find(5) >= 0,
-	}
+	var has_plate: Dictionary
+	if not l8_masks:
+		has_plate = {1: true, 2: true, 4: true, 5: true}
+	elif tag_bytes == _has_plate_tags and not _has_plate_cached.is_empty():
+		has_plate = _has_plate_cached
+	else:
+		has_plate = {
+			1: tag_bytes.find(1) >= 0,
+			2: tag_bytes.find(2) >= 0,
+			4: tag_bytes.find(4) >= 0,
+			5: tag_bytes.find(5) >= 0,
+		}
+		_has_plate_tags = tag_bytes
+		_has_plate_cached = has_plate
 	orientation.set_frame(source,ui,tags,plates,diagram)
 	_layout_orientation()
 	if has_plate[1]:
