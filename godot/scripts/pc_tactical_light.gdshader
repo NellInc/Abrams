@@ -38,6 +38,7 @@ const mat2 CLOUD_ROT1=mat2(vec2(0.8,0.6),vec2(-0.6,0.8));
 const mat2 CLOUD_ROT2=mat2(vec2(0.28,0.96),vec2(-0.96,0.28));
 
 varying flat vec3 sun_camera;
+varying flat vec3 sun_world_dir;
 varying flat vec3 up_camera;
 
 void vertex() {
@@ -45,6 +46,7 @@ void vertex() {
     // Source camera frame: x right, y forward, z up (raw source units).
     mat3 to_camera=inverse(camera_to_local);
     vec3 sun=normalize(TACTICAL_LIGHT_SUN);
+    sun_world_dir=sun;
     sun_camera=normalize(to_camera*vec3(sun.x,-sun.y,sun.z));
     up_camera=normalize(to_camera*vec3(0.0,0.0,1.0));
 }
@@ -68,6 +70,14 @@ vec2 light_surface(vec2 uv) {
         float down=-(camera_to_local*light_ray(uv)).z;
         return down>0.00001 && eye_height>0.0 ? vec2(eye_height/down,4.0) : vec2(0.0);
     }
+    return light_depth_decode(round(encoded.rgb*255.0));
+}
+
+// Fast caster-only lookup for shadow and AO loops: sky and ground-plane
+// misses (encoded.a < 0.5) can never cast, skipping camera_to_local*light_ray.
+vec2 light_caster_surface(vec2 uv) {
+    vec4 encoded=texture(source_depth,uv);
+    if (encoded.a<0.5) return vec2(0.0);
     return light_depth_decode(round(encoded.rgb*255.0));
 }
 
@@ -142,9 +152,8 @@ void fragment() {
     float distance=length(point);
     float far_fade=1.0-smoothstep(9000.0,24000.0,distance);
     float cloud_fade=1.0-smoothstep(40000.0,110000.0,distance);
-    vec3 sun_world=normalize(TACTICAL_LIGHT_SUN);
     vec3 local=camera_to_local*point;
-    float cloud=cloud_fade>0.0 ? cloud_cover(world_origin+vec3(local.x,-local.y,local.z),sun_world,distance)*cloud_fade : 0.0;
+    float cloud=cloud_fade>0.0 ? cloud_cover(world_origin+vec3(local.x,-local.y,local.z),sun_world_dir,distance)*cloud_fade : 0.0;
     if (far_fade<=0.0 && cloud<=0.0) {
         ALBEDO=light_output(vec3(1.0));
     } else {
@@ -174,7 +183,7 @@ void fragment() {
                 if (q.y<16.0) break;
                 vec2 at=light_project(q);
                 if (any(lessThan(at,vec2(0.0))) || any(greaterThan(at,vec2(1.0)))) break;
-                vec2 hit=light_surface(at);
+                vec2 hit=light_caster_surface(at);
                 if (!light_caster(hit.y)) continue;
                 float delta=q.y-hit.x;
                 float bias=3.0+q.y*0.0018;
@@ -190,17 +199,21 @@ void fragment() {
         // Contact occlusion (McGuire et al. 2011 estimator) from visible scenery
         // and actors; the ground plane itself adds nothing.
         float occlusion=0.0;
-        float focal_view=source_focal_pixels*float(textureSize(source_depth,0).x)/source_dimensions.x;
+        float focal_view=source_focal_pixels*depth_size.x/source_dimensions.x;
         float radius_px=LIGHT_AO_RADIUS*focal_view/max(point.y,1.0);
         if (radius_px>1.5 && far_fade>0.0) {
             float sum=0.0;
             float reach_px=min(radius_px,64.0);
+            float base_angle=noise*2.39996323;
+            vec2 dir=vec2(cos(base_angle),sin(base_angle));
+            const float GA_C=-0.737368878;
+            const float GA_S=0.675490294;
             for (int k=0;k<LIGHT_AO_SAMPLES;k++) {
-                float angle=(float(k)+noise)*2.39996323;
                 float reach=sqrt((float(k)+0.5)/float(LIGHT_AO_SAMPLES))*reach_px;
-                vec2 at=uv+vec2(cos(angle),sin(angle))*reach*texel;
+                vec2 at=uv+dir*reach*texel;
+                dir=vec2(dir.x*GA_C-dir.y*GA_S,dir.x*GA_S+dir.y*GA_C);
                 if (any(lessThan(at,vec2(0.0))) || any(greaterThan(at,vec2(1.0)))) continue;
-                vec2 other=light_surface(at);
+                vec2 other=light_caster_surface(at);
                 if (!light_caster(other.y)) continue;
                 vec3 v=light_ray(at)*other.x-point;
                 float vv=dot(v,v);

@@ -260,18 +260,27 @@ vec2 gunner_donor(vec2 p) {
 }
 
 // Keep the six upper-shell fasteners rigid while the surrounding plate is
-// registered to the PC aperture. Donor centres are measured in the source PNG.
+// registered to the PC aperture. Donor and screen centres are precomputed from
+// the measured source PNG coordinates (85,27), (1500,27), (18,392), (1567,392),
+// (98,560), (1487,560) in 1586x992.
+const vec2 GUNNER_SCREW_DONOR[6] = vec2[6](
+	vec2(17.150063, 5.443548), vec2(302.648172, 5.443548),
+	vec2(3.631778, 79.032258), vec2(316.166456, 79.032258),
+	vec2(19.773014, 112.903226), vec2(300.025221, 112.903226)
+);
+const vec2 GUNNER_SCREW_SCREEN[6] = vec2[6](
+	vec2(17.150063, 4.717742), vec2(302.648172, 4.717742),
+	vec2(3.631778, 77.699261), vec2(316.166456, 77.699261),
+	vec2(19.773014, 113.534562), vec2(300.025221, 113.534562)
+);
+
 vec2 gunner_fastener(vec2 p, vec2 donor) {
-	vec2 centres[6] = vec2[](vec2(85.0,27.0),vec2(1500.0,27.0),
-		vec2(18.0,392.0),vec2(1567.0,392.0),vec2(98.0,560.0),vec2(1487.0,560.0));
 	for (int i=0; i<6; i++) {
-		vec2 c = centres[i]/vec2(1586.0,992.0)*vec2(320.0,200.0);
-		float y = c.y<15.0 ? c.y*13.0/15.0 : (c.y<111.0 ? 13.0+(c.y-15.0)*97.0/96.0 : 110.0+(c.y-111.0)*13.0/7.0);
-		vec2 d = p-vec2(c.x,y);
+		vec2 d = p - GUNNER_SCREW_SCREEN[i];
 		if (abs(d.x)<4.4 && abs(d.y)<(i<4 ? 4.4 : 7.0)) {
 			float distance_from_screw = length(d/vec2(1.0,i<4 ? 1.0 : 1.7));
 			float weight = 1.0-smoothstep(3.3,4.4,distance_from_screw);
-			donor = mix(donor,c+d*vec2(1.0,gunner_pixel_aspect),weight);
+			donor = mix(donor,GUNNER_SCREW_DONOR[i]+d*vec2(1.0,gunner_pixel_aspect),weight);
 		}
 	}
 	return donor;
@@ -283,41 +292,42 @@ void fragment() {
 	vec2 pixel = UV * vec2(320.0, 200.0);
 	bool inside = all(greaterThanEqual(pixel, camera_rect.xy))
 		&& all(lessThan(pixel, camera_rect.xy + camera_rect.zw));
-	vec4 result = texture(TEXTURE, UV);
-	if (world_enabled && inside && texture(ui_mask, UV).r < 0.5) {
-		result = texture(world_texture, (pixel - camera_rect.xy) / camera_rect.zw);
-		if (tactical_grade) result.rgb = tactical_grade_colour(result.rgb);
-	}
-	// Legacy pilot retains the lower panel; Genesis art protects live cells.
-	// Camera geometry comes from the PC, regardless of the artwork's aperture.
-	if (gunner_art_enabled && !inside && (pixel.y < 123.0 || (genesis_art && !gunner_instrument(pixel))) &&
-		int(round(texture(plate_mask, UV).r * 255.0)) == 1 && texture(ui_mask, UV).r > 0.5) {
-		// Explicit texel centres avoid GPU float rounding choosing the previous
-		// row when the piecewise anchor lands exactly on a donor-texel boundary.
-		vec2 donor = gunner_donor(pixel);
-		vec2 sample_uv;
-		if (genesis_art) {
-			sample_uv = gunner_fastener(pixel,donor)/vec2(320.0,200.0);
-		} else {
-			// Legacy pilot retains exact nearest texels despite the linear sampler.
-			vec2 dimensions = vec2(textureSize(gunner_art,0));
-			sample_uv = (floor(donor/vec2(320.0,200.0)*dimensions+0.0001)+0.5)/dimensions;
-		}
-		vec4 art = texture(gunner_art,sample_uv);
-		if (tactical_armour && genesis_art && pixel.y<123.0 && any(notEqual(tactical_armour_shift,vec2(0.0)))) {
-			vec2 moving=tactical_armour_sample(pixel,1.0,ui_mask,plate_mask,driver_assembly_mask,false,tactical_armour_shift);
-			if(moving.y<123.0 && !in_box(moving,vec4(camera_rect.xy,camera_rect.xy+camera_rect.zw))) {
-				// Fixed fastener centres and original donor alpha preserve coverage.
-				vec2 moving_uv=gunner_fastener(pixel,gunner_donor(moving))/vec2(320.0,200.0);
-				art.rgb=texture(gunner_art,moving_uv).rgb;
+	float ui_val = texture(ui_mask, UV).r;
+	if (world_enabled && inside && ui_val < 0.5) {
+		vec4 world_col = texture(world_texture, (pixel - camera_rect.xy) / camera_rect.zw);
+		if (tactical_grade) world_col.rgb = tactical_grade_colour(world_col.rgb);
+		COLOR = world_col;
+	} else {
+		vec4 result = texture(TEXTURE, UV);
+		if (ui_val > 0.5) {
+		int plate = int(round(texture(plate_mask, UV).r * 255.0));
+		// Legacy pilot retains the lower panel; Genesis art protects live cells.
+		// Camera geometry comes from the PC, regardless of the artwork's aperture.
+		if (gunner_art_enabled && !inside && (pixel.y < 123.0 || (genesis_art && !gunner_instrument(pixel))) && plate == 1) {
+			// Explicit texel centres avoid GPU float rounding choosing the previous
+			// row when the piecewise anchor lands exactly on a donor-texel boundary.
+			vec2 donor = gunner_donor(pixel);
+			vec2 sample_uv;
+			if (genesis_art) {
+				sample_uv = gunner_fastener(pixel,donor)/vec2(320.0,200.0);
+			} else {
+				// Legacy pilot retains exact nearest texels despite the linear sampler.
+				vec2 dimensions = vec2(textureSize(gunner_art,0));
+				sample_uv = (floor(donor/vec2(320.0,200.0)*dimensions+0.0001)+0.5)/dimensions;
 			}
+			vec4 art = texture(gunner_art,sample_uv);
+			if (tactical_armour && genesis_art && pixel.y<123.0 && any(notEqual(tactical_armour_shift,vec2(0.0)))) {
+				vec2 moving=tactical_armour_sample(pixel,1.0,ui_mask,plate_mask,driver_assembly_mask,false,tactical_armour_shift);
+				if(moving.y<123.0 && !in_box(moving,vec4(camera_rect.xy,camera_rect.xy+camera_rect.zw))) {
+					// Fixed fastener centres and original donor alpha preserve coverage.
+					vec2 moving_uv=gunner_fastener(pixel,gunner_donor(moving))/vec2(320.0,200.0);
+					art.rgb=texture(gunner_art,moving_uv).rgb;
+				}
+			}
+			result.rgb = mix(result.rgb, art.rgb, art.a);
 		}
-		result.rgb = mix(result.rgb, art.rgb, art.a);
-	}
-	// Other stations may have cockpit occluders inside their view rectangle.
-	// Only proven original UI/plate pixels qualify, so scenery is never covered.
-	int plate = int(round(texture(plate_mask, UV).r * 255.0));
-	if (texture(ui_mask, UV).r > 0.5) {
+		// Other stations may have cockpit occluders inside their view rectangle.
+		// Only proven original UI/plate pixels qualify, so scenery is never covered.
 		vec4 art = vec4(0.0);
 		bool commander_protected = genesis_art ? commander_instrument(pixel) :
 			(in_box(pixel,vec4(15.0,62.0,161.0,160.0)) || in_box(pixel,vec4(0.0,166.0,170.0,200.0)) || in_box(pixel,vec4(190.0,66.0,305.0,195.0)));
@@ -383,17 +393,18 @@ void fragment() {
 			art = texture(commander_art,donor);
 		}
 		result.rgb = mix(result.rgb,art.rgb,art.a);
-	}
-	if (driver_assembly_enabled && texture(ui_mask,UV).r > 0.5) {
-		vec3 claim = round(texture(driver_assembly_mask,UV).rgb*255.0);
-		if (claim.b == 255.0) {
-			float offset = claim.r+claim.g*256.0-16384.0;
-			vec2 moving=tactical_armour_sample(pixel,4.0,ui_mask,plate_mask,driver_assembly_mask,true,tactical_armour ? tactical_armour_shift : vec2(0.0));
-			vec2 donor=driver_donor(vec2(moving.x-offset,moving.y));
-			vec4 art = armour_paint(sample_station_plate(driver_art,donor),donor*vec2(320.0,200.0));
-			if(tactical_interior)art.rgb=field_round_barrel(art.rgb,vec2(moving.x-offset,moving.y),4);
-			result.rgb = mix(result.rgb,art.rgb,art.a);
+		if (driver_assembly_enabled) {
+			vec3 claim = round(texture(driver_assembly_mask,UV).rgb*255.0);
+			if (claim.b == 255.0) {
+				float offset = claim.r+claim.g*256.0-16384.0;
+				vec2 moving=tactical_armour_sample(pixel,4.0,ui_mask,plate_mask,driver_assembly_mask,true,tactical_armour ? tactical_armour_shift : vec2(0.0));
+				vec2 donor=driver_donor(vec2(moving.x-offset,moving.y));
+				vec4 drv_art = armour_paint(sample_station_plate(driver_art,donor),donor*vec2(320.0,200.0));
+				if(tactical_interior)drv_art.rgb=field_round_barrel(drv_art.rgb,vec2(moving.x-offset,moving.y),4);
+				result.rgb = mix(result.rgb,drv_art.rgb,drv_art.a);
+			}
 		}
+		}
+		COLOR = result;
 	}
-	COLOR = result;
 }

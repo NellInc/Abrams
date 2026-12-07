@@ -109,31 +109,50 @@ def primitive_camera_vertices(shape, primitive, context):
     if context['static_path']:
         dx, dy, dz = context['world_delta']
         if mode == 0:
-            return [[((v[0] + dx + 32768) % 65536 - 32768),
-                     ((v[1] + dy + 32768) % 65536 - 32768),
-                     ((v[2] + dz + 32768) % 65536 - 32768)]
+            return [[(((v[0] + dx + 32768) & 65535) - 32768),
+                     (((v[1] + dy + 32768) & 65535) - 32768),
+                     (((v[2] + dz + 32768) & 65535) - 32768)]
                     for v in primitive_vertices(shape, primitive)]
         m0, m1, m2, m3, m4, m5, m6, m7, m8 = matrix
         result = []
         for v in primitive_vertices(shape, primitive):
-            x = (v[0] + dx + 32768) % 65536 - 32768
-            y = (v[1] + dy + 32768) % 65536 - 32768
-            z = (v[2] + dz + 32768) % 65536 - 32768
+            x = ((v[0] + dx + 32768) & 65535) - 32768
+            y = ((v[1] + dy + 32768) & 65535) - 32768
+            z = ((v[2] + dz + 32768) & 65535) - 32768
             result.append([
-                (((x * m0 + y * m3 + z * m6) >> 14) + 32768) % 65536 - 32768,
-                (((x * m1 + y * m4 + z * m7) >> 14) + 32768) % 65536 - 32768,
-                (((x * m2 + y * m5 + z * m8) >> 14) + 32768) % 65536 - 32768,
+                ((((x * m0 + y * m3 + z * m6) >> 14) + 32768) & 65535) - 32768,
+                ((((x * m1 + y * m4 + z * m7) >> 14) + 32768) & 65535) - 32768,
+                ((((x * m2 + y * m5 + z * m8) >> 14) + 32768) & 65535) - 32768,
             ])
         return result
     ox, oy, oz = context['view_origin']
     shift = context['packed_shift']
     vectors = shape['vectors_i16le']
+    m0, m1, m2, m3, m4, m5, m6, m7, m8 = matrix
+    tables = None
     result = []
     for encoded in primitive['encoded_indices']:
-        rotated = rotated_vector(vectors[encoded & 127], bool(encoded & 128), shift, matrix, mode)
+        raw_v = vectors[encoded & 127]
+        if encoded & 128:
+            r0, r1, r2 = raw_v[0], raw_v[1], raw_v[2]
+            if not (0 <= r0 <= 16 and 0 <= r1 <= 16 and 0 <= r2 <= 16):
+                raise ValueError("packed dynamic coordinate exceeds verified lookup table")
+            if tables is None:
+                tables = _packed_tables(tuple(matrix))
+            t0, t1, t2, t3, t4, t5, t6, t7, t8 = tables
+            rx = ((((t0[r0] + t3[r1] + t6[r2] + 32768) & 65535) - 32768) >> shift)
+            ry = ((((t1[r0] + t4[r1] + t7[r2] + 32768) & 65535) - 32768) >> shift)
+            rz = ((((t2[r0] + t5[r1] + t8[r2] + 32768) & 65535) - 32768) >> shift)
+        elif mode == 0:
+            rx, ry, rz = raw_v[0], raw_v[1], raw_v[2]
+        else:
+            x, y, z = raw_v[0], raw_v[1], raw_v[2]
+            rx = ((((x * m0 + y * m3 + z * m6) >> 14) + 32768) & 65535) - 32768
+            ry = ((((x * m1 + y * m4 + z * m7) >> 14) + 32768) & 65535) - 32768
+            rz = ((((x * m2 + y * m5 + z * m8) >> 14) + 32768) & 65535) - 32768
         result.append([
-            (rotated[0] + ox + 32768) % 65536 - 32768,
-            (rotated[1] + oy + 32768) % 65536 - 32768,
-            (rotated[2] + oz + 32768) % 65536 - 32768,
+            ((rx + ox + 32768) & 65535) - 32768,
+            ((ry + oy + 32768) & 65535) - 32768,
+            ((rz + oz + 32768) & 65535) - 32768,
         ])
     return result

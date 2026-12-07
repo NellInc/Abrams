@@ -35,8 +35,9 @@ vec3 tv_out(vec3 srgb) {
     return OUTPUT_IS_SRGB ? c : pow(c,vec3(2.2));
 }
 
-// Pre-normalized daylight sun direction: normalize(vec3(-0.58, 0.34, 0.74)).
-const vec3 TV_SUN_DIR = vec3(-0.5802790, 0.3401635, 0.7403560);
+// Exact Tactical sun direction (matches pc_tactical_light.gdshaderinc).
+const vec3 TV_SUN_RAW = vec3(-0.58,0.34,0.74);
+const vec3 TV_SUN_DIR = TV_SUN_RAW * 1.00020006;
 
 vec3 tactical_daylight(vec3 base,vec3 normal,vec3 eye,float sheen) {
     float sun=max(dot(normal,TV_SUN_DIR),0.0);
