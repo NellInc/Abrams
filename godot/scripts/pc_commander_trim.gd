@@ -14,6 +14,65 @@ var _ui_texture: ImageTexture
 var _plate_texture: ImageTexture
 var _verified_ui := PackedByteArray()
 var _verified_tags := PackedByteArray()
+var _meta_tags := PackedByteArray()
+var _meta_valid := false
+var _meta_spans := PackedInt32Array()
+
+## Partition {i | tags[i] != 0} into maximal contiguous [lo, hi) byte spans.
+## Depends solely on tags, so reticle/HUD changes inside the 3D aperture never rebuild it.
+static func extract_plate_spans(tags: PackedByteArray) -> PackedInt32Array:
+	var n := tags.size()
+	var spans := PackedInt32Array()
+	if n == 0 or tags.count(0) == n:
+		return spans
+	var y_rows := n / 320
+	var run_start := -1
+	for y in y_rows:
+		var lo := y * 320
+		var hi := lo + 320
+		var row := tags.slice(lo, hi)
+		var zeros := row.count(0)
+		if zeros == 320:
+			if run_start >= 0:
+				spans.append(run_start); spans.append(lo)
+				run_start = -1
+		elif zeros == 0:
+			if run_start < 0:
+				run_start = lo
+		else:
+			for x in 320:
+				if row[x] != 0:
+					if run_start < 0: run_start = lo + x
+				elif run_start >= 0:
+					spans.append(run_start); spans.append(lo + x)
+					run_start = -1
+	if run_start >= 0:
+		spans.append(run_start); spans.append(n)
+	return spans
+
+## Exact proof that every pixel inside every [lo, hi) plate span has ui_bits[i] == 255.
+static func spans_owned_by_ui(spans: PackedInt32Array, ui_bits: PackedByteArray) -> bool:
+	var count := spans.size()
+	if count == 0:
+		return true
+	if ui_bits.size() != 64000:
+		return false
+	if ui_bits.count(255) == 64000:
+		return true
+	var i := 0
+	while i < count:
+		var lo := spans[i]
+		var hi := spans[i + 1]
+		var span_len := hi - lo
+		if span_len >= 16:
+			if ui_bits.slice(lo, hi).count(255) != span_len:
+				return false
+		else:
+			for k in range(lo, hi):
+				if ui_bits[k] != 255:
+					return false
+		i += 2
+	return true
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -33,31 +92,33 @@ func _layout() -> void:
 	queue_redraw()
 
 func set_frame(source: Image, ui: Image, tags: Image, camera: Rect2i, world: Texture2D = null) -> void:
+	set_frame_with_bytes(source, ui, tags, camera, world)
+
+func set_frame_with_bytes(source: Image, ui: Image, tags: Image, camera: Rect2i, world: Texture2D = null, ui_bytes_in: PackedByteArray = PackedByteArray(), tag_bytes_in: PackedByteArray = PackedByteArray()) -> void:
 	clear()
 	if camera!=CAMERA or world==null: return
 	for im in [source,ui,tags]:
 		if im==null or im.get_size()!=Vector2i(320,200): return
 	if ui.get_format()!=Image.FORMAT_L8 or tags.get_format()!=Image.FORMAT_L8: return
-	var bits := tags.get_data()
-	var owners := ui.get_data()
+	var bits := tag_bytes_in if tag_bytes_in.size() == 64000 else tags.get_data()
+	var owners := ui_bytes_in if ui_bytes_in.size() == 64000 else ui.get_data()
 	# The textures always hold the last verified pair, so an unchanged pair
 	# needs no upload at all.
 	var uploaded := _ui_texture!=null and bits==_verified_tags and owners==_verified_ui
 	if bits!=_verified_tags or owners!=_verified_ui:
-		# A mixed station transition cannot inherit an earlier settled housing.
-		if bits.count(0)+bits.count(2)!=bits.size(): return
-		for y in 200:
-			var lo := y*320
-			var hi := lo+320
-			var row := bits.slice(lo,hi)
-			var owned := owners.slice(lo,hi)
-			if row==_verified_tags.slice(lo,hi) and owned==_verified_ui.slice(lo,hi): continue
-			if row.count(0)==320 or owned.count(255)==320: continue
-			for x in 320:
-				if row[x]!=0 and owned[x]!=255: return
-		# Demand the complete outer housing anchors, not an isolated plate pixel.
-		for p in [Vector2i(187,63),Vector2i(307,63),Vector2i(187,192),Vector2i(307,192)]:
-			if bits[p.y*320+p.x]!=2: return
+		if bits!=_meta_tags:
+			# A mixed station transition cannot inherit an earlier settled housing.
+			var valid := bits.count(0)+bits.count(2)==bits.size()
+			# Demand the complete outer housing anchors, not an isolated plate pixel.
+			if valid:
+				for p in [Vector2i(187,63),Vector2i(307,63),Vector2i(187,192),Vector2i(307,192)]:
+					if bits[p.y*320+p.x]!=2:
+						valid = false
+						break
+			_meta_tags = bits
+			_meta_valid = valid
+			_meta_spans = extract_plate_spans(bits) if valid else PackedInt32Array()
+		if not _meta_valid or not spans_owned_by_ui(_meta_spans, owners): return
 		_verified_tags = bits
 		_verified_ui = owners
 	if not uploaded:

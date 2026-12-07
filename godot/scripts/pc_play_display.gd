@@ -31,6 +31,11 @@ var _source_mask_encoded := ""
 var _source_mask_ui := ""
 var _source_mask_plates: Dictionary = {}
 var _source_mask_bytes := PackedByteArray()
+var _plate_only_encoded := ""
+var _plate_only_plates: Dictionary = {}
+var _plate_only_bits := PackedByteArray()
+var _plate_only_spans := PackedInt32Array()
+var _plate_only_valid := false
 var _chrome_redraw_state: Array = []
 var source_dimensions := Vector2i(256,97)
 var graphics_mode := "upscaled"
@@ -142,6 +147,11 @@ func set_hud_style(style: String) -> bool:
 		_source_mask_ui=""
 		_source_mask_plates.clear()
 		_source_mask_bytes=PackedByteArray()
+		_plate_only_encoded=""
+		_plate_only_plates.clear()
+		_plate_only_bits=PackedByteArray()
+		_plate_only_spans=PackedInt32Array()
+		_plate_only_valid=false
 		_chrome_redraw_state.clear()
 	_set_wide_station(0)
 	_update_hud_material()
@@ -249,23 +259,34 @@ func _source_cockpit_mask_bytes(presentation: Dictionary) -> PackedByteArray:
 	_source_mask_ui = ui_encoded
 	_source_mask_plates = plates.duplicate(true)
 	_source_mask_bytes = PackedByteArray()
-	var cached_plate: Dictionary = tandem_frame._mask_cache.get("plate", {})
-	var bits: PackedByteArray
-	if cached_plate.get("encoded") == overlay.mask_png and cached_plate.get("bytes") != null and cached_plate.get("format") == Image.FORMAT_L8:
-		bits = cached_plate.bytes
-	else:
-		var mask:=Image.new()
-		if mask.load_png_from_buffer(Marshalls.base64_to_raw(overlay.mask_png))!=OK or mask.get_size()!=Vector2i(320,200) or mask.get_format()!=Image.FORMAT_L8: return PackedByteArray()
-		bits=mask.get_data()
-	var recognised:=bits.count(0)
-	for id in TandemFrame.COCKPIT_SOURCES:
-		var count:=bits.count(id)
-		if count==0: continue
-		var plate=overlay.plates.get(str(id))
-		var expected:Array=TandemFrame.COCKPIT_SOURCES[id]
-		if not plate is Dictionary or plate.get("source")!=expected[0] or plate.get("source_sha256")!=expected[1]: return PackedByteArray()
-		recognised+=count
-	if recognised!=64000 or bits.count(0)==64000: return PackedByteArray()
+	if encoded != _plate_only_encoded or plates != _plate_only_plates:
+		_plate_only_encoded = encoded
+		_plate_only_plates = _source_mask_plates
+		_plate_only_bits = PackedByteArray()
+		_plate_only_spans = PackedInt32Array()
+		_plate_only_valid = false
+		var cached_plate: Dictionary = tandem_frame._mask_cache.get("plate", {})
+		var bits: PackedByteArray
+		if cached_plate.get("encoded") == encoded and cached_plate.get("bytes") != null and cached_plate.get("format") == Image.FORMAT_L8:
+			bits = cached_plate.bytes
+		else:
+			var mask:=Image.new()
+			if mask.load_png_from_buffer(Marshalls.base64_to_raw(encoded))!=OK or mask.get_size()!=Vector2i(320,200) or mask.get_format()!=Image.FORMAT_L8: return PackedByteArray()
+			bits=mask.get_data()
+		var zeros := bits.count(0)
+		var recognised := zeros
+		for id in TandemFrame.COCKPIT_SOURCES:
+			var count:=bits.count(id)
+			if count==0: continue
+			var plate=plates.get(str(id))
+			var expected:Array=TandemFrame.COCKPIT_SOURCES[id]
+			if not plate is Dictionary or plate.get("source")!=expected[0] or plate.get("source_sha256")!=expected[1]: return PackedByteArray()
+			recognised+=count
+		if recognised!=64000 or zeros==64000: return PackedByteArray()
+		_plate_only_bits = bits.duplicate()
+		_plate_only_spans = TandemFrame.CommanderTrim.extract_plate_spans(_plate_only_bits)
+		_plate_only_valid = true
+	if not _plate_only_valid: return PackedByteArray()
 	# As in the compositor, a plate tag counts only on a pixel the paired
 	# original UI mask owns; any tag outside it rejects the whole mask.
 	var cached_ui: Dictionary = tandem_frame._mask_cache.get("ui", {})
@@ -276,15 +297,8 @@ func _source_cockpit_mask_bytes(presentation: Dictionary) -> PackedByteArray:
 		var ui_mask := Image.new()
 		if ui_encoded.is_empty() or ui_mask.load_png_from_buffer(Marshalls.base64_to_raw(ui_encoded)) != OK or ui_mask.get_size() != Vector2i(320,200) or ui_mask.get_format() != Image.FORMAT_L8: return PackedByteArray()
 		ui_bits = ui_mask.get_data()
-	if ui_bits.size() != 64000: return PackedByteArray()
-	for y in 200:
-		var row := bits.slice(y*320, y*320+320)
-		if row.count(0) == 320: continue
-		var owned := ui_bits.slice(y*320, y*320+320)
-		if owned.count(255) == 320: continue
-		for x in 320:
-			if row[x] != 0 and owned[x] != 255: return PackedByteArray()
-	_source_mask_bytes=bits.duplicate()
+	if not TandemFrame.CommanderTrim.spans_owned_by_ui(_plate_only_spans, ui_bits): return PackedByteArray()
+	_source_mask_bytes = _plate_only_bits
 	return _source_mask_bytes
 
 func _source_cockpit_mask(presentation: Dictionary) -> Image:

@@ -80,7 +80,10 @@ var gunner_art_reason := "material pilot disabled"
 var _plate_tags := PackedByteArray()
 var _plate_ui := PackedByteArray()
 var _plate_ids: Dictionary = {}
-var _plate_row_ids := PackedInt32Array()
+var _plate_meta_tags := PackedByteArray()
+var _plate_meta_valid := false
+var _plate_meta_ids: Dictionary = {}
+var _plate_meta_spans := PackedInt32Array()
 # This frame's already decoded and validated mask, never carried across frames.
 var _current_plate_mask: Image
 var _current_driver_mask: Image
@@ -89,6 +92,11 @@ var _driver_bits := PackedByteArray()
 var _driver_ui := PackedByteArray()
 var _driver_claims := PackedByteArray()
 var _driver_nonempty := false
+var _driver_meta_bits := PackedByteArray()
+var _driver_meta_status := -1
+var _driver_meta_claims := PackedByteArray()
+var _driver_meta_spans := PackedInt32Array()
+static var _all_owned_ui := PackedByteArray()
 # Decoded overlay masks keyed by their exact encoded string, never by a hash.
 # The host resends an unchanged mask byte-identically; only a new string decodes.
 # Each caller receives a fresh Image over the cached bytes, so no consumer can
@@ -401,38 +409,22 @@ func _set_art(presentation: Dictionary, ui: Image) -> void:
 	if tags==_plate_tags and ui_bits==_plate_ui:
 		present=_plate_ids
 	else:
-		# Exact row-local proofs survive unrelated changes elsewhere in the UI.
-		# Native byte counts handle uniform rows without a 64,000-pixel script loop.
-		var row_ids := PackedInt32Array()
-		row_ids.resize(200)
-		var all_ids := 0
-		for y in 200:
-			var lo := y*320
-			var hi := lo+320
-			var row := tags.slice(lo,hi)
-			var owned := ui_bits.slice(lo,hi)
-			var ids := 0
-			if _plate_row_ids.size()==200 and row==_plate_tags.slice(lo,hi) and owned==_plate_ui.slice(lo,hi):
-				ids=_plate_row_ids[y]
-			else:
-				var valid := row.count(0)
-				for id in range(1,9):
-					var count := row.count(id)
-					valid+=count
-					if count>0: ids|=1<<id
-				if valid!=320: return
-				if ids!=0 and owned.count(255)!=320:
-					for x in 320:
-						if row[x]!=0 and owned[x]!=255: return
-			row_ids[y]=ids
-			all_ids|=ids
-		present={}
-		for id in range(1,9):
-			if all_ids&(1<<id): present[id]=true
+		if tags!=_plate_meta_tags:
+			var valid := tags.count(0)
+			var ids_dict := {}
+			for id in range(1,9):
+				var count := tags.count(id)
+				valid += count
+				if count > 0: ids_dict[id] = true
+			_plate_meta_tags = tags
+			_plate_meta_valid = (valid == 64000)
+			_plate_meta_ids = ids_dict if _plate_meta_valid else {}
+			_plate_meta_spans = CommanderTrim.extract_plate_spans(tags) if (_plate_meta_valid and not ids_dict.is_empty()) else PackedInt32Array()
+		if not _plate_meta_valid or not CommanderTrim.spans_owned_by_ui(_plate_meta_spans, ui_bits): return
+		present = _plate_meta_ids
 		_plate_tags=tags
 		_plate_ui=ui_bits
 		_plate_ids=present
-		_plate_row_ids=row_ids
 	var available := cockpit_art_textures.duplicate()
 	if graphics_mode=="tactical": available.merge(tactical_art_textures,true)
 	if gunner_art_texture != null: available[1] = gunner_art_texture
@@ -475,15 +467,24 @@ func _set_driver_assembly(presentation: Dictionary, ui: Image) -> void:
 	var ui_bits := _current_ui_bytes if _current_ui_bytes.size() == 64000 else ui.get_data()
 	var any := _driver_nonempty
 	if values!=_driver_bits or ui_bits!=_driver_ui:
-		var claim_buf := PackedByteArray()
-		claim_buf.resize(64000)
-		var claims := _driver_mask_claims(values,ui_bits,claim_buf)
-		if claims<0: return
-		any=claims==1
-		_driver_bits=values
-		_driver_ui=ui_bits
-		_driver_claims=claim_buf if any else PackedByteArray()
-		_driver_nonempty=any
+		if values!=_driver_meta_bits:
+			if _all_owned_ui.is_empty():
+				_all_owned_ui.resize(64000)
+				_all_owned_ui.fill(255)
+			var claim_buf := PackedByteArray()
+			claim_buf.resize(64000)
+			var status := _driver_mask_claims(values,_all_owned_ui,claim_buf)
+			_driver_meta_bits = values
+			_driver_meta_status = status
+			_driver_meta_claims = claim_buf if status==1 else PackedByteArray()
+			_driver_meta_spans = CommanderTrim.extract_plate_spans(claim_buf) if status==1 else PackedInt32Array()
+		if _driver_meta_status < 0: return
+		if _driver_meta_status == 1 and not CommanderTrim.spans_owned_by_ui(_driver_meta_spans, ui_bits): return
+		any = _driver_meta_status == 1
+		_driver_bits = values
+		_driver_ui = ui_bits
+		_driver_claims = _driver_meta_claims if any else PackedByteArray()
+		_driver_nonempty = any
 	if not any: return
 	material.set_shader_parameter("driver_art", donor)
 	material.set_shader_parameter("driver_assembly_mask", _mask_texture("driver"))
@@ -493,28 +494,40 @@ func _set_driver_assembly(presentation: Dictionary, ui: Image) -> void:
 
 # Every pixel is either unclaimed (0,0,0) or a claim (R, G<=127, 255) that the
 # UI mask owns. Returns 1 when any pixel is claimed, 0 when none, -1 if invalid.
-# Validates directly over the PackedByteArray buffers in a single pass, filling
+# Skips all-zero rows and 80-pixel quarters in native C++ count(0), filling
 # out_claims (when sized to 64000) with the extracted B ownership plane.
 static func _driver_mask_claims(values: PackedByteArray, ui_bits: PackedByteArray, out_claims: PackedByteArray = PackedByteArray()) -> int:
 	if values.size()!=192000 or ui_bits.size()!=64000: return -1
-	if values.count(0)==192000: return 0
 	var want_claims := out_claims.size()==64000
+	if want_claims: out_claims.fill(0)
+	if values.count(0)==192000: return 0
 	var ui_all_owned := ui_bits.count(255)==64000
 	var claimed := 0
-	var off := 0
-	for i in 64000:
-		var b: int = values[off+2]
-		if b==0:
-			if values[off]!=0 or values[off+1]!=0: return -1
-			if want_claims: out_claims[i]=0
-		elif b==255:
-			if values[off+1]>127: return -1
-			if not ui_all_owned and ui_bits[i]!=255: return -1
-			claimed+=1
-			if want_claims: out_claims[i]=255
-		else:
-			return -1
-		off+=3
+	for y in 200:
+		var rbase := y * 960
+		var row := values.slice(rbase, rbase + 960)
+		if row.count(0) == 960:
+			continue
+		var ubase := y * 320
+		var row_ui_owned := ui_all_owned or ui_bits.slice(ubase, ubase + 320).count(255) == 320
+		for q in 4:
+			var qoff := q * 240
+			if row.slice(qoff, qoff + 240).count(0) == 240:
+				continue
+			var px_base := ubase + q * 80
+			var off := qoff
+			for k in 80:
+				var b: int = row[off+2]
+				if b==0:
+					if row[off]!=0 or row[off+1]!=0: return -1
+				elif b==255:
+					if row[off+1]>127: return -1
+					if not row_ui_owned and ui_bits[px_base+k]!=255: return -1
+					claimed+=1
+					if want_claims: out_claims[px_base+k]=255
+				else:
+					return -1
+				off+=3
 	return 1 if claimed>0 else 0
 
 func load_graphics_sources(root: String) -> bool:
@@ -647,7 +660,7 @@ func set_frame(source: Image, presentation: Dictionary, world: Texture2D, progra
 				gunner_trim.set_frame(source,mask,tags,Rect2i(clip[0],clip[1],clip[2]-clip[0]+1,clip[3]-clip[1]+1),world,ui_bytes,plate_bytes,source_rgb)
 				gunner_trim.material.set_shader_parameter("tactical_grade",bool(material.get_shader_parameter("tactical_grade")))
 			if genesis_art_enabled and 2 in cockpit_art_ids:
-				commander_trim.set_frame(source,mask,tags,Rect2i(clip[0],clip[1],clip[2]-clip[0]+1,clip[3]-clip[1]+1),world)
+				commander_trim.set_frame_with_bytes(source,mask,tags,Rect2i(clip[0],clip[1],clip[2]-clip[0]+1,clip[3]-clip[1]+1),world,ui_bytes,plate_bytes)
 			if genesis_art_enabled:
 				var raw_orientation: Variant = presentation.get("orientation",{})
 				instrument_art.set_frame(source,mask,tags,raw_orientation if raw_orientation is Dictionary else {},ui_bytes,plate_bytes,source_rgb)
