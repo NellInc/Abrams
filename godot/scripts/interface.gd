@@ -150,29 +150,39 @@ func button(label: String, area: Rect2, action: Callable, focusable := true, fon
 	b.add_theme_color_override("font_hover_pressed_color",Color("0c160e"))
 	if _button_styles.is_empty():
 		for state in ["normal","hover","pressed","focus"]:
-			# A quiet glass row; the amber spine marks hover and keyboard focus without shouting.
+			# Recessed M1A1 armor-glass console row; backlit amber spine marks focus/hover cleanly.
 			var style := StyleBoxFlat.new()
-			style.bg_color = Color(0.03,0.045,0.035,0.58)
-			style.border_color = Color(0.54,0.6,0.47,0.32)
+			style.bg_color = Color(0.036,0.054,0.042,0.76)
+			style.border_color = Color(0.46,0.55,0.42,0.44)
+			style.border_width_top = 1
 			style.border_width_bottom = 1
-			style.border_width_left = 2
+			style.border_width_right = 1
+			style.border_width_left = 3
 			style.content_margin_left = 18
 			style.content_margin_right = 16
-			style.corner_radius_top_right = 2
-			style.corner_radius_bottom_right = 2
+			style.corner_radius_top_right = 3
+			style.corner_radius_bottom_right = 3
+			style.shadow_color = Color(0.0,0.0,0.0,0.42)
+			style.shadow_size = 3
+			style.shadow_offset = Vector2(0,2)
 			if state == "hover":
-				style.bg_color = Color(amber,0.12)
+				style.bg_color = Color(0.16,0.125,0.055,0.84)
 				style.border_color = amber
-				style.border_width_left = 4
+				style.border_width_left = 5
+				style.shadow_color = Color(amber,0.22)
+				style.shadow_size = 5
 			elif state == "pressed":
 				style.bg_color = amber
 				style.border_color = amber
-				style.border_width_left = 4
+				style.border_width_left = 5
+				style.shadow_size = 0
 			elif state == "focus":
-				style.bg_color = Color(amber,0.10)
+				style.bg_color = Color(0.145,0.115,0.050,0.84)
 				style.border_color = amber
 				style.set_border_width_all(1)
-				style.border_width_left = 4
+				style.border_width_left = 5
+				style.shadow_color = Color(amber,0.24)
+				style.shadow_size = 6
 			_button_styles[state] = style
 		# Held under the pointer keeps the pressed amber, matching its dark text.
 		_button_styles["hover_pressed"] = _button_styles["pressed"]

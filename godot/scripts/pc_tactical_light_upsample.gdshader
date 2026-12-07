@@ -46,34 +46,32 @@ void fragment() {
     vec2 depth_texel=1.0/depth_size;
     vec2 light_size=vec2(textureSize(light_buffer,0));
     vec2 half_texel=1.0/light_size;
-    vec2 base_cell=min(floor(uv*depth_size*0.5),light_size-vec2(1.0));
+    // Sub-pixel-centered 2x2 joint-bilateral upsample (4 enclosing half-res cells
+    // instead of 9): eliminates half-texel phase shift and cuts fetches by 2.25x.
+    vec2 half_pos=uv*light_size-vec2(0.5);
+    vec2 cell0=floor(half_pos);
+    vec2 frac=clamp(half_pos-cell0,vec2(0.0),vec2(1.0));
     vec2 cell_offsets[3]=vec2[3](vec2(-1.0,0.0),vec2(0.0,-1.0),vec2(-1.0,-1.0));
     vec3 sum=vec3(0.0);
     float total_weight=0.0;
-    for (int dy=-1;dy<=1;dy++) {
-        for (int dx=-1;dx<=1;dx++) {
-            vec2 tap_cell=clamp(base_cell+vec2(float(dx),float(dy)),vec2(0.0),light_size-vec2(1.0));
-            vec2 tap_uv=(tap_cell+vec2(0.5))*half_texel;
-            vec4 sample_lit=texture(light_buffer,tap_uv);
+    for (int dy=0;dy<=1;dy++) {
+        for (int dx=0;dx<=1;dx++) {
+            vec2 tap_cell=clamp(cell0+vec2(float(dx),float(dy)),vec2(0.0),light_size-vec2(1.0));
+            vec4 sample_lit=texture(light_buffer,(tap_cell+vec2(0.5))*half_texel);
             if (sample_lit.a<0.5) continue;
-            float spatial=(dx==0 && dy==0) ? 4.0 : ((dx==0 || dy==0) ? 2.0 : 1.0);
+            float spatial=(dx==0 ? 1.0-frac.x : frac.x)*(dy==0 ? 1.0-frac.y : frac.y);
             vec2 tap_depth_uv=(min(tap_cell*2.0+vec2(1.0),depth_size-vec2(1.0))+vec2(0.5))*depth_texel;
             vec2 tap=light_surface(tap_depth_uv);
             if (!light_receiver(tap.y)) {
                 bool found=false;
                 for (int j=0;j<3;j++) {
-                    vec2 probe_uv=clamp(tap_depth_uv+cell_offsets[j]*depth_texel,depth_texel*0.5,vec2(1.0)-depth_texel*0.5);
-                    vec2 probe=light_surface(probe_uv);
-                    if (light_receiver(probe.y)) {
-                        tap=probe;
-                        found=true;
-                        break;
-                    }
+                    vec2 probe=light_surface(clamp(tap_depth_uv+cell_offsets[j]*depth_texel,depth_texel*0.5,vec2(1.0)-depth_texel*0.5));
+                    if (light_receiver(probe.y)) { tap=probe; found=true; break; }
                 }
                 if (!found) continue;
             }
             float dl=log2(max(tap.x,16.0))-log_here;
-            float w=spatial*exp(-dl*dl*48.0);
+            float w=max(spatial,0.05)*exp(-dl*dl*48.0);
             sum+=sample_lit.rgb*w;
             total_weight+=w;
         }

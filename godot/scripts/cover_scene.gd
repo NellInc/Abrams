@@ -44,13 +44,49 @@ var motion_time := 0.0
 var travel_distance := 0.0
 const TRAVEL_SPEED := 0.85
 var _earth_material: ShaderMaterial
+var _beam_material: ShaderMaterial
 var _lamp_mount: Node3D
+
+const BEAM_SHADER := """shader_type spatial;
+render_mode unshaded, blend_add, cull_back, depth_draw_never;
+uniform float atmosphere_time = 14.0;
+varying vec3 local_pos;
+float hash(vec2 p){vec3 p3=fract(vec3(p.xyx)*0.1031);p3+=dot(p3,p3.yzx+33.33);return fract((p3.x+p3.y)*p3.z);}
+float noise(vec2 p){vec2 i=floor(p);vec2 f=fract(p);vec2 u=f*f*f*(f*(f*6.0-15.0)+10.0);return mix(mix(hash(i),hash(i+vec2(1,0)),u.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),u.x),u.y);}
+void vertex(){local_pos=VERTEX;}
+void fragment(){
+ // UV.y runs 0 at headlight emitter tip -> 1 at far cone end.
+ float along=clamp(UV.y,0.0,1.0);
+ float entry=smoothstep(0.0,0.08,along);
+ float axial=pow(1.0-along,1.65)*entry;
+ // Soft volumetric cylinder-edge attenuation prevents any hard geometric cone silhouette.
+ float edge=pow(abs(dot(normalize(NORMAL),normalize(VIEW))),1.95);
+ // Swirling airborne dust turbulence illuminated by the halogen beam (deterministic with atmosphere_time).
+ vec2 dust_uv=vec2(UV.x*6.0+atmosphere_time*0.08,along*3.4-atmosphere_time*0.18);
+ float dust=0.62+0.38*(noise(dust_uv*2.2)*0.65+noise(dust_uv*5.1+vec2(4.7,9.2))*0.35);
+ vec3 col=mix(vec3(1.0,0.88,0.60),vec3(0.96,0.58,0.20),smoothstep(0.05,0.78,along));
+ ALBEDO=col;
+ ALPHA=clamp(axial*edge*dust*0.44,0.0,0.62);
+}"""
 
 const SKY_SHADER := """shader_type sky;
 uniform float atmosphere_time = 14.0;
-float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
-float noise(vec2 p){vec2 i=floor(p);vec2 f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
-float fbm(vec2 p){float v=0.0;float a=0.5;for(int i=0;i<6;i++){v+=a*noise(p);p=p*2.03+vec2(1.7,9.2);a*=0.5;}return v;}
+float hash(vec2 p){vec3 p3=fract(vec3(p.xyx)*0.1031);p3+=dot(p3,p3.yzx+33.33);return fract((p3.x+p3.y)*p3.z);}
+float noise(vec2 p){vec2 i=floor(p);vec2 f=fract(p);vec2 u=f*f*f*(f*(f*6.0-15.0)+10.0);return mix(mix(hash(i),hash(i+vec2(1,0)),u.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),u.x),u.y);}
+float fbm(vec2 p){mat2 r=mat2(vec2(0.8,0.6),vec2(-0.6,0.8));float v=0.0;float a=0.5;for(int i=0;i<6;i++){v+=a*noise(p);p=r*p*2.04+vec2(1.7,9.2);a*=0.5;}return v;}
+// Drifting glowing battlefield embers riding upward on the smoke plume (freezes cleanly with atmosphere_time).
+float ember_layer(vec2 uv,float t,float scale,float seed){
+ vec2 p=uv*scale+vec2(sin(uv.y*2.8+t*0.6+seed)*0.45,-t*0.42);
+ vec2 cell=floor(p);vec2 f=fract(p);
+ float h1=hash(cell+seed*13.7);
+ float h2=hash(cell+vec2(17.3,9.1)+seed*7.1);
+ float h3=hash(cell+vec2(4.9,29.4)+seed*3.3);
+ if(h1<0.935)return 0.0;
+ vec2 ctr=vec2(0.22+0.56*h2,0.22+0.56*h3);
+ float d=length(f-ctr);
+ float pulse=0.62+0.38*sin(t*(4.5+h2*5.0)+h3*6.283);
+ return (1.0-smoothstep(0.015,0.085+h2*0.04,d))*pulse;
+}
 void sky(){
  vec3 d=EYEDIR;
  vec2 uv=vec2(atan(d.x,d.z)*2.2,d.y*4.0);
@@ -58,28 +94,52 @@ void sky(){
  // Advection carries the entire smoke field upward and downwind. The explicit
  // lifecycle clock freezes this motion exactly under reduced motion or hidden menus.
  uv-=vec2(0.026,0.085)*t;
- // Soft, turbulent smoke volumes rather than liquid-looking nested domain warps.
+ // Soft, turbulent orthonormal smoke volumes with backlit golden-orange fire rims.
  vec2 warp=vec2(fbm(uv*1.2+t*0.008),fbm(uv*1.2+vec2(5.2,1.3)-t*0.006));
  float billow=fbm(uv*2.4+warp*2.2);
- float detail=fbm(uv*9.0+warp*2.5);
- float smoke=billow*0.72+detail*0.28;
+ float detail=fbm(uv*9.2+warp*2.6);
+ float smoke=billow*0.70+detail*0.30;
  float lit=fbm(uv*1.4-warp*1.3+3.0);
  float flank=smoothstep(-0.2,0.12,d.x);
  float band=1.0-smoothstep(0.09,0.26,d.y);
- float heat=clamp(max(flank*(0.5+0.5*smoothstep(0.05,0.25,d.y)),band*0.9*smoothstep(-0.5,-0.05,d.x)),0.0,1.0);
- vec3 soot=vec3(0.065,0.033,0.029);
- vec3 pall=vec3(0.20,0.06,0.045);
- vec3 ember=vec3(0.56,0.10,0.035);
- vec3 flame=vec3(1.08,0.24,0.055);
- vec3 core=vec3(1.32,0.52,0.14);
- vec3 c=mix(soot,pall,smoothstep(0.3,0.6,smoke));
- c=mix(c,ember,smoothstep(0.36,0.74,lit)*smoothstep(0.3,0.7,smoke)*(0.2+0.8*heat));
- c=mix(c,flame,smoothstep(0.25,0.62,smoke)*heat);
- c=mix(c,core,smoothstep(0.55,0.83,lit)*smoothstep(0.48,0.78,smoke)*flank*flank);
+ float heat=clamp(max(flank*(0.5+0.5*smoothstep(0.05,0.25,d.y)),band*0.92*smoothstep(-0.5,-0.05,d.x)),0.0,1.0);
+ vec3 soot=vec3(0.055,0.028,0.025);
+ vec3 pall=vec3(0.21,0.062,0.044);
+ vec3 ember=vec3(0.62,0.115,0.032);
+ vec3 flame=vec3(1.16,0.28,0.055);
+ vec3 core=vec3(1.42,0.62,0.16);
+ vec3 c=mix(soot,pall,smoothstep(0.28,0.60,smoke));
+ c=mix(c,ember,smoothstep(0.35,0.72,lit)*smoothstep(0.28,0.70,smoke)*(0.22+0.78*heat));
+ c=mix(c,flame,smoothstep(0.24,0.60,smoke)*heat);
+ c=mix(c,core,smoothstep(0.52,0.82,lit)*smoothstep(0.46,0.78,smoke)*flank*flank);
  float pocket=fbm(uv*3.6+warp*2.6+11.0);
- c*=mix(mix(0.48,1.0,smoothstep(0.28,0.53,pocket)),1.0,heat*0.45);
- float rim=smoothstep(0.42,0.52,smoke)*(1.0-smoothstep(0.52,0.62,smoke));
- c+=flame*rim*0.18*heat;
+ c*=mix(mix(0.44,1.0,smoothstep(0.26,0.54,pocket)),1.0,heat*0.42);
+ float rim=smoothstep(0.40,0.52,smoke)*(1.0-smoothstep(0.52,0.64,smoke));
+ c+=mix(flame,core,0.45)*rim*0.26*heat;
+ // Subtle airborne hot embers drifting up from the burning horizon (3 depth scales).
+ float horizon_band=smoothstep(-0.02,0.08,d.y)*(1.0-smoothstep(0.22,0.58,d.y));
+ vec2 sp_uv=vec2(atan(d.x,d.z)*2.2,d.y*4.0);
+ float sparks=ember_layer(sp_uv,t,11.0,1.0)
+             +ember_layer(sp_uv,t,19.0,2.7)*0.75
+             +ember_layer(sp_uv+vec2(0.0,-t*0.18),t,31.0,5.3)*0.62;
+ c+=vec3(1.65,0.78,0.22)*sparks*horizon_band*(0.45+0.55*heat);
+ // Distant burning battlefield oil-smoke columns silhouetted against a molten horizon fireline.
+ float az=atan(d.x,d.z);
+ float col1_w=0.14+max(d.y,0.0)*0.42;
+ float col1_sway=sin(d.y*8.5-t*0.24)*0.035;
+ float col1=exp(-pow((az-0.28+col1_sway)/col1_w,2.0))*smoothstep(-0.02,0.06,d.y)*(1.0-smoothstep(0.28,0.68,d.y));
+ float col2_w=0.18+max(d.y,0.0)*0.50;
+ float col2_sway=cos(d.y*7.0-t*0.19+1.7)*0.04;
+ float col2=exp(-pow((az+0.46+col2_sway)/col2_w,2.0))*smoothstep(-0.02,0.07,d.y)*(1.0-smoothstep(0.22,0.62,d.y));
+ float plume_n=fbm(vec2(az*4.8-t*0.03,d.y*9.0-t*0.12));
+ float dark_plume=clamp((col1*0.62+col2*0.48)*smoothstep(0.28,0.72,plume_n),0.0,0.68);
+ c=mix(c,vec3(0.048,0.022,0.018),dark_plume*0.62);
+ // Luminous fiery dust-haze & horizon fire-line glow hugging the burning battlefield.
+ float low_haze=smoothstep(-0.06,0.02,d.y)*(1.0-smoothstep(0.02,0.16,d.y));
+ float fireline=exp(-pow((d.y-0.015)/0.045,2.0))*smoothstep(-0.35,0.38,d.x);
+ float haze_wisp=0.72+0.28*fbm(vec2(az*3.5-t*0.03,d.y*8.0));
+ c+=vec3(0.46,0.145,0.032)*low_haze*haze_wisp*(0.55+0.45*heat);
+ c+=vec3(0.88,0.34,0.065)*fireline*(0.55+0.45*plume_n)*(1.0-dark_plume*0.45);
  c=mix(vec3(0.16,0.065,0.035),c,smoothstep(-0.1,0.06,d.y));
  COLOR=c;
 }"""
@@ -87,32 +147,40 @@ void sky(){
 const DIRT_SHADER := """shader_type spatial;
 varying vec3 world;
 varying float local_z;
-float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
-float noise(vec2 p){vec2 i=floor(p);vec2 f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
+float hash(vec2 p){vec3 p3=fract(vec3(p.xyx)*0.1031);p3+=dot(p3,p3.yzx+33.33);return fract((p3.x+p3.y)*p3.z);}
+float noise(vec2 p){vec2 i=floor(p);vec2 f=fract(p);vec2 u=f*f*f*(f*(f*6.0-15.0)+10.0);return mix(mix(hash(i),hash(i+vec2(1,0)),u.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),u.x),u.y);}
 void vertex(){
  world=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;
  local_z=VERTEX.z;
- VERTEX.y+=(noise(world.xz*3.0)-0.5)*0.055;
+ VERTEX.y+=(noise(world.xz*3.0)-0.5)*0.058;
 }
 void fragment(){
  vec2 p=world.xz;
- float broad=noise(p*0.7+9.0);
- float clod=noise(p*8.0)*0.55+noise(p*23.0)*0.3+noise(p*79.0)*0.15;
- float grit=noise(p*165.0);
- float wet=smoothstep(0.48,0.75,broad);
- vec3 loam=vec3(0.105,0.072,0.048);
- vec3 dry=vec3(0.29,0.21,0.145);
- vec3 soil=mix(loam,dry,smoothstep(0.33,0.74,clod)*(1.0-0.5*wet));
- soil*=0.84+0.32*grit;
- // Shallow torn ridges and pressed track impressions continue behind the vehicle.
- float lane=1.0-smoothstep(0.26,0.38,abs(abs(p.x)-1.45));
- float behind=smoothstep(1.8,3.8,local_z);
+ mat2 r1=mat2(vec2(0.8,0.6),vec2(-0.6,0.8));
+ mat2 r2=mat2(vec2(0.28,0.96),vec2(-0.96,0.28));
+ float broad=noise(p*0.72+9.0)*0.65+noise((r1*p)*1.85+3.4)*0.35;
+ float clod=noise(p*8.0)*0.48+noise((r1*p)*22.0)*0.32+noise((r2*p)*68.0)*0.20;
+ float grit=noise((r1*p)*165.0);
+ float wet=smoothstep(0.46,0.74,broad);
+ // Shallow torn ridges, pressed track ruts, and glossy rainwater puddles inside ruts.
+ float lane=1.0-smoothstep(0.24,0.40,abs(abs(p.x)-1.45));
+ float behind=smoothstep(1.6,3.6,local_z);
  float tread=pow(0.5+0.5*sin(p.y*32.0+p.x*3.5),8.0)*lane*behind;
- ALBEDO=soil*(1.0-0.35*tread);
+ float puddle=smoothstep(0.56,0.78,broad+lane*behind*0.18-clod*0.26);
+ vec3 loam=vec3(0.088,0.060,0.040);
+ vec3 dry=vec3(0.305,0.222,0.150);
+ vec3 soil=mix(loam,dry,smoothstep(0.32,0.74,clod)*(1.0-0.55*wet));
+ soil*=0.82+0.34*grit;
+ // Wet mud puddles darken and mirror the blazing orange battlefield sky at grazing angles.
+ soil=mix(soil,soil*0.54,puddle*0.78);
+ ALBEDO=soil*(1.0-0.38*tread);
  vec2 slope=vec2(dFdx(clod),dFdy(clod));
- NORMAL=normalize(NORMAL+vec3(-slope.x,-slope.y,0.0)*0.65);
- ROUGHNESS=mix(0.98,0.62,wet)*(1.0-0.08*grit);
- SPECULAR=0.16+0.15*wet;
+ NORMAL=normalize(NORMAL+vec3(-slope.x,-slope.y,0.0)*mix(0.82,0.10,puddle));
+ float fres=pow(1.0-clamp(dot(NORMAL,VIEW),0.0,1.0),2.6);
+ float fire_bias=smoothstep(-4.0,5.0,world.x)*0.55+0.45;
+ EMISSION=vec3(0.76,0.245,0.055)*puddle*(0.28+0.72*fres)*fire_bias;
+ ROUGHNESS=mix(mix(0.95,0.48,wet)*(1.0-0.08*grit),0.11,puddle);
+ SPECULAR=mix(0.22+0.22*wet,0.86,puddle);
 }"""
 
 # Recycle whole clods behind the tank; the wrap stays outside the camera view.
@@ -192,7 +260,7 @@ func _ready() -> void:
 		_particles[i].use_fixed_seed = true
 		_particles[i].seed = 1988+i*7919
 
-# Soft amber halo around each headlight, as the cover's lamps bloom in the dust.
+# Layered halogen headlight bloom, hot tungsten core, horizontal dust flare & practical beams.
 func _lamp_glow() -> void:
 	_lamp_mount = Node3D.new()
 	_lamp_mount.rotation.x = HULL_PITCH
@@ -202,8 +270,8 @@ func _lamp_glow() -> void:
 	glow.fill_from = Vector2(0.5,0.5)
 	glow.fill_to = Vector2(1.0,0.5)
 	glow.gradient = Gradient.new()
-	glow.gradient.colors = PackedColorArray([Color(1.0,0.75,0.35,0.9),Color(1.0,0.45,0.1,0.35),Color(1.0,0.35,0.05,0.0)])
-	glow.gradient.offsets = PackedFloat32Array([0.0,0.25,1.0])
+	glow.gradient.colors = PackedColorArray([Color(1.0,0.96,0.82,1.0),Color(1.0,0.72,0.28,0.62),Color(1.0,0.42,0.08,0.18),Color(1.0,0.30,0.04,0.0)])
+	glow.gradient.offsets = PackedFloat32Array([0.0,0.16,0.46,1.0])
 	var halo := StandardMaterial3D.new()
 	halo.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	halo.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -212,24 +280,63 @@ func _lamp_glow() -> void:
 	halo.albedo_texture = glow
 	halo.no_depth_test = false
 	var quad := QuadMesh.new()
-	quad.size = Vector2(0.34,0.34)
+	quad.size = Vector2(0.52,0.52)
 	quad.material = halo
+	# Subtle horizontal anamorphic headlight streak slicing through airborne battlefield dust.
+	var streak_mat := halo.duplicate() as StandardMaterial3D
+	streak_mat.albedo_color = Color(1.0,0.78,0.42,0.48)
+	var streak_quad := QuadMesh.new()
+	streak_quad.size = Vector2(1.38,0.13)
+	streak_quad.material = streak_mat
+	# Volumetric 3D halogen dust-beam cone (Fresnel-faded so no polygon edge ever reads).
+	_beam_material = ShaderMaterial.new()
+	var beam_shader := Shader.new()
+	beam_shader.code = BEAM_SHADER
+	_beam_material.shader = beam_shader
+	var cone := CylinderMesh.new()
+	cone.top_radius = 0.09
+	cone.bottom_radius = 0.92
+	cone.height = 4.2
+	cone.radial_segments = 24
+	cone.rings = 4
+	cone.cap_top = false
+	cone.cap_bottom = false
+	cone.material = _beam_material
 	for side in [-1.0,1.0]:
 		var lamp := MeshInstance3D.new()
 		lamp.mesh = quad
 		lamp.position = Vector3(0.865*side+(0.07 if side > 0.0 else 0.0),1.26,-3.93)
 		_lamp_mount.add_child(lamp)
-		# Practical lamps illuminate the dust and the ground, independently of bloom support.
+		var streak := MeshInstance3D.new()
+		streak.mesh = streak_quad
+		streak.position = lamp.position+Vector3(0,0,-0.02)
+		_lamp_mount.add_child(streak)
+		var beam := MeshInstance3D.new()
+		beam.mesh = cone
+		beam.rotation_degrees = Vector3(82.0,0.0,0.0)
+		beam.position = lamp.position+Vector3(0.0,-0.32,-2.08)
+		beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_lamp_mount.add_child(beam)
+		# Practical halogen beams illuminate the foreground mud, clods, and dust plumes.
 		var light := SpotLight3D.new()
 		light.position = lamp.position+Vector3(0,-0.025,-0.12)
-		light.rotation_degrees.x = -12.0
-		light.light_color = Color("ffb559")
-		light.light_energy = 0.6
-		light.spot_range = 3.3
-		light.spot_angle = 34.0
-		light.spot_angle_attenuation = 1.6
-		light.spot_attenuation = 1.5
+		light.rotation_degrees.x = -14.0
+		light.light_color = Color("ffc268")
+		light.light_energy = 2.2
+		light.spot_range = 7.0
+		light.spot_angle = 40.0
+		light.spot_angle_attenuation = 1.4
+		light.spot_attenuation = 1.3
 		_lamp_mount.add_child(light)
+	# Restrained warm mud-bounce fill reveals lower glacis armor, tow hooks & track sprockets.
+	var glacis_bounce := OmniLight3D.new()
+	glacis_bounce.position = Vector3(0.05,0.48,-4.55)
+	glacis_bounce.light_color = Color("ff9e4a")
+	glacis_bounce.light_energy = 1.05
+	glacis_bounce.omni_range = 3.4
+	glacis_bounce.omni_attenuation = 1.8
+	glacis_bounce.light_cull_mask = 1
+	_lamp_mount.add_child(glacis_bounce)
 
 func set_active(active: bool) -> void:
 	visible = active
@@ -250,6 +357,8 @@ func advance(delta: float, motion_enabled := true) -> void:
 	position.z = -travel_distance
 	_earth_material.set_shader_parameter("travel_distance",travel_distance)
 	_sky_material.set_shader_parameter("atmosphere_time",atmosphere_time)
+	if _beam_material != null:
+		_beam_material.set_shader_parameter("atmosphere_time",atmosphere_time)
 	_fire.light_energy = 3.0+0.10*sin(atmosphere_time*2.3)+0.06*sin(atmosphere_time*5.7)
 	for i in _particles.size():
 		var particles := _particles[i]

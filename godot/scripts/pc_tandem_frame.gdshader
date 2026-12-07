@@ -331,9 +331,28 @@ void fragment() {
 			if (genesis_art) art = commander_metal(pixel,art);
 			if (tactical_armour) {
 				art.rgb=field_enamel(art.rgb,pixel,0.18);
-				// Ground the upper periscope divider struts in darker matte armor enamel
-				// so they integrate with the surrounding viewport housing.
-				art.rgb*=mix(1.0,0.74,1.0-smoothstep(48.0,54.0,pixel.y));
+				// Transform the upper periscope divider struts from shiny pale pipes
+				// into matte CARC cast-steel armor mullions with black EPDM glass gaskets.
+				float strut_w=1.0-smoothstep(48.0,54.5,pixel.y);
+				if (strut_w>0.001) {
+					vec2 px=vec2(1.0/320.0,1.0/200.0);
+					float l1=texture(ui_mask,UV-vec2(px.x*1.15,0.0)).r;
+					float r1=texture(ui_mask,UV+vec2(px.x*1.15,0.0)).r;
+					float l2=texture(ui_mask,UV-vec2(px.x*2.4,0.0)).r;
+					float r2=texture(ui_mask,UV+vec2(px.x*2.4,0.0)).r;
+					float donor_luma=dot(art.rgb,vec3(0.2126,0.7152,0.0722));
+					float grain=field_grain(pixel*6.0)*0.014+field_grain(pixel*14.0)*0.007;
+					float brow_ao=mix(0.74,1.0,smoothstep(2.0,16.0,pixel.y));
+					vec3 mullion=(vec3(0.068,0.088,0.062)+vec3(0.115,0.130,0.088)*clamp(donor_luma*1.15,0.0,1.0)+grain)*brow_ao;
+					// Subtle sunward left bevel catchlight vs right shadow recess on the steel body.
+					mullion+=vec3(0.042,0.048,0.034)*(1.0-l2)*l1;
+					mullion*=mix(1.0,0.72,(1.0-r2)*r1);
+					// Recessed vulcanized black EPDM rubber weather-seal gasket against the glass panes.
+					float gasket=1.0-min(l1,r1);
+					vec3 seal=vec3(0.030,0.034,0.030)+vec3(0.012,0.014,0.011)*(1.0-l1);
+					mullion=mix(mullion,seal,gasket*0.92);
+					art.rgb=mix(art.rgb,mullion,strut_w);
+				}
 			}
 		} else if (station_art_enabled.y > 0.5 && plate == 3) {
 			vec2 barrel_sample=pixel;

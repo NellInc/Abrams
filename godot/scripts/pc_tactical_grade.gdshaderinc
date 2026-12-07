@@ -9,11 +9,12 @@ vec3 tactical_grade_colour(vec3 c) {
 	float curved=luma-0.22*sin(6.2831853*luma)/6.2831853;
 	vec3 graded=c*(curved/luma);
 	float spread=max(max(graded.r,graded.g),graded.b)-min(min(graded.r,graded.g),graded.b);
-	graded=mix(vec3(curved),graded,1.0+0.30*(1.0-clamp(spread,0.0,1.0)));
+	graded=mix(vec3(curved),graded,1.0+0.33*(1.0-clamp(spread,0.0,1.0)));
 	// The split tone carries no luminance and fades out toward white, so it
-	// never pushes a bright channel into clipping.
-	vec3 tint=mix(vec3(0.965,0.995,1.060),vec3(1.050,1.008,0.945),smoothstep(0.15,0.75,curved));
+	// never pushes a bright channel into clipping: cool cerulean shadows into
+	// warm golden-afternoon European sunlight highlights.
+	vec3 tint=mix(vec3(0.946,0.992,1.080),vec3(1.062,1.012,0.930),smoothstep(0.14,0.74,curved));
 	tint/=dot(tint,vec3(0.2126,0.7152,0.0722));
-	graded*=mix(tint,vec3(1.0),smoothstep(0.80,1.0,curved));
+	graded*=mix(tint,vec3(1.0),smoothstep(0.78,1.0,curved));
 	return clamp(graded,0.0,1.0);
 }

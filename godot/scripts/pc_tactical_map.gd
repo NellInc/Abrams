@@ -31,7 +31,9 @@ var in_place := false
 const EARTH_DARK := 0x552b00
 const EARTH_LIGHT := 0x80552b
 const SURFACES := [0x00aa00,0xaaaaaa,0x555555,0x5555ff,0xaa5500]
-static var _surface_words: Array = []
+static var _surface_set: Dictionary = {}
+static var _alpha_bits: int = 0
+static var _rgb_mask: int = 0
 var font: Font = MonoFont
 
 # Opaque RGBA8 words: one native pass replaces per-cell byte reads. Words only
@@ -54,6 +56,8 @@ static func _components(codes: PackedInt32Array, width: int, starts: PackedInt32
 	var count:=codes.size()
 	var seen:=PackedByteArray();seen.resize(count)
 	var result: Array=[]
+	var last_col:=width-1
+	var last_row:=count-width
 	for start in starts:
 		if seen[start]: continue
 		var code:=codes[start]
@@ -63,31 +67,41 @@ static func _components(codes: PackedInt32Array, width: int, starts: PackedInt32
 			var at:=cells[cursor];cursor+=1
 			var column:=at%width
 			if column>0 and not seen[at-1] and codes[at-1]==code: seen[at-1]=1;cells.append(at-1)
-			if column<width-1 and not seen[at+1] and codes[at+1]==code: seen[at+1]=1;cells.append(at+1)
+			if column<last_col and not seen[at+1] and codes[at+1]==code: seen[at+1]=1;cells.append(at+1)
 			if at>=width and not seen[at-width] and codes[at-width]==code: seen[at-width]=1;cells.append(at-width)
-			if at+width<count and not seen[at+width] and codes[at+width]==code: seen[at+width]=1;cells.append(at+width)
+			if at<last_row and not seen[at+width] and codes[at+width]==code: seen[at+width]=1;cells.append(at+width)
 		result.append(cells)
 	return result
 
 # The same unique cardinal components as _components, labelled once per
 # horizontal run. Each run's root is its component's first run in scan order.
 static func _run_components(codes: PackedInt32Array, width: int) -> Dictionary:
-	var starts:=PackedInt32Array();var lengths:=PackedInt32Array();var parent:=PackedInt32Array()
+	var total:=codes.size()
+	var starts:=PackedInt32Array();starts.resize(total)
+	var lengths:=PackedInt32Array();lengths.resize(total)
+	var parent:=PackedInt32Array();parent.resize(total)
+	var run_codes:=PackedInt32Array();run_codes.resize(total)
+	var run_count:=0
 	var above:=0
-	for row in range(0,codes.size(),width):
-		var first:=starts.size()
-		var x:=0
-		while x<width:
-			var code:=codes[row+x]
-			var end:=x+1
-			while end<width and codes[row+end]==code: end+=1
-			var run:=starts.size()
-			starts.append(row+x);lengths.append(end-x);parent.append(run)
+	var row:=0
+	while row<total:
+		var first:=run_count
+		var row_end:=row+width
+		var at:=row
+		while at<row_end:
+			var code:=codes[at]
+			var end_at:=at+1
+			while end_at<row_end and codes[end_at]==code: end_at+=1
+			var run:=run_count
+			run_count+=1
+			starts[run]=at;lengths[run]=end_at-at;parent[run]=run;run_codes[run]=code
 			# Join every same-class run of the row above that shares a column.
-			while above<first and starts[above]-row+width+lengths[above]<=x: above+=1
+			var prev_start:=at-width
+			var prev_end:=end_at-width
+			while above<first and starts[above]+lengths[above]<=prev_start: above+=1
 			var q:=above
-			while q<first and starts[q]-row+width<end:
-				if codes[starts[q]]==code:
+			while q<first and starts[q]<prev_end:
+				if run_codes[q]==code:
 					var a:=q
 					while parent[a]!=a: parent[a]=parent[parent[a]];a=parent[a]
 					var b:=run
@@ -95,10 +109,12 @@ static func _run_components(codes: PackedInt32Array, width: int) -> Dictionary:
 					if a<b: parent[b]=a
 					elif b<a: parent[a]=b
 				q+=1
-			x=end
+			at=end_at
 		above=first
-	var sizes:=PackedInt32Array();sizes.resize(starts.size())
-	for run in starts.size():
+		row=row_end
+	starts.resize(run_count);lengths.resize(run_count);parent.resize(run_count)
+	var sizes:=PackedInt32Array();sizes.resize(run_count)
+	for run in run_count:
 		var a:=run
 		while parent[a]!=a: a=parent[a]
 		parent[run]=a
@@ -113,58 +129,89 @@ static func surface_image(terrain: Image, local: bool) -> Image:
 		rgba.convert(Image.FORMAT_RGBA8)
 	var width:=rgba.get_width()
 	var height:=rgba.get_height()
-	var data:=rgba.get_data()
+	if _alpha_bits==0:
+		_alpha_bits=_word(0)
+		_rgb_mask=~_alpha_bits
+	var alpha_bits:=_alpha_bits
+	var rgb_mask:=_rgb_mask
+	var raw_words:=rgba.get_data().to_int32_array()
 	var codes:=_words(rgba)
-	var pattern:=PackedInt32Array();pattern.resize(codes.size());pattern.fill(UNMARKED)
-	var recipes:={_word(EARTH_DARK):EARTH_DARK,_word(EARTH_LIGHT):EARTH_LIGHT}
-	if local:
+	var pattern:=PackedInt32Array()
+	var has_pattern:=false
+	if local and height>1 and width>1:
 		# Match complete 2x2 periods at the original screen phase (origin16,63).
 		# A whole recognition window must avoid the protected player stencil.
-		# Every period holds one brown cell per row at odd phase, so only windows
-		# beside such a top-row cell are candidates.
+		# Scan brown cells monotonically in a single pass rather than rescanning
+		# every remaining row from scratch.
 		var brown:=_word(0xaa5500)
-		var black:=_word(0x000000)
-		var gray:=_word(0x555555)
-		var marked:=PackedInt32Array()
-		for y in height-1:
-			var row:=y*width
-			var at:=codes.find(brown,row)
-			while at>=0 and at<row+width:
-				var bx:=at-row
+		var limit:=(height-1)*width
+		var at:=codes.find(brown,0)
+		if at>=0 and at<limit:
+			var black:=_word(0x000000)
+			var gray:=_word(0x555555)
+			var dark_word:=_word(EARTH_DARK)
+			var light_word:=_word(EARTH_LIGHT)
+			var last_col:=width-1
+			pattern.resize(codes.size()) # PackedInt32Array zero-initializes to UNMARKED (0).
+			var any_marked:=false
+			while at>=0 and at<limit:
+				var cell:=at
 				at=codes.find(brown,at+1)
-				if (bx+y+63)%2==0: continue
-				for x in range(maxi(bx-1,0),mini(bx,width-2)+1):
-					var i0:=row+x
-					var i1:=i0+1
-					var i2:=i0+width
-					var i3:=i2+1
-					var odd:=(x+y+63)%2==1
-					var alternate:=codes[i1 if odd else i0]
-					if alternate!=black and alternate!=gray: continue
-					var top:=(codes[i0]==brown) if odd else (codes[i1]==brown)
-					if not top or codes[i2]!=(alternate if odd else brown) or codes[i3]!=(brown if odd else alternate): continue
-					if data[i0*4+3]==0 or data[i1*4+3]==0 or data[i2*4+3]==0 or data[i3*4+3]==0: continue
-					var recipe:=_word(EARTH_DARK) if alternate==black else _word(EARTH_LIGHT)
-					for cell in [i0,i1,i2,i3]:
-						if pattern[cell]==UNMARKED: pattern[cell]=recipe;marked.append(cell)
-						elif pattern[cell]!=recipe: pattern[cell]=AMBIGUOUS # Overlap keeps source ink.
-		# Unique cardinally connected coverage, never a count of overlapping tiles.
-		# Tiny or incomplete patterned marks keep their original source ink.
-		var seeds:=PackedInt32Array()
-		for cell in marked:
-			if pattern[cell]!=AMBIGUOUS: seeds.append(cell)
-		if not seeds.is_empty():
-			for cells in _components(pattern,width,seeds):
-				if cells.size()<16: continue
-				var rgb: int=recipes[pattern[cells[0]]]
-				for at in cells:
-					codes[at]=pattern[at]
-					data[at*4]=(rgb>>16)&255;data[at*4+1]=(rgb>>8)&255;data[at*4+2]=rgb&255
+				var y:=cell/width
+				var bx:=cell-y*width
+				if ((bx+y+63)&1)==0 or (raw_words[cell]&alpha_bits)==0: continue
+				var below:=cell+width
+				# Window to the left (x = bx - 1): odd == false, i1 = cell is already brown & opaque.
+				if bx>0:
+					var i0:=cell-1
+					var alt:=codes[i0]
+					if (alt==black or alt==gray) and codes[below]==alt and codes[below-1]==brown:
+						if (raw_words[i0]&alpha_bits)!=0 and (raw_words[below-1]&alpha_bits)!=0 and (raw_words[below]&alpha_bits)!=0:
+							var recipe:=dark_word if alt==black else light_word
+							any_marked=true
+							var p0:=pattern[i0]; pattern[i0]=recipe if p0==UNMARKED else (p0 if p0==recipe else AMBIGUOUS)
+							var p1:=pattern[cell]; pattern[cell]=recipe if p1==UNMARKED else (p1 if p1==recipe else AMBIGUOUS)
+							var p2:=pattern[below-1]; pattern[below-1]=recipe if p2==UNMARKED else (p2 if p2==recipe else AMBIGUOUS)
+							var p3:=pattern[below]; pattern[below]=recipe if p3==UNMARKED else (p3 if p3==recipe else AMBIGUOUS)
+				# Window starting here (x = bx): odd == true, i0 = cell is already brown & opaque.
+				if bx<last_col:
+					var i1:=cell+1
+					var alt:=codes[i1]
+					if (alt==black or alt==gray) and codes[below]==alt and codes[below+1]==brown:
+						if (raw_words[i1]&alpha_bits)!=0 and (raw_words[below]&alpha_bits)!=0 and (raw_words[below+1]&alpha_bits)!=0:
+							var recipe:=dark_word if alt==black else light_word
+							any_marked=true
+							var p0:=pattern[cell]; pattern[cell]=recipe if p0==UNMARKED else (p0 if p0==recipe else AMBIGUOUS)
+							var p1:=pattern[i1]; pattern[i1]=recipe if p1==UNMARKED else (p1 if p1==recipe else AMBIGUOUS)
+							var p2:=pattern[below]; pattern[below]=recipe if p2==UNMARKED else (p2 if p2==recipe else AMBIGUOUS)
+							var p3:=pattern[below+1]; pattern[below+1]=recipe if p3==UNMARKED else (p3 if p3==recipe else AMBIGUOUS)
+			# Unique cardinally connected coverage via horizontal run labelling.
+			# Tiny or incomplete patterned marks keep their original source ink.
+			if any_marked:
+				has_pattern=true
+				var plab:=_run_components(pattern,width)
+				var pstarts: PackedInt32Array=plab.starts
+				var plengths: PackedInt32Array=plab.lengths
+				var proots: PackedInt32Array=plab.roots
+				var psizes: PackedInt32Array=plab.sizes
+				for prun in pstarts.size():
+					var proot:=proots[prun]
+					if psizes[proot]<16: continue
+					var pstart:=pstarts[prun]
+					var pat_word:=pattern[pstart]
+					if pat_word>=0: continue # UNMARKED (0) or AMBIGUOUS (1)
+					var pat_rgb:=pat_word&rgb_mask
+					var pend:=pstart+plengths[prun]
+					var p:=pstart
+					while p<pend:
+						codes[p]=pat_word
+						raw_words[p]=(raw_words[p]&alpha_bits)|pat_rgb
+						p+=1
 	# Unknown colours and small components are exact nearest-source patches.
 	# Large regions retain a finite source-cell core in the contour shader.
-	if _surface_words.is_empty():
-		for surface in SURFACES: _surface_words.append(_word(surface))
-	var surfaces: Array=_surface_words
+	if _surface_set.is_empty():
+		for surface in SURFACES: _surface_set[_word(surface)]=true
+	var surface_set:=_surface_set
 	var labelled:=_run_components(codes,width)
 	var starts: PackedInt32Array=labelled.starts
 	var lengths: PackedInt32Array=labelled.lengths
@@ -172,11 +219,16 @@ static func surface_image(terrain: Image, local: bool) -> Image:
 	var sizes: PackedInt32Array=labelled.sizes
 	for run in starts.size():
 		var root:=roots[run]
-		var first:=starts[root]
-		var supported: bool=codes[first] in surfaces or (local and pattern[first]==codes[first])
-		if supported and sizes[root]>=8: continue
-		for at in range(starts[run],starts[run]+lengths[run]): data[at*4+3]=0
-	return Image.create_from_data(width,height,false,Image.FORMAT_RGBA8,data)
+		if sizes[root]>=8:
+			var first:=starts[root]
+			var code:=codes[first]
+			if surface_set.has(code) or (has_pattern and pattern[first]==code): continue
+		var at:=starts[run]
+		var end_at:=at+lengths[run]
+		while at<end_at:
+			raw_words[at]=raw_words[at]&rgb_mask
+			at+=1
+	return Image.create_from_data(width,height,false,Image.FORMAT_RGBA8,raw_words.to_byte_array())
 
 static func terrain_image(source: Image, item: Dictionary) -> Image:
 	if int(item.mode)==0:
@@ -385,8 +437,13 @@ func _draw() -> void:
 	FieldPanel.recess(self,map_box,scale)
 	var mode: String="LOCAL" if int(packet.mode)==1 else "OVERVIEW"
 	var label:=_mode_layout(mode,scale)
-	draw_rect(Rect2(label.key.position-Vector2(4,0),Vector2(map_box.end.x-label.key.position.x+8,label.key.size.y)),Color("101510"))
-	draw_rect(label.key,Color("101e16"))
-	draw_rect(label.key,Color("61785b"),false,maxf(1,1.0/scale),true)
-	draw_string(font,label.key_at,"Z",HORIZONTAL_ALIGNMENT_LEFT,-1,label.key_point,Color("e7b566"))
-	draw_string(font,label.label_at,mode,HORIZONTAL_ALIGNMENT_LEFT,-1,label.point,Color("c1ccba"))
+	var kstroke:=maxf(1,1.0/scale)
+	draw_rect(Rect2(label.key.position-Vector2(4,0),Vector2(map_box.end.x-label.key.position.x+8,label.key.size.y)),Color("0d140f"))
+	draw_rect(Rect2(label.key.position+Vector2(0,1.2),label.key.size),Color(0.0,0.015,0.008,0.58))
+	draw_rect(label.key,Color("16261d"))
+	draw_rect(Rect2(label.key.position,Vector2(label.key.size.x,label.key.size.y*0.44)),Color(0.45,0.68,0.52,0.12))
+	draw_line(label.key.position,Vector2(label.key.end.x,label.key.position.y),Color(0.55,0.74,0.58,0.38),kstroke,true)
+	draw_rect(label.key,Color("6c8668"),false,kstroke,true)
+	draw_string(font,label.key_at+Vector2(0,0.7),"Z",HORIZONTAL_ALIGNMENT_LEFT,-1,label.key_point,Color(0.91,0.71,0.40,0.28))
+	draw_string(font,label.key_at,"Z",HORIZONTAL_ALIGNMENT_LEFT,-1,label.key_point,Color("f0c476"))
+	draw_string(font,label.label_at,mode,HORIZONTAL_ALIGNMENT_LEFT,-1,label.point,Color("cdd8c6"))

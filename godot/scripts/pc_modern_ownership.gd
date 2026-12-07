@@ -10,11 +10,16 @@ var camera: Camera3D
 var object_count := 0
 var triangle_count := 0
 var _flags := PackedVector2Array()
+var _vertices := PackedVector3Array()
+var _colours := PackedVector2Array()
+var _vert_count := 0
+var _mesh := ArrayMesh.new()
 var _material := ShaderMaterial.new()
 var last_ordered: Array = []
 var last_triangles: Dictionary = {}
 var last_round_runs: Dictionary = {}
 const NO_LIGHT := 2.0
+const INV_SCALE := 1.0 / 64.0
 
 func _init() -> void:
 	_material.shader = ShaderSource
@@ -32,9 +37,10 @@ func _init() -> void:
 
 func clear() -> void:
 	mesh_node.mesh = null
+	_mesh.clear_surfaces()
 	object_count = 0
 	triangle_count = 0
-	_flags.clear()
+	_vert_count = 0
 	last_ordered.clear()
 	last_triangles.clear()
 	last_round_runs.clear()
@@ -58,13 +64,16 @@ func prepare(data: Dictionary, dimensions: Vector2i, _effect_art: RefCounted = n
 	frame.world_position_raw = [0,0,0]
 	if Camera.apply(camera,frame,Vector3.ZERO)==Vector2i.ZERO: return false
 	size = dimensions
-	var vertices := PackedVector3Array()
-	var colours := PackedVector2Array()
+	_vert_count = 0
+	var vertices := _vertices
+	var colours := _colours
 	var compatible := RenderingServer.get_current_rendering_method()=="gl_compatibility"
 	# Optional HQ coverage: byte 8 guards original nonterrain pixels, byte 64
 	# preserves standalone lines. Default masks stay exact; rounds stay 255.
 	var guarded_flag:float=Colour.input_color([0,0,8],compatible).b
 	var line_flag:float=Colour.input_color([0,0,64],compatible).b
+	var compat_lut: PackedFloat32Array = Colour.compatibility_inputs
+	var inv_255 := 1.0 / 255.0
 	if cache_geometry: last_ordered.resize(obj_count)
 	for index in obj_count:
 		var object: Dictionary = objects[index]
@@ -74,8 +83,9 @@ func prepare(data: Dictionary, dimensions: Vector2i, _effect_art: RefCounted = n
 		var surfaces:Dictionary=protected_surfaces.get(shape_id,{})
 		var protected:Dictionary=protected_lines.get(shape_id,{})
 		var light_class:float=float(light_classes.get(id,NO_LIGHT))
-		var corrected := Colour.input_color([id&255,(id>>8)&255,0],compatible)
-		var color := Vector2(corrected.r,corrected.g)
+		var lo := id & 255
+		var hi := (id >> 8) & 255
+		var color := Vector2(compat_lut[lo], compat_lut[hi]) if compatible else Vector2(float(lo) * inv_255, float(hi) * inv_255)
 		if id in pose_overrides:
 			# One admitted replacement at exactly its original owner/painter slot.
 			# Old standing polygons and round stamps never enter this mask.
@@ -122,48 +132,52 @@ func prepare(data: Dictionary, dimensions: Vector2i, _effect_art: RefCounted = n
 				for edge in edges:
 					add_points(vertices,colours,Geometry.line_vertices(points[edge],points[(edge+1)%points.size()],frame),color,false,flag,light_class)
 	object_count = obj_count
-	if not vertices.is_empty():
+	if _vert_count > 0:
 		var arrays := []
 		arrays.resize(Mesh.ARRAY_MAX)
-		arrays[Mesh.ARRAY_VERTEX] = vertices
-		arrays[Mesh.ARRAY_TEX_UV] = colours
-		arrays[Mesh.ARRAY_TEX_UV2] = _flags
-		var mesh := ArrayMesh.new()
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
-		mesh.surface_set_material(0,_material)
-		mesh_node.mesh = mesh
+		arrays[Mesh.ARRAY_VERTEX] = _vertices if _vertices.size() == _vert_count else _vertices.slice(0, _vert_count)
+		arrays[Mesh.ARRAY_TEX_UV] = _colours if _colours.size() == _vert_count else _colours.slice(0, _vert_count)
+		arrays[Mesh.ARRAY_TEX_UV2] = _flags if _flags.size() == _vert_count else _flags.slice(0, _vert_count)
+		_mesh.clear_surfaces()
+		_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		_mesh.surface_set_material(0, _material)
+		mesh_node.mesh = _mesh
 	# The mask is immutable until the next paired prepare (including resize).
 	# A dependent scene samples it after this one draw; cache hits retain it.
 	render_target_update_mode = SubViewport.UPDATE_ONCE
 	return true
 
-func add_packed_points(vertices: PackedVector3Array, colours: PackedVector2Array, points: PackedVector3Array, color: Vector2, command: bool = false, line_flag:float=0.0, light_class:float=NO_LIGHT) -> void:
+func _reserve(needed: int) -> void:
+	if needed <= _vertices.size(): return
+	var cap := maxi(needed, maxi(256, _vertices.size() * 2))
+	_vertices.resize(cap)
+	_colours.resize(cap)
+	_flags.resize(cap)
+
+func add_packed_points(_v: PackedVector3Array, _c: PackedVector2Array, points: PackedVector3Array, color: Vector2, command: bool = false, line_flag:float=0.0, light_class:float=NO_LIGHT) -> void:
 	var n := points.size()
 	if n == 0: return
-	var base := vertices.size()
-	vertices.resize(base + n)
-	colours.resize(base + n)
-	_flags.resize(base + n)
+	var base := _vert_count
+	_vert_count = base + n
+	_reserve(_vert_count)
 	var flag_vec := Vector2(1.0 if command else line_flag, light_class)
-	var inv_scale := 1.0 / 64.0
 	for i in n:
 		var point: Vector3 = points[i]
-		vertices[base + i] = Vector3(point.x * inv_scale, point.z * inv_scale, -point.y * inv_scale)
-		colours[base + i] = color
+		_vertices[base + i] = Vector3(point.x * INV_SCALE, point.z * INV_SCALE, -point.y * INV_SCALE)
+		_colours[base + i] = color
 		_flags[base + i] = flag_vec
 	triangle_count += n / 3
 
-func add_points(vertices: PackedVector3Array, colours: PackedVector2Array, points: Array, color: Vector2, command: bool = false, line_flag:float=0.0, light_class:float=NO_LIGHT) -> void:
+func add_points(_v: PackedVector3Array, _c: PackedVector2Array, points: Array, color: Vector2, command: bool = false, line_flag:float=0.0, light_class:float=NO_LIGHT) -> void:
 	var n := points.size()
 	if n == 0: return
-	var base := vertices.size()
-	vertices.resize(base + n)
-	colours.resize(base + n)
-	_flags.resize(base + n)
+	var base := _vert_count
+	_vert_count = base + n
+	_reserve(_vert_count)
 	var flag_vec := Vector2(1.0 if command else line_flag, light_class)
 	for i in n:
 		var point: Array = points[i]
-		vertices[base + i] = Vector3(point[0], point[2], -point[1]) / 64.0
-		colours[base + i] = color
+		_vertices[base + i] = Vector3(float(point[0]) * INV_SCALE, float(point[2]) * INV_SCALE, -float(point[1]) * INV_SCALE)
+		_colours[base + i] = color
 		_flags[base + i] = flag_vec
 	triangle_count += n / 3

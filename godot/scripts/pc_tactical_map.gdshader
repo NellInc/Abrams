@@ -71,25 +71,54 @@ float print_grain(vec2 p) {
 vec3 material_ink(vec3 raw,float grain) {
 	vec3 colour=cartography(raw);
 	ivec3 rgb=ivec3(round(raw*255.0));
-	// Static print texture belongs only to accepted source materials. It carries
-	// no elevation, objects, flow direction or additional tactical information.
-	if (rgb==ivec3(0,170,0)) colour+=grain*vec3(0.011,0.016,0.010);
-	if (rgb==ivec3(170,85,0) || rgb==ivec3(85,43,0) || rgb==ivec3(128,85,43)) colour+=grain*vec3(0.018,0.015,0.009);
-	if (rgb==ivec3(170)) colour=vec3(0.87,0.85,0.72);
-	if (rgb==ivec3(85)) colour=vec3(0.58,0.63,0.50);
-	if (rgb==ivec3(85,85,255)) colour=vec3(0.17,0.38,0.43)+grain*vec3(0.004,0.008,0.009);
+	// Multi-scale field-printed NATO paper stock texture on accepted source materials.
+	// Carries no elevation, objects, flow direction or additional tactical information.
+	if (rgb==ivec3(0,170,0)) colour+=grain*vec3(0.016,0.022,0.014);
+	if (rgb==ivec3(170,85,0) || rgb==ivec3(85,43,0) || rgb==ivec3(128,85,43)) colour+=grain*vec3(0.024,0.020,0.013);
+	if (rgb==ivec3(170)) colour=vec3(0.88,0.855,0.725)+grain*vec3(0.012,0.011,0.008);
+	if (rgb==ivec3(85)) colour=vec3(0.59,0.64,0.51)+grain*vec3(0.010,0.011,0.008);
+	if (rgb==ivec3(85,85,255)) colour=vec3(0.115,0.285,0.365)+grain*vec3(0.006,0.011,0.012);
 	return colour;
+}
+float water_shore_proximity(vec2 at_cell, vec2 local_f) {
+	// Continuous shoreline distance across interior and boundary water cells,
+	// eliminating the inverted dark-moat step at 1-cell grid boundaries.
+	float nearest_land=2.4;
+	for (int dy=-1; dy<=1; dy++) {
+		for (int dx=-1; dx<=1; dx++) {
+			if (dx==0 && dy==0) continue;
+			vec4 nb=cell(at_cell+vec2(float(dx),float(dy)));
+			ivec3 nrgb=ivec3(round(nb.rgb*255.0));
+			if (nb.a<0.99 || nrgb!=ivec3(85,85,255)) {
+				vec2 edge_pt=clamp(local_f,vec2(float(dx),float(dy)),vec2(float(dx)+1.0,float(dy)+1.0));
+				nearest_land=min(nearest_land,length(local_f-edge_pt));
+			}
+		}
+	}
+	return nearest_land;
+}
+vec3 water_bathymetry(vec3 deep_col, float shore_dist, float width) {
+	// Shallow pale-turquoise coastal shelf grading smoothly into deep navy-teal center.
+	vec3 shallow=vec3(0.24,0.47,0.53);
+	float shelf=1.0-smoothstep(0.0,0.95,shore_dist);
+	vec3 col=mix(deep_col,shallow,shelf*0.72);
+	float echo=exp(-pow((shore_dist-0.38)/0.13,2.0));
+	col=mix(col,vec3(0.42,0.67,0.68),echo*0.28);
+	float bank_line=1.0-smoothstep(width*0.40,width*1.65,shore_dist);
+	return mix(col,vec3(0.62,0.85,0.81),bank_line*0.78);
 }
 vec3 edged(vec3 raw,float distance_to_edge,float width,float grain) {
 	vec3 colour=material_ink(raw,grain);
 	ivec3 rgb=ivec3(round(raw*255.0));
-	float line=1.0-smoothstep(width*0.5,width*1.8,distance_to_edge);
-	if (rgb==ivec3(170) || rgb==ivec3(85)) colour=mix(colour,colour*0.64,line*0.58);
-	if (rgb==ivec3(85,85,255)) {
-		// Material relief follows the existing bank distance, never a new contour.
-		colour=mix(colour*0.86,colour,1.0-smoothstep(width*1.8,width*5.0,distance_to_edge));
-		colour=mix(colour,vec3(0.47,0.70,0.68),line*0.52);
+	float line=1.0-smoothstep(width*0.45,width*1.75,distance_to_edge);
+	// Crisp NATO road casing outlines on grey/white highways.
+	if (rgb==ivec3(170) || rgb==ivec3(85)) colour=mix(colour,colour*0.44,line*0.86);
+	// Warm dark-sepia topographic hill-contour ink + subtle interior ridge warmth.
+	if (rgb==ivec3(170,85,0) || rgb==ivec3(85,43,0) || rgb==ivec3(128,85,43)) {
+		colour=mix(colour,colour*1.09,smoothstep(width*2.5,width*8.0,distance_to_edge)*0.48);
+		colour=mix(colour,colour*0.60,line*0.72);
 	}
+	if (rgb==ivec3(85,85,255)) colour=water_bathymetry(colour,distance_to_edge,width);
 	return colour;
 }
 
@@ -112,9 +141,18 @@ void fragment() {
 	vec4 nearest_cell=cell(floor(UV*grid_size));
 	vec3 nearest=nearest_cell.rgb;
 	vec3 colour=cartography(nearest);
-	float grain=print_grain(p*0.9);
+	float linen=(print_grain(p*vec2(3.6,0.75))+print_grain(p*vec2(0.75,3.6)))*0.24;
+	float grain=print_grain(p*0.9)*0.56+print_grain(p*2.6+vec2(7.3,4.1))*0.30+linen;
 	bool material_owned=nearest_cell.a>0.99;
-	if (material_owned) colour=material_ink(nearest,grain);
+	vec2 nearest_at=floor(UV*grid_size);
+	vec2 nearest_f=fract(UV*grid_size);
+	if (material_owned) {
+		colour=material_ink(nearest,grain);
+		if (ivec3(round(nearest*255.0))==ivec3(85,85,255)) {
+			float shore_d=water_shore_proximity(nearest_at,nearest_f);
+			colour=water_bathymetry(colour,shore_d,0.025);
+		}
+	}
 	// Protected patches keep their nearest-cell footprint and styled palette.
 	// Falling back to the full raw raster here reintroduced nearby stipple.
 	bool safe=min(min(a.a,b.a),min(c.a,d.a))>0.99;
@@ -138,9 +176,32 @@ void fragment() {
 				}
 				field=corner_field(f,at,corner,positive);
 			} else field=ba?0.5-f.y:0.5-f.x;
-
+		} else if (two && diagonal) {
+			// Smooth saddle resolution on diagonal 2-class corners (curved riverbanks/lakes).
+			contour=true;
+			positive=a.rgb;negative=other;
+			float sup_a=float(same(cell(at+vec2(-1,0)).rgb,a.rgb))+float(same(cell(at+vec2(0,-1)).rgb,a.rgb))
+				+float(same(cell(at+vec2(2,1)).rgb,a.rgb))+float(same(cell(at+vec2(1,2)).rgb,a.rgb));
+			float sup_b=float(same(cell(at+vec2(2,0)).rgb,other))+float(same(cell(at+vec2(1,-1)).rgb,other))
+				+float(same(cell(at+vec2(-1,1)).rgb,other))+float(same(cell(at+vec2(0,2)).rgb,other));
+			float diag_d=sup_a>=sup_b ? (0.5-abs(f.x-f.y))*0.7071 : (abs(f.x+f.y-1.0)-0.5)*0.7071;
+			field=diag_d;
+		} else if (!two) {
+			// Clean 3-class junction boundary (e.g. road/river/hill corner) without square drops.
+			vec3 q_col=(f.x<0.5) ? (f.y<0.5 ? a.rgb : c.rgb) : (f.y<0.5 ? b.rgb : d.rgb);
+			vec3 opp_x=(f.x<0.5) ? (f.y<0.5 ? b.rgb : d.rgb) : (f.y<0.5 ? a.rgb : c.rgb);
+			vec3 opp_y=(f.y<0.5) ? (f.x<0.5 ? c.rgb : d.rgb) : (f.x<0.5 ? a.rgb : b.rgb);
+			float dx=abs(0.5-f.x);
+			float dy=abs(0.5-f.y);
+			bool diff_x=!same(q_col,opp_x);
+			bool diff_y=!same(q_col,opp_y);
+			if (diff_x || diff_y) {
+				contour=true;
+				positive=q_col;
+				if (diff_x && (!diff_y || dx<=dy)) { negative=opp_x; field=dx; }
+				else { negative=opp_y; field=dy; }
+			}
 		}
-		// Diagonal/checker and multi-class junctions retain their source shape.
 	}
 	// Evaluate the field derivative after all lanes reconverge. Derivatives
 	// inside the per-pixel contour branch have undefined GLSL behaviour.
@@ -156,7 +217,20 @@ void fragment() {
 	vec2 grid=abs(fract(p/24.0+0.5)-0.5)*24.0;
 	float rule_width=max(max(fwidth(p).x,fwidth(p).y)*(material_owned?0.85:0.55),1e-4);
 	float rule=1.0-smoothstep(0.0,rule_width,min(grid.x,grid.y));
-	colour=mix(colour,colour*(material_owned?1.12:1.075),rule*(material_owned?0.32:0.4));
+	// Crisp NATO UTM grid rules + subtle intersection tick crosshairs + folded map creases
+	// + soft warm cupola map-lamp vignette (strictly on accepted material stock).
+	float cross_tick=(1.0-smoothstep(0.0,rule_width*1.25,min(grid.x,grid.y)))*(1.0-smoothstep(1.2,2.4,max(grid.x,grid.y)));
+	colour=mix(colour,colour*(material_owned?1.16:1.08),rule*(material_owned?0.40:0.42));
+	if (material_owned) {
+		colour=mix(colour,colour*1.24+vec3(0.02,0.025,0.015),cross_tick*0.48);
+		float fold_x=exp(-pow(min(abs(p.x-48.0),abs(p.x-96.0))/1.35,2.0));
+		float fold_y=exp(-pow(abs(p.y-48.0)/1.35,2.0));
+		float fold=clamp(fold_x+fold_y,0.0,1.0);
+		colour*=1.0-fold*0.055;
+		vec2 vuv=UV*2.0-1.0;
+		float lamp=1.0-clamp(dot(vuv,vuv)*0.11,0.0,0.18);
+		colour*=mix(vec3(0.95,0.96,0.97),vec3(1.03,1.02,0.98),lamp);
+	}
 	COLOR=vec4(colour,1.0);
 	// Only the observed player primitive has a proven identity. Its modern
 	// point stays within the original footprint. Unknown marks remain source ink.

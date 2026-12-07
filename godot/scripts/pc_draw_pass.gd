@@ -242,21 +242,24 @@ func _groundlight_source() -> String:
 		"#include \"res://scripts/pc_tactical_effect_finish.gdshaderinc\"":"#include \"res://scripts/pc_tactical_effect_finish.gdshaderinc\"\n#include \"res://scripts/pc_tactical_polish.gdshaderinc\"",
 		"                    crown=tactical_crown(tree.rgb,UV2,UV.x);":"                    crown=tactical_polish_crown(tactical_crown(tree.rgb,UV2,UV.x),UV2,UV.x,bark_footprint);",
 		"    return mix(colour,lit,cloud*0.40);":"    if(coherent)return tactical_polish_sky_clouds(colour,lit,world_direction,height,p,shape,cloud);\n    return mix(colour,lit,cloud*0.40);",
-		"    colour=mix(colour,hedge_colour,hedge);":"    if(modern_environment_polish && modern_surface_variation)hedge_colour=tactical_polish_horizon_hedge(hedge_colour,lane,elevation,top,pixel_x,pixel_y);\n    colour=mix(colour,hedge_colour,hedge);",
-		"                foliage=mix(tactical_crown(tree.rgb,tree_uv,seed),vec3(0.52,0.60,0.50),0.22);":"                foliage=mix(tactical_polish_crown(tactical_crown(tree.rgb,tree_uv,seed),tree_uv,seed,abs(tree_dx)+abs(tree_dy)),vec3(0.52,0.60,0.50),0.22);",
+		"vec3 horizon_vegetation(vec3 colour, vec3 direction, float elevation, vec4 footprint) {":"vec3 horizon_vegetation(vec3 colour, vec3 direction, float elevation, vec4 footprint) {\n    if(modern_environment_polish && modern_surface_variation)return tactical_polish_horizon_vegetation(colour,direction,elevation,footprint,modern_tree);",
 		"            ALBEDO=OUTPUT_IS_SRGB ? bark : pow(bark,vec3(2.2));":"            if(modern_environment_polish && modern_surface_variation && tactical_daylight_observed())bark=tactical_polish_collar(bark,UV2,bark_footprint);\n            ALBEDO=OUTPUT_IS_SRGB ? bark : pow(bark,vec3(2.2));",
 		"        ALBEDO*=OUTPUT_IS_SRGB ? tint : pow(tint,vec3(2.2));":"        ALBEDO*=OUTPUT_IS_SRGB ? tint : pow(tint,vec3(2.2));\n        ALBEDO=tactical_polish_finish_colour(ALBEDO,tactical_normal,family,finish_sample.x,realism_dx,realism_dy,tactical_position_dx,tactical_position_dy,length(realism_local),tactical_eye_pixel,tactical_realism_ready && realism_usable && finish_sampled);",
 		"        finish_sample=realism_sample(realism_uv,realism_dx,realism_dy,family,length(realism_local));\n        finish_sampled=true;\n        finish_normal=tactical_relief_normal":"        finish_sample=tactical_finish_grain_sample(realism_uv,realism_dx,realism_dy,family,length(realism_local));\n        finish_sampled=true;\n        finish_normal=tactical_relief_normal",
 		"vec3 tactical_textured_finish_light(vec3 base,vec3 normal,vec3 eye,float legacy_sheen,float family,float distance,float eye_pixel,float texture_gain) {":"#include \"res://scripts/pc_tactical_finishgrain.gdshaderinc\"\n#include \"res://scripts/pc_tactical_diffusion.gdshaderinc\"\n\nvec3 tactical_textured_finish_light(vec3 base,vec3 normal,vec3 eye,float legacy_sheen,float family,float distance,float eye_pixel,float texture_gain) {",
 		"    vec3 result=tactical_daylight(base,normal,eye,0.0);":"    vec3 result=tactical_daylight(base,normal,eye,0.0);\n    float rough_gain=tactical_rough_gain(normal,eye,family,texture_gain,distance,eye_pixel);\n    result*=OUTPUT_IS_SRGB ? vec3(rough_gain) : vec3(pow(rough_gain,2.2));",
-		"vec3 tactical_soil(vec3 base, vec2 surface, vec2 dx, vec2 dy, vec3 face, vec3 eye, float kind, float distance) {":"#include \"res://scripts/pc_tactical_groundlight.gdshaderinc\"\n\nvec3 tactical_soil(vec3 base, vec2 surface, vec2 dx, vec2 dy, vec3 face, vec3 eye, float kind, float distance,vec3 atlas_slope,float atlas_gain,bool brown,vec3 world_point,float eye_pixel) {",
+		"vec3 tactical_soil(vec3 base, vec2 surface, vec2 dx, vec2 dy, vec3 face, vec3 eye, float kind, float distance) {":"#include \"res://scripts/pc_tactical_groundlight.gdshaderinc\"\n\n// Shared exact Fulda meadow evaluator for seamless road verges and riverbanks.\nvec3 tactical_exact_meadow(vec2 ground,vec2 dx,vec2 dy,vec2 footprint,vec3 face,vec3 eye,vec2 r_uv,vec2 r_dx,vec2 r_dy,float local_xy_len,float r_dist,float eye_pixel,float broad,float uv_y,float source_family,float source_gain) {\n    float fine_fade=tactical_ground_detail(footprint,96.0);\n    float colour_fade=tactical_ground_colour_fade(dx,dy,96.0);\n    float range=local_xy_len/6000.0;\n    float distance_fade=1.0/(1.0+range*range);\n    float m_mid=textureGrad(field_detail,ground/384.0,dx/384.0,dy/384.0).r;\n    float m_fin=textureGrad(field_detail,ground/96.0,dx/96.0,dy/96.0).r;\n    float m_pat=clamp(broad*0.55+m_mid*0.30+mix(m_mid,m_fin,colour_fade)*0.15,0.0,1.0);\n    float m_sx=textureGrad(field_detail,(ground+vec2(24.0,0.0))/96.0,dx/96.0,dy/96.0).r-m_fin;\n    float m_sy=textureGrad(field_detail,(ground+vec2(0.0,24.0))/96.0,dx/96.0,dy/96.0).r-m_fin;\n    float m_scale=realism_period(source_family)/realism_period(8.0);\n    vec3 m_atlas=realism_sample(r_uv*m_scale,r_dx*m_scale,r_dy*m_scale,8.0,r_dist);\n    vec3 m_slope=tactical_terrain_slope(face,m_atlas.yz,r_uv*m_scale,uv_y,8.0);\n    vec3 m_norm=tactical_slope_normal(face,vec2(m_sx,m_sy)*fine_fade,uv_y);\n    m_norm=tactical_terrain_normal(face,m_norm,m_slope,8.0);\n    m_norm=tactical_meadow_normal(face,m_norm,ground,footprint,r_dist,eye_pixel,false);\n    float m_sun=0.70+0.36*max(dot(m_norm,normalize(vec3(-0.58,0.34,0.74))),0.0);\n    vec3 m_col=mix(vec3(0.32,0.37,0.16),vec3(0.56,0.60,0.27),clamp(0.5+(m_pat-0.432)*1.65,0.0,1.0));\n    m_col*=mix(1.0,m_sun,distance_fade);\n    m_col*=tactical_environment_tint(m_norm,0.55);\n    m_col=tactical_meadow(m_col,ground,footprint,mix(1.0,m_sun,distance_fade));\n    m_col=tactical_meadow_highres(m_col,ground,footprint,r_dist,eye_pixel,false);\n    m_col=mix(m_col,vec3(0.50,0.54,0.36),(1.0-distance_fade)*0.35);\n    m_col*=tactical_rough_gain(m_norm,eye,8.0,m_atlas.x,r_dist,eye_pixel);\n    return m_col*(m_atlas.x/max(source_gain,0.25));\n}\n\nvec3 tactical_soil(vec3 base, vec2 surface, vec2 dx, vec2 dy, vec3 face, vec3 eye, float kind, float distance,vec3 atlas_slope,float atlas_gain,bool brown,vec3 world_point,float eye_pixel) {",
 		"    vec3 normal=tactical_slope_normal(face,vec2(sx,sy)*fine_fade,kind);":"    vec3 normal=tactical_slope_normal(face,vec2(sx,sy)*fine_fade,kind);\n    normal=tactical_terrain_normal(face,normal,atlas_slope,10.0);",
 		"    base*=OUTPUT_IS_SRGB ? tint : pow(tint,vec3(2.2));\n    vec3 lit=tactical_daylight(base,normal,eye,0.0);":"    vec3 hill_lit_normal=normal;\n    vec3 hill_far_normal=face;\n    if(brown) {\n        vec2 colour_filters=vec2(tactical_ground_colour_fade(dx,dy,96.0),tactical_ground_detail(footprint,960.0)/(1.0+pow(distance/32000.0,2.0)));\n        vec3 earth=tactical_hill_earth(face,world_point,vec3(broad,middle,fine),colour_filters,atlas_gain,hill_mean);\n        float hill_px=max(distance*max(eye_pixel,0.0004),1.0);\n        earth=tactical_hill_highres(earth,face,world_point,hill_px,distance);\n        hill_lit_normal=tactical_hill_normal(face,normal,world_point,hill_px,distance);\n        hill_far_normal=tactical_hill_normal(face,face,world_point,hill_px,distance);\n        base=OUTPUT_IS_SRGB ? earth : pow(earth,vec3(2.2));\n    } else base*=OUTPUT_IS_SRGB ? tint : pow(tint,vec3(2.2));\n    vec3 lit=tactical_daylight(base,hill_lit_normal,eye,0.0);\n    float rough_near=tactical_rough_gain(hill_lit_normal,eye,10.0,atlas_gain,distance,eye_pixel);\n    lit*=OUTPUT_IS_SRGB ? vec3(rough_near) : vec3(pow(rough_near,2.2));",
 		"    vec3 distant=tactical_daylight(base,face,eye,0.0);":"    vec3 distant=tactical_daylight(base,hill_far_normal,eye,0.0);\n    float rough_far=tactical_rough_gain(hill_far_normal,eye,10.0,atlas_gain,distance,eye_pixel);\n    distant*=OUTPUT_IS_SRGB ? vec3(rough_far) : vec3(pow(rough_far,2.2));",
 		"    vec3 finish_normal=tactical_normal;":"    vec3 terrain_atlas_slope=vec3(0.0);\n    bool terrain_finish=tactical_landscape && modern_active && modern_environment_polish && modern_surface_variation &&\n        tactical_realism_ready && detail_levels>1.0 && tactical_daylight_observed() && realism_usable && realism_ground(family) &&\n        ((UV.y>0.5 && UV.y<3.5) || (UV.y>6.5 && UV.y<9.5));\n    if(terrain_finish) {\n        finish_sample=realism_sample(realism_uv,realism_dx,realism_dy,family,length(realism_local));\n        finish_sampled=true;\n        vec3 face=UV.y>2.5 && UV.y<3.5 ? vec3(0.0,0.0,1.0) : tactical_normal;\n        terrain_atlas_slope=tactical_terrain_slope(face,finish_sample.yz,realism_uv,UV.y,family);\n    }\n    vec3 finish_normal=tactical_normal;",
-		"                    vec3 normal=tactical_slope_normal(face,vec2(slope_x,slope_y)*fine_fade,UV.y);":"                    vec3 normal=tactical_slope_normal(face,vec2(slope_x,slope_y)*fine_fade,UV.y);\n                    if(terrain_finish)normal=tactical_terrain_normal(face,normal,terrain_atlas_slope,family);",
-		"                    base=mix(base,distant,(1.0-distance_fade)*0.35);":"                    if(road && terrain_finish)base=tactical_road_highres(base,ground,UV2,terrain_footprint,length(realism_local),tactical_eye_pixel);\n                    if(grass && terrain_finish)base=tactical_meadow_highres(base,ground,terrain_footprint,length(realism_local),tactical_eye_pixel,UV.y>6.5);\n                    base=mix(base,distant,(1.0-distance_fade)*0.35);\n                    if(terrain_finish)base*=tactical_rough_gain(normal,tactical_to_eye,family,finish_sample.x,length(realism_local),tactical_eye_pixel);\n                    if(road && terrain_finish)base=tactical_asphalt_light(base,normal,tactical_to_eye,finish_sample.x,length(realism_local),tactical_eye_pixel);\n                    if(road && terrain_finish)base=tactical_polish_road_edge(base,UV2,terrain_dx,terrain_dy,length(realism_local));",
+		"        terrain_footprint=abs(terrain_dx)+abs(terrain_dy);\n    }":"        terrain_footprint=abs(terrain_dx)+abs(terrain_dy);\n    }\n    vec2 road_edge_d=vec2(dFdx(UV2.x),dFdy(UV2.x));",
+		"                    vec3 normal=tactical_slope_normal(face,vec2(slope_x,slope_y)*fine_fade,UV.y);":"                    vec3 normal=tactical_slope_normal(face,vec2(slope_x,slope_y)*fine_fade,UV.y);\n                    if(terrain_finish)normal=tactical_terrain_normal(face,normal,terrain_atlas_slope,family);\n                    if(grass && terrain_finish)normal=tactical_meadow_normal(face,normal,ground,terrain_footprint,length(realism_local),tactical_eye_pixel,UV.y>6.5);\n                    if(road && terrain_finish)normal=tactical_road_normal(face,normal,ground,UV2,terrain_dx,terrain_dy,road_edge_d,terrain_footprint,length(realism_local),tactical_eye_pixel);",
+		"                    base=mix(base,distant,(1.0-distance_fade)*0.35);":"                    float road_verge_meadow=0.0;\n                    if(road && terrain_finish) {\n                        vec4 road_hr=tactical_road_verge(base,ground,UV2,terrain_footprint,length(realism_local),tactical_eye_pixel);\n                        base=road_hr.rgb;\n                        road_verge_meadow=road_hr.a;\n                    }\n                    if(grass && terrain_finish)base=tactical_meadow_highres(base,ground,terrain_footprint,length(realism_local),tactical_eye_pixel,UV.y>6.5);\n                    base=mix(base,distant,(1.0-distance_fade)*0.35);\n                    if(terrain_finish)base*=tactical_rough_gain(normal,tactical_to_eye,family,finish_sample.x,length(realism_local),tactical_eye_pixel);\n                    if(road && terrain_finish)base=tactical_asphalt_light(base,normal,tactical_to_eye,finish_sample.x,length(realism_local),tactical_eye_pixel);\n                    if(road && terrain_finish)base=tactical_polish_road_edge(base,UV2,terrain_dx,terrain_dy,length(realism_local));\n                    if(road && terrain_finish && road_verge_meadow>0.0001)base=mix(base,tactical_exact_meadow(ground,terrain_dx,terrain_dy,terrain_footprint,face,tactical_to_eye,realism_uv,realism_dx,realism_dy,length(local.xy),length(realism_local),tactical_eye_pixel,broad,UV.y,family,finish_sample.x),road_verge_meadow);",
 		"                ALBEDO=tactical_soil(ALBEDO,surface,terrain_dx,terrain_dy,tactical_normal,tactical_to_eye,UV.y,length(local.xy));":"                ALBEDO=tactical_soil(ALBEDO,surface,terrain_dx,terrain_dy,tactical_normal,tactical_to_eye,UV.y,length(local.xy),terrain_atlas_slope,finish_sample.x,terrain_finish && (abs(UV.x-17.0)<0.25 || abs(UV.x-26.0)<0.25),position,tactical_eye_pixel);",
+		"                        water_colour=tactical_textured_water(water,terrain_footprint,tactical_normal,tactical_to_eye,broad,fine,tactical_eye_pixel,length(original_view),finish_sample.x);":"                        vec4 water_hr=tactical_water_highres(water,UV2,terrain_footprint,tactical_normal,tactical_to_eye,broad,fine,tactical_eye_pixel,length(original_view),finish_sample.x);\n                        water_colour=water_hr.rgb;\n                        if(water_hr.a>0.0001)water_colour=mix(water_colour,tactical_exact_meadow(water,terrain_dx,terrain_dy,terrain_footprint,tactical_normal,tactical_to_eye,realism_uv,realism_dx,realism_dy,length(local.xy),length(realism_local),tactical_eye_pixel,broad+0.4323640162,1.0,family,finish_sample.x),water_hr.a);",
+		"            ALBEDO *= 1.0+ground_grain_sample(ground,terrain_dx,terrain_dy)*0.5;":"            vec3 ct_srgb=OUTPUT_IS_SRGB ? ALBEDO : pow(max(ALBEDO,vec3(0.0)),vec3(1.0/2.2));\n            vec3 ct_out=tactical_courtyard_turf(ct_srgb,ground,terrain_footprint,length(original_view),tactical_eye_pixel);\n            ALBEDO=OUTPUT_IS_SRGB ? ct_out : pow(ct_out,vec3(2.2));",
+		"                        ALBEDO=tactical_textured_glazing(ALBEDO,tactical_normal,tactical_to_eye,length(original_view),tactical_eye_pixel,finish_sample.x);":"                        vec3 gl_srgb=OUTPUT_IS_SRGB ? ALBEDO : pow(max(ALBEDO,vec3(0.0)),vec3(1.0/2.2));\n                        vec3 gl_out=tactical_glazing_highres(gl_srgb,tactical_normal,tactical_to_eye,UV2,length(original_view),tactical_eye_pixel,finish_sample.x);\n                        ALBEDO=OUTPUT_IS_SRGB ? gl_out : pow(gl_out,vec3(2.2));",
 		"            if (tactical_landscape) ALBEDO=tactical_structure(ALBEDO,UV2,finish_footprint,UV.y);":"            if (tactical_landscape) {\n                ALBEDO=tactical_structure(ALBEDO,UV2,finish_footprint,UV.y);\n                vec3 sw_tint=tactical_structure_weathering_tint(UV2,finish_footprint,UV.y,length(original_view),tactical_eye_pixel);\n                ALBEDO*=OUTPUT_IS_SRGB ? sw_tint : pow(sw_tint,vec3(2.2));\n            }"
 	}
 	for anchor:String in edits:
@@ -615,6 +618,7 @@ func _apply_surfaces(pass_data: Dictionary, effects_input: Dictionary) -> void:
 	var cached_tris: Dictionary = ownership.last_triangles if _modern_active else {}
 	var cached_rruns: Dictionary = ownership.last_round_runs if _modern_active else {}
 	var ownership_tex: Texture2D = ownership.get_texture() if _modern_active else null
+	var water_edge_counts: Dictionary = _water_edge_counts(objects, modern_assets) if _modern_active and tactical_landscape else {}
 	for index: int in ordered_objects:
 		var object: Dictionary = objects[index]
 		var obj_shape := int(object.get("shape_index",-1))
@@ -734,6 +738,15 @@ func _apply_surfaces(pass_data: Dictionary, effects_input: Dictionary) -> void:
 					kind=panel.kind
 					vehicle_polygon_count+=1
 				var road_edges:Array=_road_edge_coordinates(points,triangles) if _modern_active and kind==2 and obj_shape in [50,51] else []
+				if road_edges.is_empty() and _modern_active and tactical_landscape and kind==2:
+					road_edges=_tactical_strip_edges(points,triangles,120.0,760.0,2.0,3.0)
+				elif _modern_active and tactical_landscape and kind==14 and obj_shape in [34,35,36,37,38,39]:
+					road_edges=_tactical_strip_edges(points,triangles,500.0,1400.0,1.5,3.5)
+				elif _modern_active and tactical_landscape and kind==14 and TACTICAL_LAKE_SHAPES.has(obj_shape) and not water_edge_counts.is_empty():
+					var lake: Dictionary=_tactical_lake_geometry(points,triangles,frame,water_edge_counts)
+					if not lake.is_empty():
+						triangles=lake.triangles
+						road_edges=lake.edges
 				_add_triangles(vertices, materials, triangles, int(polygon.colors[1]), pass_data.materials.size(),kind,road_edges)
 			if (not fill or polygon.colors[0] != polygon.colors[1]) and tree.is_empty() and facets.is_empty() and vehicle_triangles==0:
 				var edges: int = points.size() if points.size() > 2 else 1
@@ -939,6 +952,199 @@ static func _road_edge_coordinates(original:Array,triangles:Array) -> Array:
 		result.append(Vector2(d,width-d))
 	return result
 
+static func _tactical_strip_edges(original:Array,triangles:Array,min_width:float,max_width:float,min_aspect:float,tol:float) -> Array:
+	# Unified Tactical parallel-sided strip detector for straight/mitered highways
+	# (all kind==2 road strips) and Fulda river channels (shapes 34..39). Strictly
+	# requires a planar quad with two opposite parallel rails within [min_width, max_width]
+	# and minimum length aspect, cleanly rejecting square junctions and lake tiles.
+	if original.size()!=4 or triangles.is_empty():return []
+	var p:Array[Vector3]=[]
+	for raw:Variant in original:
+		if not raw is Array or raw.size()!=3:return []
+		for value:Variant in raw:
+			if not (value is int or value is float) or not is_finite(float(value)):return []
+		p.append(Vector3(raw[0],raw[1],raw[2]))
+	var e:Array[Vector3]=[p[1]-p[0],p[2]-p[1],p[3]-p[2],p[0]-p[3]]
+	for edge:Vector3 in e:
+		if edge.length()<8.0:return []
+	var corner:Vector3=e[0].cross(e[1])
+	if corner.length()<1.0:return []
+	var normal:Vector3=corner.normalized()
+	if absf((p[3]-p[0]).dot(normal))>tol:return []
+	var pair_a_min:float=minf(e[0].length(),e[2].length())
+	var pair_b_min:float=minf(e[1].length(),e[3].length())
+	var start:int=0 if pair_a_min>=pair_b_min else 1
+	var opp_edge:int=(start+2)%4
+	var axis:Vector3=e[start].normalized()
+	var opp_axis:Vector3=e[opp_edge].normalized()
+	if axis.dot(opp_axis) > -0.998:return []
+	var side:Vector3=normal.cross(axis).normalized()
+	var origin:Vector3=p[start]
+	var opp_a:Vector3=p[(start+3)%4]
+	var opp_b:Vector3=p[(start+2)%4]
+	if (opp_a-origin).dot(side)<0.0:side=-side
+	var width_a:float=(opp_a-origin).dot(side)
+	var width_b:float=(opp_b-origin).dot(side)
+	if not is_finite(width_a) or not is_finite(width_b):return []
+	if absf(width_a-width_b)>tol+1.0:return []
+	var width:float=(width_a+width_b)*0.5
+	if width<min_width or width>max_width or minf(e[start].length(),e[opp_edge].length())<width*min_aspect:return []
+	var result:Array[Vector2]=[]
+	for raw:Variant in triangles:
+		if not raw is Array or raw.size()<3:return []
+		var point:=Vector3(float(raw[0]),float(raw[1]),float(raw[2]))
+		if not point.is_finite():return []
+		var d:float=(point-origin).dot(side)
+		if d < -tol or d>width+tol:return []
+		d=clampf(d,0.0,width)
+		result.append(Vector2(d,width-d))
+	return result
+
+const TACTICAL_LAKE_SHAPES := {40: true, 41: true, 42: true, 43: true, 44: true, 113: true}
+
+static func _water_edge_key(a: Array, b: Array) -> String:
+	var ax := roundi(float(a[0]) * 0.125)
+	var ay := roundi(float(a[1]) * 0.125)
+	var az := roundi(float(a[2]) * 0.125)
+	var bx := roundi(float(b[0]) * 0.125)
+	var by := roundi(float(b[1]) * 0.125)
+	var bz := roundi(float(b[2]) * 0.125)
+	if ax > bx or (ax == bx and (ay > by or (ay == by and az > bz))):
+		return "%d,%d,%d|%d,%d,%d" % [bx, by, bz, ax, ay, az]
+	return "%d,%d,%d|%d,%d,%d" % [ax, ay, az, bx, by, bz]
+
+static func _water_edge_counts(objects: Array, assets: Object) -> Dictionary:
+	# Skip edge-topology scanning on passes with no lake/reservoir tiles.
+	var has_lake := false
+	for obj: Dictionary in objects:
+		if TACTICAL_LAKE_SHAPES.has(int(obj.get("shape_index", -1))):
+			has_lake = true
+			break
+	if not has_lake: return {}
+	var counts: Dictionary = {}
+	var water_shapes: Dictionary = assets.WATER
+	for obj: Dictionary in objects:
+		var sh := int(obj.get("shape_index", -1))
+		if not water_shapes.has(sh): continue
+		for poly: Dictionary in obj.get("polygons", []):
+			if not assets.water_surface(obj, poly): continue
+			var pts: Array = poly.get("camera_vertices", [])
+			var n := pts.size()
+			if n < 3: continue
+			for i in n:
+				var a: Variant = pts[i]
+				var b: Variant = pts[(i + 1) % n]
+				if not (a is Array and a.size() >= 3 and b is Array and b.size() >= 3): continue
+				var k := _water_edge_key(a, b)
+				counts[k] = int(counts.get(k, 0)) + 1
+	return counts
+
+static func _tactical_lake_geometry(original: Array, triangles: Array, frame: Dictionary, edge_counts: Dictionary) -> Dictionary:
+	# Exact coastline distance tagging for lake/reservoir/coastal water polygons
+	# (shapes 40..44, 113). Shared interior tile borders (edge count >= 2) get zero
+	# shoreline blend; unshared coastline edges (edge count == 1) feed directly into
+	# tactical_water_highres so straight blue tile borders dissolve into natural Fulda
+	# cobble/reed/meadow shorelines. Polygons with 3+ unshared edges subdivide around
+	# their centroid and edge midpoints so every sub-triangle tracks at most 2 exact
+	# linear coastline distances with C0 continuity across interior diagonals.
+	var n := original.size()
+	if n < 3 or triangles.is_empty(): return {}
+	var p: Array[Vector3] = []
+	var centroid := Vector3.ZERO
+	for raw: Variant in original:
+		if not raw is Array or raw.size() < 3: return {}
+		var vx := float(raw[0]); var vy := float(raw[1]); var vz := float(raw[2])
+		if not (is_finite(vx) and is_finite(vy) and is_finite(vz)): return {}
+		var v := Vector3(vx, vy, vz)
+		p.append(v)
+		centroid += v
+	centroid /= float(n)
+	var normal := Vector3.ZERO
+	for i in range(1, n - 1):
+		var c := (p[i] - p[0]).cross(p[i + 1] - p[0])
+		if c.length_squared() > 1.0:
+			normal = c.normalized()
+			break
+	if normal == Vector3.ZERO: return {}
+	var edge_unshared: Array[bool] = []
+	var edge_origin: Array[Vector3] = []
+	var edge_inward: Array[Vector3] = []
+	var unshared_list: Array[int] = []
+	for i in n:
+		var a := p[i]
+		var b := p[(i + 1) % n]
+		var delta := b - a
+		var elen := delta.length()
+		var inward := Vector3.ZERO
+		if elen >= 1.0:
+			inward = normal.cross(delta / elen)
+			if (centroid - a).dot(inward) < 0.0: inward = -inward
+			if inward.length_squared() > 1e-6: inward = inward.normalized()
+		var is_coast := elen >= 32.0 and inward != Vector3.ZERO and int(edge_counts.get(_water_edge_key(original[i], original[(i + 1) % n]), 0)) == 1
+		edge_unshared.append(is_coast)
+		edge_origin.append(a)
+		edge_inward.append(inward)
+		if is_coast: unshared_list.append(i)
+	var k := unshared_list.size()
+	if k == 0: return {}
+	if k == 1 or k == 2:
+		var e0 := unshared_list[0]
+		var o0 := edge_origin[e0]; var in0 := edge_inward[e0]
+		var e1 := unshared_list[1] if k == 2 else -1
+		var o1 := edge_origin[e1] if k == 2 else Vector3.ZERO
+		var in1 := edge_inward[e1] if k == 2 else Vector3.ZERO
+		var edges: Array[Vector2] = []
+		edges.resize(triangles.size())
+		for ti in triangles.size():
+			var raw: Variant = triangles[ti]
+			if not raw is Array or raw.size() < 3: return {}
+			var pt := Vector3(float(raw[0]), float(raw[1]), float(raw[2]))
+			if not pt.is_finite(): return {}
+			var d0 := maxf(0.0, (pt - o0).dot(in0))
+			if k == 1:
+				edges[ti] = Vector2(d0, 1400.0)
+			else:
+				var d1 := maxf(0.0, (pt - o1).dot(in1))
+				edges[ti] = Vector2(-(d0 + 1.0), -(d1 + 1.0))
+		return {"triangles": triangles, "edges": edges}
+	# 3+ unshared coastline edges: fan from centroid through edge midpoints so each
+	# half-edge triangle has at most 2 nearest unshared coastline edges.
+	var c_arr := [centroid.x, centroid.y, centroid.z]
+	var out_tris: Array = []
+	var out_edges: Array[Vector2] = []
+	for i in n:
+		var next_i := (i + 1) % n
+		var prev_i := (i + n - 1) % n
+		var mid := (p[i] + p[next_i]) * 0.5
+		var m_arr := [mid.x, mid.y, mid.z]
+		var halves := [
+			[[c_arr, original[i], m_arr], i, prev_i],
+			[[c_arr, m_arr, original[next_i]], i, next_i]
+		]
+		for half: Array in halves:
+			var sub_tris: Array = SurfaceGeometry.triangle_vertices(half[0], frame)
+			if sub_tris.is_empty(): continue
+			var ea: int = half[1]
+			var eb: int = half[2]
+			var has_a := edge_unshared[ea]
+			var has_b := edge_unshared[eb]
+			for raw: Variant in sub_tris:
+				out_tris.append(raw)
+				if not has_a and not has_b:
+					out_edges.append(Vector2.ZERO)
+				else:
+					var pt := Vector3(float(raw[0]), float(raw[1]), float(raw[2]))
+					if has_a and has_b:
+						var da := maxf(0.0, (pt - edge_origin[ea]).dot(edge_inward[ea]))
+						var db := maxf(0.0, (pt - edge_origin[eb]).dot(edge_inward[eb]))
+						out_edges.append(Vector2(-(da + 1.0), -(db + 1.0)))
+					else:
+						var ex := ea if has_a else eb
+						var dx := maxf(0.0, (pt - edge_origin[ex]).dot(edge_inward[ex]))
+						out_edges.append(Vector2(dx, 1400.0))
+	if out_tris.is_empty(): return {}
+	return {"triangles": out_tris, "edges": out_edges}
+
 func _add_triangles(vertices: PackedVector3Array, materials: PackedVector2Array, points: Array, material: int, count: int, kind: int = 0, road_edges: Array = []) -> void:
 	if material < 0 or material >= count:
 		render_warnings.append("Unsupported original material %d" % material)
@@ -950,7 +1156,7 @@ func _add_triangles(vertices: PackedVector3Array, materials: PackedVector2Array,
 	materials.resize(base + n)
 	_effect_uvs.resize(base + n)
 	var mat_uv := Vector2(material, kind + _owner * 32)
-	var use_road := kind == 2 and road_edges.size() == n
+	var use_road := (kind == 2 or kind == 14) and road_edges.size() == n
 	var use_uv := kind >= 10
 	for i in n:
 		var point: Array = points[i]

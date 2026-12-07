@@ -15,6 +15,9 @@ var import_kind := ""
 var held_error := ""
 var runtime := OS.get_environment("ABRAMS_PYTHON")
 const InterfaceTheme = preload("res://scripts/pc_interface_theme.gd")
+const HeadingFont = preload("res://assets/fonts/BarlowCondensed-SemiBold.ttf")
+const MonoFont = preload("res://assets/fonts/IBMPlexMono-Regular.ttf")
+const STATUS_READY := Color("8fd07c")
 const OUTPUT_TAIL_BYTES := 65536
 var pc_state: Label
 var genesis_state: Label
@@ -47,7 +50,7 @@ func _initialize() -> void:
     root.close_requested.connect(_close)
     auto_accept_quit = false
     var background := ColorRect.new()
-    background.color = Color("172126")
+    background.color = Color("0a120d")
     background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     root.add_child(background)
     var kit_dir := OS.get_environment("ABRAMS_KIT_DIR")
@@ -60,16 +63,21 @@ func _initialize() -> void:
             cover.texture=ImageTexture.create_from_image(image)
             cover.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
             cover.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
-            cover.modulate=Color(0.38,0.38,0.38,0.48)
+            cover.modulate=Color(0.32,0.36,0.31,0.34)
             cover.mouse_filter=Control.MOUSE_FILTER_IGNORE
             cover.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
             root.add_child(cover)
+            var scrim := ColorRect.new()
+            scrim.color = Color(0.035, 0.060, 0.044, 0.62)
+            scrim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+            scrim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+            root.add_child(scrim)
     var margin := MarginContainer.new()
     margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     for side in ["left", "top", "right", "bottom"]:
         margin.add_theme_constant_override("margin_" + side, 28)
     root.add_child(margin)
-    margin.theme=InterfaceTheme.build()
+    margin.theme=InterfaceTheme.frontdoor_theme()
     var shell := VBoxContainer.new()
     shell.add_theme_constant_override("separation", 12)
     margin.add_child(shell)
@@ -100,21 +108,44 @@ func _initialize() -> void:
         header.add_child(icon)
     var titles := VBoxContainer.new()
     titles.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+    titles.add_theme_constant_override("separation", 4)
     header.add_child(titles)
-    _label(titles, root.title, 28)
+    var title_row := HBoxContainer.new()
+    title_row.add_theme_constant_override("separation", 10)
+    titles.add_child(title_row)
+    var title_pip := ColorRect.new()
+    title_pip.custom_minimum_size = Vector2(5, 26)
+    title_pip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+    title_pip.color = InterfaceTheme.ACCENT
+    title_row.add_child(title_pip)
+    var title_lbl := _label(title_row, root.title.to_upper(), 34)
+    title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    title_lbl.add_theme_font_override("font", HeadingFont)
+    title_lbl.add_theme_color_override("font_color", InterfaceTheme.TEXT)
     var subtitle := _label(titles, "The original PC simulation, with remastered presentation.", 15)
     subtitle.add_theme_color_override("font_color",InterfaceTheme.MUTED)
-    _label(titles,"Original game by Dynamix · Published by Electronic Arts",15)
-    _label(titles,"Version "+str(ProjectSettings.get_setting("application/config/version","development")),14)
+    var credit := _label(titles,"Original game by Dynamix · Published by Electronic Arts",14)
+    credit.add_theme_color_override("font_color", Color("c8cdb8"))
+    var ver := _label(titles,"Version "+str(ProjectSettings.get_setting("application/config/version","development")),13)
+    ver.add_theme_font_override("font", MonoFont)
+    ver.add_theme_color_override("font_color", InterfaceTheme.ACCENT)
+    var rule := ColorRect.new()
+    rule.custom_minimum_size = Vector2(0, 1)
+    rule.color = Color(InterfaceTheme.ACCENT, 0.36)
+    column.add_child(rule)
     var pc_card := _card(column)
-    pc_state=_label(pc_card, "Original PC game · Required", 19)
-    _label(pc_card,"Choose the extracted folder containing ABRAMS.COM and SIM.EXE. Supported files are verified and copied; your source stays unchanged.",15)
+    pc_state=_heading(pc_card, "Original PC game · Required", 22, InterfaceTheme.ACCENT)
+    var pc_desc := _label(pc_card,"Choose the extracted folder containing ABRAMS.COM and SIM.EXE. Supported files are verified and copied; your source stays unchanged.",15)
+    pc_desc.add_theme_color_override("font_color", Color("c6ccb8"))
     pc = _button(pc_card, "Choose PC folder…", func(): _pick("pc"))
     var genesis_card := _card(column)
-    genesis_state=_label(genesis_card,"Genesis presentation · Optional",19)
-    _label(genesis_card,"Add an original Genesis ROM for its artwork. Import the PC game first. Neither original game is bundled.",15)
+    genesis_state=_heading(genesis_card,"Genesis presentation · Optional",22, InterfaceTheme.ACCENT)
+    var gen_desc := _label(genesis_card,"Add an original Genesis ROM for its artwork. Import the PC game first. Neither original game is bundled.",15)
+    gen_desc.add_theme_color_override("font_color", Color("c6ccb8"))
     genesis = _button(genesis_card, "Add Genesis ROM…", func(): _pick("genesis"))
-    message = _label(column, "Checking local installation…", 16)
+    message = _label(column, "Checking local installation…", 15)
+    message.add_theme_font_override("font", MonoFont)
+    message.add_theme_color_override("font_color", InterfaceTheme.TEXT)
     progress = ProgressBar.new()
     progress.indeterminate = true
     progress.show_percentage = false
@@ -130,12 +161,15 @@ func _initialize() -> void:
     _button(row,"About",_about)
     play = _button(row, "Play", func(): _request(["--play"]))
     play.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+    _style_primary_button(play)
     var link := LinkButton.new()
     link.text = "View project on GitHub"
+    link.add_theme_font_override("font", MonoFont)
+    link.add_theme_font_size_override("font_size", 13)
     link.pressed.connect(func(): OS.shell_open("https://github.com/NellInc/Abrams"))
     column.add_child(link)
     dialog = FileDialog.new()
-    dialog.theme=InterfaceTheme.build()
+    dialog.theme=InterfaceTheme.frontdoor_theme()
     dialog.use_native_dialog = DisplayServer.get_name() != "headless"
     dialog.access = FileDialog.ACCESS_FILESYSTEM
     dialog.size = Vector2i(720, 480)
@@ -179,11 +213,35 @@ func _fit_height() -> void:
 
 func _card(parent: Node) -> VBoxContainer:
     var panel := PanelContainer.new()
+    panel.add_theme_stylebox_override("panel", InterfaceTheme.card_style(0.94, false))
     parent.add_child(panel)
     var stack := VBoxContainer.new()
     stack.add_theme_constant_override("separation",8)
     panel.add_child(stack)
     return stack
+
+func _heading(parent: Node, text: String, size: int, color: Color) -> Label:
+    var label := _label(parent, text, size)
+    label.add_theme_font_override("font", HeadingFont)
+    label.add_theme_color_override("font_color", color)
+    return label
+
+func _style_primary_button(button: Button) -> void:
+    button.add_theme_font_override("font", HeadingFont)
+    button.add_theme_font_size_override("font_size", 21)
+    button.add_theme_color_override("font_color", Color("0c160e"))
+    button.add_theme_color_override("font_hover_color", Color("0c160e"))
+    button.add_theme_color_override("font_focus_color", Color("0c160e"))
+    button.add_theme_color_override("font_pressed_color", Color("0c160e"))
+    for state in ["normal", "hover", "pressed"]:
+        var st := StyleBoxFlat.new()
+        st.bg_color = Color("f4ca78") if state == "hover" else (Color("c89342") if state == "pressed" else InterfaceTheme.ACCENT)
+        st.border_color = Color("f7dfb0") if state == "hover" else InterfaceTheme.ACCENT
+        st.set_border_width_all(1)
+        st.set_corner_radius_all(4)
+        st.content_margin_left = 18; st.content_margin_right = 18
+        st.content_margin_top = 9; st.content_margin_bottom = 9
+        button.add_theme_stylebox_override(state, st)
 
 func _reference(name: String) -> void:
     InterfaceTheme.show_reference(root,name)
@@ -199,6 +257,8 @@ func _label(parent: Node, text: String, size: int) -> Label:
 func _button(parent: Node, text: String, callback: Callable) -> Button:
     var button := Button.new()
     button.text = text
+    button.add_theme_font_override("font", MonoFont)
+    button.add_theme_font_size_override("font_size", 14)
     button.pressed.connect(callback)
     parent.add_child(button)
     return button
@@ -221,6 +281,7 @@ func _sync_controls() -> void:
     genesis.disabled = busy or not installed
     recheck.disabled = busy
     pc_state.text="Original PC game · Verified" if installed else "Original PC game · Required"
+    pc_state.add_theme_color_override("font_color", STATUS_READY if installed else InterfaceTheme.ACCENT)
     # A button disabled while focused keeps focus, so Enter would do nothing.
     var focused := root.gui_get_focus_owner()
     if not busy and (focused == null or (focused is BaseButton and focused.disabled)):
@@ -233,6 +294,7 @@ func _failed(text: String) -> void:
     held_error = ""
     message.text = text
     genesis_state.text = "Genesis presentation · Optional"
+    genesis_state.add_theme_color_override("font_color", InterfaceTheme.ACCENT)
     _sync_controls()
     if "--setup-smoke" in OS.get_cmdline_user_args(): quit(1)
 
@@ -325,6 +387,7 @@ func _completed(code: int, output: String, request: String) -> void:
         return
     installed = false
     genesis_state.text = "Genesis presentation · Optional"
+    genesis_state.add_theme_color_override("font_color", InterfaceTheme.ACCENT)
     if code != 0:
         message.text = _json_text(result, "error", output)
         if message.text.strip_edges() == "": message.text = "Setup failed. Choose Recheck installation to try again."
@@ -334,6 +397,7 @@ func _completed(code: int, output: String, request: String) -> void:
         var problem: String = _json_text(result, "problem", "")
         if not problem.is_empty(): message.text = problem
         genesis_state.text="Genesis presentation · Enabled" if installed and result.genesis_enabled else "Genesis presentation · Optional"
+        genesis_state.add_theme_color_override("font_color", STATUS_READY if installed and result.genesis_enabled else InterfaceTheme.ACCENT)
     else:
         message.text = "Setup returned an unexpected response. Choose Recheck installation. Existing saves have been preserved."
     # The recheck after a failed action shows that action's error, not "Ready".
@@ -357,7 +421,7 @@ func _about() -> void:
         return
     var about := AcceptDialog.new()
     _about_dialog = about
-    about.theme=InterfaceTheme.build()
+    about.theme=InterfaceTheme.frontdoor_theme()
     about.dialog_autowrap=true
     about.title = "About " + str(ProjectSettings.get_setting("application/config/name"))
     about.dialog_text = "Original game by Dynamix\nPublished by Electronic Arts\nFan Remastered by Nell Watson\nDedicated to David “Ming” Kenny\n\nIndependent, unofficial fan remaster. Original copyrights and trademarks remain with their respective rights holders. This project asserts no ownership or moral rights over the original game content and is not affiliated with or endorsed by its rights holders.\n\nRemaster contributions are free under the licences supplied in the notices folder. Original game content is required separately.\n\nhttps://github.com/NellInc/Abrams"

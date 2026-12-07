@@ -48,6 +48,7 @@ var can_compare := true
 var _original_layer: Control
 var _original_panel_rect := Rect2()
 var _original_panel_active := false
+var _button_styles: Dictionary = {}
 
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
@@ -128,12 +129,43 @@ func _ensure_page_loaded(index: int) -> void:
 			if not keep.has(key):
 				textures.erase(key)
 
+func _ensure_button_styles() -> void:
+	if not _button_styles.is_empty(): return
+	var amber := Color("e7b566")
+	for state in ["normal","hover","pressed","hover_pressed"]:
+		var st := StyleBoxFlat.new()
+		st.bg_color = Color(0.052,0.080,0.062,0.94)
+		st.border_color = Color(0.45,0.55,0.42,0.50)
+		st.set_border_width_all(1)
+		st.border_width_left = 3
+		st.set_corner_radius_all(3)
+		st.content_margin_left = 14; st.content_margin_right = 14
+		st.content_margin_top = 6; st.content_margin_bottom = 6
+		st.shadow_color = Color(0,0,0,0.38); st.shadow_size = 3; st.shadow_offset = Vector2(0,2)
+		if state == "hover":
+			st.bg_color = Color(0.16,0.13,0.06,0.95)
+			st.border_color = amber
+			st.border_width_left = 4
+		elif state in ["pressed","hover_pressed"]:
+			st.bg_color = amber
+			st.border_color = amber
+			st.border_width_left = 4
+			st.shadow_size = 0
+		_button_styles[state] = st
+
 func _add_button(label: String, area: Rect2, action: Callable) -> Button:
+	_ensure_button_styles()
 	var button := Button.new()
 	button.text = label
 	# Every button has a key; without focus, Left/Right page instead of moving button focus after a click.
 	button.focus_mode = Control.FOCUS_NONE
 	button.add_theme_font_override("font",font)
+	button.add_theme_color_override("font_color",Color("e8ead7"))
+	button.add_theme_color_override("font_hover_color",Color("e7b566"))
+	button.add_theme_color_override("font_pressed_color",Color("0c160e"))
+	button.add_theme_color_override("font_hover_pressed_color",Color("0c160e"))
+	for state in _button_styles:
+		button.add_theme_stylebox_override(state,_button_styles[state])
 	button.pressed.connect(action)
 	add_child(button)
 	controls.append({"node":button,"area":area})
@@ -267,27 +299,59 @@ func _fit_in_box(box: Rect2, aspect: float) -> Rect2:
 		w = h * aspect
 	return Rect2(box.position + (box.size - Vector2(w, h)) * 0.5, Vector2(w, h))
 
+func _draw_collector_frame(rect: Rect2, u: float, active_accent: bool) -> void:
+	if rect.size.x <= 4.0 or rect.size.y <= 4.0: return
+	var amber := Color(0.90,0.71,0.40,0.84 if active_accent else 0.44)
+	var outer := rect.grow(7.0 * u)
+	var inner := rect.grow(2.5 * u)
+	draw_rect(outer, Color(0.044,0.068,0.052,0.95))
+	draw_rect(outer, Color(0.42,0.52,0.40,0.46), false, maxf(1.0, 1.0 * u))
+	draw_rect(inner, Color("060a08"))
+	draw_rect(inner, Color(0.88,0.68,0.38,0.52) if active_accent else Color(0.48,0.58,0.46,0.42), false, maxf(1.0, 1.2 * u))
+	# Machined four-corner amber optical brackets around the artwork aperture.
+	var arm := clampf(minf(rect.size.x, rect.size.y) * 0.055, 10.0 * u, 22.0 * u)
+	var br := rect.grow(10.0 * u)
+	var stroke := maxf(1.4, 2.0 * u)
+	for cx in [br.position.x, br.end.x]:
+		for cy in [br.position.y, br.end.y]:
+			var sx := 1.0 if cx == br.position.x else -1.0
+			var sy := 1.0 if cy == br.position.y else -1.0
+			draw_line(Vector2(cx, cy), Vector2(cx + sx * arm, cy), amber, stroke, true)
+			draw_line(Vector2(cx, cy), Vector2(cx, cy + sy * arm), amber, stroke, true)
+
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO,size),Color("111413"))
+	draw_rect(Rect2(Vector2.ZERO,size),Color("0b120e"))
 	var sx := size.x / 1600.0
 	var sy := size.y / 900.0
 	var u := minf(sx, sy)
+	var amber := Color("e7b566")
+	var cream := Color("e8ead7")
+	var muted := Color("9aa592")
+	# Subtle top header bar and bottom control dock framing the exhibition stage.
+	draw_rect(Rect2(0.0, 0.0, size.x, 54.0 * sy), Color(0.055, 0.088, 0.068, 0.96))
+	draw_line(Vector2(0.0, 54.0 * sy), Vector2(size.x, 54.0 * sy), Color(amber, 0.36), maxf(1.0, 1.2 * u))
+	draw_rect(Rect2(0.0, 826.0 * sy, size.x, size.y - 826.0 * sy), Color(0.050, 0.080, 0.062, 0.96))
+	draw_line(Vector2(0.0, 826.0 * sy), Vector2(size.x, 826.0 * sy), Color(0.42, 0.52, 0.40, 0.38), maxf(1.0, 1.0 * u))
 	var entry: Dictionary = ART[page]
 	var label: String = entry.name
 	var title_size := maxi(14, int(roundf(30.0 * u)))
-	var meta_size := maxi(11, int(roundf(16.0 * u)))
+	var meta_size := maxi(11, int(roundf(15.0 * u)))
 	var counter_size := maxi(11, int(roundf(17.0 * u)))
-	var status_size := maxi(11, int(roundf(18.0 * u)))
-	draw_string(heading,Vector2(32.0*sx,39.0*sy),label,HORIZONTAL_ALIGNMENT_LEFT,-1,title_size,Color("e1e4cd"))
-	var counter := "%d / %d" % [page + 1, ART.size()]
-	draw_string(font,Vector2(1470.0*sx,35.0*sy),counter,HORIZONTAL_ALIGNMENT_RIGHT,98.0*sx,counter_size,Color("e7b566"))
+	var status_size := maxi(11, int(roundf(17.0 * u)))
+	draw_rect(Rect2(28.0 * sx, 16.0 * sy, maxf(4.0, 6.0 * u), 22.0 * sy), amber)
+	var index_text := "%02d / %02d" % [page + 1, ART.size()]
+	var title_x := 44.0 * sx
+	draw_string(font, Vector2(title_x, 36.0 * sy), index_text, HORIZONTAL_ALIGNMENT_LEFT, -1, counter_size, amber)
+	var name_x := title_x + font.get_string_size(index_text, HORIZONTAL_ALIGNMENT_LEFT, -1, counter_size).x + 18.0 * u
+	draw_string(heading, Vector2(name_x, 38.0 * sy), label, HORIZONTAL_ALIGNMENT_LEFT, -1, title_size, cream)
 	var subtitle := "PC GAMEPLAY  /  GENESIS VISUAL REFERENCE"
-	var title_right := 32.0*sx + heading.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,title_size).x + 24.0*u
-	var sub_x := maxf(760.0*sx, title_right)
-	var sub_max := 1460.0*sx - sub_x
+	var title_right := name_x + heading.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, title_size).x + 24.0 * u
+	var sub_w := font.get_string_size(subtitle, HORIZONTAL_ALIGNMENT_LEFT, -1, meta_size).x
+	var sub_x := maxf(size.x - 32.0 * sx - sub_w, title_right)
+	var sub_max := size.x - 32.0 * sx - sub_x
 	if sub_max > 80.0:
-		draw_string(font,Vector2(sub_x,35.0*sy),subtitle,HORIZONTAL_ALIGNMENT_LEFT,sub_max,meta_size,Color("a6b2a2"))
-	var status_max := maxf(40.0, 1248.0*sx - 1015.0*sx)
+		draw_string(font, Vector2(sub_x, 35.0 * sy), subtitle, HORIZONTAL_ALIGNMENT_LEFT, sub_max, meta_size, muted)
+	var status_max := maxf(40.0, 1248.0 * sx - 1015.0 * sx)
 	if side_by_side and can_compare:
 		var base_aspect := 1.0 if entry.get("square", false) else (3.0 if entry.get("wide", false) else 1.6)
 		var margin_x := 40.0 * sx
@@ -296,19 +360,26 @@ func _draw() -> void:
 		var panel_top := 82.0 * sy
 		var panel_h := maxf(16.0, 700.0 * sy)
 		var right_rect := _fit_in_box(Rect2(margin_x + panel_w + gap, panel_top, panel_w, panel_h), base_aspect)
+		if _original_panel_active:
+			_draw_collector_frame(_original_panel_rect, u, false)
+		_draw_collector_frame(right_rect, u, true)
 		_draw_art_panel(entry, right_rect, false, status_size)
-		draw_line(Vector2(size.x * 0.5, 72.0 * sy), Vector2(size.x * 0.5, 804.0 * sy), Color(0.55, 0.62, 0.53, 0.35), maxf(1.0, 1.5 * u))
-		draw_string(font, Vector2(margin_x, 816.0 * sy), "ORIGINAL GENESIS", HORIZONTAL_ALIGNMENT_CENTER, panel_w, counter_size, Color("a6b2a2"))
-		draw_string(font, Vector2(margin_x + panel_w + gap, 816.0 * sy), "LOCAL REMASTER", HORIZONTAL_ALIGNMENT_CENTER, panel_w, counter_size, Color("e7b566"))
-		draw_string(font, Vector2(1015.0 * sx, 868.0 * sy), "SIDE BY SIDE", HORIZONTAL_ALIGNMENT_LEFT, status_max, status_size, Color("e7b566"))
+		draw_line(Vector2(size.x * 0.5, 72.0 * sy), Vector2(size.x * 0.5, 804.0 * sy), Color(0.55, 0.62, 0.53, 0.32), maxf(1.0, 1.5 * u))
+		draw_string(font, Vector2(margin_x, 814.0 * sy), "ORIGINAL GENESIS", HORIZONTAL_ALIGNMENT_CENTER, panel_w, counter_size, muted)
+		draw_string(font, Vector2(margin_x + panel_w + gap, 814.0 * sy), "LOCAL REMASTER", HORIZONTAL_ALIGNMENT_CENTER, panel_w, counter_size, amber)
+		draw_string(font, Vector2(1015.0 * sx, 868.0 * sy), "SIDE BY SIDE", HORIZONTAL_ALIGNMENT_LEFT, status_max, status_size, amber)
 	else:
-		if not original:
+		if original:
+			if _original_panel_active:
+				_draw_collector_frame(_original_panel_rect, u, true)
+		else:
 			var aspect := 1.0 if entry.get("square", false) else (3.0 if entry.get("wide", false) else 1.6)
 			var margin_x := 40.0 * sx
 			var content_box := Rect2(margin_x, 63.0 * sy, maxf(16.0, size.x - margin_x * 2.0), maxf(16.0, 765.0 * sy))
 			var art_rect := _fit_in_box(content_box, aspect)
+			_draw_collector_frame(art_rect, u, true)
 			_draw_art_panel(entry, art_rect, false, status_size)
-		draw_string(font,Vector2(1015.0*sx,868.0*sy),"ORIGINAL GENESIS" if original else "LOCAL REMASTER",HORIZONTAL_ALIGNMENT_LEFT,status_max,status_size,Color("e7b566"))
+		draw_string(font, Vector2(1015.0 * sx, 868.0 * sy), "ORIGINAL GENESIS" if original else "LOCAL REMASTER", HORIZONTAL_ALIGNMENT_LEFT, status_max, status_size, amber)
 
 func _capture() -> void:
 	var args := OS.get_cmdline_user_args()

@@ -82,7 +82,9 @@ void fragment() {
 	if (!mapped) {
 		vec3 housing=field_housing(UV);
 		float hairline=1.0-smoothstep(0.0,0.0015,abs(UV.y-0.962));
-		COLOR=vec4(mix(housing,vec3(0.37,0.49,0.34),hairline*0.55),1.0);
+		float chamfer=1.0-smoothstep(0.0,0.0018,abs(UV.y-0.960));
+		housing=mix(housing,housing*0.62,chamfer*0.55);
+		COLOR=vec4(mix(housing,vec3(0.40,0.52,0.36),hairline*0.62),1.0);
 	} else {
 		vec4 source = texture(TEXTURE, sample_uv);
 		vec2 p = source_uv * vec2(320.0, 200.0);
@@ -97,8 +99,17 @@ void fragment() {
 			// Recolour only the 84 proven original grey pixels. No new scenery.
 			COLOR=vec4(0.055,0.067,0.059,1.0);
 		} else if (wide_station==1 && plate==1 && inside(p, vec4(40.0,110.0,280.0,120.0))) {
-			// Static plate where the crew-message line will draw: an empty readout.
-			COLOR=vec4(0.047,0.071,0.063,1.0);
+			// Recessed dark-emerald phosphor LED ticker well matching the Gunner CRT instruments.
+			vec2 tv = vec2((p.x - 40.0) / 240.0, (p.y - 110.0) / 10.0);
+			float centre_glow = (1.0 - abs(tv.x - 0.5) * 1.45) * (1.0 - abs(tv.y - 0.52) * 1.35);
+			float scan = 0.94 + 0.06 * sin(tv.y * 31.4159);
+			float top_sh = smoothstep(0.0, 0.24, tv.y);
+			float side_sh = smoothstep(0.0, 0.015, tv.x) * smoothstep(0.0, 0.015, 1.0 - tv.x);
+			float rim = smoothstep(0.84, 0.96, tv.y) * side_sh;
+			vec3 well = (vec3(0.028, 0.062, 0.044) + vec3(0.022, 0.056, 0.034) * max(centre_glow, 0.0)) * scan;
+			well *= mix(0.45, 1.0, top_sh * side_sh);
+			well += vec3(0.075, 0.125, 0.092) * rim;
+			COLOR = vec4(well, 1.0);
 		} else if (cupola_deck_authored && plate==3) {
 			// Authored deck materials have already been finished by the paired compositor.
 			COLOR=source;
@@ -140,16 +151,21 @@ void fragment() {
 				!live_cell(plate, p)) {
 				colour = field_housing(source_uv);
 				colour += vec3(0.020, 0.031, 0.019) * (1.0 - abs(source_uv.x - 0.5) * 1.2);
-				// Structural joints echo the range's instrument strip rather than the
-				// restored cockpit's rivets and checkerboard. No data marks are added.
+				// Milled structural joints with dark recessed groove & sunlit lower bevel
+				// echo the range's instrument strip. No data marks are added.
 				float joint = 0.0;
+				float groove = 0.0;
 				if (plate == 1 && p.y > 123.0) {
 					joint = 1.0 - smoothstep(0.0, 0.52, min(abs(p.x - 103.0), abs(p.x - 216.0)));
 					joint = max(joint, 1.0 - smoothstep(0.0, 0.52, abs(p.y - 124.0)));
+					groove = 1.0 - smoothstep(0.0, 0.45, min(abs(p.x - 102.5), abs(p.x - 215.5)));
+					groove = max(groove, 1.0 - smoothstep(0.0, 0.45, abs(p.y - 123.5)));
 				} else if (plate == 2 && p.y > 48.0) {
 					joint = 1.0 - smoothstep(0.0, 0.52, min(abs(p.x - 168.0), abs(p.y - 174.0)));
+					groove = 1.0 - smoothstep(0.0, 0.45, min(abs(p.x - 167.5), abs(p.y - 173.5)));
 				}
-				colour = mix(colour, vec3(0.27, 0.38, 0.29), joint * 0.62);
+				colour = mix(colour, colour * 0.52, groove * 0.65);
+				colour = mix(colour, vec3(0.30, 0.41, 0.31), joint * 0.68);
 			}
 			// Etched interface seam. It is confined to the UI side of the original
 			// aperture and makes no claims about targets, ranges, bearing or damage.

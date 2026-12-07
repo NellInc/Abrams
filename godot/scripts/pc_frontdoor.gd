@@ -5,6 +5,8 @@ signal quit_selected
 signal original_selected
 signal settings_closed
 const InterfaceTheme = preload("res://scripts/pc_interface_theme.gd")
+const HeadingFont = preload("res://assets/fonts/BarlowCondensed-SemiBold.ttf")
+const MonoFont = preload("res://assets/fonts/IBMPlexMono-Regular.ttf")
 var menu: MenuBar
 var main: Node3D
 var stage: SubViewport
@@ -28,7 +30,7 @@ var settings_sync: Array[Callable] = []
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	theme=InterfaceTheme.build()
+	theme=InterfaceTheme.frontdoor_theme()
 	stage_container=SubViewportContainer.new()
 	stage_container.stretch=true
 	add_child(stage_container)
@@ -84,7 +86,7 @@ func set_active(active: bool) -> void:
 func _panel() -> MarginContainer:
 	var panel := PanelContainer.new()
 	var style := StyleBoxFlat.new()
-	style.bg_color=Color("0d1712")
+	style.bg_color=Color("0a120d")
 	panel.add_theme_stylebox_override("panel",style)
 	add_child(panel)
 	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -98,6 +100,33 @@ func _label(value: String, font_size := 20) -> Label:
 	label.text=value
 	label.add_theme_font_size_override("font_size",font_size)
 	return label
+
+func _mono_label(value: String, font_size := 15, color := InterfaceTheme.TEXT) -> Label:
+	var label := _label(value,font_size)
+	label.add_theme_font_override("font",MonoFont)
+	label.add_theme_color_override("font_color",color)
+	return label
+
+func _heading_label(value: String, font_size := 24, color := InterfaceTheme.TEXT) -> Label:
+	var label := _label(value,font_size)
+	label.add_theme_font_override("font",HeadingFont)
+	label.add_theme_color_override("font_color",color)
+	return label
+
+func _console_button(text: String, min_height := 40, font_size := 15) -> Button:
+	var btn := Button.new()
+	btn.text=text
+	btn.custom_minimum_size.y=min_height
+	btn.add_theme_font_override("font",MonoFont)
+	btn.add_theme_font_size_override("font_size",font_size)
+	return btn
+
+func _amber_divider() -> ColorRect:
+	var rule := ColorRect.new()
+	rule.custom_minimum_size=Vector2(0,1)
+	rule.color=Color(InterfaceTheme.ACCENT,0.38)
+	rule.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	return rule
 
 func _set_stage_paused(paused: bool) -> void:
 	if not is_instance_valid(stage) or not is_instance_valid(main): return
@@ -134,9 +163,21 @@ func open_settings(overlay := false) -> void:
 	var margin := _panel()
 	settings_page=margin.get_parent()
 	var stack := VBoxContainer.new()
-	stack.add_theme_constant_override("separation",18)
+	stack.add_theme_constant_override("separation",16)
 	margin.add_child(stack)
-	stack.add_child(_label("SETTINGS",36))
+	var title_block := VBoxContainer.new()
+	title_block.add_theme_constant_override("separation",8)
+	stack.add_child(title_block)
+	var title_row := HBoxContainer.new()
+	title_row.add_theme_constant_override("separation",12)
+	title_block.add_child(title_row)
+	var title_pip := ColorRect.new()
+	title_pip.custom_minimum_size=Vector2(6,28)
+	title_pip.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	title_pip.color=InterfaceTheme.ACCENT
+	title_row.add_child(title_pip)
+	title_row.add_child(_heading_label("SETTINGS",38,InterfaceTheme.TEXT))
+	title_block.add_child(_amber_divider())
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
@@ -145,8 +186,8 @@ func open_settings(overlay := false) -> void:
 	stack.add_child(scroll)
 	settings_columns=GridContainer.new()
 	settings_columns.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	settings_columns.add_theme_constant_override("h_separation",48)
-	settings_columns.add_theme_constant_override("v_separation",24)
+	settings_columns.add_theme_constant_override("h_separation",28)
+	settings_columns.add_theme_constant_override("v_separation",22)
 	scroll.add_child(settings_columns)
 	var display := _settings_group("DISPLAY")
 	var modes: Array=menu.available_graphics_modes()
@@ -160,23 +201,17 @@ func open_settings(overlay := false) -> void:
 		_toggle(display,"Fullscreen",func():return menu.fullscreen_enabled,func(enabled):if enabled!=menu.fullscreen_enabled: menu.toggle_fullscreen())
 	_toggle(display,"Reduced motion",func():return menu.reduced_motion,menu.choose_reduced_motion)
 	_toggle(display,"Mute audio when unfocused",func():return menu.mute_when_unfocused,menu.choose_focus_mute)
-	var reset_display := Button.new()
-	reset_display.text="RESTORE FULL-QUALITY DEFAULTS"
-	reset_display.custom_minimum_size.y=38
+	var reset_display := _console_button("RESTORE FULL-QUALITY DEFAULTS",38,14)
 	reset_display.pressed.connect(func():menu.reset_quality();_show_settings_error())
 	display.add_child(reset_display)
 	var audio := _settings_group("AUDIO")
-	var reset_audio := Button.new()
-	reset_audio.text="RESTORE DEFAULT MIX"
-	reset_audio.custom_minimum_size.y=38
+	var reset_audio := _console_button("RESTORE DEFAULT MIX",38,14)
 	reset_audio.pressed.connect(func():menu.reset_mix();_show_settings_error())
 	audio.add_child(reset_audio)
-	var core_heading := _label("Core Mix",18)
-	core_heading.modulate=Color("c8d2bc")
+	var core_heading := _heading_label("CORE MIX",19,Color("d5bc84"))
 	audio.add_child(core_heading)
-	var individual_toggle := Button.new()
+	var individual_toggle := _console_button("",38,14)
 	individual_toggle.toggle_mode=true
-	individual_toggle.custom_minimum_size.y=36
 	var individual_box := VBoxContainer.new()
 	individual_box.add_theme_constant_override("separation",12)
 	individual_box.visible=false
@@ -188,7 +223,7 @@ func open_settings(overlay := false) -> void:
 	var ordered: Array = channels.filter(func(c): return c in core_channels)
 	ordered.append_array(channels.filter(func(c): return c not in core_channels and c not in world_channels))
 	ordered.append_array(channels.filter(func(c): return c in world_channels))
-	var group_titles := {"combat":"Combat & Cockpit Cues","world":"Battlefield & World Beds"}
+	var group_titles := {"combat":"COMBAT & COCKPIT CUES","world":"BATTLEFIELD & WORLD BEDS"}
 	var loaded_extra := 0
 	var section_headings := {}
 	var section_loaded := {"combat":0,"world":0}
@@ -198,14 +233,14 @@ func open_settings(overlay := false) -> void:
 		var group: String = "" if is_core else ("world" if channel in world_channels else "combat")
 		if group!=current_group and not group.is_empty():
 			current_group = group
-			var heading := _label(group_titles[group],18)
-			heading.modulate=Color("c8d2bc")
+			var heading := _heading_label(group_titles[group],19,Color("d5bc84"))
 			individual_box.add_child(heading)
 			section_headings[group] = heading
 		var row := VBoxContainer.new()
+		row.add_theme_constant_override("separation",4)
 		var parent_box: VBoxContainer = audio if is_core else individual_box
 		parent_box.add_child(row)
-		var title := _label(menu.TITLES[channel]+": %d%%"%menu.settings[channel])
+		var title := _mono_label(menu.TITLES[channel]+": %d%%"%menu.settings[channel],15,InterfaceTheme.TEXT)
 		var slider := audio_slider(channel,title)
 		var bank_loaded := _channel_bank_loaded(channel)
 		if not bank_loaded:
@@ -224,12 +259,10 @@ func open_settings(overlay := false) -> void:
 		individual_toggle.text=("HIDE INDIVIDUAL CHANNELS" if expanded else "SHOW INDIVIDUAL CHANNELS (%d)"%loaded_extra))
 	audio.add_child(individual_toggle)
 	audio.add_child(individual_box)
-	settings_error=_label("",16)
+	settings_error=_mono_label("",14,InterfaceTheme.ACCENT)
 	settings_error.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	stack.add_child(settings_error)
-	var back := Button.new()
-	back.text="RETURN TO GAME" if overlay else "MAIN MENU"
-	back.custom_minimum_size.y=44
+	var back := _console_button("RETURN TO GAME" if overlay else "MAIN MENU",46,16)
 	stack.add_child(back)
 	back.pressed.connect(close_settings)
 	_resize_settings()
@@ -265,17 +298,33 @@ func audio_slider(channel: String, title: Label) -> HSlider:
 	return slider
 
 func _settings_group(title: String) -> VBoxContainer:
+	var card := PanelContainer.new()
+	card.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	card.size_flags_vertical=Control.SIZE_SHRINK_BEGIN
+	card.add_theme_stylebox_override("panel",InterfaceTheme.card_style(0.95,false))
+	settings_columns.add_child(card)
 	var group := VBoxContainer.new()
 	group.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	group.add_theme_constant_override("separation",16)
-	settings_columns.add_child(group)
-	group.add_child(_label(title,24))
+	group.add_theme_constant_override("separation",10)
+	card.add_child(group)
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation",10)
+	group.add_child(header)
+	var pip := ColorRect.new()
+	pip.custom_minimum_size=Vector2(5,18)
+	pip.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	pip.color=InterfaceTheme.ACCENT
+	header.add_child(pip)
+	header.add_child(_heading_label(title,24,InterfaceTheme.ACCENT))
+	group.add_child(HSeparator.new())
 	return group
 
 func _choice(parent: Control, title: String, values: Array, names: Array, current: Callable, action: Callable) -> void:
-	parent.add_child(_label(title))
+	parent.add_child(_mono_label(title,14,InterfaceTheme.MUTED))
 	var choice := OptionButton.new()
-	choice.custom_minimum_size.y=40
+	choice.custom_minimum_size.y=36
+	choice.add_theme_font_override("font",MonoFont)
+	choice.add_theme_font_size_override("font_size",15)
 	for name in names:choice.add_item(str(name))
 	choice.select(values.find(current.call()))
 	settings_sync.append(func():if is_instance_valid(choice):choice.select(values.find(current.call())))
@@ -286,7 +335,9 @@ func _toggle(parent: Control, title: String, current: Callable, action: Callable
 	var box := CheckBox.new()
 	box.text=title
 	box.button_pressed=bool(current.call())
-	box.custom_minimum_size.y=36
+	box.custom_minimum_size.y=32
+	box.add_theme_font_override("font",MonoFont)
+	box.add_theme_font_size_override("font_size",15)
 	settings_sync.append(func():if is_instance_valid(box):box.set_pressed_no_signal(bool(current.call())))
 	parent.add_child(box)
 	box.toggled.connect(func(enabled):action.call(enabled);_show_settings_error())
@@ -352,27 +403,38 @@ func show_route(message: String, failed := false, progress := -1.0) -> void:
 	if created:
 		var margin := _panel()
 		route_panel=margin.get_parent()
+		var center := CenterContainer.new()
+		center.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		center.size_flags_vertical=Control.SIZE_EXPAND_FILL
+		margin.add_child(center)
+		var card := PanelContainer.new()
+		card.custom_minimum_size=Vector2(540,0)
+		var card_style := InterfaceTheme.card_style(0.96,false)
+		card_style.border_color=Color(InterfaceTheme.ACCENT,0.52)
+		card_style.content_margin_left=30; card_style.content_margin_right=30
+		card_style.content_margin_top=26; card_style.content_margin_bottom=26
+		card.add_theme_stylebox_override("panel",card_style)
+		center.add_child(card)
 		var stack := VBoxContainer.new()
 		stack.alignment=BoxContainer.ALIGNMENT_CENTER
-		stack.add_theme_constant_override("separation",24)
-		margin.add_child(stack)
-		route_message=_label("",24)
+		stack.add_theme_constant_override("separation",20)
+		card.add_child(stack)
+		route_message=_heading_label("",28,InterfaceTheme.TEXT)
 		route_message.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		stack.add_child(route_message)
 		route_progress=ProgressBar.new()
 		route_progress.min_value=0.0;route_progress.max_value=100.0
 		route_progress.custom_minimum_size.y=24
+		route_progress.add_theme_font_override("font",MonoFont)
+		route_progress.add_theme_font_size_override("font_size",13)
 		stack.add_child(route_progress)
-		route_cancel=Button.new();route_cancel.text="BACK TO MENU"
-		route_cancel.custom_minimum_size.y=48
+		route_cancel=_console_button("BACK TO MENU",48,16)
 		stack.add_child(route_cancel)
 		route_cancel.pressed.connect(func():route_cancel_requested.emit())
-		original_button=Button.new();original_button.text="CONTINUE ORIGINAL GAME"
-		original_button.custom_minimum_size.y=48
+		original_button=_console_button("CONTINUE ORIGINAL GAME",48,16)
 		stack.add_child(original_button)
 		original_button.pressed.connect(func():original_selected.emit())
-		var quit := Button.new();quit.text="QUIT"
-		quit.custom_minimum_size.y=48
+		var quit := _console_button("QUIT",48,16)
 		stack.add_child(quit)
 		quit.pressed.connect(func():quit_selected.emit())
 	route_message.text=message

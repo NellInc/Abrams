@@ -5,27 +5,39 @@ static func _is_num(v: Variant) -> bool:
 	return (v is int or v is float) and is_finite(float(v))
 
 static func near_clip(points: Array, near_y: float) -> Array:
+	var n := points.size()
+	if n == 0 or not is_finite(near_y): return []
+	var all_in := true
+	var any_in := false
+	for i in n:
+		var p: Variant = points[i]
+		if not p is Array: return []
+		var pn: int = p.size()
+		if pn < 3: return []
+		for k in pn:
+			if not _is_num(p[k]): return []
+		if float(p[1]) >= near_y: any_in = true
+		else: all_in = false
+	if not any_in: return []
+	if all_in: return points
 	var result: Array = []
-	if points.is_empty() or not is_finite(near_y): return result
-	for p in points:
-		if not p is Array or p.size() < 3: return result
-		for k in p.size():
-			if not _is_num(p[k]): return result
-	var a: Array = points[-1]
-	for b: Array in points:
-		var a_in := float(a[1]) >= near_y
+	var a: Array = points[n - 1]
+	var a_in := float(a[1]) >= near_y
+	for i in n:
+		var b: Array = points[i]
 		var b_in := float(b[1]) >= near_y
 		if a_in != b_in:
 			var denom := float(b[1]) - float(a[1])
 			if absf(denom) > 0.0:
 				var t := (near_y - float(a[1])) / denom
-				var cut: Array=[lerpf(a[0], b[0], t), near_y, lerpf(a[2], b[2], t)]
+				var cut: Array = [lerpf(a[0], b[0], t), near_y, lerpf(a[2], b[2], t)]
 				# Optional surface UVs follow the exact same clipping intersection.
-				if a.size()==5 and b.size()==5:
-					cut.append_array([lerpf(a[3],b[3],t),lerpf(a[4],b[4],t)])
+				if a.size() == 5 and b.size() == 5:
+					cut.append_array([lerpf(a[3], b[3], t), lerpf(a[4], b[4], t)])
 				result.append(cut)
 		if b_in: result.append(b)
 		a = b
+		a_in = b_in
 	return result
 
 static func project(p: Array, camera: Dictionary) -> Vector2:
@@ -55,6 +67,35 @@ static func triangle_vertices(points: Array, camera: Dictionary) -> Array:
 	var center: Array = camera.center
 	var cx := float(center[0])
 	var cy := float(center[1])
+	# Fast path for 3-vertex triangles and strictly convex 4-vertex quads (~95% of
+	# Abrams terrain, road, building, and vehicle faces): skips PackedVector2Array
+	# allocation and Geometry2D ear-clipping while preserving exact screen convexity.
+	if count == 3:
+		var p0: Array = clipped[0]; var p1: Array = clipped[1]; var p2: Array = clipped[2]
+		var d0 := float(p0[1]); var d1 := float(p1[1]); var d2 := float(p2[1])
+		if d0 <= 0.0 or d1 <= 0.0 or d2 <= 0.0: return []
+		var x0 := cx + float(p0[0]) * focal / d0; var y0 := cy - float(p0[2]) * focal / d0
+		var x1 := cx + float(p1[0]) * focal / d1; var y1 := cy - float(p1[2]) * focal / d1
+		var x2 := cx + float(p2[0]) * focal / d2; var y2 := cy - float(p2[2]) * focal / d2
+		var area2 := (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0)
+		if area2 > 0.01: return [p0, p1, p2]
+		if area2 < -0.01: return [p2, p1, p0]
+	if count == 4:
+		var p0: Array = clipped[0]; var p1: Array = clipped[1]; var p2: Array = clipped[2]; var p3: Array = clipped[3]
+		var d0 := float(p0[1]); var d1 := float(p1[1]); var d2 := float(p2[1]); var d3 := float(p3[1])
+		if d0 <= 0.0 or d1 <= 0.0 or d2 <= 0.0 or d3 <= 0.0: return []
+		var x0 := cx + float(p0[0]) * focal / d0; var y0 := cy - float(p0[2]) * focal / d0
+		var x1 := cx + float(p1[0]) * focal / d1; var y1 := cy - float(p1[2]) * focal / d1
+		var x2 := cx + float(p2[0]) * focal / d2; var y2 := cy - float(p2[2]) * focal / d2
+		var x3 := cx + float(p3[0]) * focal / d3; var y3 := cy - float(p3[2]) * focal / d3
+		var c0 := (x1 - x0) * (y2 - y1) - (y1 - y0) * (x2 - x1)
+		var c1 := (x2 - x1) * (y3 - y2) - (y2 - y1) * (x3 - x2)
+		var c2 := (x3 - x2) * (y0 - y3) - (y3 - y2) * (x0 - x3)
+		var c3 := (x0 - x3) * (y1 - y0) - (y0 - y3) * (x1 - x0)
+		if c0 > 0.01 and c1 > 0.01 and c2 > 0.01 and c3 > 0.01:
+			return [p0, p1, p2, p0, p2, p3]
+		if c0 < -0.01 and c1 < -0.01 and c2 < -0.01 and c3 < -0.01:
+			return [p3, p2, p1, p3, p1, p0]
 	var screen := PackedVector2Array()
 	screen.resize(count)
 	for i in count:

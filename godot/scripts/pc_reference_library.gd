@@ -5,6 +5,7 @@ const InterfaceTheme = preload("res://scripts/pc_interface_theme.gd")
 const SPEC_LABELS := {"introduced_year":"Introduced","combat_weight_tons":"Weight (t)","length_m":"Length (m)","width_m":"Width (m)","height_m":"Height (m)","maximum_speed_kmh":"Maximum speed (km/h)","primary_armament":"Primary weapon","secondary_armament":"Secondary weapon","reload_seconds":"Reload (s)","range_m":"Range (m)","armor":"Armour","overall_threat":"Threat"}
 const FIELD_LABELS := {"primary_objective":"Objective","secondary_objective":"Secondary objective","restriction":"Restriction","hazards":"Hazards","range_m":"Range (m)","scenario_score":"Scenario score","campaign_rating":"Campaign rating","rank_range":"Rank"}
 var heading_font: Font
+var mono_font: Font
 const SECTIONS := ["Controls","Scenarios","Vehicles","Weapons","Credits"]
 var directory := ""
 var content: Dictionary = {}
@@ -42,6 +43,8 @@ func _ready() -> void:
 	theme=InterfaceTheme.build()
 	var font_path := "res://assets/fonts/BarlowCondensed-SemiBold.ttf"
 	if ResourceLoader.exists(font_path):heading_font=load(font_path)
+	var mono_path := "res://assets/fonts/IBMPlexMono-Regular.ttf"
+	if ResourceLoader.exists(mono_path):mono_font=load(mono_path)
 	close_requested.connect(close_reader)
 	var panel := PanelContainer.new()
 	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -111,8 +114,16 @@ func set_hud_style(style: String) -> void:
 	result_count.visible=tactical
 	if not tactical and other_matches_bar: other_matches_bar.hide()
 	search.clear_button_enabled=tactical
-	if tactical:byline.add_theme_color_override("font_color",Color("a7b09a"))
-	else:byline.remove_theme_color_override("font_color")
+	if tactical:
+		byline.add_theme_color_override("font_color",Color("a7b09a"))
+		result_count.add_theme_color_override("font_color",Color("e7b566"))
+		if mono_font!=null:result_count.add_theme_font_override("font",mono_font)
+		body.add_theme_constant_override("separation",12)
+	else:
+		byline.remove_theme_color_override("font_color")
+		result_count.remove_theme_color_override("font_color")
+		result_count.remove_theme_font_override("font")
+		body.add_theme_constant_override("separation",16)
 	_update_narrow_layout()
 	if visible:
 		var previous_scroll := scroll.scroll_vertical
@@ -332,8 +343,44 @@ func _label(parent: Node, text: String, font_size: int=17) -> Label:
 	return label
 
 func _heading(text: String) -> void:
-	var heading := _label(body,text,23)
-	heading.add_theme_color_override("font_color",Color("e7b566") if tactical else InterfaceTheme.ACCENT)
+	if not tactical:
+		var heading := _label(body,text,23)
+		heading.add_theme_color_override("font_color",InterfaceTheme.ACCENT)
+		return
+	var wrap := VBoxContainer.new()
+	wrap.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	wrap.add_theme_constant_override("separation",5)
+	body.add_child(wrap)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation",8)
+	wrap.add_child(row)
+	var pip := ColorRect.new()
+	pip.custom_minimum_size=Vector2(5,18)
+	pip.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	pip.color=Color("e7b566")
+	row.add_child(pip)
+	var heading := _label(row,text.to_upper(),24)
+	heading.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	heading.add_theme_color_override("font_color",Color("e7b566"))
+	var rule := ColorRect.new()
+	rule.custom_minimum_size=Vector2(0,1)
+	rule.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	rule.color=Color(0.90,0.71,0.40,0.42)
+	wrap.add_child(rule)
+
+func _entry_container() -> VBoxContainer:
+	var stack := VBoxContainer.new()
+	stack.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	stack.add_theme_constant_override("separation",8)
+	if tactical:
+		var card := PanelContainer.new()
+		card.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		card.add_theme_stylebox_override("panel",InterfaceTheme.reference_card_style(_narrow))
+		body.add_child(card)
+		card.add_child(stack)
+	else:
+		body.add_child(stack)
+	return stack
 
 const SPAN_FIELDS := ["range_m","scenario_score","campaign_rating"]
 
@@ -441,12 +488,10 @@ func _entries(section_key: String, heading: String, keys: bool=false) -> int:
 		if not entry is Dictionary or not _matches(entry,heading,keys):continue
 		if found==0:_heading(heading)
 		found+=1
-		var stack := VBoxContainer.new()
-		stack.add_theme_constant_override("separation",8)
-		body.add_child(stack)
+		var stack := _entry_container()
 		if keys:
 			var row: BoxContainer = VBoxContainer.new() if _narrow else HBoxContainer.new()
-			row.add_theme_constant_override("separation",24)
+			row.add_theme_constant_override("separation",16 if tactical else 24)
 			stack.add_child(row)
 			var key := RichTextLabel.new()
 			key.bbcode_enabled=true
@@ -457,21 +502,31 @@ func _entries(section_key: String, heading: String, keys: bool=false) -> int:
 			if heading_font!=null:key.add_theme_font_override("bold_font",heading_font)
 			if tactical:
 				key.add_theme_color_override("default_color",Color("e7b566"))
-				key.add_theme_font_size_override("normal_font_size",20)
-				key.add_theme_font_size_override("bold_font_size",20)
-				key.custom_minimum_size.x=170
+				key.add_theme_font_size_override("normal_font_size",18)
+				key.add_theme_font_size_override("bold_font_size",18)
+				if mono_font!=null:key.add_theme_font_override("bold_font",mono_font)
+				key.custom_minimum_size.x=0 if _narrow else 170
 			key.text="[b]"+str(entry.get("name","")).replace("[","[lb]")+"[/b]"
 			row.add_child(key)
 			var description := _label(row,str(entry.get("description","")))
 			description.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-			if entry.has("stations") and section_key!="remaster_controls":_label(stack,"Stations: "+_plain(entry.stations),15)
+			if entry.has("stations") and section_key!="remaster_controls":
+				var stations_lbl := _label(stack,"Stations: "+_plain(entry.stations),14 if tactical else 15)
+				if tactical:
+					stations_lbl.add_theme_color_override("font_color",Color("9aa592"))
+					if mono_font!=null:stations_lbl.add_theme_font_override("font",mono_font)
 		else:
-			_label(stack,str(entry.get("name",heading)),21)
+			var name_lbl := _label(stack,str(entry.get("name",heading)),22 if tactical else 21)
+			if tactical:name_lbl.add_theme_color_override("font_color",Color("f1f3e3"))
 			if entry.has("description"):_label(stack,str(entry.description))
 			var identity: PackedStringArray=[]
 			for field in ["allegiance","role"]:
 				if entry.has(field):identity.append(str(entry[field]).capitalize())
-			if not identity.is_empty():_label(stack," · ".join(identity),15)
+			if not identity.is_empty():
+				var id_lbl := _label(stack," · ".join(identity),14 if tactical else 15)
+				if tactical:
+					id_lbl.add_theme_color_override("font_color",Color("c9b17b"))
+					if mono_font!=null:id_lbl.add_theme_font_override("font",mono_font)
 			if section=="Vehicles":_visuals(stack,str(entry.get("name","")))
 			for field in FIELD_LABELS:
 				if entry.has(field) and entry[field]!=null:_spec_row(stack,FIELD_LABELS[field],entry[field],field)
@@ -484,18 +539,24 @@ func _entries(section_key: String, heading: String, keys: bool=false) -> int:
 		var pages: PackedStringArray=[]
 		for page in _array(entry,"page_refs"):
 			if page is Dictionary: pages.append(_plain(page.get("printed_page","")))
-		if not pages.is_empty():_label(stack,"Manual pages: "+", ".join(pages),14)
-		stack.add_child(HSeparator.new())
+		if not pages.is_empty():
+			var page_lbl := _label(stack,"Manual pages: "+", ".join(pages),13 if tactical else 14)
+			if tactical:
+				page_lbl.add_theme_color_override("font_color",Color("9aa592"))
+				if mono_font!=null:page_lbl.add_theme_font_override("font",mono_font)
+		if not tactical:
+			stack.add_child(HSeparator.new())
 	return found
 
 func _spec_row(parent: Node, caption: String, value, field: String = "") -> void:
 	var row: BoxContainer = VBoxContainer.new() if _narrow else HBoxContainer.new()
-	row.add_theme_constant_override("separation",20)
+	row.add_theme_constant_override("separation",6 if _narrow else 20)
 	parent.add_child(row)
-	var label := _label(row,caption,17)
-	label.custom_minimum_size=Vector2(170,0)
+	var label := _label(row,caption,15 if tactical else 17)
+	label.custom_minimum_size=Vector2(0 if _narrow else 170,0)
 	label.add_theme_color_override("font_color",Color("a7b09a") if tactical else InterfaceTheme.MUTED)
-	var words := _label(row,_field_text(field,value),17)
+	if tactical and mono_font!=null:label.add_theme_font_override("font",mono_font)
+	var words := _label(row,_field_text(field,value),16 if tactical else 17)
 	words.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 
 func _index_visuals() -> void:
@@ -678,19 +739,25 @@ func _render() -> void:
 			var copyright_text := str(credits.get("copyright","Original game copyright 1988, 1989 Dynamix, Inc."))
 			if not tactical or _matches_text(provenance+" "+copyright_text):
 				_heading(provenance.get_slice("\n",0))
-				_label(body,provenance.get_slice("\n",1))
+				var prov_parent: Node = _entry_container() if tactical else body
+				_label(prov_parent,provenance.get_slice("\n",1))
 				if tactical:
-					_label(body,copyright_text,15)
+					var copy_lbl := _label(prov_parent,copyright_text,14)
+					copy_lbl.add_theme_color_override("font_color",Color("9aa592"))
+					if mono_font!=null:copy_lbl.add_theme_font_override("font",mono_font)
 					count+=1
 			for row in _array(credits,"rows"):
 				if row is Dictionary and (_matches_text(str(row.get("role",""))+" "+_plain(row.get("names",[]))) if tactical else _matches(row)):
 					count+=1
-					_label(body,str(row.get("role","")),21)
-					_label(body,_plain(row.get("names",[])))
+					var row_parent: Node = _entry_container() if tactical else body
+					var role_lbl := _label(row_parent,str(row.get("role","")),21)
+					if tactical:role_lbl.add_theme_color_override("font_color",Color("e7b566"))
+					_label(row_parent,_plain(row.get("names",[])))
 			if not tactical:_label(body,copyright_text,15)
 			if (_matches_text("Fan remaster Fan Remastered by Nell Watson Dedicated to David “Ming” Kenny") if tactical else _matches({"name":"Fan Remastered by Nell Watson Dedicated to David Ming Kenny"})):
 				_heading("Fan remaster")
-				_label(body,"Fan Remastered by Nell Watson\nDedicated to David “Ming” Kenny")
+				var fan_parent: Node = _entry_container() if tactical else body
+				_label(fan_parent,"Fan Remastered by Nell Watson\nDedicated to David “Ming” Kenny")
 				count+=1
 	if tactical:result_count.text="%d matching %s"%[count,"entry" if count==1 else "entries"]
 	_update_other_matches()

@@ -1,55 +1,243 @@
 extends RefCounted
 ## Presentation-only glass surfaces. No blur passes or per-frame processing.
-const INK := Color("111a21")
-const TEXT := Color("f4ead4")
-const MUTED := Color("c0c6c6")
-const ACCENT := Color("df8b66")
+const INK := Color("0c1510")
+const TEXT := Color("e8ead7")
+const MUTED := Color("9aa592")
+const ACCENT := Color("e7b566")
 const HeadingFont = preload("res://assets/fonts/BarlowCondensed-SemiBold.ttf")
+const MonoFont = preload("res://assets/fonts/IBMPlexMono-Regular.ttf")
+
+static var _slider_grabbers: Dictionary = {}
+static var _checkbox_icons: Dictionary = {}
 
 static func surface(opacity: float = 0.94) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
 	style.bg_color=Color(INK,opacity)
-	style.set_corner_radius_all(12)
+	style.set_corner_radius_all(6)
 	style.set_border_width_all(1)
-	style.border_color=Color(0.9,0.92,0.94,0.22)
+	style.border_color=Color(0.46,0.56,0.43,0.42)
 	style.content_margin_left=18; style.content_margin_right=18
 	style.content_margin_top=14; style.content_margin_bottom=14
-	style.shadow_color=Color(0,0,0,0.28)
+	style.shadow_color=Color(0,0,0,0.36)
 	style.shadow_size=8; style.shadow_offset=Vector2(0,4)
 	return style
+
+static func card_style(opacity: float = 0.94, compact: bool = false) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color=Color(0.068,0.112,0.084,opacity)
+	style.border_color=Color(0.35,0.46,0.35,0.56)
+	style.set_border_width_all(1)
+	style.border_width_top=2
+	style.set_corner_radius_all(6)
+	style.content_margin_left=14 if compact else 20
+	style.content_margin_right=14 if compact else 20
+	style.content_margin_top=12 if compact else 16
+	style.content_margin_bottom=12 if compact else 16
+	style.shadow_color=Color(0,0,0,0.28)
+	style.shadow_size=5; style.shadow_offset=Vector2(0,3)
+	return style
+
+static func reference_card_style(narrow: bool = false) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color=Color(0.082,0.138,0.102,0.95)
+	style.border_color=Color("3e533f")
+	style.set_border_width_all(1)
+	style.border_width_left=3
+	style.set_corner_radius_all(5)
+	style.content_margin_left=10 if narrow else 14
+	style.content_margin_right=10 if narrow else 14
+	style.content_margin_top=9 if narrow else 11
+	style.content_margin_bottom=9 if narrow else 11
+	return style
+
+static func _armor_button(state: String) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color=Color(0.055,0.084,0.065,0.94)
+	style.border_color=Color(0.45,0.55,0.42,0.48)
+	style.set_border_width_all(1)
+	style.border_width_left=3
+	style.set_corner_radius_all(4)
+	style.content_margin_left=16; style.content_margin_right=16
+	style.content_margin_top=9; style.content_margin_bottom=9
+	style.shadow_color=Color(0,0,0,0.32)
+	style.shadow_size=3; style.shadow_offset=Vector2(0,2)
+	if state=="hover":
+		style.bg_color=Color(0.16,0.13,0.06,0.94)
+		style.border_color=ACCENT
+		style.border_width_left=4
+		style.shadow_color=Color(ACCENT,0.18)
+		style.shadow_size=4
+	elif state=="pressed":
+		style.bg_color=Color(0.21,0.165,0.07,0.96)
+		style.border_color=ACCENT
+		style.border_width_left=4
+		style.shadow_size=0
+	elif state=="hover_pressed":
+		style.bg_color=Color(0.25,0.195,0.08,0.98)
+		style.border_color=ACCENT
+		style.border_width_left=4
+		style.shadow_size=0
+	elif state=="disabled":
+		style.bg_color=Color(0.045,0.068,0.052,0.68)
+		style.border_color=Color(0.32,0.40,0.31,0.30)
+		style.border_width_left=2
+		style.shadow_size=0
+	elif state=="focus":
+		style.bg_color=Color.TRANSPARENT
+		style.border_color=ACCENT
+		style.set_border_width_all(2)
+		style.border_width_left=4
+		style.shadow_size=0
+	return style
+
+static func _make_slider_grabber(fill: Color, rim: Color, notch: Color) -> ImageTexture:
+	var img := Image.create_empty(14,18,false,Image.FORMAT_RGBA8)
+	img.fill(Color(0,0,0,0))
+	for y in range(1,17):
+		for x in range(1,13):
+			var edge := (x==1 or x==12 or y==1 or y==16)
+			if (x==1 or x==12) and (y==1 or y==16):
+				continue
+			img.set_pixel(x,y,rim if edge else fill)
+	for y in range(5,13):
+		img.set_pixel(6,y,notch)
+		img.set_pixel(7,y,notch)
+	return ImageTexture.create_from_image(img)
+
+static func _grabber_icon(kind: String) -> ImageTexture:
+	if _slider_grabbers.is_empty():
+		_slider_grabbers["grabber"]=_make_slider_grabber(Color("2b3d2d"),Color("c7a05a"),ACCENT)
+		_slider_grabbers["grabber_highlight"]=_make_slider_grabber(ACCENT,Color("f7dfb0"),Color("141d15"))
+		_slider_grabbers["grabber_disabled"]=_make_slider_grabber(Color("1b251d"),Color("455346"),Color("566355"))
+	return _slider_grabbers[kind]
+
+static func style_scrollbar(target: Theme) -> void:
+	for state in ["scroll","grabber","grabber_highlight","grabber_pressed"]:
+		var bar := StyleBoxFlat.new()
+		if state=="grabber_pressed":
+			bar.bg_color=ACCENT
+		elif state=="grabber_highlight":
+			bar.bg_color=Color("b89452")
+		elif state=="grabber":
+			bar.bg_color=Color("596c53")
+		else:
+			bar.bg_color=Color("09130d")
+		bar.set_corner_radius_all(3)
+		bar.content_margin_left=6; bar.content_margin_right=6
+		bar.content_margin_top=8; bar.content_margin_bottom=8
+		target.set_stylebox(state,"VScrollBar",bar)
+
+static func _make_checkbox_icon(checked: bool, disabled: bool) -> ImageTexture:
+	var img := Image.create_empty(18,18,false,Image.FORMAT_RGBA8)
+	img.fill(Color(0,0,0,0))
+	var fill := Color("19241c") if disabled else (ACCENT if checked else Color("0a110d"))
+	var rim := Color("435144") if disabled else (Color("f7dfb0") if checked else Color("7d9174"))
+	var inner_rim := Color("243026") if disabled else (Color("c89342") if checked else Color("2a3a2c"))
+	for y in range(1,17):
+		for x in range(1,17):
+			if (x==1 or x==16) and (y==1 or y==16): continue
+			var outer := (x==1 or x==16 or y==1 or y==16)
+			var inner := (x==2 or x==15 or y==2 or y==15)
+			img.set_pixel(x,y,rim if outer else (inner_rim if inner else fill))
+	if checked:
+		var mark := Color("59675a") if disabled else Color("0c160e")
+		var pts := [
+			Vector2i(4,9),Vector2i(5,10),Vector2i(6,11),Vector2i(7,12),
+			Vector2i(8,11),Vector2i(9,10),Vector2i(10,9),Vector2i(11,8),Vector2i(12,7),Vector2i(13,6),
+			Vector2i(4,10),Vector2i(5,11),Vector2i(6,12),Vector2i(7,13),
+			Vector2i(8,12),Vector2i(9,11),Vector2i(10,10),Vector2i(11,9),Vector2i(12,8),Vector2i(13,7)
+		]
+		for pt: Vector2i in pts:
+			img.set_pixel(pt.x,pt.y,mark)
+	return ImageTexture.create_from_image(img)
+
+static func _checkbox_icon(kind: String) -> ImageTexture:
+	if _checkbox_icons.is_empty():
+		_checkbox_icons["unchecked"]=_make_checkbox_icon(false,false)
+		_checkbox_icons["checked"]=_make_checkbox_icon(true,false)
+		_checkbox_icons["unchecked_disabled"]=_make_checkbox_icon(false,true)
+		_checkbox_icons["checked_disabled"]=_make_checkbox_icon(true,true)
+	return _checkbox_icons[kind]
+
+static func frontdoor_theme() -> Theme:
+	var theme := build()
+	style_scrollbar(theme)
+	for kind in ["unchecked","checked","unchecked_disabled","checked_disabled"]:
+		theme.set_icon(kind,"CheckBox",_checkbox_icon(kind))
+	return theme
 
 static func build() -> Theme:
 	var theme := Theme.new()
 	theme.default_font_size=16
-	for type in ["Label","Button","LinkButton","PopupMenu","LineEdit"]:
+	for type in ["Label","Button","LinkButton","PopupMenu","LineEdit","OptionButton","CheckBox","CheckButton"]:
 		theme.set_color("font_color",type,TEXT)
-		theme.set_color("font_hover_color",type,TEXT)
-		theme.set_color("font_focus_color",type,TEXT)
-	theme.set_color("font_disabled_color","Button",Color("8e979b"))
-	theme.set_color("font_disabled_color","PopupMenu",Color("8e979b"))
+		theme.set_color("font_hover_color",type,ACCENT if type in ["Button","OptionButton","CheckBox","CheckButton"] else TEXT)
+		theme.set_color("font_focus_color",type,ACCENT if type in ["Button","OptionButton","CheckBox","CheckButton"] else TEXT)
+	for type in ["Button","OptionButton","CheckBox","CheckButton"]:
+		theme.set_color("font_disabled_color",type,Color("707b6b"))
+		theme.set_color("font_pressed_color",type,ACCENT if type in ["Button","OptionButton"] else TEXT)
+		theme.set_color("font_hover_pressed_color",type,ACCENT)
+	theme.set_color("font_disabled_color","PopupMenu",Color("7e8a78"))
 	theme.set_color("font_color","LinkButton",ACCENT)
+	theme.set_color("font_hover_color","LinkButton",Color("f4d08c"))
 	theme.set_stylebox("panel","PopupMenu",surface())
 	theme.set_stylebox("panel","AcceptDialog",surface())
-	theme.set_stylebox("panel","PanelContainer",surface(0.87))
-	for state in ["normal","hover","pressed","disabled","focus"]:
-		var style := surface()
-		style.set_corner_radius_all(8)
-		style.content_margin_top=9; style.content_margin_bottom=9
-		style.shadow_size=0
-		if state=="hover":style.bg_color=Color("30404b")
-		if state=="pressed":style.bg_color=Color("172229")
-		if state=="disabled":style.bg_color=Color("19232b")
-		if state=="focus":
-			style.bg_color=Color.TRANSPARENT
-			style.border_color=ACCENT
-			style.set_border_width_all(2)
+	theme.set_stylebox("panel","PanelContainer",surface(0.90))
+	for state in ["normal","hover","pressed","hover_pressed","disabled","focus"]:
+		var style := _armor_button(state)
 		theme.set_stylebox(state,"Button",style)
-		if state=="pressed":
-			var hover_pressed: StyleBoxFlat=style.duplicate()
-			hover_pressed.bg_color=Color("22313a")
-			theme.set_stylebox("hover_pressed","Button",hover_pressed)
-	theme.set_color("font_pressed_color","Button",TEXT)
-	theme.set_color("font_hover_pressed_color","Button",TEXT)
+		theme.set_stylebox(state,"OptionButton",style.duplicate())
+	theme.set_constant("arrow_margin","OptionButton",10)
+	for type in ["CheckBox","CheckButton"]:
+		theme.set_constant("h_separation",type,10)
+		for state in ["normal","hover","pressed","hover_pressed","disabled","focus"]:
+			var box := StyleBoxFlat.new()
+			box.bg_color=Color(0.14,0.12,0.06,0.42) if state in ["hover","hover_pressed"] else Color.TRANSPARENT
+			box.border_color=ACCENT if state=="focus" else Color(0.45,0.55,0.42,0.34) if state in ["hover","hover_pressed"] else Color.TRANSPARENT
+			box.set_border_width_all(1 if state in ["hover","hover_pressed","focus"] else 0)
+			box.set_corner_radius_all(4)
+			box.content_margin_left=8; box.content_margin_right=8
+			box.content_margin_top=6; box.content_margin_bottom=6
+			theme.set_stylebox(state,type,box)
+	# Tactical recessed olive rail with warm amber active fill for HSlider.
+	var trough := StyleBoxFlat.new()
+	trough.bg_color=Color("08110c")
+	trough.border_color=Color("3d523e")
+	trough.set_border_width_all(1)
+	trough.set_corner_radius_all(3)
+	trough.content_margin_top=4; trough.content_margin_bottom=4
+	var fill := StyleBoxFlat.new()
+	fill.bg_color=Color("c5944b")
+	fill.border_color=ACCENT
+	fill.set_border_width_all(1)
+	fill.set_corner_radius_all(3)
+	fill.content_margin_top=4; fill.content_margin_bottom=4
+	var fill_hi := fill.duplicate() as StyleBoxFlat
+	fill_hi.bg_color=ACCENT
+	fill_hi.border_color=Color("f6d89c")
+	theme.set_stylebox("slider","HSlider",trough)
+	theme.set_stylebox("grabber_area","HSlider",fill)
+	theme.set_stylebox("grabber_area_highlight","HSlider",fill_hi)
+	for kind in ["grabber","grabber_highlight","grabber_disabled"]:
+		theme.set_icon(kind,"HSlider",_grabber_icon(kind))
+	# Recessed ProgressBar with amber progress fill.
+	var prog_bg := StyleBoxFlat.new()
+	prog_bg.bg_color=Color("08110c")
+	prog_bg.border_color=Color("415542")
+	prog_bg.set_border_width_all(1)
+	prog_bg.set_corner_radius_all(3)
+	var prog_fill := StyleBoxFlat.new()
+	prog_fill.bg_color=ACCENT
+	prog_fill.border_color=Color("f6d89c")
+	prog_fill.border_width_top=1
+	prog_fill.set_corner_radius_all(2)
+	theme.set_stylebox("background","ProgressBar",prog_bg)
+	theme.set_stylebox("fill","ProgressBar",prog_fill)
+	theme.set_color("font_color","ProgressBar",TEXT)
+	var rule := StyleBoxLine.new()
+	rule.color=Color("344733"); rule.thickness=1
+	rule.content_margin_top=4; rule.content_margin_bottom=4
+	theme.set_stylebox("separator","HSeparator",rule)
 	return theme
 
 static func reference_theme(tactical: bool) -> Theme:
@@ -69,16 +257,28 @@ static func reference_theme(tactical: bool) -> Theme:
 	result.set_font_size("font_size","Button",20)
 	for state in ["normal","hover","pressed","hover_pressed","disabled","focus"]:
 		var box := StyleBoxFlat.new()
-		box.bg_color=Color("253827") if state in ["hover","pressed","hover_pressed"] else Color("101e16")
-		box.border_color=amber if state in ["pressed","hover_pressed","focus"] else Color("526b58")
-		box.set_border_width_all(1);box.set_corner_radius_all(4)
+		box.bg_color=Color("292313") if state in ["pressed","hover_pressed"] else Color("233424") if state=="hover" else Color("101d15")
+		box.border_color=amber if state in ["hover","pressed","hover_pressed","focus"] else Color("4f6653")
+		box.set_border_width_all(1)
+		box.border_width_left=3 if state in ["pressed","hover_pressed","hover","focus"] else 2
+		box.set_corner_radius_all(4)
 		box.content_margin_left=14;box.content_margin_right=14
 		box.content_margin_top=8;box.content_margin_bottom=8
 		if state=="focus":
 			box.bg_color=Color.TRANSPARENT
 			box.set_border_width_all(2)
+			box.border_width_left=3
 		result.set_stylebox(state,"Button",box)
-		if state in ["normal","focus"]:result.set_stylebox(state,"LineEdit",box.duplicate())
+	for state in ["normal","focus"]:
+		var field := StyleBoxFlat.new()
+		field.bg_color=Color("0a140f")
+		field.border_color=amber if state=="focus" else Color("4e6451")
+		field.set_border_width_all(1)
+		field.border_width_left=3 if state=="focus" else 2
+		field.set_corner_radius_all(4)
+		field.content_margin_left=14;field.content_margin_right=14
+		field.content_margin_top=8;field.content_margin_bottom=8
+		result.set_stylebox(state,"LineEdit",field)
 	for state in ["hover","pressed","hover_pressed","focus"]:
 		result.set_color("font_"+state+"_color","Button",amber)
 	result.set_color("font_disabled_color","Button",muted)
@@ -88,26 +288,20 @@ static func reference_theme(tactical: bool) -> Theme:
 	result.set_color("clear_button_color","LineEdit",muted)
 	result.set_color("clear_button_color_pressed","LineEdit",amber)
 	var panel := surface(1.0)
-	panel.bg_color=Color("101e16");panel.border_color=Color("526b58")
+	panel.bg_color=Color("0e1a13");panel.border_color=Color("4f6651")
 	panel.shadow_size=0;panel.set_corner_radius_all(6)
 	result.set_stylebox("panel","PanelContainer",panel)
 	var border := ThemeDB.get_default_theme().get_stylebox("embedded_border","Window").duplicate() as StyleBoxFlat
 	if border!=null:
-		border.bg_color=Color("101e16");border.border_color=Color("253827")
+		border.bg_color=Color("0e1a13");border.border_color=Color("283b2a")
 		result.set_stylebox("embedded_border","Window",border)
 	result.set_color("title_color","Window",cream)
 	result.set_font("title_font","Window",heading)
 	var rule := StyleBoxLine.new()
-	rule.color=Color("344733");rule.thickness=1
+	rule.color=Color("364a35");rule.thickness=1
 	rule.content_margin_top=6;rule.content_margin_bottom=6
 	result.set_stylebox("separator","HSeparator",rule)
-	for state in ["scroll","grabber","grabber_highlight","grabber_pressed"]:
-		var bar := StyleBoxFlat.new()
-		bar.bg_color=Color("e7b566") if state=="grabber_pressed" else Color("728466") if state.begins_with("grabber") else Color("0c1812")
-		bar.set_corner_radius_all(3)
-		bar.content_margin_left=6;bar.content_margin_right=6
-		bar.content_margin_top=8;bar.content_margin_bottom=8
-		result.set_stylebox(state,"VScrollBar",bar)
+	style_scrollbar(result)
 	return result
 
 static func show_reference(host: Window, name: String, hud_style: String="restored") -> Window:

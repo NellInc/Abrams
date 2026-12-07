@@ -68,9 +68,9 @@ uniform float dust_reach = 1.4;
 uniform float dust_amount = 1.0;
 varying vec3 lp;
 varying vec3 ln;
-float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
-float noise(vec2 p){vec2 i=floor(p);vec2 f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
-float fbm(vec2 p){return noise(p)*0.6+noise(p*2.1+7.3)*0.28+noise(p*4.3-3.1)*0.12;}
+float hash(vec2 p){vec3 p3=fract(vec3(p.xyx)*0.1031);p3+=dot(p3,p3.yzx+33.33);return fract((p3.x+p3.y)*p3.z);}
+float noise(vec2 p){vec2 i=floor(p);vec2 f=fract(p);vec2 u=f*f*f*(f*(f*6.0-15.0)+10.0);return mix(mix(hash(i),hash(i+vec2(1,0)),u.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),u.x),u.y);}
+float fbm(vec2 p){mat2 r=mat2(vec2(0.8,0.6),vec2(-0.6,0.8));return noise(p)*0.56+noise(r*p*2.05+7.3)*0.29+noise(r*p*4.25-3.1)*0.15;}
 void vertex(){
  lp=(to_local*(MODEL_MATRIX*vec4(VERTEX,1.0))).xyz;
  ln=normalize((to_local*(MODEL_MATRIX*vec4(NORMAL,0.0))).xyz);
@@ -78,42 +78,54 @@ void vertex(){
 void fragment(){
  vec3 colour=base_color;
  // Sun-faded and touched-up panels mottled with grime, projected onto each face's own
- // plane, then fine paint grain on every face orientation.
+ // plane, then fine rolled-armour steel micro-pitting on every face orientation.
  vec3 w=abs(ln);
- float mott=(fbm(lp.zy*1.8+3.0)*w.x+fbm(lp.xy*1.8+7.0)*w.z+fbm(lp.xz*1.8)*w.y)/(w.x+w.y+w.z);
- colour*=0.72+0.5*mott;
- float grit=(noise(lp.zy*55.0)*w.x+noise(lp.xy*55.0+3.0)*w.z+noise(lp.xz*55.0)*w.y)/(w.x+w.y+w.z);
- colour*=0.95+0.1*grit;
- // Spattered mud flecks and dried dust specks, as on the cover's armour.
- float fleck=(noise(lp.zy*90.0)*w.x+noise(lp.xy*90.0+7.0)*w.z+noise(lp.xz*90.0+1.0)*w.y)/(w.x+w.y+w.z);
- float speck=(noise(lp.zy*70.0+3.0)*w.x+noise(lp.xy*70.0+9.0)*w.z+noise(lp.xz*70.0+5.0)*w.y)/(w.x+w.y+w.z);
- colour=mix(colour,mud*0.6,smoothstep(0.92,0.97,fleck)*0.45);
- colour=mix(colour,dust*1.3,smoothstep(0.95,0.99,speck)*0.35);
+ float wsum=max(w.x+w.y+w.z,0.001);
+ float mott=(fbm(lp.zy*1.8+3.0)*w.x+fbm(lp.xy*1.8+7.0)*w.z+fbm(lp.xz*1.8)*w.y)/wsum;
+ colour*=0.74+0.52*mott;
+ float grit=(noise(lp.zy*55.0)*w.x+noise(lp.xy*55.0+3.0)*w.z+noise(lp.xz*55.0)*w.y)/wsum;
+ colour*=0.94+0.12*grit;
+ // Spattered mud flecks, dried dust specks, and chipped steel edge-wear glints.
+ float fleck=(noise(lp.zy*90.0)*w.x+noise(lp.xy*90.0+7.0)*w.z+noise(lp.xz*90.0+1.0)*w.y)/wsum;
+ float speck=(noise(lp.zy*70.0+3.0)*w.x+noise(lp.xy*70.0+9.0)*w.z+noise(lp.xz*70.0+5.0)*w.y)/wsum;
+ float wet_splat=smoothstep(0.90,0.97,fleck);
+ colour=mix(colour,mud*0.58,wet_splat*0.52);
+ colour=mix(colour,dust*1.28,smoothstep(0.94,0.99,speck)*0.36);
  colour*=0.95+0.05*noise(lp.xy*26.0)+0.05*noise(lp.zy*26.0+5.0)-0.05*noise(lp.xz*26.0);
  // Oily grime and rain streaks running down the flanks.
- float streak=smoothstep(0.55,0.95,noise(vec2(lp.x*6.0+lp.z*4.5,lp.y*0.7)));
- colour=mix(colour,grime,streak*0.15*(1.0-abs(ln.y)));
- colour=mix(colour,grime,smoothstep(0.62,0.8,fbm(lp.xz*3.1-lp.y*1.4))*0.3);
- // Faces turned to the ground sit in the hull's own shadow.
- colour*=mix(0.72,1.0,smoothstep(-0.6,0.2,ln.y));
+ float streak=smoothstep(0.54,0.94,noise(vec2(lp.x*6.0+lp.z*4.5,lp.y*0.7)));
+ colour=mix(colour,grime,streak*0.17*(1.0-abs(ln.y)));
+ colour=mix(colour,grime,smoothstep(0.62,0.8,fbm(lp.xz*3.1-lp.y*1.4))*0.28);
+ // Faces turned to the ground pick up subtle churned-earth bounce while keeping deep shadow.
+ colour*=mix(0.76,1.0,smoothstep(-0.6,0.2,ln.y));
  // Road dust kicked up from the tracks: caked low on the hull, settled on upward faces.
  float height=lp.y+height_offset;
- float caked=(1.0-smoothstep(0.0,dust_reach,height))*(0.45+0.45*fbm(lp.xz*2.4+lp.y*3.0));
- float settled=smoothstep(0.55,0.95,ln.y)*0.25*fbm(lp.xz*1.3);
- float film=0.14*fbm(lp.xz*3.4-lp.y*2.0)+0.1*smoothstep(0.4,0.9,fbm(lp.xz*0.6));
+ float caked=(1.0-smoothstep(0.0,dust_reach,height))*(0.46+0.46*fbm(lp.xz*2.4+lp.y*3.0));
+ float settled=smoothstep(0.55,0.95,ln.y)*0.26*fbm(lp.xz*1.3);
+ float film=0.14*fbm(lp.xz*3.4-lp.y*2.0)+0.10*smoothstep(0.4,0.9,fbm(lp.xz*0.6));
  // Wet mud cakes the lowest plates; dry dust settles on top faces and films the rest.
- colour=mix(colour,mud,clamp(caked*dust_amount,0.0,0.85));
- colour=mix(colour,dust,clamp((settled+film)*dust_amount,0.0,0.6));
+ colour=mix(colour,mud,clamp(caked*dust_amount,0.0,0.84));
+ colour=mix(colour,dust,clamp((settled+film)*dust_amount,0.0,0.58));
+ // Subtle worn-gunmetal edge burnish where bevel normals break across panel seams.
+ float worn_steel=smoothstep(0.68,0.92,mott)*(1.0-clamp(caked*1.4,0.0,1.0))*smoothstep(0.2,0.8,1.0-abs(ln.y));
+ colour=mix(colour,colour*vec3(1.18,1.16,1.12)+vec3(0.035),worn_steel*0.32);
  ALBEDO=colour;
  // Fine sand-cast steel and rolled armour, with broad satin reflections across the plates.
- // The coarse relief remains in colour; centimetre-scale normal noise made flat steel lumpy.
  vec3 bump=vec3(noise(lp.zy*125.0)-0.5,noise(lp.xz*125.0+2.0)-0.5,noise(lp.xy*125.0+4.0)-0.5);
- // to_local is rigid, so its transposed rotation carries vehicle-frame directions to world.
- NORMAL=normalize(NORMAL+mat3(VIEW_MATRIX)*(transpose(mat3(to_local))*(bump*0.085)));
- ROUGHNESS=clamp(0.71+0.23*caked+0.08*grit,0.0,1.0);
- SPECULAR=0.36;
- RIM=0.025;
- RIM_TINT=0.7;
+ NORMAL=normalize(NORMAL+mat3(VIEW_MATRIX)*(transpose(mat3(to_local))*(bump*0.095)));
+ float ndotv=clamp(dot(NORMAL,VIEW),0.0,1.0);
+ float fres=pow(1.0-ndotv,3.2);
+ // Restrained fiery-battlefield grazing bounce keeps dark lower glacis & turret cheeks
+ // sculpted and readable as heavy painted steel rather than crushing to flat black.
+ float fire_side=smoothstep(-0.55,0.65,ln.x+ln.z*0.35);
+ vec3 fire_sheen=vec3(0.28,0.105,0.035)*(0.25+0.75*fire_side)*fres*(1.0-0.55*caked);
+ vec3 ground_glow=vec3(0.095,0.048,0.022)*smoothstep(0.25,-0.55,ln.y)*(0.4+0.6*mott);
+ EMISSION=fire_sheen*0.42+ground_glow*0.48;
+ METALLIC=clamp(0.08+0.34*worn_steel-0.08*caked,0.0,0.42);
+ ROUGHNESS=clamp(mix(0.64+0.26*caked+0.08*grit-0.16*worn_steel,0.24,wet_splat*0.72),0.18,0.98);
+ SPECULAR=0.46;
+ RIM=0.055;
+ RIM_TINT=0.78;
 }"""
 
 # Crew cloth: creased fabric with soft fold shadows, and an optional three-colour desert
@@ -126,19 +138,20 @@ uniform float camo = 0.0;
 uniform float surface_roughness = 0.94;
 uniform float use_bind_pos = 0.0;
 varying vec3 wp;
+varying vec3 wn;
 varying mat3 obj_to_view;
-float hash(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
-float noise(vec3 p){vec3 i=floor(p);vec3 f=fract(p);f=f*f*(3.0-2.0*f);
+float hash(vec3 p){p=fract(p*0.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
+float noise(vec3 p){vec3 i=floor(p);vec3 f=fract(p);f=f*f*f*(f*(f*6.0-15.0)+10.0);
  return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),
   mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);}
-void vertex(){wp=mix(VERTEX,CUSTOM0.xyz,use_bind_pos);obj_to_view=mat3(MODELVIEW_MATRIX);}
+void vertex(){wp=mix(VERTEX,CUSTOM0.xyz,use_bind_pos);wn=normalize(NORMAL);obj_to_view=mat3(MODELVIEW_MATRIX);}
 void fragment(){
  vec3 colour=base_color;
  // Large soft camouflage blotches.
  float blot=noise(wp*11.0)*0.65+noise(wp*24.0+3.1)*0.35;
  colour=mix(colour,camo_a,camo*0.8*smoothstep(0.44,0.52,blot));
  colour=mix(colour,camo_b,camo*0.7*smoothstep(0.64,0.72,blot));
- // Tailored folds are modelled into the sleeves; multi-scale creases and warm field dust keep light shirts from clipping.
+ // Tailored folds, field-dust weathering, and fiery battlefield rim integration keep crew uniforms grounded.
  float fold=noise(wp*vec3(26.0,12.0,26.0))*0.65+noise(wp*vec3(54.0,26.0,54.0)+4.1)*0.35;
  float light_shirt=smoothstep(0.55,0.75,dot(base_color,vec3(0.299,0.587,0.114)))*(1.0-camo);
  vec3 q=wp*220.0;
@@ -148,14 +161,17 @@ void fragment(){
  vec3 grain=vec3(noise(q+vec3(0.17,0,0))-noise(q-vec3(0.17,0,0)),
   noise(q+vec3(0,0.17,0))-noise(q-vec3(0,0.17,0)),
   noise(q+vec3(0,0,0.17))-noise(q-vec3(0,0,0.17)));
- NORMAL=normalize(NORMAL-obj_to_view*grain*(0.032*resolved));
- colour=mix(colour,colour*vec3(0.84,0.81,0.75),light_shirt);
- colour*=mix(0.87,0.76,light_shirt)+mix(0.18,0.28,light_shirt)*fold+0.03*weave;
+ NORMAL=normalize(NORMAL-obj_to_view*grain*(0.036*resolved));
+ colour=mix(colour,colour*vec3(0.66,0.61,0.52),light_shirt);
+ colour*=mix(0.84,0.68,light_shirt)+mix(0.20,0.34,light_shirt)*fold+0.03*weave;
  ALBEDO=colour;
+ float fres=pow(1.0-clamp(dot(NORMAL,VIEW),0.0,1.0),2.8);
+ float fire_side=smoothstep(-0.45,0.65,wn.x+wn.z*0.4);
+ EMISSION=vec3(0.22,0.082,0.024)*(0.25+0.75*fire_side)*fres*0.42;
  ROUGHNESS=clamp(surface_roughness+0.045*(weave-0.5),0.0,1.0);
- SPECULAR=mix(0.24,0.15,light_shirt);
- RIM=mix(0.035,0.018,light_shirt);
- RIM_TINT=0.85;
+ SPECULAR=mix(0.24,0.14,light_shirt);
+ RIM=mix(0.035,0.022,light_shirt);
+ RIM_TINT=0.82;
 }"""
 
 func cloth_material(base: Color, camouflage := false, roughness := 0.94) -> ShaderMaterial:
@@ -175,12 +191,13 @@ const SKIN_SHADER := """shader_type spatial;
 uniform vec3 base_color : source_color = vec3(0.64,0.49,0.39);
 uniform float use_bind_pos = 0.0;
 varying vec3 wp;
+varying vec3 wn;
 varying mat3 obj_to_view;
-float hash(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
-float noise(vec3 p){vec3 i=floor(p);vec3 f=fract(p);f=f*f*(3.0-2.0*f);
+float hash(vec3 p){p=fract(p*0.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
+float noise(vec3 p){vec3 i=floor(p);vec3 f=fract(p);f=f*f*f*(f*(f*6.0-15.0)+10.0);
  return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),
   mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);}
-void vertex(){wp=mix(VERTEX,CUSTOM0.xyz,use_bind_pos);obj_to_view=mat3(MODELVIEW_MATRIX);}
+void vertex(){wp=mix(VERTEX,CUSTOM0.xyz,use_bind_pos);wn=normalize(NORMAL);obj_to_view=mat3(MODELVIEW_MATRIX);}
 void fragment(){
  float variation=noise(wp*38.0);
  vec3 q=wp*460.0;
@@ -190,10 +207,13 @@ void fragment(){
   noise(q+vec3(0,0.15,0))-noise(q-vec3(0,0.15,0)),
   noise(q+vec3(0,0,0.15))-noise(q-vec3(0,0,0.15)));
  NORMAL=normalize(NORMAL-obj_to_view*grain*(0.055*resolved));
- ALBEDO=base_color*COLOR.rgb*(0.97+0.06*variation);
- ROUGHNESS=0.65+0.08*pore+0.035*variation;
- SPECULAR=0.32;
- BACKLIGHT=ALBEDO*vec3(0.065,0.025,0.012);
+ ALBEDO=base_color*COLOR.rgb*(0.96+0.07*variation);
+ float fres=pow(1.0-clamp(dot(NORMAL,VIEW),0.0,1.0),3.0);
+ float fire_side=smoothstep(-0.4,0.65,wn.x+wn.z*0.35);
+ EMISSION=vec3(0.24,0.088,0.028)*(0.25+0.75*fire_side)*fres*0.34;
+ ROUGHNESS=0.63+0.08*pore+0.035*variation;
+ SPECULAR=0.34;
+ BACKLIGHT=ALBEDO*vec3(0.085,0.034,0.015);
 }"""
 
 func skin_material() -> ShaderMaterial:

@@ -68,13 +68,29 @@ func _key(at: Vector2, key: String, label: String, selected: bool=false, point: 
 	var key_point:=maxi(9,point-2)
 	var width:=mono.get_string_size(key,HORIZONTAL_ALIGNMENT_LEFT,-1,key_point).x+10
 	var box:=Rect2(at.x,at.y-point-1,width,point+5)
+	var stroke:=_stroke(1)
+	# Tactile anodized military keycap with recessed drop shadow, top bevel & backlit LED state.
+	draw_rect(Rect2(box.position+Vector2(0,1.5),box.size),Color(0.0,0.015,0.008,0.58))
 	FieldPanel.recess(self,box,_frame_scale() if not fallback_tactical else 1.0)
+	var face:=box.grow(-1.5)
 	if selected:
-		draw_rect(box.grow(-2),Color("393626"))
-		draw_rect(box.grow(1),Color(AMBER,0.22),false,_stroke(2),true)
-	draw_rect(box,AMBER if selected else RULE,false,_stroke(1),true)
-	draw_string(mono,at+Vector2(5,0),key,HORIZONTAL_ALIGNMENT_LEFT,-1,key_point,AMBER if selected or command else CREAM)
-	draw_string(mono,at+Vector2(width+8,0),label,HORIZONTAL_ALIGNMENT_LEFT,-1,point,AMBER if selected else MUTED)
+		draw_rect(box.grow(2.0),Color(AMBER,0.16))
+		draw_rect(face,Color("3b331d"))
+		draw_rect(Rect2(face.position,Vector2(face.size.x,face.size.y*0.44)),Color(AMBER,0.18))
+		draw_line(face.position,Vector2(face.end.x,face.position.y),AMBER.lightened(0.32),stroke,true)
+	else:
+		draw_rect(face,Color("16261d") if command else Color("121e17"))
+		draw_rect(Rect2(face.position,Vector2(face.size.x,face.size.y*0.42)),Color(0.42,0.62,0.48,0.10 if command else 0.07))
+		draw_line(face.position,Vector2(face.end.x,face.position.y),Color(0.48,0.66,0.52,0.34),stroke,true)
+	draw_rect(box,AMBER if selected else (Color("678268") if command else RULE),false,stroke,true)
+	var kcol:=AMBER.lightened(0.18) if selected else (AMBER if command else CREAM)
+	if selected or command:
+		draw_string(mono,at+Vector2(5,0.7),key,HORIZONTAL_ALIGNMENT_LEFT,-1,key_point,Color(kcol,0.28))
+	draw_string(mono,at+Vector2(5,0),key,HORIZONTAL_ALIGNMENT_LEFT,-1,key_point,kcol)
+	var lcol:=AMBER.lightened(0.08) if selected else MUTED
+	if selected:
+		draw_string(mono,at+Vector2(width+8,0.7),label,HORIZONTAL_ALIGNMENT_LEFT,-1,point,Color(AMBER,0.22))
+	draw_string(mono,at+Vector2(width+8,0),label,HORIZONTAL_ALIGNMENT_LEFT,-1,point,lcol)
 	return _key_width(key,label,point)
 
 func _footer_width(id: int, station_point: int, command_point: int) -> Vector2:
@@ -141,8 +157,9 @@ func _section_layout(at: Vector2, words: String, width: float, scale: float) -> 
 
 func _section_title(at: Vector2, words: String, width: float) -> void:
 	var layout:=_section_layout(at,words,width,_frame_scale())
-	# A dark title ledge sits inside the physical equipment module.
-	draw_rect(Rect2(at.x-3,at.y-layout.point,layout.label_width+10,layout.point+4),Color("101510"))
+	# Engraved dark equipment nameplate ledge with subtle emerald-amber indicator pip.
+	draw_rect(Rect2(at.x-4,at.y-layout.point,layout.label_width+12,layout.point+4),Color("0d140f"))
+	draw_line(Vector2(at.x-4,at.y-layout.point+3),Vector2(at.x-4,at.y+1),Color(AMBER,0.72),_stroke(2.0),true)
 	draw_string(heading_font,at+Vector2(0,1),words,HORIZONTAL_ALIGNMENT_LEFT,-1,layout.point,Color("020603"))
 	draw_string(heading_font,at,words,HORIZONTAL_ALIGNMENT_LEFT,-1,layout.point,CREAM)
 

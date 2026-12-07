@@ -64,7 +64,8 @@ class RunLabel extends Control:
 			var point_size:=fitted_point(face,run.text,size,self)
 			var baseline: float=(size.y-face.get_height(point_size))*0.5+face.get_ascent(point_size)
 			if bearing:
-				draw_string_outline(face,Vector2(0,baseline),run.text,HORIZONTAL_ALIGNMENT_LEFT,-1,point_size,1,Color("e3e4cd") if run.foreground.r<0.5 else Color("15251b"))
+				var halo_col:=Color(0.91,0.94,0.82,0.72) if run.foreground.r<0.5 else Color(0.04,0.10,0.07,0.88)
+				draw_string_outline(face,Vector2(0,baseline),run.text,HORIZONTAL_ALIGNMENT_LEFT,-1,point_size,2,halo_col)
 			var x: float=maxf(0.0,(size.x-face.get_string_size(run.text,HORIZONTAL_ALIGNMENT_LEFT,-1,point_size).x)*0.5) if run.get("heading",false) else 0.0
 			draw_string(face,Vector2(x,baseline),run.text,HORIZONTAL_ALIGNMENT_LEFT,-1,point_size,Color("e3e4cd") if crew_styled else run.foreground)
 			return
@@ -190,9 +191,11 @@ func clear_runs() -> void:
 func _draw() -> void:
 	if hud_style!="tactical" or _crew_rect.size==Vector2i.ZERO or size.x<=0.0 or size.y<=0.0: return
 	var box:=Rect2(Vector2(_crew_rect.position)*size/Vector2(320,200),Vector2(_crew_rect.size)*size/Vector2(320,200))
-	draw_rect(box,Color("15251b"))
+	draw_rect(box,Color("0e1e16"))
+	draw_rect(Rect2(box.position+Vector2(2,2),Vector2(box.size.x-4,box.size.y*0.42)),Color(0.16,0.36,0.23,0.24))
 	# Inset stroke: even its antialias fringe stays inside the original panel.
-	draw_rect(box.grow(-1.0),Color("95ad8b"),false,1.0,true)
+	draw_rect(box.grow(-1.0),Color("7da078"),false,1.0,true)
+	draw_rect(Rect2(box.position+Vector2(3,3),Vector2(maxf(3.0,box.size.y*0.18),box.size.y-6)),Color("e7b566"))
 	var words: Dictionary={}
 	for run in runs:
 		if run.kind in ["crew_primary","crew_secondary"]: words[run.kind]=run.text
@@ -202,7 +205,8 @@ func _draw() -> void:
 	var interior:=Rect2(box.position+inset,box.size-inset*2)
 	var point:=RunLabel.fitted_point(face,text,interior.size,self)
 	var baseline: float=interior.position.y+(interior.size.y-face.get_height(point))*0.5+face.get_ascent(point)
-	draw_string(face,Vector2(interior.position.x,baseline),text,HORIZONTAL_ALIGNMENT_LEFT,-1,point,Color("e3e4cd"))
+	draw_string(face,Vector2(interior.position.x,baseline+0.8),text,HORIZONTAL_ALIGNMENT_LEFT,-1,point,Color(0.89,0.90,0.80,0.24))
+	draw_string(face,Vector2(interior.position.x,baseline),text,HORIZONTAL_ALIGNMENT_LEFT,-1,point,Color("eef0db"))
 
 static func verified_crew_panel(source: Image, ui: Image, approved_runs: Array) -> Rect2i:
 	# Input runs have already passed exact original glyph, crop-hash and UI

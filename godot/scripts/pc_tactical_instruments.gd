@@ -393,9 +393,39 @@ func _text_layout(words: String, box: Rect2, height: int=19, right: bool=false, 
 	_text_layout_cache[cache_key] = result
 	return result
 
-func _text(words: String, box: Rect2, height: int=19, colour: Color=CREAM, right: bool=false, heading: bool=false, centred: bool=false) -> void:
+func _crt_well(box: Rect2, compact: bool=false) -> void:
+	var inset:=3.0 if compact else 4.0
+	var s:=box.grow(-inset)
+	if s.size.x<=4.0 or s.size.y<=4.0: return
+	# Recessed anti-glare M1A1 green-phosphor CRT/LED glass backdrop.
+	_ink.draw_rect(s,Color(0.032,0.074,0.052,0.92))
+	var glow_h:=s.size.y*(0.55 if compact else 0.42)
+	_ink.draw_rect(Rect2(s.position.x+s.size.x*0.04,s.position.y+s.size.y*0.08,s.size.x*0.92,glow_h),Color(0.09,0.23,0.14,0.16))
+	_ink.draw_rect(Rect2(s.position.x+s.size.x*0.14,s.position.y+s.size.y*0.18,s.size.x*0.72,s.size.y*0.58),Color(0.13,0.32,0.19,0.09))
+	# Subtle coated-optic diagonal glass reflection sheen in the upper-left corner.
+	var sheen:=PackedVector2Array([s.position,s.position+Vector2(s.size.x*0.58,0.0),s.position+Vector2(s.size.x*0.32,s.size.y*0.44),s.position+Vector2(0.0,s.size.y*0.36)])
+	_ink.draw_colored_polygon(sheen,Color(0.62,0.88,0.72,0.045))
+	# Delicate horizontal phosphor scan ribs without affecting typography sharpness.
+	var step:=maxf(4.0,3.0/_output_scale())
+	var sy:=s.position.y+step
+	while sy<s.end.y-1.0:
+		_ink.draw_line(Vector2(s.position.x,sy),Vector2(s.end.x,sy),Color(0.0,0.02,0.01,0.12),1.0,false)
+		sy+=step
+	# Inner recessed glass shadow along top/left and subtle optical catchlight bottom/right.
+	var stroke:=_diagram_stroke(1.0)
+	_ink.draw_line(s.position,Vector2(s.end.x,s.position.y),Color(0.0,0.015,0.008,0.68),stroke*1.6,false)
+	_ink.draw_line(s.position,Vector2(s.position.x,s.end.y),Color(0.0,0.015,0.008,0.48),stroke*1.2,false)
+	_ink.draw_line(Vector2(s.position.x,s.end.y),s.end,Color(0.42,0.64,0.49,0.22),stroke,false)
+	_ink.draw_rect(s,Color(0.28,0.44,0.34,0.38),false,stroke,true)
+
+func _text(words: String, box: Rect2, height: int=19, colour: Color=CREAM, right: bool=false, heading: bool=false, centred: bool=false, glow: float=0.0) -> void:
 	var face: Font=title if heading else font
 	var layout:=_text_layout(words,box,height,right,heading,centred)
+	if glow>0.0 and not words.is_empty():
+		var halo:=Color(colour.r,colour.g,colour.b,0.22*glow)
+		var off:=maxf(0.8,0.7/_output_scale())
+		_ink.draw_string(face,layout.at+Vector2(0.0,off),words,HORIZONTAL_ALIGNMENT_LEFT,-1,layout.point,halo)
+		_ink.draw_string(face,layout.at-Vector2(off,0.0),words,HORIZONTAL_ALIGNMENT_LEFT,-1,layout.point,halo)
 	_ink.draw_string(face,layout.at,words,HORIZONTAL_ALIGNMENT_LEFT,-1,layout.point,colour)
 
 func _row_layout(box: Rect2, value: String, selected: bool=false, important: bool=false) -> Array[Rect2]:
@@ -418,18 +448,25 @@ func _row_layout(box: Rect2, value: String, selected: bool=false, important: boo
 func _row(box: Rect2, label: String, value: String, colour: Color=CREAM, selected: bool=false, important: bool=false) -> void:
 	var warning: bool=colour in [RED,AMBER] and not selected
 	if warning:
-		_ink.draw_rect(box.grow(-2),Color("3c241d") if colour==RED else Color("342d1b"))
-		_ink.draw_line(box.position+Vector2(3,4),Vector2(box.position.x+3,box.end.y-4),colour,_diagram_stroke(2),true)
+		var wbox:=box.grow(-3)
+		_ink.draw_rect(wbox,Color("3c211a") if colour==RED else Color("342b17"))
+		_ink.draw_rect(wbox,Color(colour,0.38),false,_diagram_stroke(1),true)
+		_ink.draw_line(box.position+Vector2(4,5),Vector2(box.position.x+4,box.end.y-5),Color(colour,0.34),_diagram_stroke(4.5),true)
+		_ink.draw_line(box.position+Vector2(4,5),Vector2(box.position.x+4,box.end.y-5),colour,_diagram_stroke(2),true)
 	if selected:
-		_ink.draw_rect(box.grow(-2),Color("343323"))
-		_ink.draw_rect(box.grow(-2),AMBER,false,_diagram_stroke(1),true)
+		var sbox:=box.grow(-3)
+		_ink.draw_rect(sbox,Color("2d2b19"))
+		_ink.draw_rect(Rect2(sbox.position.x,sbox.position.y,sbox.size.x,sbox.size.y*0.46),Color(AMBER,0.11))
+		_ink.draw_rect(sbox.grow(1),Color(AMBER,0.22),false,_diagram_stroke(2.2),true)
+		_ink.draw_rect(sbox,AMBER,false,_diagram_stroke(1.1),true)
 		var at:=Vector2(box.position.x+6,box.get_center().y)
 		var marker:=Vector2(maxf(6,4.0/_output_scale()),maxf(4,3.0/_output_scale()))
-		_ink.draw_colored_polygon(PackedVector2Array([at+Vector2(0,-marker.y),at+Vector2(marker.x,0),at+Vector2(0,marker.y)]),AMBER)
+		_ink.draw_colored_polygon(PackedVector2Array([at+Vector2(-1,-marker.y-1),at+Vector2(marker.x+1.5,0),at+Vector2(-1,marker.y+1)]),Color(AMBER,0.32))
+		_ink.draw_colored_polygon(PackedVector2Array([at+Vector2(0,-marker.y),at+Vector2(marker.x,0),at+Vector2(0,marker.y)]),AMBER.lightened(0.18))
 	var cells:=_row_layout(box,value,selected,important or warning or selected)
-	_text(label,cells[0],20,AMBER if selected else colour if warning else MUTED,false,true)
-	_text(value,cells[1],27 if important or warning or selected else 23,AMBER if selected else colour,true)
-	_ink.draw_line(Vector2(box.position.x+8,box.end.y-1),Vector2(box.end.x-8,box.end.y-1),Color("354c3d"),_diagram_stroke(1),true)
+	_text(label,cells[0],20,AMBER if selected else colour if warning else MUTED,false,true,false,0.6 if (selected or warning) else 0.0)
+	_text(value,cells[1],27 if important or warning or selected else 23,AMBER.lightened(0.12) if selected else colour,true,false,false,1.0 if (selected or warning) else 0.72 if important else 0.45)
+	_ink.draw_line(Vector2(box.position.x+8,box.end.y-1),Vector2(box.end.x-8,box.end.y-1),Color(0.24,0.38,0.29,0.58),_diagram_stroke(1),true)
 
 func _reading_colour(run: Dictionary) -> Color:
 	var colour: Color=run.get("foreground",Color.WHITE)
@@ -461,30 +498,42 @@ func _lamp(box: Rect2, label: String, gauge: Dictionary, miniature: bool=false) 
 	# The original lock indicator uses red for active, unlike red system lamps.
 	var warning: bool=active in [RED,AMBER] and not target_lock
 	if warning:
-		_ink.draw_rect(box.grow(-2),Color("3c241d") if active==RED else Color("342d1b"))
+		var wbox:=box.grow(-3)
+		_ink.draw_rect(wbox,Color("3c211a") if active==RED else Color("342b17"))
+		_ink.draw_rect(wbox,Color(active,0.38),false,_diagram_stroke(1),true)
 	var layout:=_lamp_layout(box,miniature)
-	_text(label,layout.label,21 if miniature else 19,active if warning else MUTED,false,true)
+	_text(label,layout.label,21 if miniature else 19,active if warning else MUTED,false,true,false,0.65 if warning else 0.0)
 	var b: Rect2=layout.lamp
-	_ink.draw_rect(b.grow(2 if miniature else 3),Color("09130f"))
+	var socket:=b.grow(2 if miniature else 3)
 	# Shape repeats the already-proven source colour; no new status inference.
 	var shape:=_lamp_shape(gauge.color,target_lock)
+	if shape!="outline":
+		_ink.draw_rect(b.grow(4.5 if miniature else 6.0),Color(active,0.11))
+		_ink.draw_rect(b.grow(2.2 if miniature else 3.2),Color(active,0.22))
+	_ink.draw_rect(socket,Color("060d0a"))
+	_ink.draw_rect(socket,Color(0.24,0.36,0.28,0.55),false,_diagram_stroke(0.9),true)
 	if shape=="filled":
 		_ink.draw_rect(b,active)
-		_ink.draw_line(b.position,b.position+Vector2(b.size.x,0),active.lightened(0.18),_diagram_stroke(1),true)
+		var core:=b.grow(-maxf(1.2,minf(b.size.x,b.size.y)*0.22))
+		if core.has_area(): _ink.draw_rect(core,active.lightened(0.32))
+		_ink.draw_line(b.position,b.position+Vector2(b.size.x,0),active.lightened(0.45),_diagram_stroke(1),true)
 	elif shape=="target":
+		_ink.draw_rect(b.grow(-1.0),Color(active,0.24))
+		_ink.draw_circle(b.get_center(),maxf(1.6,minf(b.size.x,b.size.y)*0.22),active.lightened(0.25))
 		for x in [b.position.x,b.end.x]:
 			for y in [b.position.y,b.end.y]:
 				var corner:=Vector2(x,y)
-				_ink.draw_line(corner,corner+Vector2(3 if x==b.position.x else -3,0),active,_diagram_stroke(1.2),true)
-				_ink.draw_line(corner,corner+Vector2(0,2 if y==b.position.y else -2),active,_diagram_stroke(1.2),true)
+				_ink.draw_line(corner,corner+Vector2(3 if x==b.position.x else -3,0),active.lightened(0.18),_diagram_stroke(1.4),true)
+				_ink.draw_line(corner,corner+Vector2(0,2 if y==b.position.y else -2),active.lightened(0.18),_diagram_stroke(1.4),true)
 	else:
-		_ink.draw_rect(b,active if warning else Color("71846b"),false,_diagram_stroke(1),true)
+		_ink.draw_rect(b,Color(0.05,0.10,0.08,0.85))
+		_ink.draw_rect(b,active if warning else Color("5f745c"),false,_diagram_stroke(1),true)
 		var inset:=b.grow(-2)
 		if shape=="cross":
-			_ink.draw_line(inset.position,inset.end,active,_diagram_stroke(1.4),true)
-			_ink.draw_line(Vector2(inset.end.x,inset.position.y),Vector2(inset.position.x,inset.end.y),active,_diagram_stroke(1.4),true)
+			_ink.draw_line(inset.position,inset.end,active.lightened(0.18),_diagram_stroke(1.5),true)
+			_ink.draw_line(Vector2(inset.end.x,inset.position.y),Vector2(inset.position.x,inset.end.y),active.lightened(0.18),_diagram_stroke(1.5),true)
 		elif shape=="dash":
-			_ink.draw_line(Vector2(inset.position.x,b.get_center().y),Vector2(inset.end.x,b.get_center().y),active,_diagram_stroke(1.4),true)
+			_ink.draw_line(Vector2(inset.position.x,b.get_center().y),Vector2(inset.end.x,b.get_center().y),active.lightened(0.18),_diagram_stroke(1.5),true)
 
 static func _scale_layout(box: Rect2, count: int) -> Dictionary:
 	var inner:=Rect2(box.position+Vector2(10,0),Vector2(maxf(0.0,box.size.x-20.0),maxf(0.0,box.size.y)))
@@ -523,19 +572,31 @@ func _bar(box: Rect2, gauge: Dictionary) -> void:
 	var labels: Array=["E","F"] if fuel else ["0","30","60","90"]
 	var layout:=_scale_layout(box,labels.size())
 	var rail: Rect2=layout.rail
+	# Recessed dark LED channel housing behind the segmented bar graph.
+	var trough:=rail.grow(3.0)
+	_ink.draw_rect(trough,Color("060d09"))
+	_ink.draw_rect(trough,Color(0.24,0.38,0.29,0.52),false,_diagram_stroke(1),true)
 	for i in labels.size():
-		_text(labels[i],layout.labels[i],19,MUTED,i==labels.size()-1,false,i>0 and i<labels.size()-1)
-		var at:=Vector2(layout.ticks[i].x,rail.position.y-_diagram_stroke(2))
-		_ink.draw_line(at-Vector2(0,maxf(5,4.0/_output_scale())),at,MUTED,_diagram_stroke(1),true)
+		_text(labels[i],layout.labels[i],19,MUTED.lightened(0.08),i==labels.size()-1,false,i>0 and i<labels.size()-1,0.45)
+		var at:=Vector2(layout.ticks[i].x,rail.position.y-_diagram_stroke(2.5))
+		_ink.draw_line(at-Vector2(0,maxf(6,4.5/_output_scale())),at,CREAM.darkened(0.18),_diagram_stroke(1.2),true)
 	var segments:=_bar_segments(rail,gauge.count)
 	# Minor ticks register to original bar cells, never a derived numeric reading.
 	for at in _minor_ticks(rail,gauge.count):
-		_ink.draw_line(at-Vector2(0,_diagram_stroke(2)),at,RULE,_diagram_stroke(1),true)
+		_ink.draw_line(at-Vector2(0,_diagram_stroke(2.2)),at,RULE,_diagram_stroke(1),true)
 	for i in gauge.count:
-		var colour: Color=_state_colour(gauge.colors[i]) if i<gauge.lit else Color("263b2d")
+		var lit_seg: bool=i<gauge.lit
+		var colour: Color=_state_colour(gauge.colors[i]) if lit_seg else Color("13241a")
 		var segment: Rect2=segments[i]
-		_ink.draw_rect(segment,colour)
-		if i<gauge.lit: _ink.draw_line(segment.position,segment.position+Vector2(segment.size.x,0),colour.lightened(0.16),_diagram_stroke(1),true)
+		if lit_seg:
+			_ink.draw_rect(segment.grow(2.2),Color(colour,0.20))
+			_ink.draw_rect(segment,colour)
+			var core:=Rect2(segment.position+Vector2(segment.size.x*0.14,segment.size.y*0.18),Vector2(segment.size.x*0.72,segment.size.y*0.42))
+			if core.has_area(): _ink.draw_rect(core,colour.lightened(0.34))
+			_ink.draw_line(segment.position,segment.position+Vector2(segment.size.x,0),colour.lightened(0.46),_diagram_stroke(1),true)
+		else:
+			_ink.draw_rect(segment,colour)
+			_ink.draw_line(segment.position,segment.position+Vector2(segment.size.x,0),Color(0.22,0.36,0.27,0.35),_diagram_stroke(0.8),true)
 
 func _navigation_layout(box: Rect2, source_size: Vector2) -> Dictionary:
 	var target:=Rect2(box.position+Vector2(12,8),Vector2(maxf(0.0,box.size.x-24.0),maxf(0.0,box.size.y-40.0)))
@@ -561,11 +622,22 @@ func _navigation(box: Rect2) -> void:
 	var scale_xy: Vector2=layout.scale
 	var at: Vector2=layout.rect.position
 	var origin:=Vector2(r[0],r[1])
+	# Subtle backlit military azimuth graticule strictly inside the navigation well.
+	var nav_center: Vector2=layout.rect.get_center()
+	var nav_rad:=minf(layout.target.size.x,layout.target.size.y)*0.45
+	if nav_rad>10.0:
+		_ink.draw_arc(nav_center,nav_rad,0,TAU,48,Color(0.32,0.52,0.38,0.28),_diagram_stroke(1.1),true)
+		_ink.draw_arc(nav_center,nav_rad*0.68,0,TAU,40,Color(0.26,0.44,0.32,0.18),_diagram_stroke(0.9),true)
+		for k in 8:
+			var ang:=float(k)*PI*0.25
+			var dir:=Vector2(cos(ang),sin(ang))
+			var tick_len:=nav_rad*(0.11 if k%2==0 else 0.06)
+			_ink.draw_line(nav_center+dir*(nav_rad-tick_len),nav_center+dir*nav_rad,Color(0.45,0.68,0.50,0.42 if k%2==0 else 0.24),_diagram_stroke(1.0),true)
 	for line in orientation.grid:
 		var p: Array=line.points
 		var a: Vector2=(Vector2(p[0],p[1])-origin)*scale_xy+at
 		var b: Vector2=(Vector2(p[2],p[3])-origin)*scale_xy+at
-		_ink.draw_line(a,b,Color("304737"),_diagram_stroke(1),true)
+		_ink.draw_line(a,b,Color(0.24,0.40,0.30,0.62),_diagram_stroke(1),true)
 	for index in orientation.quads.size():
 		var quad: Dictionary=orientation.quads[index]
 		var points:=PackedVector2Array()
@@ -573,12 +645,16 @@ func _navigation(box: Rect2) -> void:
 		if quad.filled: _ink.draw_colored_polygon(points,NAVIGATION_FILLS[index])
 		var border: int=int(quad.get("border",-1))
 		var outline: Color=_state_colour(OrientationArt.PALETTE[border]) if border>0 and border<OrientationArt.PALETTE.size() else DIAGRAM_EDGE
-		points.append(points[0]);_ink.draw_polyline(points,outline,_diagram_stroke(1.7),true)
+		points.append(points[0])
+		_ink.draw_polyline(points,Color(outline,0.22),_diagram_stroke(3.6),true)
+		_ink.draw_polyline(points,outline,_diagram_stroke(1.7),true)
 		for i in quad.edges.size():
 			var c: Color=OrientationArt.PALETTE[int(quad.edges[i])]
-			_ink.draw_line(points[i],points[i+1],_state_colour(c) if c in [Ink.RED,Ink.GREEN,Ink.YELLOW] else CREAM,_diagram_stroke(2),true)
+			var ec: Color=_state_colour(c) if c in [Ink.RED,Ink.GREEN,Ink.YELLOW] else CREAM
+			_ink.draw_line(points[i],points[i+1],Color(ec,0.28),_diagram_stroke(4.2),true)
+			_ink.draw_line(points[i],points[i+1],ec,_diagram_stroke(2),true)
 	_ink.draw_line(Vector2(box.position.x+10,box.end.y-32),Vector2(box.end.x-10,box.end.y-32),RULE,1,true)
-	_row(Rect2(box.position.x,box.end.y-30,box.size.x,30),"HEADING",_value(173,188) if station==1 else _value(261,134))
+	_row(Rect2(box.position.x,box.end.y-30,box.size.x,30),"HEADING",_value(173,188) if station==1 else _value(261,134),CREAM,false,true)
 
 func _systems(box: Rect2, miniature: bool) -> void:
 	var row_height: float=box.size.y/6.0
@@ -623,8 +699,19 @@ func _tank(box: Rect2, bits: int) -> void:
 	var scale_xy: Vector2=layout.scale
 	if scale_xy.x<=0.0: return
 	var at: Vector2=layout.at
+	# Subtle mil-spec engineering blueprint crosshair & turret-ring azimuth graduation.
+	var grid_col:=Color(0.32,0.52,0.38,0.18)
+	_line(Vector2(0,78),Vector2(400,78),at,scale_xy,grid_col)
+	_line(Vector2(215,0),Vector2(215,155),at,scale_xy,grid_col)
+	var ring_c:=at+Vector2(215,78)*scale_xy
+	_ink.draw_arc(ring_c,74.0*scale_xy.x,0,TAU,48,Color(0.36,0.58,0.42,0.22),_diagram_stroke(1.0),true)
+	if layout.detail:
+		for k in 12:
+			var ang:=float(k)*TAU/12.0
+			var dir:=Vector2(cos(ang),sin(ang))
+			_ink.draw_line(ring_c+dir*(68.0*scale_xy.x),ring_c+dir*(74.0*scale_xy.x),Color(0.45,0.68,0.50,0.30),_diagram_stroke(1.0),true)
 	var hull:=PackedVector2Array([Vector2(112,19),Vector2(364,19),Vector2(382,35),Vector2(382,121),Vector2(364,136),Vector2(112,136),Vector2(92,114),Vector2(92,43)])
-	_poly(hull,at,scale_xy,Color("243a29"),DIAGRAM_EDGE)
+	_poly(hull,at,scale_xy,Color("1e3625"),DIAGRAM_EDGE)
 	for y in [7,124]:
 		_rect(Rect2(112,y,264,24),at,scale_xy,Color("1a2c22"),DIAGRAM_EDGE)
 		var pitch:=_mechanical_pitch(9,scale_xy.x)
@@ -661,14 +748,15 @@ func _tank(box: Rect2, bits: int) -> void:
 		if (bits&(1<<i))==0: continue
 		var alert:=_damage_layout(DAMAGE_ZONES[i],at,scale_xy)
 		var r: Rect2=alert.rect
-		_ink.draw_rect(r,Color(RED,0.18))
-		_ink.draw_rect(r,Color(RED,0.65),false,_diagram_stroke(1),true)
-		for line in alert.lines: _ink.draw_polyline(line,Color(RED,0.6),_diagram_stroke(1),true)
+		_ink.draw_rect(r.grow(3.0),Color(RED,0.14))
+		_ink.draw_rect(r,Color(RED,0.24))
+		_ink.draw_rect(r,Color(RED,0.72),false,_diagram_stroke(1.1),true)
+		for line in alert.lines: _ink.draw_polyline(line,Color(RED,0.64),_diagram_stroke(1),true)
 		for x in [r.position.x,r.end.x]:
 			for y in [r.position.y,r.end.y]:
 				var corner:=Vector2(x,y)
-				_ink.draw_line(corner,corner+Vector2(alert.corner if x==r.position.x else -alert.corner,0),RED,_diagram_stroke(1.8),true)
-				_ink.draw_line(corner,corner+Vector2(0,alert.corner if y==r.position.y else -alert.corner),RED,_diagram_stroke(1.8),true)
+				_ink.draw_line(corner,corner+Vector2(alert.corner if x==r.position.x else -alert.corner,0),RED.lightened(0.20),_diagram_stroke(2.0),true)
+				_ink.draw_line(corner,corner+Vector2(0,alert.corner if y==r.position.y else -alert.corner),RED.lightened(0.20),_diagram_stroke(2.0),true)
 
 func _poly(points: PackedVector2Array, at: Vector2, scale_xy: Vector2, fill: Color, stroke: Color) -> void:
 	var transformed:=PackedVector2Array()
@@ -686,7 +774,9 @@ func _paint_panel(panel: Dictionary, painter: CanvasItem) -> void:
 	_ink.draw_set_transform(-painter.get_parent().position,0,factor)
 	var box: Rect2=panel.rect
 	var index: int=panel.index
-	if station!=4: FieldPanel.recess(_ink,box,_output_scale())
+	if station!=4:
+		FieldPanel.recess(_ink,box,_output_scale())
+		_crt_well(box,false)
 	if station==1:
 		if index==1:
 			var height:=box.size.y/3
@@ -716,16 +806,27 @@ func _paint_panel(panel: Dictionary, painter: CanvasItem) -> void:
 		for i in 4:
 			var r:=Rect2(box.position+Vector2(stops[i]*box.size.x,0),Vector2((stops[i+1]-stops[i])*box.size.x,box.size.y)).grow(-4)
 			FieldPanel.recess(_ink,r,_output_scale())
+			_crt_well(r,true)
 			var inner:=Rect2(r.position+Vector2(8,1),r.size-Vector2(16,2))
 			if i==3: _lamp(inner,"TEMP",_gauge("driver_temperature"))
 			else:
-				_text(["HDG","SPD","FUEL"][i],Rect2(inner.position,Vector2(inner.size.x*0.4,inner.size.y)),22,MUTED,false,true)
-				_text(_value([90,132,186][i],191),Rect2(inner.position+Vector2(inner.size.x*0.4,0),Vector2(inner.size.x*0.6,inner.size.y)),44 if i==1 else 29,CREAM,false,i==1,true)
+				# Subtle calibrated CRT phosphor micro-scale along the bottom of HDG, SPD, and FUEL wells.
+				var sc_y:=r.end.y-5.0
+				var sc_x0:=r.position.x+8.0
+				var sc_x1:=r.end.x-8.0
+				var ticks:=10 if i==1 else 8
+				_ink.draw_line(Vector2(sc_x0,sc_y),Vector2(sc_x1,sc_y),Color(0.32,0.52,0.38,0.30),_diagram_stroke(1.0),true)
+				for k in ticks+1:
+					var tx:=lerpf(sc_x0,sc_x1,float(k)/float(ticks))
+					var major:=(k==0 or k==ticks or k==ticks/2)
+					_ink.draw_line(Vector2(tx,sc_y-(4.0 if major else 2.2)),Vector2(tx,sc_y),Color(0.55,0.78,0.58,0.48 if major else 0.28),_diagram_stroke(1.0),true)
+				_text(["HDG","SPD","FUEL"][i],Rect2(inner.position,Vector2(inner.size.x*0.4,inner.size.y-3)),22,MUTED,false,true)
+				_text(_value([90,132,186][i],191),Rect2(inner.position+Vector2(inner.size.x*0.4,0),Vector2(inner.size.x*0.6,inner.size.y-3)),44 if i==1 else 29,CREAM,false,i==1,true,0.92)
 	elif station==5:
 		if index==0:
-			for i in 6: _row(Rect2(box.position+Vector2(0,i*box.size.y/6),Vector2(box.size.x,box.size.y/6)),["HEAT","SABOT","AX","MG ROUNDS","SMOKE GRN","FUEL GALS"][i],_value(83,52+i*8))
+			for i in 6: _row(Rect2(box.position+Vector2(0,i*box.size.y/6),Vector2(box.size.x,box.size.y/6)),["HEAT","SABOT","AX","MG ROUNDS","SMOKE GRN","FUEL GALS"][i],_value(83,52+i*8),CREAM,false,true)
 		elif index==1:
-			_text("M1A1",Rect2(box.position+Vector2(12,4),Vector2(box.size.x-24,32)),28,CREAM,false,true)
+			_text("M1A1",Rect2(box.position+Vector2(12,4),Vector2(box.size.x-24,32)),28,CREAM,false,true,false,0.75)
 			_tank(Rect2(box.position+Vector2(10,40),box.size-Vector2(20,48)),damage)
 		elif index==2: _systems(box,false)
 	_ink=self

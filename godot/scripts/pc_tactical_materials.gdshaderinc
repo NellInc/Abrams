@@ -173,12 +173,12 @@ vec3 tactical_sky_finish(vec3 base,vec3 direction,float height) {
     float h=clamp(height,0.0,1.0);
     float low=1.0-smoothstep(0.0,0.34,h);
     base=mix(base,tactical_horizon_palette(d),low*0.58);
-    // Clear European cerulean sky gradient above the pale horizon band (04-cupola.png).
-    base=mix(base,vec3(0.40,0.64,0.88),smoothstep(0.05,0.52,h)*0.56);
-    // A broad aureole, with no disc, bloom, actor reflection or moving clock.
-    float halo=pow(max(dot(d,sun),0.0),4.0);
-    halo*=0.045+0.07*(1.0-smoothstep(0.10,0.70,h));
-    base=mix(base,vec3(0.92,0.89,0.77),halo);
+    // Clear alpine European cerulean sky gradient above the luminous warm-pale horizon band.
+    base=mix(base,vec3(0.34,0.62,0.91),smoothstep(0.05,0.52,h)*0.63);
+    // Broad pearlescent Rayleigh-Mie sunward aureole (no disc, bloom, or actor reflection).
+    float halo=pow(max(dot(d,sun),0.0),3.4);
+    halo*=0.062+0.105*(1.0-smoothstep(0.08,0.68,h));
+    base=mix(base,vec3(0.97,0.93,0.79),halo);
     float opposite=pow(max(dot(d,-sun),0.0),2.0)*(1.0-smoothstep(0.15,0.70,h));
     base*=mix(vec3(1.0),vec3(0.980,1.004,1.024),opposite*0.5);
     base*=mix(vec3(1.0),vec3(0.968,1.002,1.032),smoothstep(0.22,0.86,h)*0.55);

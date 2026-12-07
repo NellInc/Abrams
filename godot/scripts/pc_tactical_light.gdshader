@@ -18,22 +18,24 @@ uniform float eye_height = 0.0;
 // Source-world camera position (raw units): anchors the static cloud field.
 uniform vec3 world_origin = vec3(0.0);
 
-const int LIGHT_STEPS=32;
+const int LIGHT_STEPS=40;
 const float LIGHT_REACH=2400.0;
-const int LIGHT_AO_SAMPLES=8;
-const float LIGHT_AO_RADIUS=96.0;
-// Full sun loss: cooler and darker, as open-sky fill replaces direct sun.
-const vec3 LIGHT_SHADE=vec3(0.70,0.75,0.86);
-const float LIGHT_AO=0.34;
+const int LIGHT_AO_SAMPLES=12;
+const float LIGHT_AO_RADIUS=168.0;
+// Full sun loss: rich cool European open-sky shadow blue replaces direct sun.
+const vec3 LIGHT_SHADE=vec3(0.52,0.620,0.810);
+const float LIGHT_AO=0.66;
 // Large-scale sky visibility on sloped terrain: steep faces lose open sky
 // toward their foot, so hills settle into the ground; flat ground is exact.
-const float LIGHT_RELIEF=0.30;
+const float LIGHT_RELIEF=0.38;
 const float LIGHT_RELIEF_HEIGHT=900.0;
 // Static cloud shadow (Nell, 2 November 2026): a world-anchored field at a
 // fixed cloud height, projected down the sun. No clock, so it never drifts.
 const float CLOUD_HEIGHT=9000.0;
 const float CLOUD_SCALE=5200.0;
-const float CLOUD_STRENGTH=0.78;
+const float CLOUD_STRENGTH=0.68;
+const mat2 CLOUD_ROT1=mat2(vec2(0.8,0.6),vec2(-0.6,0.8));
+const mat2 CLOUD_ROT2=mat2(vec2(0.28,0.96),vec2(-0.96,0.28));
 
 varying flat vec3 sun_camera;
 varying flat vec3 up_camera;
@@ -80,18 +82,20 @@ float cloud_hash(vec2 cell) {
 float cloud_noise(vec2 p) {
     vec2 i=floor(p);
     vec2 f=fract(p);
-    f=f*f*(3.0-2.0*f);
-    return mix(mix(cloud_hash(i),cloud_hash(i+vec2(1.0,0.0)),f.x),
-               mix(cloud_hash(i+vec2(0.0,1.0)),cloud_hash(i+vec2(1.0,1.0)),f.x),f.y);
+    vec2 u=f*f*f*(f*(f*6.0-15.0)+10.0);
+    return mix(mix(cloud_hash(i),cloud_hash(i+vec2(1.0,0.0)),u.x),
+               mix(cloud_hash(i+vec2(0.0,1.0)),cloud_hash(i+vec2(1.0,1.0)),u.x),u.y);
 }
-// Fraction of sun a cloud removes at a source-world ground point.
+// Fraction of sun an organic domain-warped cumulus cloud removes at a ground point.
 float cloud_cover(vec3 world, vec3 sun, float distance) {
     if (sun.z<0.05) return 0.0;
     vec2 at=(world.xy+sun.xy*(CLOUD_HEIGHT-world.z)/sun.z)/CLOUD_SCALE;
-    float field=cloud_noise(at)*0.58+cloud_noise(at*2.03+vec2(17.1,3.7))*0.29+cloud_noise(at*4.11+vec2(-5.3,11.9))*0.13;
+    vec2 warp=vec2(cloud_noise(at*0.9+vec2(3.1,8.7)),cloud_noise(at*0.9+vec2(14.3,2.5)))-0.5;
+    vec2 aw=at+warp*0.44;
+    float field=cloud_noise(aw)*0.48+cloud_noise((CLOUD_ROT1*aw)*2.08+vec2(17.1,3.7))*0.28+cloud_noise((CLOUD_ROT2*aw)*4.25+vec2(-5.3,11.9))*0.16+cloud_noise((CLOUD_ROT1*aw)*8.4+vec2(9.2,-14.6))*0.08;
     // Edges widen with distance so far patches stay soft rather than shimmer.
-    float edge=0.06+distance/120000.0;
-    return smoothstep(0.55-edge,0.55+edge,field);
+    float edge=0.072+distance/110000.0;
+    return smoothstep(0.54-edge,0.54+edge,field);
 }
 
 // Neighbour difference along one screen axis, preferring the side on the same
@@ -158,13 +162,14 @@ void fragment() {
         float attached=1.0-smoothstep(-0.08,0.28,dot(normal,sun_camera));
         float noise=light_noise(FRAGCOORD.xy);
 
-        // Cast shadow: march toward the sun over visible static depth. A single
-        // sample never shadows fully, and hits fade toward the end of the reach.
+        // Cast shadow: near-dense 40-step march toward the sun over visible static
+        // and actor depth so trees, tanks, buildings, and bridges cast real, crisp
+        // European afternoon shadows with natural distance penumbra softening.
         float shadow=0.0;
         if (attached<0.999 && far_fade>0.0) {
             for (int i=0;i<LIGHT_STEPS;i++) {
                 float f=(float(i)+noise)/float(LIGHT_STEPS);
-                float t=4.0+LIGHT_REACH*f*f;
+                float t=3.0+LIGHT_REACH*pow(f,2.35);
                 vec3 q=point+sun_camera*t;
                 if (q.y<16.0) break;
                 vec2 at=light_project(q);
@@ -172,12 +177,13 @@ void fragment() {
                 vec2 hit=light_surface(at);
                 if (!light_caster(hit.y)) continue;
                 float delta=q.y-hit.x;
-                float bias=4.0+q.y*0.002;
+                float bias=3.0+q.y*0.0018;
                 // Terrain masses are solid; trees, buildings and vehicles thinner.
-                float thickness=abs(hit.y-2.0)<0.5 ? 900.0+t : 140.0+0.5*t;
-                float occluded=smoothstep(bias,bias*3.0,delta)*(1.0-smoothstep(thickness*0.75,thickness,delta));
-                occluded*=1.0-smoothstep(0.55,1.0,f);
-                shadow=1.0-(1.0-shadow)*(1.0-0.38*occluded);
+                float thickness=abs(hit.y-2.0)<0.5 ? 900.0+t : 185.0+0.55*t;
+                float occluded=smoothstep(bias,bias*2.6,delta)*(1.0-smoothstep(thickness*0.72,thickness,delta));
+                occluded*=1.0-smoothstep(0.58,1.0,f);
+                shadow=1.0-(1.0-shadow)*(1.0-0.86*occluded);
+                if (shadow>0.96) break;
             }
         }
 
@@ -213,7 +219,7 @@ void fragment() {
         float sun_lost=1.0-(1.0-attached)*(1.0-shadow);
         sun_lost=1.0-(1.0-sun_lost*far_fade)*(1.0-CLOUD_STRENGTH*cloud);
         vec3 shade=mix(vec3(1.0),LIGHT_SHADE,sun_lost);
-        shade*=mix(vec3(1.0),(1.0-LIGHT_AO*occlusion)*(1.0-LIGHT_RELIEF*relief*vec3(1.0,0.97,0.9)),far_fade);
+        shade*=mix(vec3(1.0),(1.0-LIGHT_AO*occlusion)*(1.0-LIGHT_RELIEF*relief*vec3(1.02,0.965,0.875)),far_fade);
         shade=clamp(shade,vec3(0.5),vec3(1.0));
         ALBEDO=light_output(shade);
     }

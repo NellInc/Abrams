@@ -13,16 +13,25 @@ float field_grain(vec2 p) {
 }
 vec3 field_housing(vec2 p) {
 	float crown=1.0-smoothstep(0.0,0.85,p.y);
-	float grain=field_grain(p*vec2(780,440))*0.012;
-	float cast=field_grain(p*vec2(37,21))*0.008;
-	return vec3(0.105,0.130,0.093)+crown*vec3(0.055,0.059,0.042)+grain+cast;
+	// Overhead hatch-light sheen + tactile CARC powder-coat pebble micro-grain + milled steel.
+	float edge_ao=smoothstep(0.0,0.065,p.x)*smoothstep(0.0,0.065,1.0-p.x);
+	float lower_ao=1.0-smoothstep(0.62,1.0,p.y)*0.11;
+	float hatch_glow=(1.0-smoothstep(0.0,0.52,abs(p.x-0.5)))*crown*0.022;
+	float top_bevel=(1.0-smoothstep(0.0,0.045,p.y))*0.018;
+	float brush=field_grain(p*vec2(960.0,165.0))*0.012;
+	float pebble=field_grain(p*vec2(1280.0,760.0))*0.012;
+	float cast=field_grain(p*vec2(37.0,21.0))*0.011;
+	vec3 base=vec3(0.095,0.122,0.086)+crown*vec3(0.068,0.072,0.049)+vec3(hatch_glow+top_bevel,hatch_glow*1.05+top_bevel,hatch_glow*0.78+top_bevel*0.82)+brush+pebble+cast;
+	return base*mix(0.84,1.0,edge_ao)*lower_ao;
 }
 vec3 field_enamel(vec3 original,vec2 p,float hardware) {
 	float light=dot(original,vec3(0.2126,0.7152,0.0722));
-	// Keep the donor's illustrated facets, seams and fastening geometry.
-	float grain=field_grain(p*5.0)*0.016+field_grain(p*0.36)*0.010;
-	vec3 coat=vec3(0.036,0.047,0.031)+pow(max(light,0.0),1.12)*vec3(0.53,0.58,0.39);
-	coat+=grain*smoothstep(0.08,0.35,light);
+	// Keep the donor's illustrated facets, seams and fastening geometry with richer
+	// olive-drab powder-coat depth and subtle worn bevel edge highlight.
+	float grain=field_grain(p*5.2)*0.017+field_grain(p*11.5)*0.008+field_grain(p*0.36)*0.011;
+	vec3 coat=vec3(0.032,0.044,0.029)+pow(max(light,0.0),1.14)*vec3(0.55,0.60,0.40);
+	float bevel_sheen=smoothstep(0.55,0.92,light)*0.038;
+	coat+=vec3(bevel_sheen*1.05,bevel_sheen*1.08,bevel_sheen*0.86)+grain*smoothstep(0.08,0.35,light);
 	return mix(coat,original,clamp(hardware,0.0,1.0));
 }
 
@@ -62,39 +71,58 @@ vec3 field_round_barrel(vec3 original,vec2 p,int station) {
 	float dome=sqrt(max(1.0-x*x,0.0));
 	vec2 normal=vec2(x,dome);
 	float diffuse=max(dot(normal,vec2(-0.48,0.877268)),0.0);
-	float reflection=pow(max(dot(normal,vec2(-0.22,0.975)),0.0),upper ? 11.0 : 16.0);
-	float rim=pow(max(1.0-dome,0.0),upper ? 2.4 : 2.0);
-	vec3 enamel=upper ? vec3(0.54,0.56,0.41) : vec3(0.24,0.26,0.17);
-	vec3 colour=enamel*(upper ? (0.22+0.72*diffuse) : (0.28+0.68*diffuse));
-	colour+=reflection*(upper ? vec3(0.24,0.24,0.18) : vec3(0.11,0.11,0.08));
-	colour+=rim*(upper ? vec3(0.05,0.06,0.05) : vec3(0.10,0.10,0.075));
-	// Axial brush grain and weathered enamel mottle follow the curved painted steel
-	// so the barrel matches the adjacent weathered cupola deck and turret cheeks.
+	// Dual-lobe satin CARC enamel + tight brushed-steel highlight along the 120mm tube.
+	float broad_spec=pow(max(dot(normal,vec2(-0.26,0.965)),0.0),upper ? 9.0 : 12.0);
+	float tight_spec=pow(max(dot(normal,vec2(-0.20,0.980)),0.0),upper ? 36.0 : 44.0);
+	float rim=pow(max(1.0-dome,0.0),upper ? 2.2 : 1.9);
+	vec3 enamel=upper ? vec3(0.55,0.57,0.415) : vec3(0.25,0.275,0.178);
+	// Warm European sunlight on sun-facing flank vs cool open-sky fill on shaded flank.
+	vec3 key_tint=mix(vec3(0.88,0.95,1.05),vec3(1.06,1.03,0.93),diffuse);
+	vec3 colour=enamel*key_tint*(upper ? (0.20+0.78*diffuse) : (0.25+0.72*diffuse));
+	// Cupola barrel crown catches crisp cerulean sky & pale horizon reflection band;
+	// Driver's overhanging gun tube picks up warm sunlit Fulda meadow ground-bounce!
+	if(upper) {
+		colour+=vec3(0.062,0.095,0.122)*pow(dome,1.6)*0.72;
+		float horizon_band=exp(-pow((abs(x)-0.48)/0.18,2.0));
+		colour+=vec3(0.055,0.062,0.052)*horizon_band*0.62;
+	} else {
+		float bounce=smoothstep(0.15,0.95,dome)*(0.55+0.45*(1.0-diffuse));
+		colour+=vec3(0.082,0.095,0.044)*bounce;
+	}
+	colour+=broad_spec*(upper ? vec3(0.21,0.215,0.160) : vec3(0.105,0.108,0.076));
+	colour+=tight_spec*(upper ? vec3(0.18,0.185,0.148) : vec3(0.105,0.110,0.085));
+	colour+=rim*(upper ? vec3(0.075,0.092,0.086) : vec3(0.12,0.125,0.088));
+	// Axial brush grain, heat-tempered thermal patina near the bore evacuator / muzzle,
+	// and weathered CARC enamel mottle follow the curved painted steel.
 	float grain_scale=min(24.0,half_width*0.75);
 	vec2 paint_uv=vec2(asin(clamp(x,-0.995,0.995))*grain_scale,p.y*1.3);
-	float axial=field_grain(vec2(paint_uv.x*1.35,paint_uv.y*0.45));
+	float axial=field_grain(vec2(paint_uv.x*1.65,paint_uv.y*0.40));
+	float fine_brush=field_grain(vec2(paint_uv.x*3.4,paint_uv.y*0.90));
 	float mottle=field_grain(paint_uv*0.32+vec2(3.1,1.7));
-	colour*=1.0+axial*(upper ? 0.085 : 0.11)+mottle*(upper ? 0.075 : 0.095);
-	colour+=field_grain(paint_uv)*0.016;
-	// Elliptical seams wrap around the cylinder instead of joining flat facets.
+	float heat_patina=upper ? smoothstep(95.0,108.0,p.y)*0.11 : smoothstep(50.0,74.0,p.y)*0.13;
+	colour*=mix(vec3(1.0),vec3(0.86,0.88,0.94),heat_patina);
+	colour*=1.0+axial*(upper ? 0.110 : 0.130)+fine_brush*0.060+mottle*(upper ? 0.088 : 0.110);
+	colour+=field_grain(paint_uv)*0.018;
+	// Elliptical machined thermal-shroud & bore-evacuator collar seams with worn steel edge glint.
 	float collar=upper ? 100.5+2.1*x*x : 56.0+3.4*dome;
-	float groove=1.0-smoothstep(0.10,0.34,abs(p.y-collar));
-	float lip=1.0-smoothstep(0.08,0.30,abs(p.y-collar+0.35));
-	float seat=1.0-smoothstep(0.20,0.85,abs(p.y-collar));
-	colour*=1.0-groove*(upper ? 0.44 : 0.42)-seat*0.10;
-	colour+=lip*(upper ? 0.068 : 0.054)*(0.35+0.65*diffuse)*vec3(1.0,0.99,0.82);
+	float groove=1.0-smoothstep(0.09,0.32,abs(p.y-collar));
+	float lip=1.0-smoothstep(0.07,0.28,abs(p.y-collar+0.34));
+	float seat=1.0-smoothstep(0.18,0.92,abs(p.y-collar));
+	float clamp_band=(1.0-smoothstep(0.45,1.15,abs(p.y-collar)))*smoothstep(0.75,0.96,abs(cos(x*7.5)))*0.09;
+	colour*=1.0-groove*(upper ? 0.52 : 0.50)-seat*0.14-clamp_band;
+	colour+=lip*(upper ? 0.120 : 0.095)*(0.32+0.68*diffuse)*vec3(1.0,0.99,0.86);
 	if(!upper) {
 		// Continue the same weathered steel into both existing mounting collars.
 		// Their old donor seams were ragged; no new hardware or coverage is added.
 		float mount=21.0+6.5*dome;
 		float socket=34.0+6.4*dome;
-		float seams=(1.0-smoothstep(0.09,0.32,abs(p.y-mount)))
-			+(1.0-smoothstep(0.09,0.32,abs(p.y-socket)));
-		float bevels=(1.0-smoothstep(0.08,0.30,abs(p.y-mount+0.40)))
-			+(1.0-smoothstep(0.08,0.30,abs(p.y-socket+0.40)));
-		colour*=1.0+0.16*(1.0-smoothstep(24.0,42.0,p.y));
-		colour*=1.0-seams*0.40;
-		colour+=bevels*(0.022+0.044*diffuse)*vec3(1.0,0.99,0.82);
+		float seams=(1.0-smoothstep(0.08,0.30,abs(p.y-mount)))
+			+(1.0-smoothstep(0.08,0.30,abs(p.y-socket)));
+		float bevels=(1.0-smoothstep(0.07,0.28,abs(p.y-mount+0.38)))
+			+(1.0-smoothstep(0.07,0.28,abs(p.y-socket+0.38)));
+		colour*=1.0+0.18*(1.0-smoothstep(24.0,42.0,p.y));
+		colour*=1.0-seams*0.46;
+		colour+=bevels*(0.032+0.062*diffuse)*vec3(1.0,0.99,0.86);
 	}
 	// The underside emerges from a curved collar. A straight horizontal fade
 	// would look like a cut even with a continuous cylindrical normal field.

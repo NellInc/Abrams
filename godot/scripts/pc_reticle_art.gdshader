@@ -23,6 +23,6 @@ void fragment() {
 	vec3 ink=ink_color.rgb;
 	// Etched daylight ink stays wholly inside the proven original strokes.
 	// White thermal ink, the aim gap and every source endpoint remain unchanged.
-	if (tactical && ink_color.r<0.5) ink=mix(vec3(0.035,0.065,0.047),vec3(0.80,0.86,0.65),smoothstep(0.65,1.25,inset_pixels));
+	if (tactical && ink_color.r<0.5) ink=mix(vec3(0.022,0.044,0.032),vec3(0.88,0.94,0.72),smoothstep(0.58,1.22,inset_pixels));
 	COLOR = vec4(ink,owned ? coverage : 0.0);
 }
