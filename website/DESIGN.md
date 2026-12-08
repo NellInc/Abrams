@@ -7,7 +7,6 @@ colors:
   paper: "#fff2db"
   muted: "#c3c7b9"
   orange: "#ff753d"
-  orange-on-surface: "#ff8a57"
   yellow: "#ffd02f"
   line: "#45493f"
   map-paper: "#f5efd9"
@@ -54,12 +53,6 @@ typography:
     fontSize: "0.875rem"
     fontWeight: 700
     lineHeight: 1.65
-  kicker:
-    fontFamily: "Arial, Helvetica, sans-serif"
-    fontSize: "0.8125rem"
-    fontWeight: 700
-    lineHeight: 1.4
-    letterSpacing: "0.12em"
   mission-label:
     fontFamily: '"Barlow Condensed", "Barlow Condensed Fallback", Arial, sans-serif'
     fontSize: "1.45rem"
@@ -121,12 +114,6 @@ components:
     typography: "{typography.navigation-label}"
     rounded: "{rounded.control}"
     padding: "10px 18px"
-  kicker:
-    textColor: "{colors.orange}"
-    typography: "{typography.kicker}"
-  kicker-on-map:
-    textColor: "{colors.map-accent}"
-    typography: "{typography.kicker}"
 ---
 
 # Design System: Abrams project webpage
@@ -165,8 +152,6 @@ The box-art yellow and flame orange warm a near-black, olive-tinted ground; rest
 ## Typography
 
 Self-hosted Barlow Condensed Semibold, served as a Latin WOFF2 subset, supplies display headings, section headings and compact descriptive titles. A metric-adjusted local Arial Bold face ("Barlow Condensed Fallback") holds the heading boxes steady while the subset loads. Arial, with Helvetica and sans-serif fallbacks, supplies paragraphs, buttons and main navigation. The font file has weight 600; some display-family labels inherit normal weight in the current CSS. The hero title, brand and footer title are written in title case and uppercased by CSS, so crawlers and screen readers get ordinary words.
-
-Each section heading opens with a kicker: a small uppercase, tracked Arial label inside the h2 that echoes the box's tagline band and names the topic (Fan remaster trailer, Graphics modes, Features, Scenario maps, Free download, Original credits). It is orange on dark ground, a slightly lighter orange on the olive credits band (keeping at least 6.5:1 contrast) and map rust on map paper. The dedication has no kicker.
 
 The frontmatter records the base hierarchy. The hero subtitle uses 0.56em of the title, orange and expanded tracking. Supporting text ranges from 0.8125rem captions to a 1.05rem hero description. The hero description is limited to 43ch; installation prose uses 49ch at desktop and up to 65ch in the narrower layout.
 

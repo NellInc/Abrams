@@ -222,11 +222,11 @@
     },
     "remaster.html": {
       "bytes": 16395,
-      "sha256": "bdf1dad7227510b7dca7881f086280133371004a7287f29163e1519ace9668c8"
+      "sha256": "14f8e1a064c041eb41c81b416ea6a5df9ae2a0e908e3a1af3dac0caa1beb9a3b"
     },
     "remaster.mjs": {
-      "bytes": 34390,
-      "sha256": "55941961fc0408a590caa177b99f6e93f8d3d4b5319da22e23f3356d29b525de"
+      "bytes": 34384,
+      "sha256": "ce019ecab23fc52d68fe10752082b69883a76930ce9fe9a56d75791fa113fd84"
     },
     "remaster.service.worker.js": {
       "bytes": 7321,

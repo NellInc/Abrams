@@ -178,7 +178,7 @@ async function prepareIsolation() {
     isolationReady = true;
     input.disabled = false;
     genesisInput.disabled = false;
-    report('Choose your original PC folder to begin. Your optional Genesis ROM unlocks the Genesis remaster artwork.');
+    report('Choose your original PC folder to begin. Your optional Genesis ROM enables the Genesis remaster artwork.');
     selectionChanged();
     return;
   }
@@ -609,7 +609,7 @@ startButton.addEventListener('click', async () => {
     for (const [name, bytes] of originalBytes) engine.copyToFS('/GAME/' + name, bytes);
     for (const [path, bytes] of derived) engine.copyToFS('/' + path, bytes);
     startup.signal.throwIfAborted();
-    report('Starting the remastered Godot presentation…');
+    report('Starting the remastered presentation…');
     engineStarted = true;
     await visibleDeadline(engine.start({args: ['--main-pack', 'index.pck', '--', '--boot', '--play',
       ...(genesisEnabled ? [] : ['--pc-only'])]}), 30000, 'The remaster could not start its viewer. Reload to retry safely.', startup.signal);
