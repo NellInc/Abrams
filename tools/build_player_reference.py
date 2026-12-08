@@ -8,18 +8,25 @@ from __future__ import annotations
 import argparse
 import hashlib
 import html
+from html.parser import HTMLParser
 import json
 import math
 import os
 from pathlib import Path
-from reportlab.pdfgen import canvas
-from reportlab import rl_config
-from reportlab.lib.colors import HexColor, Color
-from reportlab.lib.pagesizes import A4, landscape
-from reportlab.pdfbase import pdfmetrics
-from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import Paragraph
-from reportlab.lib.styles import ParagraphStyle
+import re
+try:
+    from reportlab.pdfgen import canvas
+    from reportlab import rl_config
+    from reportlab.lib.colors import HexColor, Color
+    from reportlab.lib.pagesizes import A4, landscape
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+    from reportlab.platypus import Paragraph
+    from reportlab.lib.styles import ParagraphStyle
+    rl_config.useA85=0  # binary streams: ASCII85 would add a quarter to every embedded image
+    rl_config.invariant=1  # fixed dates and document /ID: unchanged content rebuilds to identical bytes
+except ModuleNotFoundError:
+    canvas = rl_config = HexColor = Color = A4 = landscape = pdfmetrics = TTFont = Paragraph = ParagraphStyle = None
 try:
     from tools.build_pc_modern_assets import load_catalog
 except ModuleNotFoundError:
@@ -28,9 +35,8 @@ except ModuleNotFoundError:
 ROOT=Path(__file__).resolve().parents[1]
 REF=ROOT/'docs/player-reference'
 PDF=ROOT/'output/pdf'
+WEBSITE_DIST=ROOT/'website/dist'
 ESC=html.escape
-rl_config.useA85=0  # binary streams: ASCII85 would add a quarter to every embedded image
-rl_config.invariant=1  # fixed dates and document /ID: unchanged content rebuilds to identical bytes
 BG='#111a21'; INK='#17242b'; CREAM='#f4ead4'; MUTED='#bec7c8'; RED='#b84638'; GOLD='#e4b879'
 SHORTCUTS=[
  ('Quick save, slot 1 (press again within four seconds to overwrite an existing save)','Cmd+S','Ctrl+Alt+S'),
@@ -559,11 +565,107 @@ def native_maps(staged):
     staged[REF/'maps-provenance.json']=json.dumps(provenance,indent=2)+'\n'
 
 
+_SMELL_SKIP_DIRS={'node_modules','vendor','_backups','archive','.git'}
+_SMELL_EYEBROW_CLASSES={'eyebrow','kicker','section-kicker','overline','section-label'}
+_SMELL_PULSE_CLASSES={'animate-pulse','animate-ping','status-dot','pulse-dot'}
+_SMELL_PURPLE_CLASSES={'indigo-500','violet-500','aurora','floatingorbs','morphblob'}
+_SMELL_CSS_EYEBROW_RE=re.compile(r'(?:^|[\s,{>+~])\.(eyebrow|kicker|section-kicker|overline|section-label)(?=[\s.,:#\[{>+~]|$)',re.I)
+_SMELL_CSS_PULSE_RE=re.compile(r'\b(animate-pulse|animate-ping|status-dot|pulse-dot)\b',re.I)
+_SMELL_CSS_PURPLE_RE=re.compile(r'#6366f1|#8b5cf6|#7c3aed|\bindigo-500\b|\bviolet-500\b|\bFloatingOrbs\b|\bMorphBlob\b|(?:^|[\s,{>+~])\.aurora(?=[\s.,:#\[{>+~]|$)',re.I)
+_SMELL_DATA_URL_RE=re.compile(r'url\(data:[^)]*\)',re.I)
+_SMELL_EMOJI_RE=re.compile(r'[🚀✨💡🔥🎯⚡📊]')
+_SMELL_HYPE_RE=re.compile(r"\b(Supercharge|Unleash|Revolutionize|Cutting-edge|Next-generation)\b|It['’]s not just a\b",re.I)
+_SMELL_STACK_RE=re.compile(r'\bBuilt with (?:React|Vite|Hugo)\b|100%\s*Client-Side\s+WebAssembly',re.I)
+_SMELL_TELEMETRY_RE=re.compile(r'\b(SYSTEM\s+ONLINE|LIVE\s+TELEMETRY)\b',re.I)
+
+
+def _scan_css_smells(label,css_text,issues):
+    cleaned=_SMELL_DATA_URL_RE.sub('url(data:)',css_text)
+    if _SMELL_CSS_EYEBROW_RE.search(cleaned):issues.append(f'{label}: Smell 1 (decorative eyebrow/kicker CSS selector)')
+    if _SMELL_CSS_PULSE_RE.search(cleaned):issues.append(f'{label}: Smell 3 (pulsing badge / status-dot CSS)')
+    if _SMELL_CSS_PURPLE_RE.search(cleaned):issues.append(f'{label}: Smell 4 (generic purple/indigo/aurora CSS)')
+
+
+class _UiSmellHTMLParser(HTMLParser):
+    def __init__(self,label,issues):
+        super().__init__()
+        self.label=label;self.issues=issues;self.stack=[];self.style_buf=[];self.in_style=False;self.in_script=False
+    def handle_starttag(self,tag,attrs):
+        attr_map=dict(attrs)
+        classes={c.lower() for c in (attr_map.get('class') or '').split() if c}
+        bad_eyebrow=classes&_SMELL_EYEBROW_CLASSES
+        if bad_eyebrow:self.issues.append(f'{self.label}: Smell 1 (decorative class {", ".join(sorted(bad_eyebrow))} on <{tag}>)')
+        bad_pulse=classes&_SMELL_PULSE_CLASSES
+        if bad_pulse:self.issues.append(f'{self.label}: Smell 3 (pulsing class {", ".join(sorted(bad_pulse))} on <{tag}>)')
+        bad_purple=classes&_SMELL_PURPLE_CLASSES
+        if bad_purple:self.issues.append(f'{self.label}: Smell 4 (generic purple/aurora class {", ".join(sorted(bad_purple))} on <{tag}>)')
+        self.stack.append((tag,classes))
+        if tag=='style':self.in_style=True;self.style_buf=[]
+        elif tag=='script':self.in_script=True
+    def handle_endtag(self,tag):
+        if tag=='style' and self.in_style:
+            _scan_css_smells(self.label,''.join(self.style_buf),self.issues)
+            self.in_style=False;self.style_buf=[]
+        elif tag=='script':self.in_script=False
+        for i in range(len(self.stack)-1,-1,-1):
+            if self.stack[i][0]==tag:
+                del self.stack[i:]
+                break
+    def handle_data(self,data):
+        if self.in_style:self.style_buf.append(data);return
+        if self.in_script or not data.strip():return
+        tags={t for t,_ in self.stack};classes={c for _,cs in self.stack for c in cs}
+        if tags&{'h1','h2','h3','h4','button'} or ('nav' in tags and 'a' in tags):
+            if _SMELL_EMOJI_RE.search(data):
+                self.issues.append(f'{self.label}: Smell 6 (decorative UI emoji in {sorted(tags&{"h1","h2","h3","h4","button","a"})[0]}: {data.strip()[:60]!r})')
+        if tags&{'h1','h2','h3','h4','button'} or classes&{'hero','hero-description','lead'}:
+            m=_SMELL_HYPE_RE.search(data)
+            if m:self.issues.append(f'{self.label}: Smell 7 (hype copy {m.group(0)!r})')
+        m=_SMELL_STACK_RE.search(data)
+        if m:self.issues.append(f'{self.label}: Smell 2 (stack/framework leakage {m.group(0)!r})')
+        m=_SMELL_TELEMETRY_RE.search(data)
+        if m:self.issues.append(f'{self.label}: Smell 3 (static telemetry badge {m.group(0)!r})')
+
+
+def check_llm_ui_smells(targets=None,staged=None):
+    """Fail if generated reference HTML or website HTML/CSS reintroduces LLM UI smells."""
+    staged=staged or {}
+    if targets is None:targets=[p for p in (REF,WEBSITE_DIST) if p.exists()]
+    files={}
+    for root in targets:
+        if root.is_file() and root.suffix.lower() in {'.html','.htm','.css'}:
+            files[root.resolve()]=None
+            continue
+        for dirpath,dirnames,filenames in os.walk(root):
+            dirnames[:]=[d for d in dirnames if d not in _SMELL_SKIP_DIRS]
+            for name in sorted(filenames):
+                if Path(name).suffix.lower() in {'.html','.htm','.css'}:
+                    files[(Path(dirpath)/name).resolve()]=None
+    for path,content in staged.items():
+        if Path(path).suffix.lower() in {'.html','.htm','.css'}:
+            files[Path(path).resolve()]=content.decode('utf-8','ignore') if isinstance(content,bytes) else content
+    issues=[]
+    for path in sorted(files):
+        text=files[path] if files[path] is not None else path.read_text(encoding='utf-8',errors='ignore')
+        try:label=str(path.relative_to(ROOT))
+        except ValueError:label=str(path)
+        if path.suffix.lower()=='.css':_scan_css_smells(label,text,issues)
+        else:_UiSmellHTMLParser(label,issues).feed(text)
+    if issues:raise ValueError('LLM UI Smells check failed:\n  - '+'\n  - '.join(issues))
+    return len(files)
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--render-maps',action='store_true',help='Regenerate native map PNGs when the terrain SVGs change (requires Poppler).')
     parser.add_argument('--field-guide-only',action='store_true',help='Update the field-guide HTML/PDF and keyboard HTML, keeping the keyboard PDF and existing model studies; requires an unchanged Modern catalogue.')
+    parser.add_argument('--check-ui-smells',action='store_true',help='Run the LLM UI Smells regression check on docs/player-reference and website/dist HTML/CSS without rebuilding.')
     args=parser.parse_args()
+    if args.check_ui_smells:
+        checked=check_llm_ui_smells()
+        print(f'LLM UI Smells check passed ({checked} HTML/CSS files).')
+        return
+    if pdfmetrics is None:raise RuntimeError('ReportLab is required to build player references')
     REF.mkdir(parents=True,exist_ok=True);PDF.mkdir(parents=True,exist_ok=True)
     data=json.loads((REF/'manual-content.json').read_text())
     if len(data['missions'])!=8 or len(data['vehicles'])!=16:raise ValueError('manual content must hold 8 missions and 16 vehicles')
@@ -589,6 +691,7 @@ def main():
     staged[REF/'keyboard-controls.html']=controls_html(data)
     staged[REF/'field-guide.html']=catalogue_html(data)
     field_pdf(data,catalog,shapes)
+    check_llm_ui_smells(staged=staged)
     outputs=['field-guide.pdf'] if args.field_guide_only else ['keyboard-controls.pdf','field-guide.pdf']
     for name in outputs:staged[REF/name]=(PDF/name).read_bytes()
     stage_commit(staged)
