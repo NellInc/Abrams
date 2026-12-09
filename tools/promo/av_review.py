@@ -6,7 +6,7 @@ import hashlib
 import json
 import subprocess
 from pathlib import Path
-from generate import budget,request,receipt
+from generate import budget,complete,request,receipt
 from output_guard import guarded_output
 
 ROOT=Path(__file__).resolve().parents[2]
@@ -37,6 +37,7 @@ def main():
     response=request('POST','/chat/completions',json=payload).json()
     review=response['choices'][0]['message']['content']
     receipt(out,a.action,{'model':a.model,'reasoning_effort':a.reasoning_effort,'video_sha256':video_sha,'proxy_sha256':proxy_sha,'finish_reason':response['choices'][0].get('finish_reason'),'review':review,'usage':response.get('usage')})
+    complete(out,a.action)
     assert hashlib.sha256(video.read_bytes()).hexdigest()==video_sha,'Reviewed source changed while review was in flight'
     assert response['choices'][0].get('finish_reason')=='stop','Truncated audiovisual review is not acceptance evidence'
     parsed=json.loads(review)

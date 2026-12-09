@@ -3,7 +3,7 @@
 import argparse,base64,difflib,hashlib,json,re,subprocess
 from pathlib import Path
 from captions_critic import clock,normalized,audio_hash
-from generate import request,budget,receipt
+from generate import request,budget,complete,receipt
 from output_guard import guarded_output
 
 ROOT=Path(__file__).resolve().parents[2]
@@ -59,6 +59,7 @@ def main():
                 result=request('POST','/audio/transcriptions',json={'model':asr_model,'input_audio':{'data':base64.b64encode(wav.read_bytes()).decode(),'format':'wav'},'language':'en','temperature':0,'response_format':'verbose_json','timestamp_granularities':['word','segment']}).json()
                 write(review/f'provider-response-{number:02}.json',result)
                 receipt(out,action,{'model':asr_model,'source_video_sha256':video_sha,'source_crop_sha256':sha(wav),'crop':[start,end],'usage':result.get('usage')})
+                complete(out,action)
                 text=result['text'];raw=[{**w,'word':w['word'].strip(),'start':w['start']+start,'end':w['end']+start,'speaker':speaker,'segment':number} for w in result['words']]
             else:
                 heard,info=model.transcribe(str(wav),language='en',word_timestamps=True,beam_size=5,vad_filter=speaker=='narrator',condition_on_previous_text=False)
