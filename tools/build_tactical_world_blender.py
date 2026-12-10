@@ -1,9 +1,26 @@
 #!/usr/bin/env python3
-"""Author two bounded Tactical foliage meshes in Blender, then export via Godot.
+"""Author the bounded Tactical foliage meshes in Blender, then export via Godot.
 
 Blender --background --factory-startup --python tools/build_tactical_world_blender.py
-The generated export_meshes.gd is run by the project's Godot binary afterwards.
-No original game inputs, placement, ownership logic, materials or shaders change.
+The generated export_meshes.gd is run by the project's Godot binary afterwards:
+godot --headless --script <output>/export_meshes.gd -- <output> <repo>/godot/assets/tactical_world_v1
+No original game inputs, placement, ownership logic or materials change here.
+
+Revision 2 (2026-12-08). Each mesh holds three silhouette variants; the shader
+keeps the one an instance selects and collapses the others to a point, so the
+two instanced batches stay two batches.
+  shrub: three rounded, closed leaf-mass bushes (metaball union, leaf-clump
+         displacement, decimated) with baked hemisphere occlusion, plus a few
+         short rooted stems under the overhang.
+  grass: a fine 20-blade tuft, a tuft with seed-headed culms, and a tuft with
+         small wildflower heads (colour chosen per instance by the shader).
+Vertex stream contract (Godot Y up, raw source units):
+  UV2 = (kind + axis/16, tone): kind 0 leaf, 0.5 stem, 1 contact footprint.
+  UV  = footprint: (x, z)/25 as before.
+        others:    (2 + occlusion, 2 + id + 0.9*t), id = variant(1..3, 0 shared)
+                   + 4 for flower/seed heads + 8 for near-only parts (daughter
+                   tufts, stems) that the shader flattens away with distance;
+                   t = 0 root .. 1 tip.
 """
 from __future__ import annotations
 import argparse
@@ -16,12 +33,24 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from tools.source_guard import inside_source
-REVISION = 1
+REVISION = 2
+LIMITS = {'shrub': (16.0, 12.5), 'grass': (6.5, 11.0)}  # footprint half-size, height
+
+
+def lcg(seed):
+    state = [seed * 2654435761 % 4294967296 or 1]
+
+    def rnd(lo=0.0, hi=1.0):
+        state[0] = (1664525 * state[0] + 1013904223) % 4294967296
+        return lo + (hi - lo) * state[0] / 4294967296
+    return rnd
 
 
 def build(output):
     import bpy
+    import bmesh
     from mathutils import Vector
+    from mathutils.bvhtree import BVHTree
     output = Path(output).resolve()
     if inside_source(output):
         raise ValueError('Cannot write original game inputs')
@@ -29,191 +58,298 @@ def build(output):
     bpy.ops.object.select_all(action='SELECT')
     bpy.ops.object.delete(use_global=False)
     author_sha = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
-    meshes = {}
-    palette = [(0.28, .39, .17, 1), (.31, .25, .16, 1), (.08, .11, .05, 1)]
-    materials = []
-    for name, colour in zip(('Leaf', 'Rooted bark', 'Exact incumbent contact footprint'), palette):
-        mat = bpy.data.materials.new(name)
-        mat.diffuse_color = colour
-        mat.use_nodes = True
-        mat.node_tree.nodes.get('Principled BSDF').inputs['Base Color'].default_value = colour
-        mat.node_tree.nodes.get('Principled BSDF').inputs['Roughness'].default_value = .86
-        materials.append(mat)
+    up = Vector((0, 0, 1))
+
+    def hull(lobes, width, height, seed):
+        """Closed rounded leaf mass: metaball union, displaced, decimated."""
+        meta = bpy.data.metaballs.new('Bush %d' % seed)
+        meta.resolution = 0.32
+        meta.threshold = 0.6
+        for x, y, z, r in lobes:
+            element = meta.elements.new()
+            element.co = (x, y, z)
+            element.radius = r
+        obj = bpy.data.objects.new('Bush %d' % seed, meta)
+        bpy.context.collection.objects.link(obj)
+        bpy.ops.object.select_all(action='DESELECT')
+        obj.select_set(True)
+        bpy.context.view_layer.objects.active = obj
+        bpy.ops.object.convert(target='MESH')
+        obj = bpy.context.view_layer.objects.active
+        texture = bpy.data.textures.new('Leaf clumps %d' % seed, 'CLOUDS')
+        texture.noise_scale = 2.0
+        texture.noise_depth = 1
+        displace = obj.modifiers.new('Leaf clumps', 'DISPLACE')
+        displace.texture = texture
+        displace.texture_coords = 'LOCAL'
+        displace.strength = 1.7
+        displace.mid_level = 0.5
+        bpy.ops.object.modifier_apply(modifier=displace.name)
+        mesh = obj.data
+        mesh.calc_loop_triangles()
+        decimate = obj.modifiers.new('Budget', 'DECIMATE')
+        decimate.ratio = min(1.0, 330.0 / max(1, len(mesh.loop_triangles)))
+        bpy.ops.object.modifier_apply(modifier=decimate.name)
+        bm = bmesh.new()
+        bm.from_mesh(obj.data)
+        bmesh.ops.triangulate(bm, faces=bm.faces[:])
+        lo = Vector((min(v.co[k] for v in bm.verts) for k in range(3)))
+        hi = Vector((max(v.co[k] for v in bm.verts) for k in range(3)))
+        # Sink the base so the mass sits on the ground, then fit the box.
+        sink = .16 * (hi.z - lo.z)
+        span = max(hi.x - lo.x, hi.y - lo.y)
+        centre = Vector(((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, lo.z + sink))
+        for v in bm.verts:
+            p = v.co - centre
+            v.co = Vector((p.x * width / span, p.y * width / span, max(0., p.z) * height / (hi.z - lo.z - sink)))
+        bottom = [f for f in bm.faces if all(v.co.z < .05 for v in f.verts)]
+        bmesh.ops.delete(bm, geom=bottom, context='FACES')
+        bm.normal_update()
+        tris = [[v.co.copy() for v in f.verts] for f in bm.faces]
+        normals = {}
+        for f in bm.faces:
+            for v in f.verts:
+                normals[v.co.to_tuple(5)] = v.normal.copy()
+        bm.free()
+        bpy.data.objects.remove(obj)
+        return tris, normals
+
+    def occlusion(tris, normals):
+        points = []
+        index = {}
+        polys = []
+        for tri in tris:
+            poly = []
+            for p in tri:
+                key = p.to_tuple(5)
+                if key not in index:
+                    index[key] = len(points)
+                    points.append(p)
+                poly.append(index[key])
+            polys.append(poly)
+        tree = BVHTree.FromPolygons(points, polys)
+        directions = []
+        for i in range(40):
+            z = 1 - (i + .5) / 40 * 2
+            r = math.sqrt(1 - z * z)
+            a = i * 2.39996
+            directions.append(Vector((math.cos(a) * r, math.sin(a) * r, z)))
+        ao = {}
+        for key, n in normals.items():
+            p = Vector(key)
+            blocked = 0.
+            count = 0
+            for d in directions:
+                if d.dot(n) <= .05:
+                    continue
+                count += 1
+                if tree.ray_cast(p + n * .12, d, 14.)[0] is not None:
+                    blocked += 1
+                elif d.z < 0 and p.z / -d.z < 14.:
+                    blocked += .55  # the ground under the overhang
+            ao[key] = 1 - blocked / max(1, count)
+        return ao
 
     def author(name):
-        points, faces, tags, normal_groups = [], [], [], []
+        stream = []
+        radius, height = LIMITS[name]
 
-        def face(vertices, kind=0., tone=1., normal_group=None):
-            start = len(points)
-            points.extend(vertices)
-            faces.append(tuple(range(start, start+len(vertices))))
-            tags.append((kind, tone))
-            normal_groups.append(normal_group)
+        def emit(tri, kind, tone, uv, normal_of, face_normal=None):
+            n0 = face_normal or (tri[1] - tri[0]).cross(tri[2] - tri[0]).normalized()
+            g = Vector((n0.x, n0.z, n0.y))
+            axis = max(range(3), key=lambda k: abs(g[k]))
+            # Blender Z-up converts to Godot Y-up; Godot front winding is clockwise.
+            for k, p in enumerate(tri):
+                n = normal_of(k, p)
+                u, v = uv(k, p)
+                stream.append([*[round(c, 6) for c in (p.x, p.z, p.y, n.x, n.z, n.y)],
+                               round(u, 6), round(v, 6), round(kind + axis / 16, 6), round(tone, 6)])
 
-        def footprint(r):
-            # Same corners, winding and y=0.08 as the incumbent Godot mesh.
-            face([(-r,-r,.08), (r,-r,.08), (r,r,.08)], 1.)
-            face([(-r,-r,.08), (r,r,.08), (-r,r,.08)], 1.)
+        def footprint():
+            r = radius
+            for tri in (((-r, -r), (r, -r), (r, r)), ((-r, -r), (r, r), (-r, r))):
+                pts = [Vector((x, y, .08)) for x, y in tri]
+                emit(pts, 1., 1., lambda k, p: (p.x / 25, p.y / 25), lambda k, p: Vector((0, 0, 1)), Vector((0, 0, 1)))
 
-        def branch(a, b, radius):
-            a, b = Vector(a), Vector(b)
-            axis = (b-a).normalized()
-            right = axis.cross(Vector((0,0,1))).normalized()
-            if right.length < .1: right = Vector((1,0,0))
-            up = axis.cross(right)
-            rings = [[tuple(c+(right*math.cos(i*math.tau/5)+up*math.sin(i*math.tau/5))*r)
-                      for i in range(5)] for c,r in ((a,radius),(b,radius*.35))]
-            if abs(a.z)<1e-9:
-                rings[0]=[(p[0],p[1],0.) for p in rings[0]]
-            for i in range(5):
-                j=(i+1)%5
-                face([rings[0][i],rings[0][j],rings[1][j],rings[1][i]], .5, .95)
+        def code(ident, t):
+            return 2 + ident + .9 * max(0., min(1., t))
 
-        def spray_leaf(base,angle,length,width,rise,tone,roll):
-            # A joined midrib and cupped broadleaf cluster, front/back windings kept
-            # separate for correct light and visibility from either side of each spray.
-            base=Vector(base);direction=Vector((math.cos(angle),math.sin(angle),0))
-            side=Vector((-math.sin(angle)*math.cos(roll),math.cos(angle)*math.cos(roll),math.sin(roll)))
-            middle=base+direction*(length*.44)+Vector((0,0,rise*.66))
-            left=middle-side*width;right=middle+side*width
-            tip=base+direction*length+Vector((0,0,rise))
-            left.z-=width*.28;right.z-=width*.28
-            # Clamp strictly inside the 25-unit radius and 12.5-unit canopy contract.
-            def fit(v):
-                return Vector((max(-24.8,min(24.8,v.x)),max(-24.8,min(24.8,v.y)),max(.22,min(12.2,v.z))))
-            b0,l0,r0,t0=fit(base),fit(left),fit(right),fit(tip)
-            group=len(faces)*2
-            for triangle in ((b0,l0,t0),(b0,t0,r0)):
-                vertices=[tuple(p) for p in triangle]
-                face(vertices,0.,tone,group)
-                face(vertices[::-1],0.,tone,group+1)
+        def strip(rows, ident, tone, occ_of, normal_of, kind=0.):
+            """rows: [(left, right, t)], last row may be a single tip point."""
+            for a, b in zip(rows, rows[1:]):
+                quads = [(a[0], a[1], b[1], b[0])] if len(b) == 3 else [(a[0], a[1], b[0])]
+                ta, tb = a[-1], b[-1]
+                for q in quads:
+                    pts = list(q)
+                    ts = [ta, ta, tb, tb] if len(pts) == 4 else [ta, ta, tb]
+                    tris = [(0, 1, 2), (0, 2, 3)] if len(pts) == 4 else [(0, 1, 2)]
+                    for i, j, k in tris:
+                        tri = [pts[i], pts[j], pts[k]]
+                        tt = [ts[i], ts[j], ts[k]]
+                        emit(tri, kind, tone, lambda m, p, tt=tt: (2 + occ_of(tt[m]), code(ident, tt[m])),
+                             lambda m, p, tt=tt: normal_of(tt[m]))
 
-        def leaf(base, angle, length, width, rise, tone, double=True):
-            # A tapering, folded ribbon, curving out of the crown or grass root.
-            direction=Vector((math.cos(angle),math.sin(angle),0))
-            side=Vector((-math.sin(angle),math.cos(angle),0))
-            rows=[]
+        def blade(rnd, base, angle, h, lean, width, ident, tone):
+            out = Vector((math.cos(angle), math.sin(angle), 0))
+            twist = angle + rnd(-.5, .5)
+            side = Vector((-math.sin(twist), math.cos(twist), 0))
+            rows = []
+            for t in (0., .5):
+                c = base + out * (lean * h * t * t) + up * (h * t * (1 - .18 * lean * t))
+                w = width * (1 - .55 * t)
+                rows.append((c - side * w, c + side * w, t))
+            tip = base + out * (lean * h) + up * (h * (1 - .18 * lean))
+            rows.append((tip, 1.))
+            fit(rows)
+            # Up-biased normals light a tuft like the meadow it grows from.
+            n = (out * .55 + up).normalized()
+            strip(rows, ident, tone, lambda t: .38 + .62 * t ** .8, lambda t: n)
+
+        def fit(rows):
+            for row in rows:
+                for p in row[:-1]:
+                    p.x = max(-radius + .01, min(radius - .01, p.x))
+                    p.y = max(-radius + .01, min(radius - .01, p.y))
+                    p.z = max(0., min(height - .01, p.z))
+
+        def stalk(rnd, base, top, ident, width=.09):
+            # Two crossed planes so a stalk never vanishes edge-on.
+            for a in (0., math.pi / 2):
+                side = Vector((math.cos(a), math.sin(a), 0)) * width
+                rows = [(base - side, base + side, 0.), (top - side * .6, top + side * .6, .86)]
+                fit(rows)
+                strip(rows, ident, .9, lambda t: .45 + .5 * t, lambda t: (up * .8 + side.normalized() * .2).normalized())
+
+        def tuft(rnd, count, hmin, hmax, ident, spread=1.5, at=(0., 0.)):
+            if at != (0., 0.):
+                ident += 8  # daughter tufts only resolve near the eye
+            for i in range(count):
+                a = i * 2.39996 + rnd(-.3, .3)
+                r = spread * math.sqrt((i + .5) / count)
+                base = Vector((at[0] + math.cos(a) * r, at[1] + math.sin(a) * r, 0))
+                inner = 1 - r / spread
+                h = rnd(hmin, hmax) * (.78 + .32 * inner)
+                blade(rnd, base, a + rnd(-.35, .35), h, rnd(.18, .55) + .25 * (1 - inner),
+                      rnd(.34, .48), ident, rnd(.84, 1.02))
+
+        if name == 'grass':
+            footprint()
+            rnd = lcg(11)
+            # A main tuft with two low daughter tufts: a clump, not a houseplant.
+            tuft(rnd, 20, 4.2, 8.4, 1, 1.6)
+            tuft(rnd, 9, 2.8, 5.2, 1, 1.0, (2.9, 1.2))
+            tuft(rnd, 7, 2.4, 4.6, 1, .9, (-1.6, -2.7))
+            rnd = lcg(23)
+            tuft(rnd, 14, 3.6, 7.0, 2, 1.5)
+            tuft(rnd, 7, 2.6, 4.8, 2, .9, (-2.6, 1.6))
             for i in range(4):
-                t=i/3
-                c=Vector(base)+direction*(length*t*t)+Vector((0,0,rise*(t-.2*t*t)))
-                w=width*math.sin(math.pi*(.10+.90*t)) if i<3 else .012
-                rows.append([tuple(c-side*w),tuple(c+Vector((0,0,w*.3))),tuple(c+side*w)])
-            for a,b in zip(rows,rows[1:]):
-                for j in range(2):
-                    vertices=[a[j],a[j+1],b[j+1],b[j]]
-                    face(vertices,0.,tone)
-                    if double: face(vertices[::-1],0.,tone)
-
-        if name=='shrub':
-            footprint(25.)
-            sprays=[]
-            # Full, rounded meadow-bush mound matching the approved Cupola concept
-            # while retaining exact 75 rooted stem verts, 120 cupped leaf pairs,
-            # and exact 2,046-vertex runtime budget.
-            for i,(x,y,z) in enumerate(((-8.2,1.2,4.8),(7.8,2.2,5.4),(0.0,-0.6,8.4),(-2.8,7.4,4.6),(4.8,-7.6,4.2))):
-                base=(x*.32,y*.32,0)
-                fork=(x*.68,y*.68,z*.48)
-                branch(base,fork,.66)
-                branch(fork,(x,y,z),.40)
-                # Two divergent twigs carry six alternating broad cupped leaf pairs each.
-                for j in range(2):
-                    a=i*1.65+j*2.05
-                    start=Vector(fork).lerp(Vector((x,y,z)),.18+j*.62)
-                    end=start+Vector((math.cos(a)*3.8,math.sin(a)*3.5,(.95 if i!=2 else 1.55)+j*.25))
-                    branch(start,end,.22)
-                    for k,t in enumerate((.08,.24,.40,.56,.72,.88)):
-                        node=start.lerp(end,t)
-                        height_frac=max(0.,min(1.,(node.z-1.0)/8.2))
-                        for side in (-1,1):
-                            angle=a+side*(.78+.07*k)+.12*math.sin(i*2+j+k)
-                            length=5.6+((i+k+j)%3)*.52+(1.-height_frac)*.55
-                            width=2.10+((i+j+k)%3)*.25
-                            rise=(1.85-t*1.10)+.24*((i+j)%3)+(.65 if i==2 else -.15)
-                            roll=side*(.32+.14*((i+j+k)%4))
-                            tone=max(.81,min(1.09,.82+height_frac*.22+((i*3+j+k)%4)*.015))
-                            sprays.append((node,angle,length,width,rise,tone,roll))
-            # Emit foliage after the branch scaffold so stems cannot overpaint
-            # earlier crowns in the existing depth-disabled presentation pass.
-            for parameters in sprays:spray_leaf(*parameters)
+                a = i * 1.7 + .4
+                base = Vector((math.cos(a) * .7, math.sin(a) * .7, 0))
+                top = base + Vector((math.cos(a) * 1.6, math.sin(a) * 1.6, rnd(8.2, 10.0)))
+                stalk(rnd, base, top, 2)
+                # Spindle panicle: two crossed diamonds around the culm tip.
+                axis = (top - base).normalized()
+                for b in (0., math.pi / 2):
+                    side = Vector((math.cos(a + b), math.sin(a + b), 0)) * .42
+                    rows = [(top - axis * .2, top - axis * .2, 0.), (top + axis * .9 - side, top + axis * .9 + side, .5),
+                            (top + axis * 2.1, 1.)]
+                    rows[0] = (rows[0][0] - side * .05, rows[0][1] + side * .05, 0.)
+                    fit(rows)
+                    strip(rows, 6, .95, lambda t: .85 + .15 * t, lambda t: (up * .6 + side.normalized() * .4).normalized())
+            rnd = lcg(37)
+            tuft(rnd, 14, 3.4, 6.4, 3, 1.5)
+            tuft(rnd, 6, 2.4, 4.4, 3, .9, (2.4, -2.0))
+            for i in range(3):
+                a = i * 2.1 + .9
+                base = Vector((math.cos(a) * .6, math.sin(a) * .6, 0))
+                top = base + Vector((math.cos(a) * 1.9, math.sin(a) * 1.9, rnd(6.2, 8.6)))
+                stalk(rnd, base, top, 3)
+                # Flower head: a six-petal fan tilted outward so a low eye sees it.
+                face = (Vector((math.cos(a), math.sin(a), 0)) * .75 + up).normalized()
+                u = face.cross(up).normalized()
+                v = face.cross(u)
+                r = rnd(.85, 1.05)
+                ring = [top + (u * math.cos(k * math.tau / 6) + v * math.sin(k * math.tau / 6)) * r for k in range(6)]
+                for k in range(6):
+                    tri = [top + face * .06, ring[k], ring[(k + 1) % 6]]
+                    for p in tri:
+                        p.z = min(p.z, height - .01)
+                    emit(tri, 0., 1.0, lambda m, p: (2.95, code(7, 0. if m == 0 else 1.)), lambda m, p: face)
         else:
-            footprint(5.)
-            for i in range(5):
-                a=i*2.42+.18
-                length=3.15+float((i*2)%3)*.38
-                width=.68+float(i%2)*.10
-                rise=6.0+float((i*3)%7)*.58
-                tone=.84+float((i*2)%5)*.055
-                leaf((math.cos(a)*1.15,math.sin(a)*1.15,0),a,length,width,rise,tone)
-        mesh=bpy.data.meshes.new('Tactical '+name+' authored mesh')
-        mesh.from_pydata(points,[],faces)
-        mesh.update()
-        obj=bpy.data.objects.new('Tactical '+name,mesh)
+            footprint()
+            def cluster(seed, ring, elongate, crown):
+                # A cauliflower of leaf clumps: a core, a ring of outer clumps
+                # leaning outward and a few crown clumps, so the silhouette is a
+                # run of rounded bumps rather than one smooth blob.
+                r = lcg(seed)
+                lobes = [(0, 0, 4.0, 6.2)]
+                for k in range(ring):
+                    a = k * math.tau / ring + r(-.25, .25)
+                    d = r(3.8, 5.4)
+                    lobes.append((math.cos(a) * d * elongate, math.sin(a) * d, r(2.6, 4.0), r(3.7, 4.7)))
+                for k in range(crown):
+                    a = k * math.tau / crown + r(0, 1)
+                    d = r(1.2, 3.0)
+                    lobes.append((math.cos(a) * d * elongate, math.sin(a) * d, r(6.0, 7.6), r(3.4, 4.2)))
+                return lobes
+            variants = [(cluster(41, 7, 1.0, 3), 27., 11.6), (cluster(43, 8, 1.35, 4), 29., 10.4),
+                        (cluster(47, 6, .9, 3), 22., 12.2)]
+            rnd = lcg(5)
+            for ident, (lobes, width, top) in enumerate(variants, start=1):
+                tris, normals = hull(lobes, width, top, ident)
+                ao = occlusion(tris, normals)
+                # Rooted stems first: depth-tested, but they read under the overhang.
+                for k in range(4):
+                    a = k * 1.57 + ident * .6
+                    base = Vector((math.cos(a) * 1.2, math.sin(a) * 1.2, 0))
+                    tip = base + Vector((math.cos(a) * 4.5, math.sin(a) * 4.5, 4.6))
+                    w = .55
+                    ring0 = [base + Vector((math.cos(j * math.tau / 5), math.sin(j * math.tau / 5), 0)) * w for j in range(5)]
+                    ring1 = [tip + Vector((math.cos(j * math.tau / 5), math.sin(j * math.tau / 5), 0)) * w * .4 for j in range(5)]
+                    for j in range(5):
+                        jj = (j + 1) % 5
+                        for tri in ((ring0[j], ring0[jj], ring1[jj]), (ring0[j], ring1[jj], ring1[j])):
+                            out = ((tri[0] + tri[1] + tri[2]) / 3 - (base + tip) / 2)
+                            out.z = 0
+                            n = out.normalized() if out.length > 1e-6 else up
+                            emit(list(tri), .5, .95, lambda m, p: (2.3, code(ident + 8, p.z / 4.6)), lambda m, p, n=n: n)
+                pivot = Vector((0, 0, top * .3))
+                for tri in tris:
+                    def normal_of(m, p):
+                        n = normals[p.to_tuple(5)]
+                        radial = (p - pivot).normalized()
+                        return (n * .76 + radial * .24).normalized()
+                    tone = .9 + .12 * rnd()
+                    emit(tri, 0., tone, lambda m, p: (2 + ao[p.to_tuple(5)], code(ident, p.z / top)), normal_of)
+        vertices = len(stream)
+        assert vertices % 3 == 0
+        for v in stream:
+            assert abs(v[0]) <= radius + 1e-4 and abs(v[2]) <= radius + 1e-4 and -1e-4 <= v[1] <= height, (name, v[:3])
+        data = {'revision': REVISION, 'author_sha256': author_sha, 'vertices': stream}
+        (output / (name + '.json')).write_text(json.dumps(data, separators=(',', ':')) + '\n')
+        mesh = bpy.data.meshes.new('Tactical ' + name + ' authored mesh')
+        mesh.from_pydata([Vector((v[0], v[2], v[1])) for v in stream], [], [tuple(range(i, i + 3)) for i in range(0, vertices, 3)])
+        obj = bpy.data.objects.new('Tactical ' + name, mesh)
         bpy.context.collection.objects.link(obj)
-        for mat in materials: mesh.materials.append(mat)
-        uv=mesh.uv_layers.new(name='UVMap')
-        uv2=mesh.uv_layers.new(name='Material kind and tone')
-        for poly,(kind,tone) in zip(mesh.polygons,tags):
-            poly.material_index=0 if kind<.25 else 1 if kind<.75 else 2
-            # Blender Z-up converts to Godot Y-up. Godot front winding is clockwise.
-            n=Vector((poly.normal.x,poly.normal.z,poly.normal.y))
-            axis=max(range(3),key=lambda k:abs(n[k]))
-            for loop in poly.loop_indices:
-                p=mesh.vertices[mesh.loops[loop].vertex_index].co
-                uv.data[loop].uv=(p.x/25,p.y/25)
-                uv2.data[loop].uv=(kind+axis/16,tone)
-        # Smooth the actual joined blade surface, without blending opposite
-        # windings or changing the untouched grass's incumbent plane normals.
-        averaged={}
-        for poly,group in zip(mesh.polygons,normal_groups):
-            if group is None:continue
-            for loop in poly.loop_indices:
-                key=(group,tuple(mesh.vertices[mesh.loops[loop].vertex_index].co))
-                averaged[key]=averaged.get(key,Vector((0,0,0)))+poly.normal*poly.area
-        corner_normals=[]
-        dome_centre=Vector((0.0,0.0,2.2))
-        for poly,group in zip(mesh.polygons,normal_groups):
-            for loop in poly.loop_indices:
-                n=poly.normal.copy()
-                if group is not None:
-                    p=mesh.vertices[mesh.loops[loop].vertex_index].co
-                    key=(group,tuple(p))
-                    n=averaged[key].normalized()
-                    # Blend cupped leaf normals gently toward the mound's radial dome
-                    # so each bush catches warm directional sunlight as a cohesive volume.
-                    dome=p-dome_centre
-                    if dome.length>1e-5:
-                        radial=dome.normalized()
-                        if radial.dot(n)<0.0: radial=-radial
-                        n=n.lerp(radial,.36).normalized()
-                corner_normals.append(n)
-        mesh.normals_split_custom_set(corner_normals)
-        mesh.update()
-        mesh.calc_loop_triangles()
-        stream=[]
-        for tri in mesh.loop_triangles:
-            for loop in tri.loops:
-                p=mesh.vertices[mesh.loops[loop].vertex_index].co
-                n=corner_normals[loop]
-                stream.append([*[round(v,6) for v in (p.x,p.z,p.y,n.x,n.z,n.y)],
-                               *[round(v,6) for v in uv.data[loop].uv],
-                               *[round(v,6) for v in uv2.data[loop].uv]])
-        meshes[name]={'revision':REVISION,'author_sha256':author_sha,'vertices':stream}
-        (output/(name+'.json')).write_text(json.dumps(meshes[name],separators=(',',':'))+'\n')
-        obj['runtime_contract']='Source-unit geometry only; original planting and ownership gates unchanged'
-        obj['author_sha256']=author_sha
-        return obj
-    shrub=author('shrub')
-    grass=author('grass')
-    grass.location.x=36
-    bpy.context.scene.world.color=(.19,.19,.19)
-    bpy.ops.wm.save_as_mainfile(filepath=str(output/'tactical-world.blend'))
-    manifest={'schema':1,'author_sha256':author_sha,'blender_version':bpy.app.version_string,
-              'coordinate_system':'raw source units, Blender Z up to Godot Y up',
-              'runtime':['godot/assets/tactical_world_v1/shrub.tres','godot/assets/tactical_world_v1/grass.tres'],
-              'meshes':{name:{'triangles':len(data['vertices'])//3,'bounds_min':[min(v[k] for v in data['vertices']) for k in range(3)],'bounds_max':[max(v[k] for v in data['vertices']) for k in range(3)]} for name,data in meshes.items()}}
-    (output/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
-    (output/'export_meshes.gd').write_text(EXPORT_GD)
-    print('TACTICAL_WORLD_AUTHORED '+json.dumps(manifest))
+        obj['runtime_contract'] = 'Source-unit geometry only; original planting and ownership gates unchanged'
+        obj['author_sha256'] = author_sha
+        return obj, data
+    meshes = {}
+    shrub, meshes['shrub'] = author('shrub')
+    grass, meshes['grass'] = author('grass')
+    grass.location.x = 36
+    bpy.context.scene.world.color = (.19, .19, .19)
+    bpy.ops.wm.save_as_mainfile(filepath=str(output / 'tactical-world.blend'))
+    manifest = {'schema': 2, 'author_sha256': author_sha, 'blender_version': bpy.app.version_string,
+                'coordinate_system': 'raw source units, Blender Z up to Godot Y up',
+                'runtime': ['godot/assets/tactical_world_v1/shrub.tres', 'godot/assets/tactical_world_v1/grass.tres'],
+                'meshes': {name: {'triangles': len(data['vertices']) // 3,
+                                  'bounds_min': [min(v[k] for v in data['vertices']) for k in range(3)],
+                                  'bounds_max': [max(v[k] for v in data['vertices']) for k in range(3)]}
+                           for name, data in meshes.items()}}
+    (output / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
+    (output / 'export_meshes.gd').write_text(EXPORT_GD)
+    print('TACTICAL_WORLD_AUTHORED ' + json.dumps(manifest))
 
 
 EXPORT_GD = '''extends SceneTree
@@ -241,7 +377,7 @@ func _initialize() -> void:
 '''
 
 if __name__ == '__main__':
-    parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--output',default=str(ROOT/'local-art/pc-tactical-world-v1'))
-    args=parser.parse_args(sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else [])
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--output', default=str(ROOT / 'local-art/pc-tactical-world-v1'))
+    args = parser.parse_args(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else [])
     build(args.output)

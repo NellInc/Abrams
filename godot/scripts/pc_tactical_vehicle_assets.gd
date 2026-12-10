@@ -14,6 +14,44 @@ var cow_proof_status:="cow proof unavailable"
 const CrewPose=preload("res://scripts/pc_tactical_crew_pose.gd")
 var grounding_bounds:Dictionary={}
 var cpu_geometry_released:=false
+## Authored material family per catalogue triangle, keyed shape -> primitive ->
+## PackedByteArray in catalogue order. Read only while compiling GPU meshes.
+var triangle_families:Dictionary={}
+# Shader material families (UV2.x = family*4096 [+ piecewise anchor ids]).
+# The shader picks response and weathering from the authored label instead of
+# guessing a material from albedo colour. Unknown labels stay GENERIC.
+const FAMILY_STRIDE:=4096.0
+enum {FAMILY_GENERIC,FAMILY_PAINT,FAMILY_METAL,FAMILY_RUBBER,FAMILY_TRACK,FAMILY_WHEEL,FAMILY_GLASS,FAMILY_CLOTH,
+	FAMILY_PLASTER,FAMILY_MASONRY,FAMILY_ROOF,FAMILY_SHEET,FAMILY_CONCRETE,FAMILY_TIMBER,FAMILY_WRECK,FAMILY_ROTOR,
+	FAMILY_ORGANIC,FAMILY_GROUND,FAMILY_MARKING}
+
+static func material_family(material:String) -> int:
+	if material in ["tyre"]:return FAMILY_RUBBER
+	if material=="crew_head_helmet":return FAMILY_PAINT
+	if material in ["crew_head_collar","crew_head_strap"]:return FAMILY_CLOTH
+	if material.begins_with("crew_head_"):return FAMILY_ORGANIC
+	if material in ["track","track_edge"]:return FAMILY_TRACK
+	if material in ["wheel","hub"]:return FAMILY_WHEEL
+	if material.contains("glass") or material.contains("optic") or material in ["lamp","architecture_water"]:return FAMILY_GLASS
+	if material in ["hind_blade_dark","hind_tail_blade"]:return FAMILY_ROTOR
+	if material in ["hind_aluminum","hind_exhaust_shroud","hind_exhaust_inner","crew_metal","bridge_steel","bridge_steel_dark","cabin_hardware"]:return FAMILY_METAL
+	if material.begins_with("insignia_") or material in ["hind_bort_yellow","hind_tip_white"]:return FAMILY_MARKING
+	if material in ["steel","olive","olive_edge","hatch","equipment","vent","red","signal_red"] or material.begins_with("hind_"):return FAMILY_PAINT
+	if material in ["burnt","scorch","rust","exposed","architecture_char","ruin_char"]:return FAMILY_WRECK
+	if material.begins_with("canvas") or material.begins_with("crew_cloth") or material.begins_with("crew_webbing") or material.begins_with("crew_equipment") or material.ends_with("_flag") or material.begins_with("us_flag") or material.begins_with("bridge_flag"):return FAMILY_CLOTH
+	if material.contains("render") or material.contains("plaster") or material=="architecture_ochre":return FAMILY_PLASTER
+	if material.contains("stone") or material.contains("brick") or material.contains("mortar"):return FAMILY_MASONRY
+	if material.contains("tile") or material.contains("slate") or material=="roof_ridge" or material.begins_with("architecture_ochre_"):return FAMILY_ROOF
+	if material.contains("zinc") or material.begins_with("bridge_hangar") or material=="bridge_roof_sheet":return FAMILY_SHEET
+	if material.begins_with("bridge_concrete") or material=="bridge_seal":return FAMILY_CONCRETE
+	if material.contains("wood") or material.contains("frame") or material.contains("sash") or material.contains("sill") or material.contains("door") or material=="architecture_trough":return FAMILY_TIMBER
+	if material=="crew_skin" or material.begins_with("architecture_cow") or material in ["crew_boot","crew_sole"]:return FAMILY_ORGANIC
+	if material.contains("void") or material.contains("dust") or material=="yard_grass":return FAMILY_GROUND
+	return FAMILY_GENERIC
+
+func family_of(shape:int,primitive:int,index:int) -> float:
+	var families:PackedByteArray=triangle_families.get(shape,{}).get(primitive,PackedByteArray())
+	return float(families[index]) if index<families.size() else 0.0
 
 const ROSTER_SHAPES = [115,116,117,118,119,120,121,122,123,124,125,126,127,128,129,130,131,132,133,134,135,136,137,138,139,140,141,142,143,144,159,160,163,164]
 const SCENE_SHAPES = [0,1,45,46,47,108,114,115,116,117,118,119,120,121,122,123,124,125,126,127,128,129,130,131,132,133,134,135,136,137,138,139,140,141,142,143,144,145,146,147,148,149,150,151,152,153,154,155,156,157,158,159,160,161,162,163,164]
@@ -32,7 +70,7 @@ var decoded_texture_bytes:=0
 
 func clear_detail() -> void:
 	cpu_geometry_released=false
-	ready=false;models.clear();gpu_faces.clear();gpu_groups.clear();gpu_heads.clear();gpu_poses.clear();grounding_bounds.clear()
+	ready=false;models.clear();gpu_faces.clear();gpu_groups.clear();gpu_heads.clear();gpu_poses.clear();grounding_bounds.clear();triangle_families.clear()
 	cow_proof_groups.clear();cow_proof_status="cow proof unavailable"
 	clear_position_cache();texture_banks.clear();shape_banks.clear();protected_lines.clear();protected_surfaces.clear()
 	colour_texture=null;colour_indices.clear();colour_packed_indices.clear();terrain_shapes.clear()
@@ -179,6 +217,13 @@ func load_candidate(directory:String,base:Dictionary,roster:bool) -> bool:
 		# them before UV compilation, retaining the ordinary body UV gate intact.
 		if scene and shape in SURFACE_PASSTHROUGH:
 			model.triangles=model.triangles.filter(func(t):return int(t.get("source_primitive",-1)) not in SURFACE_PASSTHROUGH[shape])
+		# configure() appends each primitive's triangles in catalogue order.
+		var families:Dictionary={}
+		for triangle:Dictionary in model.triangles:
+			var primitive:int=int(triangle.source_primitive)
+			if primitive not in families:families[primitive]=PackedByteArray()
+			families[primitive].append(material_family(str(triangle.get("material",""))))
+		triangle_families[shape]=families
 		accepted[shape]=true
 	var loaded_banks:Dictionary={};var bytes:=0
 	for bank:String in bank_specs:
@@ -213,6 +258,7 @@ func load_candidate(directory:String,base:Dictionary,roster:bool) -> bool:
 		var mesh:=ArrayMesh.new();mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
 		gpu_heads[shape]={"mesh":mesh,"triangles":head.triangles.size(),"command_offset":head.command_offset,"roots":heads[shape].roots}
 	compile_gpu_poses(data)
+	triangle_families.clear()
 	for shape in models:
 		for primitive in models[shape].faces:
 			if primitive not in protected_surfaces.get(shape,{}) and not models[shape].faces[primitive].triangles.is_empty() and primitive not in gpu_faces[shape]:clear_detail();return reject_detail("compiled GPU face")
@@ -291,10 +337,12 @@ func compile_gpu_groups(data:Dictionary) -> void:
 				for i in range(1,face.source.size()):
 					for j in range(i+1,face.source.size()):area=maxf(area,(vec(face.source[i])-vec(face.source[0])).cross(vec(face.source[j])-vec(face.source[0])).length_squared())
 				candidates.append({"primitive":int(primitive),"area":area})
-				for triangle:Dictionary in face.triangles:
+				for t in face.triangles.size():
+					var triangle:Dictionary=face.triangles[t]
+					var family:=family_of(shape,int(primitive),t)*FAMILY_STRIDE
 					for i in 3:
 						var pos:=vec(triangle.vertices[i])
-						positions.append(pos);uv.append(Vector2(triangle.uvs[i][0],triangle.uvs[i][1]));heights.append(Vector2(0,grounding_height(shape,pos)))
+						positions.append(pos);uv.append(Vector2(triangle.uvs[i][0],triangle.uvs[i][1]));heights.append(Vector2(family,grounding_height(shape,pos)))
 			if positions.is_empty():continue
 			candidates.sort_custom(func(a,b):return a.area>b.area if a.area!=b.area else a.primitive<b.primitive)
 			var arrays:=[];arrays.resize(Mesh.ARRAY_MAX)
@@ -371,6 +419,11 @@ func compile_gpu_faces() -> void:
 			if source_triangles.is_empty():continue
 			var affine:=PackedVector3Array();var piecewise:=PackedVector3Array()
 			var uv:=PackedVector2Array();var ids:=PackedVector2Array();var indices:=PackedInt32Array()
+			var corner_family:=PackedFloat32Array();corner_family.resize(face.corners.size())
+			for t in face.triangles.size():
+				for corner_index:int in face.triangles[t].corner_indices:
+					if corner_family[corner_index]==0.0:corner_family[corner_index]=family_of(shape,primitive,t)
+			var corner_at:=0
 			for corner:Dictionary in face.corners:
 				var offset:int=corner.position*3
 				affine.append(Vector3(face.position_coefficients[offset],face.position_coefficients[offset+1],face.position_coefficients[offset+2]))
@@ -394,7 +447,7 @@ func compile_gpu_faces() -> void:
 						var source:Vector3=vec(face.source[ia])*wa+vec(face.source[ib])*wb+vec(face.source[ic])*wc
 						weights=Vector3(wa,wb,(point-source).dot(fit.n));packed=ia+ib*16+ic*256
 						if score>=-0.000001:break
-				piecewise.append(weights);ids.append(Vector2(packed,grounding_height(shape,point)))
+				piecewise.append(weights);ids.append(Vector2(packed+corner_family[corner_at]*FAMILY_STRIDE,grounding_height(shape,point)));corner_at+=1
 			for triangle:Dictionary in face.triangles:indices.append_array(triangle.corner_indices)
 			var meshes:Array[ArrayMesh]=[]
 			for positions in [affine,piecewise]:
@@ -408,8 +461,9 @@ func compile_gpu_poses(data:Dictionary) -> void:
 		if not model.has("presentation_pose"):continue
 		var positions:=PackedVector3Array();var uvs:=PackedVector2Array();var heights:=PackedVector2Array()
 		for triangle:Dictionary in model.triangles:
+			var family:=float(material_family(str(triangle.get("material",""))))*FAMILY_STRIDE
 			for i in 3:
-				positions.append(vec(triangle.vertices[i]));uvs.append(Vector2(triangle.uvs[i][0],triangle.uvs[i][1]));heights.append(Vector2(0,1))
+				positions.append(vec(triangle.vertices[i]));uvs.append(Vector2(triangle.uvs[i][0],triangle.uvs[i][1]));heights.append(Vector2(family,1))
 		var pose:Dictionary=model.presentation_pose
 		var head_basis:=Basis(vec(pose.head_basis[0]),vec(pose.head_basis[1]),vec(pose.head_basis[2]))
 		var head_origin:=vec(pose.head_origin)

@@ -29,8 +29,9 @@ vec3 light_output(vec3 v) {
 // 22-bit log2 forward depth in raw source units, 16 to 262144 (14 octaves),
 // relative step 2.3e-6, so reconstructed normals stay smooth on broad faces.
 // Red, green and the upper six bits of blue carry the code; the low two bits
-// of blue carry the light class (1 static scenery, 2 terrain, 3 actor). An
-// all-zero texel is "no usable depth" (sprite or round command).
+// of blue carry the light class (1 static scenery, 2 terrain, 3 actor; 0 with
+// a non-zero code is a tree polygon). An all-zero texel is "no usable depth"
+// (sprite or round command).
 const float LIGHT_LOG_NEAR=4.0;
 const float LIGHT_LOG_SPAN=14.0;
 const float LIGHT_CODES=4194303.0;
@@ -42,12 +43,28 @@ vec3 light_depth_bytes(float forward, float light_class) {
     float green=floor(rest/64.0);
     return vec3(red,green,(rest-green*64.0)*4.0+light_class);
 }
-// x: forward depth, y: class (0 none, 1 static scenery, 2 terrain, 3 actor).
+// x: forward depth, y: class (0 none, 1 static scenery, 2 terrain, 3 actor, 5 tree).
 vec2 light_depth_decode(vec3 bytes) {
     float light_class=mod(bytes.b,4.0);
     float code=bytes.r*16384.0+bytes.g*64.0+floor(bytes.b/4.0);
-    if (code<0.5 || light_class<0.5) return vec2(0.0);
-    return vec2(exp2(LIGHT_LOG_NEAR+(code-1.0)/(LIGHT_CODES-1.0)*LIGHT_LOG_SPAN),light_class);
+    if (code<0.5) return vec2(0.0);
+    return vec2(exp2(LIGHT_LOG_NEAR+(code-1.0)/(LIGHT_CODES-1.0)*LIGHT_LOG_SPAN),light_class<0.5 ? 5.0 : light_class);
+}
+
+// Sun-view shadow map (pc_tactical_sun.gdshader): a 24-bit sun-ward depth,
+// t in [0, 1] across the cascade's depth range; an all-zero (transparent)
+// texel holds no validated caster. Terrain lower than this (raw units above
+// the ground plane) never casts, so flat fields cannot self-shadow.
+const float TACTICAL_SUN_TERRAIN_CASTER = 6.0;
+vec3 tactical_sun_bytes(float t) {
+    float code = 1.0 + floor(clamp(t, 0.0, 1.0) * 16777214.0 + 0.5);
+    float red = floor(code / 65536.0);
+    float rest = code - red * 65536.0;
+    float green = floor(rest / 256.0);
+    return vec3(red, green, rest - green * 256.0);
+}
+float tactical_sun_decode(vec3 bytes) {
+    return (bytes.r * 65536.0 + bytes.g * 256.0 + bytes.b - 1.0) / 16777214.0;
 }
 
 // Jimenez's interleaved gradient noise (SIGGRAPH 2014), fixed to the pixel.

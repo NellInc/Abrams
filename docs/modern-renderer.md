@@ -321,3 +321,31 @@ ownership triangles; cache reuse remains active; restored frames are
 byte-identical. The pre-change evidence in
 `artifacts/modern-environment-polish-20260929/` shows the removed union and
 must be re-captured.
+
+## Tactical conifers (shape 103, 10 December 2026)
+
+In the Tactical daylight program (`groundlight`), the source tree's two crossed planes and trunk planes sample an authored conifer atlas instead of the pinned Modern illustration.
+
+**Atlas.** `tools/build_tactical_trees.py` builds it from four grown species: comb spruce, brush spruce, silver fir and open spruce. Each species is rendered at 0 and 90 degrees as 512x768 cells, with a companion row holding the bough normal, needle-volume occlusion and translucency. The bough tips reach the source triangle. The mips preserve coverage.
+
+**File and loading.** The atlas ships as `local-art/pc-tactical-trees-v1/atlas.rgba.zst`: the exact RGBA8 mip chain in one zstd frame, pinned by SHA-256 in `pc_modern_assets.gd`.
+- It is decoded once, when Tactical is chosen.
+- Modern and every other mode never read it.
+
+**Shading.** `pc_tactical_trees.gdshaderinc` covers selection and lighting:
+- **Variety:** it picks one of 16 variants per tree from the stable source placement. The two planes of one tree never show the same view.
+- **Lighting:** it lights the crown with the fixed Tactical sun and sky dome. Both planes use one eye-facing frame, the same as the horizon ranks, so the oblique plane never shows through at the axis as a sunlit seam. Near crowns take a stronger sun term than the ranks, and the shade side gets the dome only.
+- **Trunk inside the crown:** the bake carries the stem up to the leader as a darker, shaded core, so no pale hairline shows through gaps between needles.
+- **Single trunk:** only the plane nearer face-on draws the trunk, and a plane within about 20 degrees of edge-on erodes away, so every heading shows one round stem and no seam.
+- **Distance cutoff:** the alpha cutoff eases from 0.5 near to 0.2 far.
+
+**Horizon ranks.** `tactical_tree_far` gives the horizon ranks the same atlas with crisp coverage; the sky finish adds the distance haze.
+
+**Ownership.** All tree fragments stay inside the source owner, so gaps show the same terrain underpaint as before and a gated object the original tree hid stays hidden.
+
+**Fallback.** With the atlas missing, as in the browser edition, or with its hash not matching, every program binds the pinned illustration exactly as before.
+
+Working if:
+- `./tools/godot.sh --headless --script res://tests/test_pc_tactical_trees.gd` prints `PC_TACTICAL_TREES: N checks, 0 errors`;
+- a Tactical daylight capture shows conifers with one trunk at any heading;
+- a capture with the atlas absent matches a capture without the atlas wiring pixel for pixel.

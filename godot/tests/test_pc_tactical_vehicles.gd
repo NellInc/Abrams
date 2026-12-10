@@ -264,6 +264,26 @@ func grounding_encoding(vehicles:RefCounted) -> void:
 			for i in positions.size():error=maxf(error,absf(heights[i].y-vehicles.grounding_height(shape,positions[i])))
 			check(error<0.00001,"rigid group uses same whole-model height as fallback faces")
 	check(vehicles.grounding_height(999,Vector3.ZERO)==1.0,"missing or zero-height bounds fail closed to neutral shade")
+	material_family_encoding(vehicles)
+
+func material_family_encoding(vehicles:RefCounted) -> void:
+	# UV2.x carries the authored material family (x4096) above the piecewise
+	# anchor triple, so shading never guesses a material from albedo colour.
+	var expected:={115:[VehicleAssets.FAMILY_RUBBER,VehicleAssets.FAMILY_TRACK,VehicleAssets.FAMILY_PAINT],147:[VehicleAssets.FAMILY_PLASTER,VehicleAssets.FAMILY_ROOF,VehicleAssets.FAMILY_GLASS],47:[VehicleAssets.FAMILY_SHEET],163:[VehicleAssets.FAMILY_ROTOR,VehicleAssets.FAMILY_GLASS]}
+	for shape in vehicles.models:
+		var seen:Dictionary={};var valid:=true
+		for group:Dictionary in vehicles.gpu_groups[shape].values():
+			for value:Vector2 in group.mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV2]:
+				valid=valid and value.x==floorf(value.x/4096.0)*4096.0 and value.x<=18.0*4096.0;seen[int(value.x/4096.0)]=true
+		for primitive in vehicles.gpu_faces[shape]:
+			var meshes:Dictionary=vehicles.gpu_faces[shape][primitive]
+			var affine:PackedVector2Array=meshes.affine.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV2]
+			var piecewise:PackedVector2Array=meshes.piecewise.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV2]
+			for i in affine.size():
+				valid=valid and affine[i].x==piecewise[i].x and int(affine[i].x)%4096<4096 and affine[i].x<19.0*4096.0;seen[int(affine[i].x/4096.0)]=true
+		check(valid,"shape %d material family encoding stays within the anchor-safe range"%shape)
+		for family:int in expected.get(shape,[]):check(family in seen,"shape %d carries authored family %d"%[shape,family])
+	check(VehicleAssets.material_family("tyre")==VehicleAssets.FAMILY_RUBBER and VehicleAssets.material_family("cabin_render")==VehicleAssets.FAMILY_PLASTER and VehicleAssets.material_family("unknown_label")==VehicleAssets.FAMILY_GENERIC,"material labels map to fixed families")
 
 func grounding_pixels(catalog:Dictionary) -> void:
 	var evidence:Array=[]

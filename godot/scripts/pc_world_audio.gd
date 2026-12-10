@@ -597,10 +597,10 @@ func observe(data: Dictionary, ownership: SubViewport, ui: Image, source_frame: 
 			var digest:=HashingContext.new();digest.start(HashingContext.HASH_SHA256);digest.update(token.ui)
 			ui_hash=digest.finish().hex_encode()
 		if ui_hash!=token.rocket_source.get("ui_sha256"): token.rocket_source={}
-	token.proof_key = [ownership, token.mesh, token.target_size, token.size, token.camera, token.clip]
+	token.proof_key = [ownership, token.mesh, ownership.get("mesh_revision"), token.target_size, token.size, token.camera, token.clip]
 	token.cow_only = rockets.is_empty() and selected.values().all(func(item): return item.cue == "cow")
-	# prepare() creates a fresh immutable mesh/material. This narrowly scoped
-	# cache must be invalidated if that ownership path gains in-place mutation.
+	# prepare() rewrites one reused owner mesh in place and counts each published
+	# mask; the count makes every prepare a new proof identity.
 	# Working if: UI-only changes reclassify, new meshes reread, and mute/reset
 	# cancel queued cache hits exactly as they cancel fresh reads.
 	if token.cow_only: pass

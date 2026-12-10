@@ -1,52 +1,4 @@
 // Tactical terrain material/light only; no uniforms, textures or geometry.
-// Natural loam and exposed mineral colour on verified brown hill recipes.
-// Rebase the old discrete palette ramp to a continuous material; reuse the
-// incumbent three hill samples and the already-filtered soil atlas gain.
-// World-height strata colour never adds ledges, stones or collision geometry.
-vec3 tactical_hill_earth(vec3 face,vec3 point,vec3 samples,vec2 filters,float gain,float mean) {
-    filters=clamp(filters,vec2(0.0),vec2(1.0));
-    // Real Tactical hills span abs(face.z) ~0.816 (steep 35 deg) to ~0.894 (moderate 26 deg)
-    // and 1.0 (flat plateau crowns), with vertical bluffs near 0.0.
-    float steep=1.0-smoothstep(0.76,0.96,abs(face.z));
-    float gentle=1.0-steep;
-    float foot=1.0-smoothstep(60.0,660.0,max(point.z,0.0));
-    float patch=clamp(0.50+(samples.x-mean)*1.45+(samples.y-mean)*0.85*filters.x,0.0,1.0);
-    // Restrained multi-scale warm brown loam base (breaks up uniformity without cloudy blobs).
-    float macro_w=0.5+0.30*sin(point.x/640.0+sin(point.y/480.0)*1.2)*cos(point.y/700.0-sin(point.x/420.0)*1.0)+0.20*sin(point.x/230.0-point.y/270.0+sin(point.z/140.0));
-    float loam=clamp(patch*0.64+macro_w*0.36,0.0,1.0);
-    vec3 earth=mix(vec3(0.27,0.220,0.155),vec3(0.47,0.388,0.272),loam);
-    // Crisp sedimentary soil banding (tight horizontal bedding planes warped by terrain).
-    float warp_xy=sin(point.x/460.0+point.y/540.0)*1.15+cos(point.x/240.0-point.y/290.0)*0.65+(samples.x-mean)*2.4;
-    float strata_broad=sin(point.z/96.0+warp_xy);
-    float strata_bed=sin(point.z/40.0+warp_xy*1.65+sin(point.x/180.0)*0.55);
-    float strata=strata_broad*0.58+strata_bed*0.42;
-    vec3 ochre=vec3(0.53,0.425,0.285);
-    earth=mix(earth,ochre,smoothstep(0.32,0.88,strata)*(0.15+0.15*steep)*filters.y);
-    earth*=1.0+strata*(0.11+0.12*steep)*filters.y;
-    // Craggy weathered limestone/shale rock ledges & scree veins along steep strata.
-    vec3 rock=mix(vec3(0.35,0.335,0.29),vec3(0.54,0.515,0.445),clamp(patch*0.55+strata_bed*0.22+0.25,0.0,1.0));
-    float mineral=smoothstep(0.015,0.12,max(gain-1.0,0.0));
-    float rock_grain=0.50+0.32*strata_bed+0.28*sin(point.x/260.0-point.y/310.0+sin(point.z/110.0)*1.3)+0.22*cos(point.x/145.0+point.y/175.0)+(samples.x-mean)*1.5+(samples.y-mean)*0.9*filters.x;
-    float outcrop=smoothstep(0.56,0.86,rock_grain)*filters.y;
-    float rock_mask=clamp(mineral*(0.18+0.55*steep)+outcrop*steep*0.64,0.0,0.76);
-    earth=mix(earth,rock,rock_mask);
-    // Narrow downslope rainwater erosion rills/streaks across steep faces (vanishes on flat tops).
-    vec2 h_axis=vec2(face.y,-face.x);
-    float h_len=length(h_axis);
-    float across=h_len>0.001 ? dot(point.xy,h_axis/h_len) : point.x;
-    float rill_a=sin(across/74.0+sin(point.z/190.0+across/280.0)*0.90);
-    float rill_b=cos(across/165.0-sin(point.z/290.0)*0.65);
-    float rill=smoothstep(0.58,0.93,0.5+0.5*rill_a*rill_b)*steep*filters.y;
-    earth*=1.0-rill*0.26;
-    // Clumped olive-green hillside grass & dry scrub on gentle slopes and lower foot aprons.
-    float scrub_f=0.50+0.26*sin(point.x/420.0+cos(point.y/360.0)*1.2)+0.22*cos(point.y/260.0-sin(point.x/310.0)*1.1)+0.16*sin(point.x/135.0+point.y/155.0)*filters.y+(samples.x-mean)*1.35+(samples.y-mean)*0.70*filters.x;
-    float scrub_patch=smoothstep(0.46,0.78,scrub_f);
-    float veg_zone=clamp(gentle*0.62+foot*(0.56-0.16*steep),0.0,0.74);
-    vec3 scrub_col=mix(vec3(0.24,0.285,0.145),vec3(0.35,0.390,0.195),clamp(loam,0.0,1.0));
-    earth=mix(earth,scrub_col,scrub_patch*veg_zone*(1.0-rock_mask*0.70)*(0.25+0.75*filters.y));
-    earth*=1.0+(samples.z-mean)*0.24*filters.x;
-    return clamp(earth,vec3(0.08),vec3(0.72));
-}
 
 // Shared orthonormal 3-4-5 rotations break axis-aligned lattice artifacts across octaves.
 const mat2 TACTICAL_ROT1=mat2(vec2(0.8,0.6),vec2(-0.6,0.8));
@@ -60,8 +12,8 @@ float tactical_hill_hash(vec2 p) {
     return fract((p3.x+p3.y)*p3.z);
 }
 
-// Quintic C2 value noise returning vec3(value, d/dx, d/dy) for crisp high-res
-// rock fractures, sedimentary micro-bedding, and matched analytical normal relief.
+// Quintic C2 value noise returning vec3(value, d/dx, d/dy): the value and its
+// exact analytic gradient for matched colour and normal relief.
 vec3 tactical_hill_vnoise(vec2 p) {
     vec2 i=floor(p);
     vec2 f=fract(p);
@@ -83,148 +35,108 @@ float tactical_hill_oct_fade(float px,float period,float far_fade) {
     return (1.0-smoothstep(0.20,0.62,px/max(period,1.0)))*far_fade;
 }
 
-// 6-octave rotated Nyquist-band-limited high-resolution mountain rock, scree,
-// micro-strata, erosion crevices, and dry-scrub grain spanning 720u down to 10u.
-vec3 tactical_hill_highres(vec3 earth,vec3 face,vec3 point,float px,float distance) {
-    float far_fade=1.0/(1.0+pow(max(distance,0.0)/42000.0,2.0));
-    float f0=tactical_hill_oct_fade(px,720.0,far_fade);
-    float f1=tactical_hill_oct_fade(px,310.0,far_fade);
-    float f2=tactical_hill_oct_fade(px,135.0,far_fade);
-    float f3=tactical_hill_oct_fade(px,58.0,far_fade);
-    float f4=tactical_hill_oct_fade(px,24.0,far_fade);
-    float f5=tactical_hill_oct_fade(px,10.0,far_fade);
-    if(f0+f1+f2+f3+f4+f5<0.0001)return earth;
-    float steep=1.0-smoothstep(0.76,0.96,abs(face.z));
-    float gentle=1.0-steep;
-    float foot=1.0-smoothstep(60.0,680.0,max(point.z,0.0));
-    vec2 h_axis=vec2(face.y,-face.x);
-    float h_len=length(h_axis);
-    float across=h_len>0.001 ? dot(point.xy,h_axis/h_len) : point.x;
-    vec2 sp=h_len>0.001 ? vec2(across,point.z) : point.xy;
-    // Two-scale organic domain warp for natural geological flow.
-    vec2 w0=f0>0.001 ? vec2(tactical_hill_vnoise(sp/540.0+vec2(4.7,11.3)).x,
-                 tactical_hill_vnoise(sp/540.0+vec2(19.1,3.4)).x)-0.5 : vec2(0.0);
-    vec2 w1=f1>0.001 ? vec2(tactical_hill_vnoise((TACTICAL_ROT1*sp)/220.0+vec2(7.2,14.8)).x,
-                 tactical_hill_vnoise((TACTICAL_ROT1*sp)/220.0+vec2(23.5,6.1)).x)-0.5 : vec2(0.0);
-    vec2 sw=sp+w0*135.0*f0+w1*36.0*f1;
-    vec2 sw1=TACTICAL_ROT1*sw;
-    vec2 sw2=TACTICAL_ROT2*sw;
-    vec2 sw3=TACTICAL_ROT3*sw;
-    float n0=f0>0.001 ? tactical_hill_vnoise(sw/720.0+vec2(1.2,5.8)).x : 0.5;
-    float n1=f1>0.001 ? tactical_hill_vnoise(sw1/310.0+vec2(8.3,2.9)).x : 0.5;
-    float n2=f2>0.001 ? tactical_hill_vnoise(sw2/135.0+vec2(15.6,9.4)).x : 0.5;
-    float n3=f3>0.001 ? tactical_hill_vnoise(sw3/58.0+vec2(27.1,14.2)).x : 0.5;
-    float n4=f4>0.001 ? tactical_hill_vnoise(sw1/24.0+vec2(41.7,23.5)).x : 0.5;
-    float n5=f5>0.001 ? tactical_hill_vnoise(sw2/10.0+vec2(63.2,37.8)).x : 0.5;
-    // Sharp ridged rock crags (faceted limestone/shale ledges & dark fracture crevices).
-    float r0=1.0-abs(2.0*n0-1.0);
-    float r1=1.0-abs(2.0*n1-1.0);
-    float r2=1.0-abs(2.0*n2-1.0);
-    float r3=1.0-abs(2.0*n3-1.0);
-    float r4=1.0-abs(2.0*n4-1.0);
-    float ridge=(r0*r0*0.22*f0+r1*r1*0.30*f1+r2*r2*0.28*f2+r3*r3*0.14*f3+r4*r4*0.06*f4);
-    // Crisp horizontal sedimentary micro-bedding ledges (compressed along Z).
-    float bed1=f1>0.001 ? tactical_hill_vnoise(vec2(sw.x/380.0,sw.y/68.0)+vec2(3.1,7.4)).x : 0.5;
-    float bed2=f2>0.001 ? tactical_hill_vnoise(vec2(sw.x/165.0,sw.y/28.0)+vec2(12.4,5.2)).x : 0.5;
-    float micro_bed=(bed1-0.5)*0.26*f1+(bed2-0.5)*0.24*f2;
-    // Organic meandering rainwater erosion rills & rock fissures (gently warped along Z).
-    vec2 rill_p=vec2(sw.x+sin(sw.y/170.0+n0*3.2)*26.0,sw.y);
-    float crack1=steep>0.01 && f1>0.001 ? tactical_hill_vnoise(vec2(rill_p.x/115.0,rill_p.y/460.0)+vec2(6.8,19.2)).x : 0.5;
-    float crack2=steep>0.01 && f2>0.001 ? tactical_hill_vnoise(vec2(rill_p.x/52.0,rill_p.y/210.0)+vec2(22.1,9.7)).x : 0.5;
-    float crack=smoothstep(0.64,0.94,1.0-abs(2.0*crack1-1.0))*0.20*steep*f1+smoothstep(0.66,0.95,1.0-abs(2.0*crack2-1.0))*0.16*steep*f2;
-    // Crisp high-frequency rock-scree & mineral speckle down to 10u/px.
-    float grit=(n2-0.5)*0.26*f2+(n3-0.5)*0.24*f3+(n4-0.5)*0.20*f4+(n5-0.5)*0.16*f5;
-    // Layer craggy stone outcrops, deep cool-slate fracture seams, sunlit cliff ledges,
-    // talus scree aprons, micro-bedding, and fine grit.
-    vec3 crag_stone=mix(vec3(0.33,0.32,0.285),vec3(0.60,0.565,0.475),clamp(n1*0.42+n2*0.38+n3*0.20,0.0,1.0));
-    float crag_mask=smoothstep(0.27,0.67,ridge)*(0.30+0.46*steep);
-    earth=mix(earth,crag_stone,crag_mask);
-    // Warm sunlit limestone/sandstone cliff-ledge lips & quartz ridge catches,
-    // paired with cool-slate under-ledge shadow and mossy-loam boulder crevices.
-    float ledge_sun=smoothstep(0.56,0.88,bed1*0.55+bed2*0.45)*steep*max(f1,f2);
-    float ledge_under=smoothstep(0.38,0.10,bed1*0.55+bed2*0.45)*steep*max(f1,f2);
-    earth=mix(earth,vec3(0.71,0.65,0.50),ledge_sun*0.42);
-    earth=mix(earth,earth*vec3(0.70,0.80,0.95),ledge_under*0.38);
-    float moss_pocket=smoothstep(0.54,0.84,n1*0.45+n2*0.55)*(1.0-ledge_sun)*steep*max(f1,f2);
-    earth=mix(earth,vec3(0.20,0.28,0.12),moss_pocket*0.30);
-    // Cascading grey-ochre talus scree fans settling at the steep-to-gentle hill base.
-    float talus=smoothstep(0.48,0.82,n2*0.55+n3*0.45)*foot*steep*max(f1,f2);
-    earth=mix(earth,vec3(0.50,0.47,0.38),talus*0.36);
-    float crevice_in=mix(1.0,r1*0.46+r2*0.54,max(f1,f2));
-    float crevice=smoothstep(0.36,0.08,crevice_in)*(0.32+0.28*steep);
-    earth*=1.0-crevice-crack*1.25;
-    earth=mix(earth,earth*vec3(0.76,0.86,1.00),crevice*0.62);
-    earth*=1.0+micro_bed*(0.82+0.78*steep)+grit;
-    // Crisp clumped olive-green shrub, heather & dry grass tufts breaking up smooth scrub edges.
-    float tuft=smoothstep(0.42,0.76,n1*0.36+n2*0.42+n3*0.22)*max(f1,f2);
-    float veg_w=clamp(gentle*0.64+foot*(0.62-0.14*steep),0.0,0.76)*(1.0-crag_mask*0.68);
-    vec3 tuft_col=mix(vec3(0.18,0.26,0.11),vec3(0.37,0.42,0.18),clamp(n2*0.62+n3*0.38,0.0,1.0));
-    // Occasional sunlit golden-gorse & russet-heather accents on mid/lower hillsides.
-    float heath_spec=smoothstep(0.70,0.90,n2*0.45+n3*0.55)*veg_w*(1.0-steep*0.42)*max(f1,f2);
-    tuft_col=mix(tuft_col,vec3(0.52,0.44,0.18),heath_spec*0.62);
-    earth=mix(earth,tuft_col,tuft*veg_w);
-    // Organic noise-warped Fulda meadow-foot grass skirt grounds the base of brown
-    // hillsides into the surrounding olive pasture so the polygon seam dissolves naturally.
-    float skirt_z=max(point.z,0.0)+(n0-0.5)*110.0+(n1-0.5)*48.0-talus*34.0;
-    float base_skirt=(1.0-smoothstep(6.0,152.0,skirt_z))*smoothstep(-24.0,2.0,point.z)*far_fade;
-    vec3 skirt_grass=mix(vec3(0.28,0.345,0.140),vec3(0.47,0.515,0.220),clamp(n0*0.45+n1*0.35+n2*0.20,0.0,1.0));
-    earth=mix(earth,skirt_grass,base_skirt*0.80*(1.0-talus*0.42));
-    // Mossy damp talus-apron grounding near the meadow foot + warm sunlit Hessian upland
-    // heather/grass crown and subtle high-altitude valley-sky rim lift along the upper ridge.
-    float ridge_sun=smoothstep(160.0,680.0,max(point.z,0.0))*far_fade;
-    float crown_z=max(point.z,0.0)+(n0-0.5)*140.0+(n1-0.5)*56.0;
-    float upland_crown=smoothstep(340.0,660.0,crown_z)*far_fade*(1.0-crag_mask*0.58);
-    vec3 crown_heath=mix(vec3(0.32,0.365,0.185),vec3(0.50,0.475,0.265),clamp(n1*0.55+n2*0.45,0.0,1.0));
-    earth=mix(earth,crown_heath,upland_crown*0.42);
-    earth=mix(earth,earth*vec3(0.92,0.97,0.90),foot*0.18*far_fade);
-    earth*=mix(vec3(0.955,0.986,1.036),vec3(1.095,1.038,0.925),ridge_sun);
-    float crest_haze=smoothstep(430.0,760.0,max(point.z,0.0)+(n0-0.5)*68.0)*smoothstep(1800.0,8500.0,distance)*far_fade;
-    earth=mix(earth,vec3(0.60,0.65,0.61),crest_haze*0.24);
-    return clamp(earth,vec3(0.07),vec3(0.80));
+// Brown upland hill material for source materials 17/26 (Tactical only).
+// The former cascade faded its octaves by the screen-pixel size alone. On a
+// slope seen obliquely the source-plane footprint is several times longer
+// down the slope than across it, so rows undersampled the noise while each
+// row stayed continuous: horizontal "motion" streaks. Every octave here is
+// isotropic in the source plane (world xy for sloped faces, so adjacent faces
+// stay continuous) and fades by the footprint's major axis; finer grain
+// comes only from the anisotropically mipmapped hill detail texture. Returns
+// display-space albedo plus, through relief, a soft source-plane gradient.
+vec3 tactical_hill_upland(vec3 face,vec2 plane,vec2 dx,vec2 dy,vec3 detail,float mean,float height,float shade,out vec2 relief) {
+    float pixel=max(length(dx),length(dy));
+    float f0=1.0-smoothstep(0.16,0.50,pixel/1400.0);
+    float f1=1.0-smoothstep(0.16,0.50,pixel/520.0);
+    float f2=1.0-smoothstep(0.16,0.50,pixel/170.0);
+    float f3=1.0-smoothstep(0.16,0.50,pixel/62.0);
+    float f4=1.0-smoothstep(0.16,0.50,pixel/24.0);
+    float f5=1.0-smoothstep(0.16,0.50,pixel/9.0);
+    vec3 n0=f0>0.001 ? tactical_hill_vnoise((TACTICAL_ROT1*plane)/1400.0+vec2(3.7,8.1)) : vec3(0.5,0.0,0.0);
+    vec3 n1=f1>0.001 ? tactical_hill_vnoise((TACTICAL_ROT2*plane)/520.0+vec2(11.4,2.6)) : vec3(0.5,0.0,0.0);
+    vec3 n2=f2>0.001 ? tactical_hill_vnoise((TACTICAL_ROT3*plane)/170.0+vec2(5.9,17.2)) : vec3(0.5,0.0,0.0);
+    vec3 n3=f3>0.001 ? tactical_hill_vnoise((TACTICAL_ROT1*plane)/62.0+vec2(21.3,4.4)) : vec3(0.5,0.0,0.0);
+    float n4=f4>0.001 ? tactical_hill_vnoise((TACTICAL_ROT2*plane)/24.0+vec2(7.8,31.6)).x : 0.5;
+    float n5=f5>0.001 ? tactical_hill_vnoise((TACTICAL_ROT3*plane)/9.0+vec2(43.1,12.9)).x : 0.5;
+    float a0=mix(0.5,n0.x,f0);float a1=mix(0.5,n1.x,f1);float a2=mix(0.5,n2.x,f2);
+    // Signed tussock clumping, resolving finer as the footprint shrinks.
+    float tuft=(n3.x-0.5)*0.70*f3+(n4-0.5)*0.45*f4+(n5-0.5)*0.30*f5;
+    // Prefiltered texture grain: mips already settle it to the mean with range.
+    float grain=(detail.y-mean)*1.8+(detail.z-mean)*1.4;
+    float broad_tone=(a0-0.5)*0.10+(a1-0.5)*0.08;
+    float slope=1.0-clamp(abs(face.z),0.0,1.0);
+    float steep=smoothstep(0.08,0.20,slope);
+    float bluff=smoothstep(0.35,0.70,slope);
+    // Fall-line detail: narrow across the contour, long down the slope. Each
+    // axis resolves by the footprint along that axis. Where the foreshortened
+    // downslope axis is unresolved, its variation is dropped and only the
+    // across-slope profile remains, so nothing undersamples into streaks.
+    vec2 fall=length(face.xy)>0.05 ? normalize(face.xy) : vec2(1.0,0.0);
+    vec2 across=vec2(-fall.y,fall.x);
+    float fa=max(abs(dot(dx,across)),abs(dot(dy,across)));
+    float fl=max(abs(dot(dx,fall)),abs(dot(dy,fall)));
+    float aspect_on=smoothstep(0.03,0.10,slope);
+    vec2 rc=vec2(dot(plane,across),dot(plane,fall));
+    float gw=1.0-smoothstep(0.16,0.50,fl/700.0);
+    float u=rc.x+(gw>0.001 ? (tactical_hill_vnoise(vec2(rc.y/700.0,3.1)).x-0.5)*60.0*gw : 0.0);
+    float ga=(1.0-smoothstep(0.16,0.50,fa/30.0))*aspect_on;
+    float la=1.0-smoothstep(0.16,0.50,fl/260.0);
+    vec3 sa=vec3(0.5,0.0,0.0);
+    if(ga>0.001) {
+        sa=tactical_hill_vnoise(vec2(u/30.0,7.7));
+        if(la>0.001)sa=mix(sa,tactical_hill_vnoise(vec2(u/30.0,rc.y/260.0)+vec2(0.0,7.7)),la);
+    }
+    float gb=(1.0-smoothstep(0.16,0.50,fa/11.0))*aspect_on;
+    float lb=1.0-smoothstep(0.16,0.50,fl/90.0);
+    float sb=0.5;
+    if(gb>0.001) {
+        sb=tactical_hill_vnoise(vec2(u/11.0,19.3)).x;
+        if(lb>0.001)sb=mix(sb,tactical_hill_vnoise(vec2(u/11.0,rc.y/90.0)+vec2(0.0,19.3)).x,lb);
+    }
+    float rill=(sa.x-0.5)*ga+(sb-0.5)*0.7*gb;
+    // Cover is decided at facet-fine scales; the broad octaves shift tone a
+    // few percent only, so no soft patch reads as camouflage.
+    float a3=mix(0.5,n3.x,f3);
+    float field=a2*0.35+a3*0.25+(0.5+rill)*0.40+(detail.x-mean)*0.7;
+    // Brown-dominant late-summer upland: warm loam under a mottled dry-grass
+    // cover that thins on steeper faces; olive only where cover is richest.
+    float cover=smoothstep(0.34,0.68,field+tuft*0.9+grain+0.04-steep*0.10)*(1.0-bluff*0.85);
+    vec3 loam=mix(vec3(0.355,0.312,0.200),vec3(0.500,0.446,0.290),clamp(0.5+(field-0.5)*0.8+tuft*0.6+grain*1.2,0.0,1.0));
+    vec3 grass=mix(vec3(0.480,0.468,0.258),vec3(0.610,0.594,0.340),clamp(a1*0.45+a2*0.25+n3.x*0.30*f3+0.15*(1.0-f3),0.0,1.0));
+    grass=mix(grass,vec3(0.345,0.355,0.182),smoothstep(0.50,0.78,a0)*0.35);
+    vec3 col=mix(loam,grass,cover*0.85);
+    vec3 rock=mix(vec3(0.40,0.375,0.330),vec3(0.55,0.515,0.450),clamp(field+grain+tuft,0.0,1.0));
+    col=mix(col,rock,bluff*0.65);
+    // Meadow green rides the cover mottle, strongest low on the hill, so the
+    // slope grows out of the meadow rather than sitting on it.
+    float lowland=1.0-smoothstep(0.0,1600.0,height);
+    col=mix(col,vec3(0.400,0.450,0.250),clamp(cover*(0.10+0.35*lowland),0.0,1.0)*(1.0-bluff));
+    col*=1.0+tuft*0.40+grain*1.3+rill*0.14+broad_tone;
+    // A soft, field-warped grass foot grounds the slope in the meadow.
+    float foot=1.0-smoothstep(8.0,150.0+(a1-0.5)*140.0,height);
+    col=mix(col,vec3(0.345,0.370,0.175),foot*0.50*(1.0-bluff));
+    col*=mix(1.0,0.94,clamp(shade,0.0,1.0));
+    // Keep the uplands no more saturated than the graded meadow in front:
+    // chroma 72% at constant linear luminance, 10% under so the sunlit face
+    // does not read as a pale wall behind the meadow.
+    vec3 hl=pow(max(col,vec3(0.0)),vec3(2.2));
+    float hy=dot(hl,vec3(0.2126,0.7152,0.0722));
+    // Landform cue: a soft linear tone ramp with height, darker and slightly
+    // cooler at the foot, lighter and warmer at the crest (about ±16% linear
+    // luminance across a 0-2000 unit hill, zero mean over that span).
+    float rise=clamp((height-1000.0)/1000.0,-1.0,1.0);
+    hl=(vec3(hy)+(hl-vec3(hy))*0.72)*0.90*(1.0+0.16*rise)*(vec3(1.0)+vec3(0.030,0.0,-0.050)*rise);
+    col=pow(max(hl,vec3(0.0)),vec3(1.0/2.2));
+    relief=(n0.yz*TACTICAL_ROT1)*0.050*f0+(n1.yz*TACTICAL_ROT2)*0.036*f1+(n2.yz*TACTICAL_ROT3)*0.030*f2+(n3.yz*TACTICAL_ROT1)*0.026*f3+across*sa.y*0.040*ga;
+    return clamp(col,vec3(0.06),vec3(0.75));
 }
 
-// Analytical multi-octave rotated rocky surface normal relief matched pixel-for-pixel
-// to tactical_hill_highres so directional sunlight sculpts rock ledges, crags, and rills.
-vec3 tactical_hill_normal(vec3 face,vec3 broad_normal,vec3 point,float px,float distance) {
-    float far_fade=1.0/(1.0+pow(max(distance,0.0)/42000.0,2.0));
-    float f0=tactical_hill_oct_fade(px,720.0,far_fade);
-    float f1=tactical_hill_oct_fade(px,310.0,far_fade);
-    float f2=tactical_hill_oct_fade(px,135.0,far_fade);
-    float f3=tactical_hill_oct_fade(px,58.0,far_fade);
-    if(f0+f1+f2+f3<0.0001)return broad_normal;
-    float steep=1.0-smoothstep(0.76,0.96,abs(face.z));
-    vec2 h_axis=vec2(face.y,-face.x);
-    float h_len=length(h_axis);
-    vec3 t_u=h_len>0.001 ? vec3(h_axis/h_len,0.0) : vec3(1.0,0.0,0.0);
-    vec3 t_v=normalize(cross(face,t_u));
-    vec2 sp=h_len>0.001 ? vec2(dot(point.xy,t_u.xy),point.z) : point.xy;
-    vec2 w0=f0>0.001 ? vec2(tactical_hill_vnoise(sp/540.0+vec2(4.7,11.3)).x,
-                 tactical_hill_vnoise(sp/540.0+vec2(19.1,3.4)).x)-0.5 : vec2(0.0);
-    vec2 w1=f1>0.001 ? vec2(tactical_hill_vnoise((TACTICAL_ROT1*sp)/220.0+vec2(7.2,14.8)).x,
-                 tactical_hill_vnoise((TACTICAL_ROT1*sp)/220.0+vec2(23.5,6.1)).x)-0.5 : vec2(0.0);
-    vec2 sw=sp+w0*135.0*f0+w1*36.0*f1;
-    vec3 g0=f0>0.001 ? tactical_hill_vnoise(sw/720.0+vec2(1.2,5.8)) : vec3(0.5,0.0,0.0);
-    vec3 g1=f1>0.001 ? tactical_hill_vnoise((TACTICAL_ROT1*sw)/310.0+vec2(8.3,2.9)) : vec3(0.5,0.0,0.0);
-    vec3 g2=f2>0.001 ? tactical_hill_vnoise((TACTICAL_ROT2*sw)/135.0+vec2(15.6,9.4)) : vec3(0.5,0.0,0.0);
-    vec3 g3=f3>0.001 ? tactical_hill_vnoise((TACTICAL_ROT3*sw)/58.0+vec2(27.1,14.2)) : vec3(0.5,0.0,0.0);
-    // Chain-rule pull-back of rotated octave gradients (g.yz * R == transpose(R) * g.yz).
-    vec2 dr0=g0.yz*(-sign(2.0*g0.x-1.0))*0.34*f0;
-    vec2 dr1=(g1.yz*TACTICAL_ROT1)*(-sign(2.0*g1.x-1.0))*0.44*f1;
-    vec2 dr2=(g2.yz*TACTICAL_ROT2)*(-sign(2.0*g2.x-1.0))*0.46*f2;
-    vec2 dr3=(g3.yz*TACTICAL_ROT3)*(-sign(2.0*g3.x-1.0))*0.30*f3;
-    // Horizontal sedimentary strata shelf relief + meandering downslope erosion gullies.
-    vec3 gb1=f1>0.001 ? tactical_hill_vnoise(vec2(sw.x/380.0,sw.y/68.0)+vec2(3.1,7.4)) : vec3(0.5,0.0,0.0);
-    vec3 gb2=f2>0.001 ? tactical_hill_vnoise(vec2(sw.x/165.0,sw.y/28.0)+vec2(12.4,5.2)) : vec3(0.5,0.0,0.0);
-    vec2 rill_p=vec2(sw.x+sin(sw.y/170.0+g0.x*3.2)*26.0,sw.y);
-    vec3 gc1=steep>0.01 && f1>0.001 ? tactical_hill_vnoise(vec2(rill_p.x/115.0,rill_p.y/460.0)+vec2(6.8,19.2)) : vec3(0.5,0.0,0.0);
-    vec2 d_bed=(vec2(gb1.y*0.05,gb1.z*0.42)*f1+vec2(gb2.y*0.05,gb2.z*0.36)*f2)*(0.58+0.42*steep);
-    vec2 d_rill=vec2(gc1.y*0.32,gc1.z*0.04)*steep*f1;
-    vec2 grad=(dr0+dr1+dr2+dr3)*(0.68+0.34*steep)+d_bed+d_rill;
-    vec3 perturb=t_u*grad.x+t_v*grad.y;
-    perturb-=face*dot(face,perturb);
-    float plen=length(perturb);
-    if(plen>0.66)perturb*=0.66/plen;
-    return normalize(broad_normal-perturb);
+// One face-constant balance per original hill face, from the face normal alone.
+// Daylight and the light pass already shade by facing; this evens out their
+// combined swing (about 1.9x between sun-facing and oblique hill faces) so an
+// oblique face does not read as a dark slab nor a sun-facing one as a pale wall.
+float tactical_hill_sun(vec3 face) {
+    return 1.04-0.06*smoothstep(0.15,0.95,dot(face,normalize(vec3(-0.58,0.34,0.74))));
 }
 
 vec3 tactical_terrain_profile(float family) {
@@ -270,19 +182,55 @@ vec3 tactical_asphalt_light(vec3 base,vec3 normal,vec3 eye,float gain,float dist
     vec3 sun=normalize(vec3(-0.58,0.34,0.74));
     vec3 half_vector=sun+eye;
     if(dot(half_vector,half_vector)<0.000001)return base;
-    float roughness=clamp(0.78-(gain-1.0)*1.65,0.52,0.95);
-    float power=mix(9.0,26.0,1.0-roughness);
+    float roughness=clamp(0.82-(gain-1.0)*1.6,0.58,0.96);
+    float power=mix(8.0,20.0,1.0-roughness);
     float blur=eye_pixel*power*0.5;
     float grazing_term=1.0-clamp(abs(dot(normal,eye)),0.0,1.0);
     float grazing=grazing_term*grazing_term*grazing_term;
-    float range=distance/9000.0;
+    float range=distance/8000.0;
     float ndoth=max(dot(normal,normalize(half_vector)),0.0);
     float light=ndoth>0.0 ? pow(ndoth,power) : 0.0;
-    light*=max(dot(normal,sun),0.0)*(0.38+0.62*grazing);
-    light*=0.036/((1.0+blur*blur)*(1.0+range*range));
-    // Subtle cool open-sky grazing Fresnel sheen across worn tarmac crown & wheel ruts.
-    float sky_sheen=grazing*0.022/((1.0+blur*blur)*(1.0+range*range));
-    return base+vec3(0.92,0.89,0.80)*light+vec3(0.68,0.75,0.82)*sky_sheen;
+    light*=max(dot(normal,sun),0.0)*(0.35+0.65*grazing);
+    light*=0.018/((1.0+blur*blur)*(1.0+range*range));
+    return base+vec3(0.89,0.87,0.79)*light;
+}
+
+// Sun-bleached asphalt: the source tarmac tone becomes a neutral-to-warm
+// grey at higher luminance, removing the cool sky cast. Variation is kept
+// as luminance ratios; the gravel shoulder is painted separately.
+vec3 tactical_asphalt_grade(vec3 c) {
+    vec3 l=pow(max(c,vec3(0.0)),vec3(2.2));
+    float y=dot(l,vec3(0.2126,0.7152,0.0722));
+    l=mix(l,vec3(1.01,1.0,0.98)*y,0.88)*1.30;
+    return pow(l,vec3(1.0/2.2));
+}
+
+// Temperate grassland grade for meadow and green slopes. Hue and chroma move
+// toward natural grass at constant linear luminance; field-scale straw and
+// clover patches change chroma, and their luminance variation is zero-mean.
+// The distant veil formerly inside tactical_meadow_highres lives here.
+vec3 tactical_meadow_grade(vec3 c,vec2 ground,vec2 footprint,float distance,float eye_pixel,bool flat_ground) {
+    if(flat_ground)c=mix(c,vec3(0.47,0.56,0.48),smoothstep(4200.0,24000.0,distance)*0.42);
+    vec3 l=pow(max(c,vec3(0.0)),vec3(2.2));
+    float y=dot(l,vec3(0.2126,0.7152,0.0722));
+    float px=max(distance*max(eye_pixel,0.0004),0.5);
+    float spx=max(px,max(footprint.x,footprint.y)*0.5);
+    float far=1.0/(1.0+pow(max(distance,0.0)/30000.0,2.0));
+    float ff=tactical_hill_oct_fade(spx,1100.0,far);
+    float fm=tactical_hill_oct_fade(spx,160.0,far);
+    float nf=ff>0.001 ? tactical_hill_vnoise((TACTICAL_ROT2*ground)/2400.0+vec2(6.1,2.3)).x*0.65
+                       +tactical_hill_vnoise((TACTICAL_ROT3*ground)/1100.0+vec2(1.7,9.4)).x*0.35 : 0.5;
+    float nm=fm>0.001 ? tactical_hill_vnoise((TACTICAL_ROT1*ground)/160.0+vec2(13.2,4.8)).x : 0.5;
+    float straw=smoothstep(0.56,0.78,nf)*ff;
+    float clover=(1.0-smoothstep(0.24,0.44,nf))*ff;
+    vec3 gain=vec3(0.91,1.0,1.20);
+    l*=gain;
+    l=vec3(dot(l,vec3(0.2126,0.7152,0.0722)))+(l-vec3(dot(l,vec3(0.2126,0.7152,0.0722))))*0.72;
+    // Field-scale straw and clover shift chroma after the grade.
+    l*=mix(vec3(1.0),vec3(1.10,1.02,0.80),straw)*mix(vec3(1.0),vec3(0.86,1.0,1.16),clover);
+    float lum=1.0+(nf-0.5)*0.16*ff+(nm-0.5)*0.12*fm;
+    l*=y*lum/max(dot(l,vec3(0.2126,0.7152,0.0722)),0.00001);
+    return pow(l,vec3(1.0/2.2));
 }
 
 // 5-octave orthonormal weathered asphalt, faded country-road edge markings,
@@ -343,13 +291,13 @@ vec4 tactical_road_verge(vec3 base,vec2 ground,vec2 edges,vec2 footprint,float d
     float verge_meadow=0.0;
     if(has_edges) {
         float d_edge=min(edges.x,edges.y);
-        float lip_base=min(width*0.115,52.0);
+        float lip_base=min(width*0.14,72.0);
         float edge_warp=1.0+(n1-0.5)*0.44*f1+(n2-0.5)*0.32*f2+(n3-0.5)*0.20*f3;
         float lip_dist=lip_base*edge_warp;
         // Organic creeping meadow verge boundary stays active across ALL distances
         // (Nyquist-antialiased via spx) so the straight road polygon edge vanishes completely.
-        float grass_reach=min(lip_base*(0.56+0.26*(n1-0.5)*f1+0.20*(n2-0.5)*f2),lip_dist-max(8.0,lip_base*0.26));
-        float grass_aa=max(3.2,spx*0.42);
+        float grass_reach=min(lip_base*(0.32+0.20*(n1-0.5)*f1+0.16*(n2-0.5)*f2),lip_dist-max(8.0,lip_base*0.40));
+        float grass_aa=max(1.0,spx*0.30);
         verge_meadow=1.0-smoothstep(grass_reach-grass_aa,grass_reach+grass_aa,d_edge);
         if(lat_fade>0.0001) {
             float u=clamp(edges.x/width,0.0,1.0);
@@ -386,10 +334,11 @@ vec4 tactical_road_verge(vec3 base,vec2 ground,vec2 edges,vec2 footprint,float d
         col=mix(col,vec3(0.48,0.45,0.36),gutter_dust*0.24*tarmac_mask);
         col+=vec3(0.068,0.064,0.054)*lip_bevel*(0.72+0.55*n4)*tarmac_mask;
         // Crisp pebbly pale-limestone & warm Fulda loam gravel shoulder outside the tarmac.
-        vec3 gravel=mix(vec3(0.34,0.32,0.25),vec3(0.53,0.495,0.395),clamp(n2*0.50+n3*0.50,0.0,1.0));
+        // Pale limestone grit and dry earth: the sun-bleached shoulder.
+        vec3 gravel=mix(vec3(0.50,0.47,0.40),vec3(0.66,0.62,0.53),clamp(n2*0.50+n3*0.50,0.0,1.0));
         float pebbles=(n3-0.5)*0.30*f3+(n4-0.5)*0.30*f4+(n5-0.5)*0.22*f5;
         float stone_glint=smoothstep(0.78,0.95,n4)*0.085*f4;
-        gravel=gravel*(1.0+pebbles-lip_crease*0.34)+vec3(stone_glint,stone_glint*0.97,stone_glint*0.86);
+        gravel=gravel*(1.0+pebbles-lip_crease*0.20)+vec3(stone_glint,stone_glint*0.97,stone_glint*0.86);
         col=mix(gravel,col,tarmac_mask);
         col*=1.0-lip_crease*0.22*tarmac_mask;
         // Scattered stray meadow-grass tufts poking organically through the outer gravel shoulder.
@@ -407,7 +356,9 @@ vec3 tactical_road_highres(vec3 base,vec2 ground,vec2 edges,vec2 footprint,float
 // texture spanning 680u down to 20u, anchoring 3D grass clumps and green hill slopes.
 vec3 tactical_meadow_highres(vec3 base,vec2 ground,vec2 footprint,float distance,float eye_pixel,bool hill_slope) {
     float px=max(distance*max(eye_pixel,0.0004),0.5);
-    float spx=hill_slope ? max(px,1.0) : max(px,min(max(footprint.x,footprint.y),px*3.6)*0.38);
+    // Hill slopes fade by their foreshortened source-plane footprint: the screen
+    // pixel alone under-filters a slope seen obliquely and aliases into streaks.
+    float spx=hill_slope ? max(px,max(footprint.x,footprint.y)*0.5) : max(px,min(max(footprint.x,footprint.y),px*3.6)*0.38);
     float far_fade=1.0/(1.0+pow(max(distance,0.0)/(hill_slope ? 36000.0 : 26000.0),2.0));
     float f0=tactical_hill_oct_fade(spx,680.0,far_fade);
     float f1=tactical_hill_oct_fade(spx,290.0,far_fade);
@@ -439,10 +390,10 @@ vec3 tactical_meadow_highres(vec3 base,vec2 ground,vec2 footprint,float distance
     col=mix(col,col*vec3(1.13,1.055,0.81),dry*0.55*slope_boost);
     col=mix(col,col*vec3(0.84,0.965,0.81),lush*0.50*slope_boost);
     if(hill_slope && (f0+f1)>0.001) {
-        // Pastoral Fulda hillside character: warm sunlit hay-meadow swaths, sweeping
-        // wind-combed golden-green grass waves & subtle chalk/loam sheep-track wear.
-        float swath=smoothstep(0.46,0.84,tactical_hill_vnoise(vec2(gw.x/1150.0,gw.y/340.0)+vec2(8.4,3.1)).x)*f0;
-        float wind_wave=smoothstep(0.42,0.84,tactical_hill_vnoise(vec2((gw.x*0.85+gw.y*0.52)/480.0,(gw.y*0.85-gw.x*0.52)/145.0)+vec2(19.3,6.7)).x)*max(f0,f1);
+        // Pastoral hillside character: isotropic sunlit hay-meadow patches (no
+        // directional combing, which reads as smear on foreshortened slopes).
+        float swath=smoothstep(0.46,0.84,tactical_hill_vnoise((TACTICAL_ROT3*gw)/760.0+vec2(8.4,3.1)).x)*f0;
+        float wind_wave=smoothstep(0.42,0.84,tactical_hill_vnoise((TACTICAL_ROT2*gw)/300.0+vec2(19.3,6.7)).x)*max(f0,f1);
         float loam_bank=smoothstep(0.76,0.93,n1*0.55+n2*0.45)*max(f1,f2);
         col=mix(col,col*vec3(1.09,1.045,0.86),swath*0.34);
         col=mix(col,col*vec3(1.10,1.08,0.84),wind_wave*0.28);
@@ -478,12 +429,6 @@ vec3 tactical_meadow_highres(vec3 base,vec2 ground,vec2 footprint,float distance
         col=mix(col,vec3(0.68,0.44,0.50),w_clover*meadow_patch*(1.0-dry*0.6)*wf_fade*0.42);
         col=mix(col,vec3(0.58,0.46,0.62),w_thyme*meadow_patch*(1.0-lush*0.5)*wf_fade*0.36);
     }
-    }
-    // Seamless far-field Fulda valley mist transition: cools and softly veils distant
-    // flat pasture toward the misty woodland base so the horizon line melts organically.
-    if(!hill_slope && distance>4200.0) {
-        float valley_mist=smoothstep(4200.0,24000.0,distance)*0.42;
-        col=mix(col,vec3(0.47,0.56,0.48),valley_mist);
     }
     return clamp(col,vec3(0.06),vec3(0.80));
 }
@@ -668,7 +613,7 @@ vec3 tactical_road_normal(vec3 face,vec3 broad_normal,vec2 ground,vec2 edges,vec
                 // fading cleanly to flat meadow normal before the polygon edge (d_edge == 0).
                 float d_edge=min(edges.x,edges.y);
                 float side_sign=edges.x<edges.y ? 1.0 : -1.0;
-                float lip_base=min(width*0.115,52.0);
+                float lip_base=min(width*0.14,72.0);
                 float lip_dist=lip_base*(1.0+(g1.x-0.5)*0.44*f1+(g2.x-0.5)*0.32*f2);
                 float lip_bevel=exp(-pow((d_edge-lip_dist)/max(4.0+spx*0.25,2.2),2.0))*0.28*side_sign*lat_fade;
                 float road_zone=smoothstep(lip_base*0.35,lip_base*0.72,d_edge);
@@ -689,7 +634,7 @@ vec3 tactical_road_normal(vec3 face,vec3 broad_normal,vec2 ground,vec2 edges,vec
 // wet cobble/loam shoreline lip, and exact meadow blend weight (bank_meadow) so
 // straight river polygon edges dissolve completely across all distances.
 // Returns vec4(water_or_bank_rgb, bank_meadow_blend).
-vec4 tactical_water_highres(vec2 water,vec2 bank_edges,vec2 footprint,vec3 face,vec3 eye,float broad,float fine,float eye_pixel,float distance,float gain) {
+vec4 tactical_water_highres_at(vec2 water,vec2 bank_edges,vec2 footprint,vec3 face,vec3 eye,float broad,float fine,float eye_pixel,float distance,float gain,float ph) {
     float px=max(distance*max(eye_pixel,0.0004),0.5);
     float spx=max(px,min(max(footprint.x,footprint.y),px*3.8)*0.40);
     float far_fade=1.0/(1.0+pow(max(distance,0.0)/24000.0,2.0));
@@ -723,7 +668,6 @@ vec4 tactical_water_highres(vec2 water,vec2 bank_edges,vec2 footprint,vec3 face,
         if(bank_meadow>=0.999)return vec4(0.0,0.0,0.0,1.0);
         b3=f3>0.001 ? tactical_hill_vnoise((TACTICAL_ROT3*water)/13.0+vec2(53.1,41.4)).x : 0.5;
     }
-    float ph=tactical_water_phase;
     // Two opposing river-current drift directions create living cross-chop.
     vec2 drift_a=vec2(26.0,-18.0)*ph;
     vec2 drift_b=vec2(-19.0,-24.0)*ph;
@@ -815,5 +759,15 @@ vec4 tactical_water_highres(vec2 water,vec2 bank_edges,vec2 footprint,vec3 face,
         bank_meadow=clamp(bank_meadow+stray_tuft*0.55,0.0,1.0);
     }
     return vec4(clamp(colour,vec3(0.04),vec3(0.96)),bank_meadow);
+}
+// The presentation clock wraps at TAU. The drifting noise fields are not
+// periodic, so the last tenth of each turn dissolves into the start of the
+// next: the wrap is exact (phase TAU draws phase 0) and nine tenths of the
+// time the water costs one evaluation at full ripple contrast.
+vec4 tactical_water_highres(vec2 water,vec2 bank_edges,vec2 footprint,vec3 face,vec3 eye,float broad,float fine,float eye_pixel,float distance,float gain) {
+    vec4 ahead=tactical_water_highres_at(water,bank_edges,footprint,face,eye,broad,fine,eye_pixel,distance,gain,tactical_water_phase);
+    float turn=tactical_water_phase/6.28318530718;
+    if (turn<=0.9) return ahead;
+    return mix(ahead,tactical_water_highres_at(water,bank_edges,footprint,face,eye,broad,fine,eye_pixel,distance,gain,tactical_water_phase-6.28318530718),smoothstep(0.9,1.0,turn));
 }
 

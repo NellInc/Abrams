@@ -56,6 +56,22 @@ class PackageRuntimeTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'GODOT_BIN'):
                 runtime.dependencies(self.root)
 
+    def test_checkout_engine_prefers_the_abrams_icon_wrapper(self):
+        engines = {name: self.root / f'.runtime/{name}/Contents/MacOS/Godot' for name in ['Godot.app', 'Godot-Abrams.app']}
+        for path in engines.values():
+            path.parent.mkdir(parents=True)
+            path.touch()
+        only_kit = lambda path: str(path).startswith(str(self.root)) and path.exists()
+        for present, expected in [(['Godot.app', 'Godot-Abrams.app'], 'Godot-Abrams.app'), (['Godot.app'], 'Godot.app')]:
+            for name, path in engines.items():
+                if name not in present: path.unlink(missing_ok=True)
+            with self.subTest(present=present), patch.dict(os.environ, {'GODOT_BIN': ''}), \
+                    patch.object(runtime.shutil, 'which', return_value=None), patch.object(Path, 'is_file', only_kit), \
+                    patch.object(runtime.subprocess, 'check_output', return_value='4.7.2.stable') as version:
+                with self.assertRaisesRegex(ValueError, 'source kit is not playable'):
+                    runtime.dependencies(self.root)
+                self.assertEqual(version.call_args[0][0][0], str(engines[expected]))
+
     def test_unsupported_godot_versions(self):
         for version in ['3.6.stable', '4.3.stable', '5.0.stable', 'garbage']:
             with self.subTest(version=version), patch.object(runtime.subprocess, 'check_output', return_value=version):

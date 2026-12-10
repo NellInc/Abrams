@@ -2,7 +2,7 @@
 """Measured v3 speech timing and finite, source-bound audio operations."""
 import argparse,base64,difflib,hashlib,json,re,subprocess,wave
 from pathlib import Path
-from generate import budget,request,receipt
+from generate import budget,complete,request,receipt
 from captions_critic import normalized,clock,audio_hash
 from output_guard import guarded_output
 
@@ -14,6 +14,7 @@ def asr(out,path,action,model='openai/whisper-1'):
     result=request('POST','/audio/transcriptions',json={'model':model,'input_audio':{'data':base64.b64encode(path.read_bytes()).decode(),'format':'wav'},'language':'en','temperature':0,'response_format':'verbose_json','timestamp_granularities':['word','segment']}).json()
     write(out/(action+'.json'),result)
     receipt(out,action,{'model':model,'source_sha256':sha(path),'usage':result.get('usage')},path)
+    complete(out,action)
     return result
 
 def sources(out):

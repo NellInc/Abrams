@@ -157,64 +157,145 @@ vec3 tactical_polish_road_edge(vec3 base,vec2 edges,vec2 dx,vec2 dy,float distan
     return base*mix(vec3(1.0),vec3(1.038,1.026,1.012),edge*resolved);
 }
 
-// Three-tier layered distant misty Rhon / Fulda Gap mountain ridges rising behind
-// the horizon treeline with analytic 3D directional ridge-slope sunlight & shadow
-// (strictly inside elevation < 0.122 so upper sky remains completely untouched).
-float tactical_polish_ridge_h(float angle,float freq,vec2 off,float amp) {
-    vec2 a=vec2(sin(angle),cos(angle));
-    return tactical_polish_noise(a*freq+off)*amp
-        +tactical_polish_noise(a*(freq*2.35)+off*1.7+vec2(7.3,4.1))*(amp*0.42)
-        +tactical_polish_noise(a*(freq*5.10)+off*2.3+vec2(15.2,9.8))*(amp*0.16);
+// Horizon band, rebuilt 2026-12-08. Every layer is a 1D silhouette over the
+// azimuth "turn" (0..1, one revolution) with an analytic, footprint-wide edge.
+// No 2D lattice is ever thresholded inside the band, so there are no cells to
+// see. Ring lattices have an integer cell count, so the wrap at +/-pi is exact.
+const vec3 TACTICAL_POLISH_SUN=vec3(-0.58,0.34,0.74);
+
+// Periodic 1D value noise: x value 0..1, y derivative per turn.
+vec2 tactical_polish_ring(float turn,float cells,float salt) {
+    cells=floor(cells+0.5);
+    float u=turn*cells;
+    float i=floor(u);
+    float f=u-i;
+    float a=tactical_polish_hash(vec2(mod(i,cells),salt));
+    float b=tactical_polish_hash(vec2(mod(i+1.0,cells),salt));
+    return vec2(mix(a,b,f*f*(3.0-2.0*f)),(b-a)*6.0*f*(1.0-f)*cells);
 }
-vec3 tactical_polish_horizon_foothills(vec3 sky,vec3 direction,float elevation,float pixel_y) {
-    if(elevation>=0.122)return sky;
-    float angle=atan(direction.x,direction.y);
-    float eps=0.018;
-    float top_guard=smoothstep(0.122,0.104,elevation);
-    // Tier 1 (farthest): high pale-blue alpine Rhon crest peeking softly through horizon haze.
-    float h_peak=0.056+tactical_polish_ridge_h(angle,2.4,vec2(5.1,18.3),0.036);
-    float h_peak_l=0.056+tactical_polish_ridge_h(angle-eps,2.4,vec2(5.1,18.3),0.036);
-    float peak_slope=clamp((h_peak-h_peak_l)*34.0,-1.0,1.0);
-    float peak_mask=(1.0-smoothstep(h_peak-pixel_y*1.5,h_peak+pixel_y*1.5,elevation))*top_guard;
-    float peak_top=clamp(elevation/max(h_peak,0.001),0.0,1.0);
-    // Tier 2 (mid-distant): rolling cerulean-slate Fulda ridge with clear sunlit vs shaded flanks.
-    float h_far=0.040+tactical_polish_ridge_h(angle,3.2,vec2(11.4,6.8),0.032);
-    float h_far_l=0.040+tactical_polish_ridge_h(angle-eps,3.2,vec2(11.4,6.8),0.032);
-    float far_slope=clamp((h_far-h_far_l)*38.0,-1.0,1.0);
-    float far_mask=(1.0-smoothstep(h_far-pixel_y*1.3,h_far+pixel_y*1.3,elevation))*top_guard;
-    float far_top=clamp(elevation/max(h_far,0.001),0.0,1.0);
-    // Tier 3 (nearest foothills): misty pine-wooded slopes directly behind the hedgerow.
-    float h_mid=0.025+tactical_polish_ridge_h(angle,4.6,vec2(31.7,19.4),0.026);
-    float h_mid_l=0.025+tactical_polish_ridge_h(angle-eps,4.6,vec2(31.7,19.4),0.026);
-    float mid_slope=clamp((h_mid-h_mid_l)*42.0,-1.0,1.0);
-    float mid_mask=(1.0-smoothstep(h_mid-pixel_y*1.1,h_mid+pixel_y*1.1,elevation))*top_guard;
-    float mid_top=clamp(elevation/max(h_mid,0.001),0.0,1.0);
-    // Directional sunlight along the shared Fulda sun azimuth.
-    vec3 world=vec3(direction.x,-direction.y,direction.z);
-    float sun_az=clamp(dot(normalize(world),normalize(vec3(-0.58,0.34,0.74)))*0.5+0.5,0.0,1.0);
-    // Valley mist gently pools near the base of each successive ridge while distant
-    // Rhon foothill slopes carry subtle dark-spruce forest vs sunlit meadow patchwork.
-    vec3 mist=mix(sky,vec3(0.76,0.82,0.83),0.36);
-    vec3 peak_col=mix(vec3(0.62,0.72,0.81),vec3(0.79,0.81,0.78),clamp(0.44+peak_slope*0.46+sun_az*0.22,0.0,1.0));
-    peak_col=mix(peak_col,mist,0.40+(1.0-peak_top)*0.30);
-    vec3 far_col=mix(vec3(0.52,0.63,0.74),vec3(0.73,0.76,0.70),clamp(0.44+far_slope*0.52+sun_az*0.24,0.0,1.0));
-    far_col=mix(far_col,mist,0.25+(1.0-far_top)*0.32);
-    float fh_patch=tactical_polish_noise(vec2(sin(angle)*18.0+cos(angle)*11.0,elevation*140.0)+vec2(9.4,4.2));
-    vec3 mid_forest=mix(vec3(0.36,0.49,0.52),vec3(0.54,0.63,0.48),clamp(0.44+mid_slope*0.55+sun_az*0.22,0.0,1.0));
-    vec3 mid_meadow=mix(vec3(0.46,0.56,0.52),vec3(0.66,0.70,0.54),clamp(0.46+mid_slope*0.52+sun_az*0.22,0.0,1.0));
-    vec3 mid_col=mix(mid_forest,mid_meadow,smoothstep(0.38,0.74,fh_patch)*0.65);
-    mid_col=mix(mid_col,mist,0.15+(1.0-mid_top)*0.32);
-    vec3 res=mix(sky,peak_col,peak_mask*0.80);
-    res=mix(res,far_col,far_mask*0.90);
-    res=mix(res,mid_col,mid_mask*0.94);
-    return res;
+
+// Three-octave ring profile (0..1) and its slope. Octaves narrower than about
+// five pixels converge to their mean, so the silhouette never crawls.
+vec2 tactical_polish_ridge(float turn,float pixel_turn,float cells,float salt) {
+    vec2 r=tactical_polish_ring(turn,cells,salt)*0.55;
+    float w=1.0-smoothstep(0.06,0.20,pixel_turn*cells*2.6);
+    r+=mix(vec2(0.5,0.0),tactical_polish_ring(turn,cells*2.6+1.0,salt+3.0),w)*0.29;
+    w=1.0-smoothstep(0.06,0.20,pixel_turn*cells*6.9);
+    r+=mix(vec2(0.5,0.0),tactical_polish_ring(turn,cells*6.9+1.0,salt+7.0),w)*0.16;
+    return r;
 }
+
+// Pixel coverage below a profile, from its total screen-space derivative.
+float tactical_polish_below(float elevation,float line,float slope_turn,vec4 footprint) {
+    vec2 grad=footprint.zw-slope_turn*footprint.xy*(1.0/96.0);
+    float width=max(abs(grad.x)+abs(grad.y),0.00002)*0.75;
+    return 1.0-smoothstep(line-width,line+width,elevation);
+}
+
+// One rank of distant crowns on a periodic lattice: broadleaf domes and
+// conifer spires around a mean crown line `top`. Returns the crown line, its
+// slope per turn, the winning crown's sun response and its per-crown tone.
+// Crowns narrower than about three pixels flatten to the mean line.
+vec4 tactical_polish_crowns(float turn,float elevation,float top,float slope,float cells,
+        float spires,float salt,float pixel_turn,vec3 right,vec3 view) {
+    float resolved=smoothstep(2.5,6.0,1.0/max(pixel_turn*cells,0.000001));
+    float lumped=smoothstep(2.5,6.0,1.0/max(pixel_turn*cells*3.0,0.000001));
+    float u=turn*cells;
+    float floor_line=top*0.80;
+    vec4 best=vec4(floor_line,slope*0.80,0.0,0.5);
+    float best_y=-1.0;float best_s=0.0;float best_spire=0.0;
+    for(int j=-1;j<=1;j++) {
+        float c=floor(u)+float(j);
+        float cm=mod(c,cells);
+        float h1=tactical_polish_hash(vec2(cm,salt));
+        float h2=tactical_polish_hash(vec2(cm,salt+11.0));
+        float h3=tactical_polish_hash(vec2(cm,salt+23.0));
+        float spire=step(h3,spires);
+        float radius=mix(mix(0.80,1.35,h2),mix(0.42,0.60,h2),spire);
+        float s=(u-(c+0.5+(h1-0.5)*0.70))/radius;
+        if(abs(s)>=1.0)continue;
+        // Each crown rises from the shared canopy floor and meets it again at
+        // its edges: elliptical broadleaf domes with two or three irregular
+        // sub-lumps, or narrow conifer spires.
+        float rise=mix(mix(0.16,0.46,h1*0.6+h3*0.4),mix(0.40,0.66,h2),spire)*resolved;
+        float q=sqrt(max(1.0-s*s,0.0));
+        float phase=9.42477796*s+h1*6.28318530718;
+        float lump=(1.0-spire)*0.16*lumped;
+        float profile=mix(q*(1.0+lump*sin(phase)),1.0-abs(s),spire);
+        float d_profile=mix(-s/max(q,0.08)*(1.0+lump*sin(phase))+q*lump*9.42477796*cos(phase),-sign(s),spire);
+        float line=top*(0.80+rise*profile);
+        if(line<=best.x)continue;
+        best=vec4(line,slope*(0.80+rise*profile)+top*rise*d_profile*cells/radius,0.0,mix(0.30+h2*0.50,0.18+h1*0.20,spire));
+        best_y=(elevation-floor_line)/max(line-floor_line,0.00001);
+        best_s=s;best_spire=spire;
+    }
+    // Implied crown normal in (along-turn, up, toward-eye) terms, lit by the
+    // fixed source-world sun. Below the crowns the shared canopy body faces
+    // the eye, with a tone that varies only smoothly along the horizon, so
+    // neighbouring crowns never meet in a vertical seam.
+    float crown_part=smoothstep(0.15,0.75,best_y);
+    float t=clamp(best_y*2.0-1.0,-1.0,1.0);
+    vec3 dome=best_spire>0.5 ? vec3(best_s*0.72,0.42,0.55) : vec3(best_s,t,sqrt(max(1.0-best_s*best_s-t*t,0.04)));
+    vec3 n=mix(vec3(0.0,-0.10,1.0),dome,crown_part);
+    vec3 world=normalize(right*n.x+vec3(0.0,0.0,n.y)-view*n.z);
+    float sun=max(dot(world,TACTICAL_POLISH_SUN),0.0);
+    best.z=mix(0.45,mix(0.45,sun,0.80),resolved);
+    best.w=mix(tactical_polish_ring(turn,cells*0.31,salt+5.0).x,best.w,crown_part*resolved);
+    return best;
+}
+
+// Shared crown colour: per-crown species tone, sun and sky fill, interior
+// shade toward the canopy floor, then aerial perspective to the sky behind.
+vec3 tactical_polish_canopy_colour(vec4 crown,float depth_in,float haze,vec3 air) {
+    vec3 oak=vec3(0.272,0.326,0.160);
+    vec3 beech=vec3(0.326,0.348,0.150);
+    vec3 spruce=vec3(0.188,0.246,0.172);
+    vec3 tone=crown.w<0.40 ? mix(spruce,oak,crown.w/0.40) : mix(oak,beech,(crown.w-0.40)/0.60);
+    vec3 col=tone*(0.66+crown.z*0.80);
+    col+=vec3(0.020,0.022,0.006)*crown.z*crown.z;
+    col*=mix(0.70,1.0,depth_in);
+    return mix(col,air,clamp(haze+(1.0-depth_in)*0.10,0.0,0.85));
+}
+
+// Distant layered ridges: hazy blue far crest and a forested mid range, lit
+// by their own analytic slope. They sit entirely inside the band.
+vec3 tactical_polish_horizon_foothills(vec3 sky,vec3 air,float turn,float elevation,vec4 footprint,
+        float pixel_turn,vec3 right,vec3 view) {
+    if(elevation>=0.13)return sky;
+    vec3 sun=TACTICAL_POLISH_SUN;
+    // Far crest, about thirty kilometres away.
+    vec2 far=tactical_polish_ridge(turn,pixel_turn,11.0,41.0);
+    float far_line=0.012+far.x*far.x*0.110;
+    float far_cover=tactical_polish_below(elevation,far_line,far.y*far.x*0.220,footprint);
+    if(far_cover>0.0) {
+        float slope=far.y*far.x*0.220*0.159;
+        float lit=dot(normalize(-view+vec3(0.0,0.0,0.55)-right*slope*5.0),sun)*0.5+0.5;
+        vec3 ridge=mix(vec3(0.40,0.49,0.66),vec3(0.60,0.65,0.74),clamp(lit,0.0,1.0));
+        float depth=clamp(elevation/max(far_line,0.001),0.0,1.0);
+        ridge=mix(ridge,air,0.38+(1.0-depth)*0.22);
+        sky=mix(sky,ridge,far_cover);
+    }
+    // Mid range, about ten kilometres away: darker, greener, forested slopes.
+    vec2 mid=tactical_polish_ridge(turn,pixel_turn,19.0,73.0);
+    float mid_line=0.010+mid.x*0.036;
+    float mid_cover=tactical_polish_below(elevation,mid_line,mid.y*0.036,footprint);
+    if(mid_cover>0.0) {
+        float slope=mid.y*0.036*0.159;
+        float lit=dot(normalize(-view+vec3(0.0,0.0,0.60)-right*slope*6.0),sun);
+        vec3 hill=mix(vec3(0.21,0.29,0.29),vec3(0.37,0.44,0.34),clamp(lit*0.85+0.30,0.0,1.0));
+        float depth=clamp(elevation/max(mid_line,0.001),0.0,1.0);
+        hill=mix(hill,air,0.26+(1.0-depth)*0.18);
+        sky=mix(sky,hill,mid_cover);
+    }
+    return sky;
+}
+
 
 // Single staggered rank of organically clustered Fulda Gap conifers (zero picket-fence
 // uniformity: density tracks a 2pi-periodic woodland grove envelope, with varied heights,
 // crown aspect ratios, horizontal mirror flips, grounded stems, and depth-rank aerial mist).
 vec3 tactical_polish_horizon_pine_rank(vec3 colour,float angle,float elevation,vec4 footprint,
-        sampler2D tree_tex,float count,float phase_shift,float seed_salt,float depth_bias) {
+        sampler2D tree_tex,float count,float phase_shift,float seed_salt,float depth_bias,vec3 air) {
     if(elevation>=0.132)return colour;
     float scale=count/96.0;
     float lane_r=angle*(count/6.28318530718)+phase_shift;
@@ -248,7 +329,30 @@ vec3 tactical_polish_horizon_pine_rank(vec3 colour,float angle,float elevation,v
     if(tree_uv.x>0.005 && tree_uv.x<0.995 && tree_uv.y>0.005 && tree_uv.y<0.805) {
         vec2 tree_dx=vec2((footprint.x*scale*flip)/span,-footprint.z*0.80/crown_h);
         vec2 tree_dy=vec2((footprint.y*scale*flip)/span,-footprint.w*0.80/crown_h);
-        vec4 tree=textureGrad(tree_tex,tree_uv,tree_dx,tree_dy);
+        float variant=tactical_polish_hash(vec2(cell,seed_salt+307.0));
+        float rank=clamp(depth_bias*0.65+h4*0.35,0.0,1.0);
+        float base_mist=smoothstep(0.32,0.88,tree_uv.y)*0.26;
+        // Far-tree haze toward this sky's horizon air; retune here for the
+        // Tactical conifer atlas (darker and cooler than the legacy image).
+        float aerial=mix(0.06,0.34,rank)+base_mist;
+        if(tactical_tree_atlas_ready) {
+            // The Trees helper mirrors by variant and expects u to increase
+            // to screen-right; lane increases with angle, so follow its sign.
+            float side=footprint.x<0.0 ? -1.0 : 1.0;
+            vec2 far_uv=vec2((x*side)/span+0.5,tree_uv.y);
+            vec2 far_dx=vec2(abs(footprint.x)*scale/span,tree_dx.y);
+            vec2 far_dy=vec2(footprint.y*scale*side/span,tree_dy.y);
+            vec4 far=tactical_tree_far(tree_tex,far_uv,far_dx,far_dy,variant,normalize(vec3(-sin(angle),cos(angle),0.0)));
+            float far_alpha=far.a*smoothstep(0.132,0.118,elevation)*step(0.005,far_uv.x)*step(far_uv.x,0.995);
+            // Distance haze toward a blue-grey air, not the pale horizon air,
+            // and no base mist, so the far conifers read as a dark blue-green
+            // band below the bright horizon (Trees lane split, 2026-12-09).
+            vec3 far_haze=mix(air,vec3(0.42,0.52,0.60),0.5);
+            float far_aerial=mix(0.12,0.30,rank);
+            colour=mix(colour,mix(far.rgb,far_haze,far_aerial),far_alpha);
+            return colour;
+        }
+        vec4 tree=tactical_tree_texel(tree_tex,tree_uv,tree_dx,tree_dy,variant);
         float alpha=smoothstep(0.38,0.76,tree.a)*smoothstep(0.132,0.118,elevation);
         if(alpha>0.001) {
             vec3 base_fol=mix(tree.rgb,vec3(0.31,0.42,0.21),0.36);
@@ -256,120 +360,194 @@ vec3 tactical_polish_horizon_pine_rank(vec3 colour,float angle,float elevation,v
             float upper=1.0-smoothstep(0.05,0.78,tree_uv.y);
             float sun_rim=clamp((0.50-tree_uv.x*flip)*2.5,0.0,1.0)*upper;
             float shade_side=clamp((tree_uv.x*flip-0.46)*2.4,0.0,1.0);
-            float rank=clamp(depth_bias*0.65+h4*0.35,0.0,1.0);
             col*=mix(vec3(0.86,0.94,0.87),vec3(1.04,1.06,1.04),rank);
             col=mix(col,col*vec3(1.18,1.14,0.86)+vec3(0.028,0.032,0.008),sun_rim*(0.46-rank*0.18));
             col*=mix(vec3(1.0),vec3(0.80,0.90,1.03),shade_side*0.40);
-            float base_mist=smoothstep(0.32,0.88,tree_uv.y)*0.26;
-            float aerial=mix(0.06,0.34,rank)+base_mist;
-            col=mix(col,vec3(0.51,0.60,0.55),clamp(aerial,0.0,0.58));
+            col=mix(col,mix(vec3(0.51,0.60,0.55),air,0.35),clamp(aerial,0.0,0.58));
             colour=mix(colour,clamp(col,vec3(0.07),vec3(0.85)),alpha);
         }
     }
     return colour;
 }
 
-// Complete organic Fulda Gap woodland horizon (strictly inside elevation < 0.14):
-// 3-tier Rhon mountains, 2-rank rolling oak/beech/birch woodland, 2-rank staggered
-// clustered spruce/pine copses with open valley clearings, and soft morning valley
-// mist dissolving the elevation==0 seam seamlessly into the distant meadow plain.
-vec3 tactical_polish_horizon_vegetation(vec3 colour,vec3 direction,float elevation,vec4 footprint,sampler2D tree_tex) {
+// Woodland envelope along the horizon (x 0..1, y derivative per turn).
+vec2 tactical_polish_woodland(float turn,float low,float high,float salt) {
+    vec2 wood=tactical_polish_ring(turn,17.0,salt)*0.62+tactical_polish_ring(turn,43.0,salt+5.0)*0.38;
+    // Ease-out: a full-height stand with a short tapering edge, not a mound.
+    float raw=(wood.x-low)/(high-low);
+    float t=clamp(raw,0.0,1.0);
+    return vec2(t*(2.0-t),2.0*(1.0-t)/(high-low)*wood.y*step(0.0,raw)*step(raw,1.0));
+}
+
+// One forest rank: woodland envelope times a rolling mass, crowned by domes
+// and spires, lit and hazed. Returns the composited colour.
+vec3 tactical_polish_forest(vec3 colour,vec3 air,float turn,float elevation,vec4 footprint,float pixel_turn,
+        vec3 right,vec3 view,vec2 envelope,float base,float amp,float cells,float spires,float salt,float haze) {
+    if(envelope.x<=0.0)return colour;
+    vec2 mass=tactical_polish_ridge(turn,pixel_turn,cells/37.0,salt);
+    float body=base+mass.x*amp;
+    float top=body*envelope.x;
+    if(elevation>top*1.70+0.002)return colour;
+    float slope=mass.y*amp*envelope.x+body*envelope.y;
+    vec4 crown=tactical_polish_crowns(turn,elevation,top,slope,cells,spires,salt+101.0,pixel_turn,right,view);
+    float cover=tactical_polish_below(elevation,crown.x,crown.y,footprint);
+    if(cover<=0.0)return colour;
+    vec3 col=tactical_polish_canopy_colour(crown,clamp(elevation/max(crown.x,0.0001),0.0,1.0),haze,air);
+    return mix(colour,col,cover);
+}
+
+// Complete Tactical horizon band (strictly inside elevation < 0.14), back to
+// front: hazy far crest, forested mid range, distant forest, back pine rank,
+// near woodland in two crown rows, front pine rank, field-edge hedgerow and a
+// thin ground mist at the source horizon. It is underpaint: original terrain
+// and actors still draw over it, and its base stays light and continuous.
+vec3 tactical_polish_horizon_vegetation_palette(vec3 colour,vec3 direction,float elevation,vec4 footprint,sampler2D tree_tex,float cobalt) {
     float angle=atan(direction.x,direction.y);
+    float turn=angle*(1.0/6.28318530718)+0.5;
     vec2 around=vec2(sin(angle),cos(angle));
-    float lane=angle*(96.0/6.28318530718);
-    float pixel_y=max(abs(footprint.z)+abs(footprint.w),0.00015);
-    float pixel_x=max(abs(footprint.x)+abs(footprint.y),0.001);
+    vec3 right=vec3(around.y,around.x,0.0);
+    vec3 view=vec3(around.x,-around.y,0.0);
+    float pixel_turn=max(abs(footprint.x)+abs(footprint.y),0.001)/96.0;
     float top_guard=smoothstep(0.138,0.122,elevation);
-    // 1. Three-tier misty Rhon mountain ridges behind the woodland.
-    colour=tactical_polish_horizon_foothills(colour,direction,elevation,pixel_y);
-    float grove=smoothstep(0.28,0.74,tactical_polish_noise(around*3.6+vec2(4.2,11.7))*0.64
-                                    +tactical_polish_noise(around*8.8+vec2(19.3,6.4))*0.36);
-    // 2. Distant hazy back-rank deciduous/spruce woodland ridge.
-    float far_bank=tactical_polish_noise(around*7.5+vec2(29.1,13.4));
-    float far_crown=tactical_polish_noise(around*42.0+vec2(7.3,18.9));
-    float far_h=(0.017+far_bank*0.025+far_crown*0.009)*smoothstep(0.14,0.42,far_bank+grove*0.20);
-    float far_mask=(1.0-smoothstep(far_h-pixel_y*1.2,far_h+pixel_y*1.2,elevation))*smoothstep(0.0005,0.0025,far_h)*top_guard;
-    if(far_mask>0.001) {
-        float ft=clamp(elevation/max(far_h,0.001),0.0,1.0);
-        vec3 far_col=mix(vec3(0.32,0.43,0.34),vec3(0.46,0.55,0.42),ft);
-        float fc=tactical_polish_noise(vec2(lane*5.2,elevation*75.0)+vec2(11.4,3.8));
-        far_col*=0.90+fc*0.20;
-        far_col=mix(far_col,vec3(0.54,0.63,0.58),0.26+(1.0-ft)*0.16);
-        colour=mix(colour,far_col,far_mask);
-    }
-    // 3. Back-rank clustered horizon conifers peeking above the woodland ridge.
-    colour=tactical_polish_horizon_pine_rank(colour,angle,elevation,footprint,tree_tex,112.0,0.41,31.0,0.78);
-    // 4. Near rolling Central European oak, golden-beech, and silver-birch woodland.
-    float bank=tactical_polish_noise(around*11.5+vec2(17.0,29.0));
-    float dome=tactical_polish_noise(around*54.0+vec2(5.2,9.7));
-    float leaf_d=1.0-smoothstep(0.25,0.80,pixel_x*(6.28318530718/96.0)*155.0);
-    float leaves=mix(0.5,tactical_polish_noise(around*155.0+vec2(8.1,14.3)),leaf_d);
-    float near_h=(0.012+bank*0.027+dome*0.011+leaves*0.006)*smoothstep(0.16,0.40,bank+grove*0.14);
-    float near_mask=(1.0-smoothstep(near_h-pixel_y,near_h+pixel_y,elevation))*smoothstep(0.0005,0.002,near_h)*top_guard;
-    if(near_mask>0.001) {
-        float top=clamp(elevation/max(near_h,0.001),0.0,1.0);
-        float f1=1.0-smoothstep(0.22,0.72,max(pixel_x*6.5,pixel_y*85.0));
-        float f2=1.0-smoothstep(0.22,0.72,max(pixel_x*15.5,pixel_y*220.0));
-        float f3=1.0-smoothstep(0.22,0.72,max(pixel_x*31.0,pixel_y*440.0));
-        float c1=tactical_polish_noise(vec2(lane*6.5,elevation*85.0)+vec2(4.1,9.3));
-        float c2=f2>0.001 ? tactical_polish_noise(vec2(lane*15.5+c1*0.35,elevation*220.0)+vec2(13.7,2.8)) : 0.5;
-        float c3=f3>0.001 ? tactical_polish_noise(vec2(lane*31.0,elevation*440.0)+vec2(27.4,18.1)) : 0.5;
-        float species=tactical_polish_noise(around*14.0+vec2(1.7,5.3));
-        vec3 hedge_col=mix(vec3(0.24,0.34,0.19),vec3(0.45,0.55,0.29),top);
-        hedge_col*=mix(vec3(0.85,0.95,0.96),vec3(1.12,1.06,0.85),species*f1);
-        float beech=smoothstep(0.66,0.90,tactical_polish_noise(vec2(lane*2.4,elevation*32.0)+vec2(19.2,7.5)))*f1*top;
-        float birch=smoothstep(0.76,0.94,tactical_polish_noise(vec2(lane*4.2,elevation*55.0)+vec2(41.8,13.2)))*max(f1,f2)*top;
-        float sunlit=smoothstep(0.42,0.80,c1*0.52+c2*0.48)*(0.38+0.62*top)*max(f1,f2);
-        float pocket=smoothstep(0.40,0.12,c1*0.48+c2*0.52)*(1.0-top*0.45)*max(f1,f2);
-        hedge_col=mix(hedge_col,vec3(0.56,0.55,0.28),beech*0.42);
-        hedge_col=mix(hedge_col,vec3(0.54,0.63,0.42),birch*0.32);
-        hedge_col=mix(hedge_col,vec3(0.52,0.61,0.32),sunlit*0.50);
-        hedge_col*=1.0-pocket*0.38+(c2-0.5)*0.16*f2+(c3-0.5)*0.14*f3;
-        hedge_col=mix(hedge_col,vec3(0.54,0.62,0.55),0.10+top*0.08);
-        colour=mix(colour,clamp(hedge_col,vec3(0.10),vec3(0.82)),near_mask);
-    }
-    // 5. Foreground staggered spruce/pine groves anchored naturally inside the woodland.
-    colour=tactical_polish_horizon_pine_rank(colour,angle,elevation,footprint,tree_tex,84.0,0.0,173.0,0.22);
-    // 6. Crisp morning Fulda valley-mist feather right at the elevation==0 horizon seam
-    // so distant woodland grows cleanly out of the misty plain without an airbrushed band.
-    float mist_h=0.0048+0.0022*tactical_polish_noise(around*9.0+vec2(11.3,23.7));
-    float veil=pow(1.0-smoothstep(0.0,mist_h,elevation),1.80);
-    vec3 plain_mist=vec3(0.540,0.598,0.495);
-    colour=mix(colour,plain_mist,veil*0.86);
-    return clamp(colour,vec3(0.06),vec3(0.96));
+    vec3 air=tactical_sky_finish_palette(colour,view,0.0,cobalt);
+    vec3 band=tactical_polish_horizon_foothills(colour,air,turn,elevation,footprint,pixel_turn,right,view);
+    band=tactical_polish_forest(band,air,turn,elevation,footprint,pixel_turn,right,view,
+        tactical_polish_woodland(turn,0.24,0.40,5.0),0.0160,0.0220,520.0,0.22,17.0,0.26);
+    band=tactical_polish_horizon_pine_rank(band,angle,elevation,footprint,tree_tex,112.0,0.41,31.0,0.78,air);
+    vec2 near=tactical_polish_woodland(turn,0.17,0.33,29.0);
+    // Near woodland in three crown rows of different height, crown size and
+    // extent, so stand edges and the canopy body show layered crowns.
+    band=tactical_polish_forest(band,air,turn,elevation,footprint,pixel_turn,right,view,near,0.0250,0.0340,262.0,0.14,43.0,0.13);
+    band=tactical_polish_forest(band,air,turn,elevation,footprint,pixel_turn,right,view,
+        tactical_polish_woodland(turn,0.20,0.36,29.0),0.0175,0.0240,331.0,0.10,47.0,0.10);
+    band=tactical_polish_forest(band,air,turn,elevation,footprint,pixel_turn,right,view,
+        tactical_polish_woodland(turn,0.23,0.37,31.0),0.0105,0.0150,433.0,0.06,53.0,0.07);
+    band=tactical_polish_horizon_pine_rank(band,angle,elevation,footprint,tree_tex,84.0,0.0,173.0,0.22,air);
+    band=tactical_polish_forest(band,air,turn,elevation,footprint,pixel_turn,right,view,
+        tactical_polish_woodland(turn,0.14,0.22,61.0),0.0060,0.0070,700.0,0.0,67.0,0.07);
+    // Thin ground mist where the meadow meets the source horizon.
+    // Foot of the band: a shadowed understorey just above the ground line,
+    // then a varied green field-edge hedgerow meeting the source horizon and
+    // a thin mist, so the woods sit on the meadow instead of on a flat strip.
+    vec2 edge_n=tactical_polish_ring(turn,61.0,83.0)*0.6+tactical_polish_ring(turn,157.0,89.0)*0.4;
+    float foot=0.0030+0.0030*edge_n.x;
+    float pixel_y=max(abs(footprint.z)+abs(footprint.w),0.00002);
+    float under=smoothstep(foot*0.6,foot*1.6,elevation)*(1.0-smoothstep(foot*1.6,foot*4.5,elevation));
+    band*=1.0-under*0.22;
+    float field=1.0-smoothstep(foot-pixel_y,foot+pixel_y,elevation);
+    vec2 tone=tactical_polish_ring(turn,241.0,97.0)*0.65+tactical_polish_ring(turn,89.0,101.0)*0.35;
+    vec3 meadow_edge=mix(vec3(0.27,0.35,0.18),vec3(0.44,0.48,0.23),smoothstep(0.25,0.75,tone.x));
+    band=mix(band,mix(meadow_edge,air,0.18),field*0.90);
+    float veil=pow(1.0-smoothstep(0.0,foot*1.3,elevation),2.0);
+    band=mix(band,air,veil*0.14);
+    return mix(colour,clamp(band,vec3(0.04),vec3(0.96)),top_guard);
+}
+vec3 tactical_polish_horizon_vegetation(vec3 colour,vec3 direction,float elevation,vec4 footprint,sampler2D tree_tex) {
+    return tactical_polish_horizon_vegetation_palette(colour,direction,elevation,footprint,tree_tex,tactical_sky_cobalt);
 }
 
 const mat2 TACTICAL_SKY_ROT1=mat2(vec2(0.8,0.6),vec2(-0.6,0.8));
 const mat2 TACTICAL_SKY_ROT2=mat2(vec2(0.28,0.96),vec2(-0.96,0.28));
 
-// Adds 3rd and 4th wispy high-altitude cloud detail octaves, directional
-// sunlit-crest / cool-belly self-shadowing, and delicate cirrus feathering.
+// Broad cumulus density on the cloud layer: a coverage octave that groups
+// clouds into fields and clear gaps, then one warped body octave.
+float tactical_polish_cumulus_broad(vec2 q,out vec2 warped) {
+    float cover=tactical_polish_noise(q*0.23+vec2(3.7,8.1));
+    float warp=tactical_polish_noise(TACTICAL_SKY_ROT2*q*0.61+vec2(12.3,4.4));
+    warped=q+(vec2(cover,warp)-0.5)*0.35;
+    return (cover-0.5)*0.70+(tactical_polish_noise(warped+vec2(1.3,7.9))-0.5)*0.50;
+}
+
+// Full density: the broad field plus up to four rotated billow octaves.
+// Octaves finer than the footprint converge to their mean and are skipped,
+// so distant and near-horizon cloud costs fewer reads; clear sky skips them.
+float tactical_polish_cumulus(vec2 q,float footprint,float threshold,out float broad) {
+    vec2 x;
+    broad=tactical_polish_cumulus_broad(q,x);
+    float sum=broad;
+    if(sum+0.25<threshold)return sum;
+    float amp=0.15;float freq=2.03;
+    x=TACTICAL_SKY_ROT1*x*2.03+vec2(5.1,2.3);
+    for(int i=0;i<4;i++) {
+        float w=(1.0-smoothstep(0.10,0.42,footprint*freq))*(i<3 ? 1.0 : 0.6);
+        if(w<=0.0)break;
+        sum+=(abs(tactical_polish_noise(x)-0.5)*2.0-0.35)*amp*w;
+        x=TACTICAL_SKY_ROT1*x*2.07+vec2(17.3,9.1);
+        amp*=0.5;freq*=2.07;
+    }
+    return sum;
+}
+
+// Tactical sky clouds, in world-direction angular space (turning changes the
+// view, translation never moves them, no clock). Fair-weather cumulus are a
+// slab above a flat base: three samples up through the slab give flat shaded
+// bases, domed sunlit tops and perspective that shrinks, flattens and crowds
+// them toward the horizon, where they fade into the haze. Billow crests catch
+// light and creases shade, from the fine density alone. The angular pixel is
+// estimated from the source focal length (at least four screen pixels per
+// source pixel), so all detail is band-limited without screen derivatives;
+// reflections use the same field. Neutral colours: the final grade warms
+// highlights, so cloud mid-tones are kept slightly cool.
+vec3 tactical_polish_sky_clouds_palette(vec3 colour,vec3 world_direction,float cobalt) {
+    vec3 d=world_direction/max(length(world_direction),0.0001);
+    float h=max(d.z,0.0);
+    float horizon_fade=smoothstep(0.010,0.070,h);
+    if(horizon_fade<=0.0)return colour;
+    vec3 cloud_lit;vec3 cloud_shade;float threshold;float scale;
+    tactical_cloud_palette(cobalt,cloud_lit,cloud_shade,threshold,scale);
+    vec3 sun=normalize(vec3(-0.58,0.34,0.74));
+    float mu=dot(d,sun);
+    // Clear air around the sun's own direction: a multiplier on the density
+    // after it is evaluated, so the shared field (and the ground shadow that
+    // mirrors it) is unchanged. Clouds thin along their own contours rather
+    // than through a round hole: clear inside ~4 degrees, full cover by 14.
+    float sun_clear=smoothstep(2.0,14.0,degrees(acos(clamp(mu,-1.0,1.0))));
+    if(sun_clear<=0.0)return colour;
+    float pixel=1.0/max(source_focal_pixels*4.0,1.0);
+    float lift=h+0.090;
+    vec2 q=d.xy/lift*scale;
+    float footprint=pixel*scale/(lift*lift)*0.75;
+    vec2 outward=d.xy/max(length(d.xy),0.0001);
+    float spread=min(0.42*length(q),0.85);
+    float distant=1.0-smoothstep(0.02,0.26,h);
+    float back=max(mu,0.0);
+    float trans=1.0;vec3 acc=vec3(0.0);
+    float sunlit=-1.0;
+    for(int i=0;i<3;i++) {
+        float v=float(i)*0.5;
+        vec2 qt=q+outward*spread*v;
+        float here;
+        float density=tactical_polish_cumulus(qt,footprint*(1.0+v*0.42),threshold,here);
+        density*=sun_clear;
+        float tau=(density-threshold)/0.17;
+        float floor_tau=v*0.9;
+        float soft=0.55+v*0.35+footprint*4.0;
+        float a=smoothstep(floor_tau,floor_tau+soft,tau)*horizon_fade*(1.0-distant*0.30);
+        if(a<=0.0)continue;
+        // Sun side, probed once per pixel: the broad density falls away
+        // toward the sun on lit flanks.
+        if(sunlit<0.0) {
+            vec2 unused;
+            float toward=tactical_polish_cumulus_broad(qt+normalize(sun.xy)*0.35,unused);
+            sunlit=clamp(0.5+(here-toward)*3.2,0.0,1.0);
+        }
+        float edge=1.0-smoothstep(floor_tau,floor_tau+0.50,tau);
+        float inside=clamp(tau-floor_tau,0.0,1.0);
+        float rise=clamp(v*0.30+sunlit*0.55+inside*0.30+0.02,0.0,1.0);
+        vec3 c=mix(cloud_shade,cloud_lit,rise);
+        c=mix(c,vec3(0.80,0.83,0.88),edge*(1.0-v)*0.30);
+        // Flat underside slightly darker; billow crests lighter, creases darker.
+        c*=1.0-(1.0-v)*(0.06+inside*0.14);
+        c*=0.955+0.09*smoothstep(-0.05,0.05,density-here*sun_clear);
+        c*=1.0-0.12*back*back*(1.0-edge);
+        c+=vec3(0.075,0.075,0.070)*edge*back*back*back;
+        c=mix(c,colour,distant*0.65);
+        a=min(a,0.97);
+        acc+=trans*a*c;trans*=1.0-a;
+        if(trans<0.03)break;
+    }
+    return clamp(acc+trans*colour,vec3(0.0),vec3(1.0));
+}
 vec3 tactical_polish_sky_clouds(vec3 colour,vec3 lit,vec3 world_direction,float height,vec2 p,float shape,float cloud) {
-    float h_fade=smoothstep(0.040,0.19,height);
-    if(h_fade<0.001)return mix(colour,lit,cloud*0.40);
-    float c3=tactical_polish_noise((TACTICAL_SKY_ROT1*p)*4.6+vec2(11.4,6.2));
-    float c4=tactical_polish_noise((TACTICAL_SKY_ROT2*p)*9.6+vec2(23.1,14.8));
-    float c5=tactical_polish_noise((TACTICAL_SKY_ROT1*p)*18.5+vec2(37.4,29.1));
-    // Feather cumulus edges with fine 5-octave wind-drawn billow detail.
-    float wisp_shape=shape+(c3-0.5)*0.165+(c4-0.5)*0.085+(c5-0.5)*0.042;
-    float wisp_cloud=smoothstep(0.542,0.718,wisp_shape)*h_fade;
-    float sunward=max(dot(normalize(world_direction),normalize(vec3(-0.58,0.34,0.74))),0.0);
-    // Directional light-marching offset approximates sunlit billow tops vs cool cloud bases.
-    vec2 sun_off=vec2(-0.14,0.09);
-    float c3_sun=tactical_polish_noise((TACTICAL_SKY_ROT1*(p+sun_off))*4.6+vec2(11.4,6.2));
-    float billow_light=clamp(0.5+(c3-c3_sun)*1.72+(c4-0.5)*0.34+(c5-0.5)*0.16,0.0,1.0);
-    float dense_belly=smoothstep(0.60,0.84,wisp_shape)*(1.0-billow_light*0.68);
-    float rim=smoothstep(0.520,0.645,wisp_shape)*(1.0-smoothstep(0.655,0.79,wisp_shape));
-    vec3 crest_col=lit*(1.01+billow_light*0.12+c4*0.038+c5*0.020)+vec3(0.084,0.078,0.056)*rim*(0.48+0.52*sunward);
-    // Warm golden-white forward-scatter & sunward silver-lining bloom on backlit cumulus fringes.
-    crest_col+=vec3(0.080,0.072,0.052)*rim*pow(sunward,2.0);
-    vec3 belly_col=lit*vec3(0.75,0.825,0.935);
-    vec3 wisp_lit=mix(crest_col,belly_col,dense_belly*0.60);
-    vec3 sky=mix(colour,clamp(wisp_lit,vec3(0.0),vec3(1.0)),wisp_cloud*0.56);
-    // Delicate sheared high-altitude cirrus veil well above the horizon.
-    vec2 cp=vec2(p.x*2.4+p.y*0.85,p.y*5.8)+(vec2(c3,c4)-0.5)*0.70;
-    float streak=tactical_polish_noise(cp)*0.64+tactical_polish_noise(cp*2.15+vec2(5.2,9.1))*0.36;
-    float cirrus=smoothstep(0.58,0.83,streak)*smoothstep(0.08,0.32,height)*(1.0-wisp_cloud*0.65);
-    vec3 cirrus_col=mix(vec3(0.85,0.89,0.92),vec3(0.97,0.955,0.89),sunward);
-    return mix(sky,cirrus_col,cirrus*0.21);
+    return tactical_polish_sky_clouds_palette(colour,world_direction,tactical_sky_cobalt);
 }

@@ -10916,3 +10916,41 @@ GitHub Pages workflow, with the served-byte result recorded there.
 Working if the approved full notice appears on the live website and in NOTICE.md,
 the approved shorter wording appears on the trailer closing card and transcript,
 and served movie bytes match the recorded hash with automatic preload retained.
+
+## 2026-12-09: Tactical world refresh and original light states
+
+Requested by Nell on 8 December: a thorough improvement of Tactical lighting,
+landscapes and models. Work is uncommitted on `audit/gemini-carbon-20261207`.
+
+Changed: the Tactical sky, meadow, road, hills, plants, conifers, model
+lighting and screen light (`docs/graphics-modes.md`, "Tactical world refresh"),
+and Modern and Tactical now draw night, thermal, smoke and flash passes in the
+original's own colours ("Original light states"). The development Godot app
+carries the Abrams icon (`tools/app_icon.py`, `tools/dev_app_icon.sh`).
+
+Found and fixed in code, tests unchanged: Tactical showing objects through the
+player's own smoke; dull hit and cannon flashes; the river jump at the clock
+wrap; a stale world-audio proof key; a stale cow-visibility proof key; the
+groundlight contract drift from f26c96b; the Modern catalogue's stale triangle
+copy. Left for Nell: `test_atlas_stays_in_existing_ordered_effect_branch`
+searches for text that commit 1a5e74a rewrote; the rule it protects still
+holds in `_add_effect`.
+
+Evidence: `artifacts/nuts-20261208/` (sheets, crossing receipts, gate logs).
+No live route, performance, standalone, Web or publication claim.
+
+Working if the gate logs named above show every native and default check
+passing on the final tree apart from the one stale Python test.
+
+## 2026-12-10: Tactical refresh second pass
+
+Nell asked for every remaining issue fixed. Done: hill facing range, verge
+grass and plant popping, conifer near crowns and stem, structure bake holes,
+tree light variant and hangar base row, reticle on smoke and flash, checks
+that no longer take focus, and the effect-inventory test (its pattern now
+matches the code commit 1a5e74a rewrote; the rule it protects is unchanged).
+Not done: model re-bakes (hours of bakes and re-pinning of published banks),
+dimming the own hull at night (a departure from the original), the Web tree
+atlas (a publication decision).
+
+Working if the gate logs under `artifacts/nuts-20261208/gate-final-*` pass.

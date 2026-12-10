@@ -566,61 +566,54 @@ func groundlight_gpu_contract() -> void:
 	var coordinates:=shared.substr(begin,shared.find("// Match detail contrast",begin)-begin)
 	var period_begin:=shared.find("float realism_period(")
 	var periods:=shared.substr(period_begin,shared.find("// Analytic",period_begin)-period_begin)
-	var prefix:="shader_type canvas_item; render_mode unshaded;\n"+coordinates+periods+functions
+	# The include's water and glazing helpers call base-shader optics; neutral
+	# stand-ins let this contract compile. None is reached by the cases below.
+	var optics_stubs:="uniform float tactical_water_phase=0.0;\nvec3 tactical_sky_colour(vec3 d){return vec3(0.5);}\nvec3 tactical_optical_environment(vec3 s,vec3 r,float g){return s;}\nfloat tactical_optical_fresnel(float f,float a,float b){return a;}\nvec2 tactical_optical_response(float g,float p,float e){return vec2(0.0,p);}\nfloat tactical_glint_fade(float d,float e){return 0.0;}\n"
+	var prefix:="shader_type canvas_item; render_mode unshaded;\n"+coordinates+periods+optics_stubs+functions
+	prefix+="\nvec3 tactical_hill_upland_probe(vec3 face,vec2 plane,vec2 footprint,vec3 detail,float mean,float height,float shade){vec2 r;return tactical_hill_upland(face,plane,vec2(footprint.x,0.0),vec2(0.0,footprint.y),detail,mean,height,shade,r);}\nvec3 tactical_hill_relief_probe(vec2 plane,vec2 footprint){vec2 r;tactical_hill_upland(vec3(0.0,0.448,0.894),plane,vec2(footprint.x,0.0),vec2(0.0,footprint.y),vec3(0.46),0.46,300.0,0.0,r);return vec3(r*4.0+0.5,length(r)<0.26 ? 1.0 : 0.0);}\n"
 	var cases:Array=[]
-	# Brown-hill colour must be continuous, world anchored and filtered. These
-	# use the production material function, independent of old palette steps.
+	# Brown upland hill: at a footprint past every procedural octave the
+	# material is exactly its mirrored prefiltered-texture formula, and the
+	# soft relief is zero. Fine footprints stay bounded and streak-free terms
+	# never read height except the grass foot.
 	for row:Array in [
-		[Vector3.BACK,Vector3.ZERO,Vector3.ONE*0.46,Vector2.ONE,1.0],
-		[Vector3.RIGHT,Vector3(240,380,160),Vector3(0.25,0.5,0.65),Vector2.ONE,1.15],
-		[Vector3.UP,Vector3(240,380,160),Vector3(0.25,0.5,0.65),Vector2.ONE,1.15],
-		[Vector3.RIGHT,Vector3(240,380,160),Vector3(0.25,0.5,0.65),Vector2.ZERO,1.0],
-		[Vector3(0.8,0,0.6),Vector3(3500,-4200,390),Vector3(0.5,0.4,0.6),Vector2(0.3,0.7),1.08],
-		[Vector3(0,0.578,0.816),Vector3(1200,-1800,900),Vector3(0.52,0.44,0.48),Vector2(0.4,0.9),1.04],
-		[Vector3(0,0.448,0.894),Vector3(-900,1400,240),Vector3(0.48,0.46,0.46),Vector2(0.5,0.85),1.00],
-		[Vector3.RIGHT,Vector3.ZERO,Vector3.ZERO,Vector2.ONE,0.82],
-		[Vector3.RIGHT,Vector3.ZERO,Vector3.ONE,Vector2.ONE,1.18],
-		[Vector3.RIGHT,Vector3.ZERO,Vector3.ONE*0.46,Vector2(9,-2),1.0]]:
-		var face_value:Vector3=row[0];var point_value:Vector3=row[1];var samples:Vector3=row[2]
-		var filters:Vector2=row[3].clamp(Vector2.ZERO,Vector2.ONE);var gain:float=row[4]
-		var steep:float=1.0-smoothstep(0.76,0.96,absf(face_value.z))
-		var gentle:float=1.0-steep
-		var foot:float=1.0-smoothstep(60.0,660.0,maxf(point_value.z,0.0))
-		var patch:float=clampf(0.50+(samples.x-0.46)*1.45+(samples.y-0.46)*0.85*filters.x,0.0,1.0)
-		var macro_w:float=0.5+0.30*sin(point_value.x/640.0+sin(point_value.y/480.0)*1.2)*cos(point_value.y/700.0-sin(point_value.x/420.0)*1.0)+0.20*sin(point_value.x/230.0-point_value.y/270.0+sin(point_value.z/140.0))
-		var loam:float=clampf(patch*0.64+macro_w*0.36,0.0,1.0)
-		var earth:=Vector3(0.27,0.220,0.155).lerp(Vector3(0.47,0.388,0.272),loam)
-		var warp_xy:float=sin(point_value.x/460.0+point_value.y/540.0)*1.15+cos(point_value.x/240.0-point_value.y/290.0)*0.65+(samples.x-0.46)*2.4
-		var strata_broad:float=sin(point_value.z/96.0+warp_xy)
-		var strata_bed:float=sin(point_value.z/40.0+warp_xy*1.65+sin(point_value.x/180.0)*0.55)
-		var strata:float=strata_broad*0.58+strata_bed*0.42
-		earth=earth.lerp(Vector3(0.53,0.425,0.285),smoothstep(0.32,0.88,strata)*(0.15+0.15*steep)*filters.y)
-		earth*=1.0+strata*(0.11+0.12*steep)*filters.y
-		var rock:=Vector3(0.35,0.335,0.29).lerp(Vector3(0.54,0.515,0.445),clampf(patch*0.55+strata_bed*0.22+0.25,0.0,1.0))
-		var mineral:float=smoothstep(0.015,0.12,maxf(gain-1.0,0.0))
-		var rock_grain:float=0.50+0.32*strata_bed+0.28*sin(point_value.x/260.0-point_value.y/310.0+sin(point_value.z/110.0)*1.3)+0.22*cos(point_value.x/145.0+point_value.y/175.0)+(samples.x-0.46)*1.5+(samples.y-0.46)*0.9*filters.x
-		var outcrop:float=smoothstep(0.56,0.86,rock_grain)*filters.y
-		var rock_mask:float=clampf(mineral*(0.18+0.55*steep)+outcrop*steep*0.64,0.0,0.76)
-		earth=earth.lerp(rock,rock_mask)
-		var h_axis:=Vector2(face_value.y,-face_value.x)
-		var h_len:float=h_axis.length()
-		var across:float=Vector2(point_value.x,point_value.y).dot(h_axis/h_len) if h_len>0.001 else point_value.x
-		var rill_a:float=sin(across/74.0+sin(point_value.z/190.0+across/280.0)*0.90)
-		var rill_b:float=cos(across/165.0-sin(point_value.z/290.0)*0.65)
-		var rill:float=smoothstep(0.58,0.93,0.5+0.5*rill_a*rill_b)*steep*filters.y
-		earth*=1.0-rill*0.26
-		var scrub_f:float=0.50+0.26*sin(point_value.x/420.0+cos(point_value.y/360.0)*1.2)+0.22*cos(point_value.y/260.0-sin(point_value.x/310.0)*1.1)+0.16*sin(point_value.x/135.0+point_value.y/155.0)*filters.y+(samples.x-0.46)*1.35+(samples.y-0.46)*0.70*filters.x
-		var scrub_patch:float=smoothstep(0.46,0.78,scrub_f)
-		var veg_zone:float=clampf(gentle*0.62+foot*(0.56-0.16*steep),0.0,0.74)
-		var scrub_col:=Vector3(0.24,0.285,0.145).lerp(Vector3(0.35,0.390,0.195),clampf(loam,0.0,1.0))
-		earth=earth.lerp(scrub_col,scrub_patch*veg_zone*(1.0-rock_mask*0.70)*(0.25+0.75*filters.y))
-		earth*=1.0+(samples.z-0.46)*0.24*filters.x
-		earth=earth.clamp(Vector3.ONE*0.08,Vector3.ONE*0.72)
-		cases.append(["tactical_hill_earth(vec3(%f,%f,%f),vec3(%f,%f,%f),vec3(%f,%f,%f),vec2(%f,%f),%f,0.46)"%[face_value.x,face_value.y,face_value.z,point_value.x,point_value.y,point_value.z,samples.x,samples.y,samples.z,row[3].x,row[3].y,gain],earth,"continuous brown-hill earth, grass/scrub, outcrops, erosion streaks and soil strata"])
-	# High-res 5-octave hill texture & analytical normal relief converge cleanly at distant/coarse footprints.
-	cases.append(["tactical_hill_highres(vec3(0.40,0.33,0.23),vec3(0.0,0.578,0.816),vec3(1200.0,-1800.0,900.0),500.0,50000.0)",Vector3(0.40,0.33,0.23),"high-res hill texture fades cleanly to base earth beyond Nyquist"])
-	cases.append(["tactical_hill_normal(vec3(0.0,0.578,0.816),vec3(0.0,0.578,0.816),vec3(1200.0,-1800.0,900.0),500.0,50000.0)*0.5+0.5",Vector3(0.0,0.578,0.816)*0.5+Vector3.ONE*0.5,"high-res hill normal fades cleanly to broad normal beyond Nyquist"])
-	cases.append(["vec3(length(tactical_hill_normal(vec3(0.0,0.578,0.816),vec3(0.0,0.578,0.816),vec3(1200.0,-1800.0,900.0),8.0,4000.0))*0.5,clamp(dot(tactical_hill_normal(vec3(0.0,0.578,0.816),vec3(0.0,0.578,0.816),vec3(1200.0,-1800.0,900.0),8.0,4000.0),vec3(0.0,0.578,0.816)),0.75,1.0)>0.75 ? 1.0 : 0.0,1.0)",Vector3(0.5,1.0,1.0),"high-res hill normal stays unit length and positive hemisphere at fine pixel footprint"])
+		[Vector3.BACK,Vector3(0.46,0.46,0.46),300.0,0.0],
+		[Vector3(0,0.448,0.894),Vector3(0.52,0.40,0.55),40.0,0.0],
+		[Vector3(0,0.578,0.816),Vector3(0.40,0.50,0.38),600.0,1.0],
+		[Vector3(0.45,0,0.89),Vector3(0.30,0.62,0.70),90.0,0.0],
+		[Vector3.RIGHT,Vector3(0.55,0.35,0.48),400.0,0.0]]:
+		var face_value:Vector3=row[0];var detail:Vector3=row[1];var height:float=row[2];var shade:float=row[3]
+		var mean:=0.46
+		var grain:float=(detail.y-mean)*1.8+(detail.z-mean)*1.4
+		var field:float=0.5+(detail.x-mean)*0.7
+		var slope:float=1.0-clampf(absf(face_value.z),0.0,1.0)
+		var steep:float=smoothstep(0.08,0.20,slope)
+		var bluff:float=smoothstep(0.35,0.70,slope)
+		var cover:float=smoothstep(0.34,0.68,field+grain+0.04-steep*0.10)*(1.0-bluff*0.85)
+		var loam:=Vector3(0.355,0.312,0.200).lerp(Vector3(0.500,0.446,0.290),clampf(0.5+(field-0.5)*0.8+grain*1.2,0.0,1.0))
+		var grass:=Vector3(0.480,0.468,0.258).lerp(Vector3(0.610,0.594,0.340),0.5)
+		var col:=loam.lerp(grass,cover*0.85)
+		var rock:=Vector3(0.40,0.375,0.330).lerp(Vector3(0.55,0.515,0.450),clampf(field+grain,0.0,1.0))
+		col=col.lerp(rock,bluff*0.65)
+		var lowland:float=1.0-smoothstep(0.0,1600.0,height)
+		col=col.lerp(Vector3(0.400,0.450,0.250),clampf(cover*(0.10+0.35*lowland),0.0,1.0)*(1.0-bluff))
+		col*=1.0+grain*1.3
+		var foot:float=1.0-smoothstep(8.0,150.0,height)
+		col=col.lerp(Vector3(0.345,0.370,0.175),foot*0.50*(1.0-bluff))
+		col*=lerpf(1.0,0.94,shade)
+		var hl:=Vector3(pow(maxf(col.x,0.0),2.2),pow(maxf(col.y,0.0),2.2),pow(maxf(col.z,0.0),2.2))
+		var hy:float=hl.dot(Vector3(0.2126,0.7152,0.0722))
+		var rise:float=clampf((height-1000.0)/1000.0,-1.0,1.0)
+		hl=(Vector3.ONE*hy+(hl-Vector3.ONE*hy)*0.72)*0.90*(1.0+0.16*rise)
+		hl*=Vector3.ONE+Vector3(0.030,0.0,-0.050)*rise
+		col=Vector3(pow(hl.x,1.0/2.2),pow(hl.y,1.0/2.2),pow(hl.z,1.0/2.2))
+		col=col.clamp(Vector3.ONE*0.06,Vector3.ONE*0.75)
+		cases.append(["tactical_hill_upland_probe(vec3(%f,%f,%f),vec2(1200.0,-1800.0),vec2(9000.0,9000.0),vec3(%f,%f,%f),0.46,%f,%f)"%[face_value.x,face_value.y,face_value.z,detail.x,detail.y,detail.z,height,shade],col,"brown upland settles to its prefiltered texture formula past every procedural octave"])
+	var hill_sun_dir:=Vector3(-0.58,0.34,0.74).normalized()
+	for hill_face:Vector3 in [Vector3(0,0.448,0.894),Vector3(0.41,0.41,0.82).normalized(),Vector3(-0.41,0.41,0.82).normalized(),Vector3.BACK,Vector3.RIGHT]:
+		cases.append(["vec3(tactical_hill_sun(vec3(%f,%f,%f))-0.5)"%[hill_face.x,hill_face.y,hill_face.z],Vector3.ONE*(0.54-0.06*smoothstep(0.15,0.95,hill_face.dot(hill_sun_dir))),"one face-constant sun read per original hill face"])
+	cases.append(["tactical_hill_relief_probe(vec2(1200.0,-1800.0),vec2(9000.0,9000.0))",Vector3(0.5,0.5,1.0),"brown upland relief is exactly zero once its broad octaves are unresolved"])
+	cases.append(["vec3(tactical_hill_relief_probe(vec2(1234.0,-1777.0),vec2(4.0,6.0)).z,all(lessThanEqual(tactical_hill_upland_probe(vec3(0.0,0.448,0.894),vec2(1234.0,-1777.0),vec2(4.0,6.0),vec3(0.9,0.1,0.95),0.46,300.0,0.0),vec3(0.75))) ? 1.0 : 0.0,all(greaterThanEqual(tactical_hill_upland_probe(vec3(0.0,0.448,0.894),vec2(1234.0,-1777.0),vec2(4.0,6.0),vec3(0.0,0.9,0.0),0.46,300.0,1.0),vec3(0.06))) ? 1.0 : 0.0)",Vector3.ONE,"brown upland relief and colour stay bounded at fine footprints"])
 	# High-res Tactical road & meadow shaders converge cleanly to base colour beyond Nyquist.
 	cases.append(["tactical_road_highres(vec3(0.34,0.33,0.31),vec2(1200.0,-800.0),vec2(-1.0,-1.0),vec2(500.0,500.0),50000.0,0.05)",Vector3(0.34,0.33,0.31),"high-res road texture fades cleanly to base asphalt beyond Nyquist"])
 	cases.append(["tactical_meadow_highres(vec3(0.38,0.44,0.20),vec2(1200.0,-800.0),vec2(800.0,800.0),50000.0,0.05,false)",Vector3(0.38,0.44,0.20),"high-res meadow texture fades cleanly to base grass beyond Nyquist"])

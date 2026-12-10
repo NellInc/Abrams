@@ -189,9 +189,10 @@ static func ownership_key(ownership: SubViewport) -> Array:
 	var node: MeshInstance3D = ownership.get("mesh_node") as MeshInstance3D
 	var source_camera: Camera3D = ownership.get("camera") as Camera3D
 	if not is_instance_valid(node) or node.mesh == null or not node.is_visible_in_tree(): return []
-	# prepare() publishes a fresh immutable owner mesh. Include its arrays too,
-	# so a later in-place mutation cannot turn a cached proof into authority.
-	return [ownership, ownership.size, ownership.get("object_count"), mesh_key(node.mesh as ArrayMesh), node.global_transform, node.layers,
+	# prepare() rewrites one reused owner mesh in place and counts each published
+	# mask. The count makes every prepare a new identity, so a repainted mask of
+	# the same shape cannot turn a cached proof into authority.
+	return [ownership, ownership.size, ownership.get("object_count"), ownership.get("mesh_revision"), mesh_key(node.mesh as ArrayMesh), node.global_transform, node.layers,
 		node.visible, node.material_override, camera_key(source_camera)]
 
 static func snapshot_key(snapshot: Dictionary) -> Array:

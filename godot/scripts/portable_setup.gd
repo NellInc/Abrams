@@ -55,6 +55,7 @@ func _initialize() -> void:
     root.add_child(background)
     var kit_dir := OS.get_environment("ABRAMS_KIT_DIR")
     var directory := kit_dir if not kit_dir.is_empty() else ProjectSettings.globalize_path("res://").trim_suffix("/").get_base_dir()
+    InterfaceTheme.apply_window_icon(directory)
     var cover_path := directory.path_join("branding/abrams-cover-remastered.png")
     if FileAccess.file_exists(cover_path):
         var image := Image.load_from_file(cover_path)

@@ -441,15 +441,14 @@ def build(output, godot, python, cache):
         subprocess.run(['lipo',str(godot),'-thin','arm64','-output',str(renderer)],check=True)
     renderer.chmod(0o755)
     subprocess.run(['swiftc','-O','-target','arm64-apple-macosx14.0','-module-cache-path',str(cache/'swift-modules'),str(ROOT/'tools/standalone/Launcher.swift'),'-o',str(macos/'Abrams')],check=True)
-    icon_source=ROOT/'branding/abrams-icon.png'
-    icon_cache=cache/('icon-'+sha(icon_source)[:16]);iconset=icon_cache/'Abrams.iconset'
+    # Conformed to the system icon outline (tools/app_icon.py), or macOS 26+
+    # shows the art shrunk onto a grey plate. The key covers the recipe too.
+    icon_source=ROOT/'branding/abrams-icon.png';icon_tool=ROOT/'tools/app_icon.py'
+    icon_key=hashlib.sha256(''.join(sha(p) for p in [icon_source,icon_tool,ROOT/'tools/app_icon_outline.png']).encode()).hexdigest()
+    icon_cache=cache/('icon-'+icon_key[:16])
     if not (icon_cache/'Abrams.icns').exists():
-        iconset.mkdir(parents=True,exist_ok=True)
-        for extent in [16,32,128,256,512]:
-            for scale in [1,2]:
-                name='icon_%dx%d%s.png'%(extent,extent,'@2x' if scale==2 else '')
-                subprocess.run(['sips','-z',str(extent*scale),str(extent*scale),str(icon_source),'--out',str(iconset/name)],check=True,capture_output=True)
-        subprocess.run(['iconutil','-c','icns',str(iconset)],check=True)
+        icon_cache.mkdir(parents=True,exist_ok=True)
+        subprocess.run([str(python),str(icon_tool),'icns',str(icon_source),str(icon_cache/'Abrams.icns')],check=True)
     _cc_copyfile(icon_cache/'Abrams.icns',resources/'Abrams.icns')
     (renderer_app/'Contents/Resources').mkdir()
     _cc_copyfile(icon_cache/'Abrams.icns',renderer_app/'Contents/Resources/Abrams.icns')

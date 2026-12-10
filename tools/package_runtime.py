@@ -44,7 +44,8 @@ def dependencies(root=ROOT, closure=False):
         raise ValueError('Pillow is required in ABRAMS_PYTHON; install it in your chosen environment') from None
     godot = os.environ.get('GODOT_BIN') or shutil.which('godot')
     if not godot:
-        for path in [Path('/Applications/Godot.app/Contents/MacOS/Godot'), root / '.runtime/Godot.app/Contents/MacOS/Godot']:
+        for path in [Path('/Applications/Godot.app/Contents/MacOS/Godot'), root / '.runtime/Godot-Abrams.app/Contents/MacOS/Godot',
+                     root / '.runtime/Godot.app/Contents/MacOS/Godot']:
             if path.is_file():
                 godot = str(path)
                 break

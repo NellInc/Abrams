@@ -14,6 +14,10 @@ var _vertices := PackedVector3Array()
 var _colours := PackedVector2Array()
 var _vert_count := 0
 var _mesh := ArrayMesh.new()
+## Counts published masks. prepare() rewrites the one reused mesh in place, so
+## the mesh object no longer identifies a mask; a reader that caches against the
+## mask (the cow visibility proof) keys on this instead.
+var mesh_revision := 0
 var _material := ShaderMaterial.new()
 var last_ordered: Array = []
 var last_triangles: Dictionary = {}
@@ -144,6 +148,7 @@ func prepare(data: Dictionary, dimensions: Vector2i, _effect_art: RefCounted = n
 		mesh_node.mesh = _mesh
 	# The mask is immutable until the next paired prepare (including resize).
 	# A dependent scene samples it after this one draw; cache hits retain it.
+	mesh_revision += 1
 	render_target_update_mode = SubViewport.UPDATE_ONCE
 	return true
 

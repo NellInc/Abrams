@@ -42,7 +42,7 @@ def production_brief(out):
 
 def transcribe(media,out,model):
     if model == 'openai/whisper-1':
-        from generate import budget,request,receipt
+        from generate import budget,complete,request,receipt
         audio=out/'asr-input.wav'
         subprocess.run(['ffmpeg','-v','error','-y','-i',str(media),'-vn','-ar','16000','-ac','1',str(audio)],check=True)
         # Paid call: same approval, budget and duplicate-action ledger as every
@@ -53,6 +53,7 @@ def transcribe(media,out,model):
         response=request('POST','/audio/transcriptions',json={'model':model,'input_audio':{'data':base64.b64encode(audio.read_bytes()).decode(),'format':'wav'},'language':'en','temperature':0,'response_format':'verbose_json','timestamp_granularities':['word','segment']}).json()
         (out/'asr-response.json').write_text(json.dumps(response,indent=2)+'\n')
         receipt(ledger,'captions-asr',{'model':model,'source_sha256':hashlib.sha256(media.read_bytes()).hexdigest(),'audio_sha256':hashlib.sha256(audio.read_bytes()).hexdigest(),'usage':response.get('usage')},audio)
+        complete(ledger,'captions-asr')
         words=[{'word':w['word'].strip(),'start':w['start'],'end':w['end']} for w in response['words']]
         heard=response['text'];language='en'
     else:

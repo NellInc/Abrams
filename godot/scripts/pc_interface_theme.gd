@@ -159,6 +159,23 @@ static func _checkbox_icon(kind: String) -> ImageTexture:
 		_checkbox_icons["checked_disabled"]=_make_checkbox_icon(true,true)
 	return _checkbox_icons[kind]
 
+## Gives the game's window the approved icon where the stock engine would show
+## its own logo (Windows, Linux). macOS keeps the bundle icon (the app, or the
+## checkout wrapper from tools/dev_app_icon.sh), which is conformed to the system
+## outline; kits without branding art and headless runs do nothing.
+static func apply_window_icon(directory: String) -> bool:
+	if OS.get_name()=="macOS" or OS.has_feature("web") or not DisplayServer.has_feature(DisplayServer.FEATURE_ICON):
+		return false
+	var path := directory.path_join("branding/abrams-icon.png")
+	if not FileAccess.file_exists(path):
+		return false
+	var image := Image.load_from_file(path)
+	if image==null or image.is_empty():
+		return false
+	image.resize(256,256,Image.INTERPOLATE_LANCZOS)
+	DisplayServer.set_icon(image)
+	return true
+
 static func frontdoor_theme() -> Theme:
 	var theme := build()
 	style_scrollbar(theme)

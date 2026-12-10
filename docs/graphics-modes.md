@@ -101,9 +101,9 @@ across a kill. A burst whose wreck goes undrawn for a pass keeps its birth
 and resumes. Debris never starts for a wreck first seen already destroyed, a
 vehicle last drawn intact more than 8 passes earlier, a slot reused by
 another class, an allocated vehicle the original is not drawing, a pointer
-drawn twice, or across a pass the presentation cannot show (such as an
-unsupported palette), a rewound pass sequence, or a save, load or graphics
-switch. Buildings, aircraft and bridges are excluded.
+drawn twice, or across a pass the presentation cannot show (an unsupported
+palette, or a night, thermal, smoke or flash pass), a rewound pass sequence,
+or a save, load or graphics switch. Buildings, aircraft and bridges are excluded.
 
 The burst covers the wreck's own painted pixels, original impact sprites
 (shapes 168 to 185), and terrain and background the original painted before
@@ -1156,8 +1156,9 @@ Tactical adds source-bound smoke and particles in one transparent mesh batch:
 
 * Smoke deployment uses SIM's original active flag, timer and streamed canister
   position. Rounded billows expand and dissipate with that timer. When the
-  original smoke background places the optic inside the cloud, immersed
-  billows soften that same background while foreground ownership stays intact.
+  original smoke background places the optic inside the cloud, the original
+  paints every surface that one colour, so immersed billows soften the whole
+  view and hide exactly what the original hides (see "Original light states").
 * Guided missiles receive a compact motor glow confined to the observed flare's
   registered sprite rectangle. The original AX and enemy guided-launch routines
   allocate shape-base + 71 with header 100 and movement speed 250, then
@@ -1312,8 +1313,8 @@ its materials. The literature review and the choices behind this are in
   whites into clipping. HUD, reticle, cockpit art and text are outside it.
 
 The light uses no clock, so pause, menus and captures behave as before.
-Thermal and other non-daylight palettes, EGA, EGA Upscaled, Genesis, Genesis
-Upscaled and Modern are unchanged. `--no-tactical-light` restores the
+Night, thermal, smoke and flash passes, EGA, EGA Upscaled, Genesis, Genesis
+Upscaled and Modern carry no screen light. `--no-tactical-light` restores the
 preceding Tactical pixels exactly. Startup prewarms the depth and shade
 programs, and the shade program is admitted only when it visibly darkens a
 target. Together they add about 0.39 s to the Modern catalogue's startup
@@ -1558,8 +1559,8 @@ were not measured. Evidence:
 
 The new finish requires the existing verified daylight horizon marker. A normal
 palette alone does not establish daylight: thermal views use that same palette
-with different sky/ground colours. Thermal and other unverified-light frames
-therefore retain the preceding Tactical highlights and reflection colours.
+with different sky/ground colours. Thermal and other non-daylight frames are
+drawn in the original's own colours (see "Original light states").
 
 The preceding atlas, material textures, anisotropic ground filtering, foliage,
 particles, cockpit, HUD and gameplay are unchanged. The normal playable package
@@ -3132,3 +3133,143 @@ standalone/Web rebuild or publication claim.
 
 Working if: the hairlines blend smoothly across raster-pixel boundaries without
 changing the barrel contours, original visibility masks or timing.
+
+### Original light states in Modern and Tactical (9 December 2026)
+
+The original draws night, the thermal sight, its own smoke and the hit and
+cannon flashes by remapping colours through 32-entry tables in `SIM.EXE`; the
+RGB palette never changes. Each pass's background record carries the sky and
+ground colours after that remap, and those are what Modern and Tactical now
+read. Observed pairs (`artifacts/pc-all-scenarios-trace-01`,
+`artifacts/pc-combat-loss-trace-01` and two live sessions recorded with
+ordinary keys, `artifacts/nuts-20261208/research/live-*-replay-*`):
+
+| Sky, ground | Original state | Modern and Tactical |
+| --- | --- | --- |
+| 5, 8 | daylight (seven scenarios) | refined |
+| 4, 8 | daylight, MASS DESTRUCTION | refined; Tactical sky takes the deeper blue |
+| 0, 0 | night | source polygons and colours |
+| 0, 3 and 6, 3 | thermal sight | source polygons and colours |
+| 2, 2 | inside own smoke | source colours; Tactical adds immersed billows |
+| 6, 6 and 10, 10 | hit and cannon flash | source polygons and colours |
+
+`ModernAssets.daylight_table()` admits only the two daylight pairs on a
+horizon background. Every other horizon pair keeps the original polygons and
+their remapped colours, with no screen light, plants, fumes or debris. The
+ownership mask is still painted in every state, so sound beds and HUD
+ownership are unchanged. Passes without a horizon record, and frontend
+passes, keep their preceding path. The pair is read from the pass itself,
+never from RAM flags, which lead it by a frame.
+
+Before this change both modes drew refined daylight colours in every state.
+Two faults followed. Inside smoke the original paints every surface colour 2,
+so nothing is visible; Tactical showed a tree, a water strip and an object
+through it (`artifacts/nuts-20261208/gate/smoke-silhouette-check.jpg`). Hit and
+cannon flashes drew as dull red-brown and khaki instead of the original's
+full-screen flash (`gate/light-states-before-after.jpg`).
+
+Evidence, all replayed from recorded passes: 9 night frames and 50 smoke and
+flash frames per mode render with `shader=source`, no light and no warnings.
+Crossing receipts replay each session in order and compare every daylight
+frame with the same frame rendered alone: seven sets (Tactical and Modern),
+137 daylight frames and 16 returns to daylight, none differing. The immersed
+billows cover the whole 3D window and a contrast-stretched copy shows no
+silhouette (`gate/smoke-immersed-tactical.jpg`); Modern's smoke frames are
+byte-identical with and without the billows change.
+
+Limits: source colours here are the exact PC palette, where Genesis Upscaled
+applies its own styling, so the two modes agree in coverage and differ in
+colour. The player's own hull in the cupola and driver views is 2D cockpit
+art and stays lit at night, as it does in the original. A colour table that
+no recorded session has shown would be drawn in source colours. No live
+route, performance, standalone or Web claim is made.
+
+Working if: outside the two daylight pairs Modern and Tactical show nothing
+the original frame does not, and a daylight frame after any other state is
+identical to that frame rendered alone.
+
+### Tactical world refresh (9 December 2026)
+
+One pass over the Tactical daylight world, all source-bound: no geometry,
+coverage, ownership or gameplay input changed, and other modes read none of it.
+
+* **Sky.** Deeper blue with formed cumulus; MASS DESTRUCTION's own sky colour 4
+  selects a deeper variant. Cloud thins within 14 degrees of the sun.
+* **Ground.** Meadow graded toward a natural green at 72% chroma; neutral
+  sun-bleached asphalt with a pale shoulder inside the road polygon; upland
+  hills in olive-tan with fall-line detail and a height ramp. Grazing-angle
+  meadow samples use an isotropic gradient, which removes diagonal threads.
+* **Plants and trees.** Plants match the meadow palette, skirt bushes and line
+  road shoulders, never on a road owner. Conifers use the authored atlas
+  (`docs/modern-renderer.md`).
+* **Models.** A near and a combat light rig chosen by texel footprint: stronger
+  key and cooler fill near the camera, darker actors against the meadow at
+  range. Several corrections stand in for a re-bake and are marked so in
+  `pc_tactical_vehicles.gdshader`.
+* **Light.** Neutral shade colour, cloud shadows drawn from the sky's own
+  cover statistics, ground lit inside wholly refined vehicle silhouettes, and
+  tree receivers (`docs/tactical-light-research.md`).
+
+Three faults that predate this pass were found by the gate and fixed in code,
+with the tests unchanged:
+
+* The river's drifting noise was not periodic, so the water jumped each time
+  the presentation clock wrapped (about every 75 seconds). The last tenth
+  of each turn now dissolves into the start of the next; the other nine
+  tenths are unchanged and cost one evaluation, the dissolve two on water
+  pixels.
+* World audio cached its ownership proof by mesh identity, but `prepare()`
+  now rewrites one mesh in place, so a new occluder could leave a hidden
+  Hind audible. The proof key carries the mask revision, as cow visibility does.
+* The Modern catalogue's inline copy of the triangle helper had fallen behind
+  the helper's fast path and emitted the same triangles from a different
+  first vertex. It mirrors the helper again.
+
+Evidence: before and after sheets for all eight scenarios under
+`artifacts/nuts-20261208/` (`final-before-after-*.jpg`), each area's own
+pictures and receipts in its folder there, and the gate logs in
+`gate-final-native/` and `gate-final-default/`. Frame cost against the
+previous commit, interleaved on two replay fixtures on a loaded machine:
+median render time about 1.14 and 1.18 times, median apply time about 1.20
+and 1.31 times. No absolute timing, live route, standalone or Web claim is
+made. Modern, Genesis Upscaled and EGA Upscaled frames were compared with the
+previous commit over 16 station views: all identical except Modern's three
+MASS DESTRUCTION and flash frames, which changed as the light-state section
+describes. The browser edition does not carry
+the conifer atlas and keeps the pinned illustration.
+
+Working if: Tactical daylight frames show the refreshed world with every
+changed pixel inside its original owner, the river loops without a jump, and
+every other mode's frames are unchanged apart from the original light states
+above.
+
+### Tactical refresh, second pass (10 December 2026)
+
+* **Hills.** One fixed sun factor per original hill face now spans 0.98 to
+  1.04 instead of 0.84 to 1.04; hill against meadow luminance runs 0.75 to
+  1.19 over four scenarios (was 0.52 to 1.31).
+* **Plants.** Road shoulders and bush skirts carry a continuous grass margin.
+  Road vertices snap to 8 units before placement, which removed every pop on
+  the horizon and terrain replays at a one-frame step. Far tufts still grow
+  in during fast-forward.
+* **Conifers.** Near crowns lit to slightly above the previous commit on lit
+  sides; the atlas stem is a wider shaded core. One mid-distance tree keeps a
+  faint centre line.
+* **Structures.** Baked occlusion below 0.05 is treated as a bake hole and
+  filled, so light grey panels no longer read navy or black.
+* **Light.** The screen read for tree pixels is compiled only into a tree
+  variant bound on passes with a tree, with its own warm-up row. Cloud shadows
+  stay fixed to the ground (`docs/tactical-light-research.md` records why
+  pairing them with visible clouds is not perceivable).
+* **Reticle.** On a single-colour backdrop (own smoke, a hit or cannon flash)
+  the Tactical reticle is drawn in the original ink.
+* **Checks without focus.** `ABRAMS_GODOT_BACKGROUND=1` makes `tools/godot.sh`
+  start a windowed run without activating it; `tools/validate.sh` sets it.
+  `ABRAMS_GODOT_PROJECT` overrides the project folder. Play never sets either.
+
+Measured cost against the previous commit: terrain shaders within noise;
+light pass level without trees and 1.04 to 1.06 times with trees; plant
+placement 1.4 to 1.6 times per uncached frame (about half a millisecond).
+
+Working if: the second-pass sheets under `artifacts/nuts-20261208/` show
+each item above, and the gate logs there pass on the final tree.

@@ -14,6 +14,9 @@ const SOURCE_HASHES = {"SHAPE.TBL":SHAPE_HASH,
 const SOURCE_REGISTRY := "source-shapes.json"
 const REGISTRY_FIELDS := ["selectors","roots","groups","source_primitives","opaque_commands","visual_commands"]
 const TREE_HASH := "4570dea75ccd1f72c7675fc94773aed0495056d2798753dfdbaa4d9f3d131ed7"
+const TACTICAL_TREE_DIR := "local-art/pc-tactical-trees-v1"
+const TACTICAL_TREE_HASH := "22564ebf6ca18abdab11a02fde87601e57b61fb9afb570c08fd15b8c8c6557fb"
+const TACTICAL_TREE_SIZE := Vector2i(4096,1536)
 # Between the crew painter-depth tag and running gear. Paint only, no new mesh.
 const HIND_PAINT := 20.09375
 const ARMOUR_PAINT := 20.5
@@ -78,6 +81,11 @@ var terrain_shapes: Dictionary = {}
 var material_textures: Dictionary = {}
 var material_atlas: Texture2D
 var tree_texture: Texture2D
+# Optional Tactical conifer atlas (tools/build_tactical_trees.py). Modern never
+# reads it; Tactical falls back to tree_texture whenever it is null.
+var tactical_tree_texture: Texture2D
+var _tactical_tree_root := ""
+var _tactical_tree_tried := false
 var colour_texture: Texture2D
 var colour_indices: Dictionary = {}
 var colour_packed_indices: Dictionary = {}
@@ -113,6 +121,9 @@ func load_assets(root: String) -> bool:
 	colour_packed_indices.clear()
 	terrain_shapes.clear()
 	tree_texture = null
+	tactical_tree_texture = null
+	_tactical_tree_root = ""
+	_tactical_tree_tried = false
 	tree_metadata.clear()
 	ready = false
 	max_anchor_error = 0.0
@@ -140,6 +151,7 @@ func load_assets(root: String) -> bool:
 		return false
 	load_material_textures(root) # Optional detail never makes Modernized unavailable.
 	load_realism_atlas(root)
+	_tactical_tree_root = root # Loaded on first Tactical use; Tactical keeps the pinned tree without it.
 	_material_tiles.clear()
 	return true
 
@@ -367,6 +379,8 @@ func configure(data: Dictionary) -> bool:
 	colour_packed_indices.clear()
 	terrain_shapes.clear()
 	tree_texture = null
+	tactical_tree_texture = null
+	_tactical_tree_tried = false
 	tree_metadata.clear()
 	ready = false
 	status = "Malformed Modern catalogue"
@@ -563,6 +577,27 @@ static func supported_palette(palette: Array) -> bool:
 		for channel in 3:
 			if palette[i][channel]!=PC_PALETTE[i][channel]: return false
 	return true
+
+## True when the original drew this pass through its daylight colour table.
+## Night, the thermal sight, smoke and a hit or cannon flash each pass every
+## colour through their own table (SIM.EXE DS:0EB2 to 0F52), and the pass
+## records the sky and ground it painted after that remap, with the RGB palette
+## unchanged. Refined colours are authored for the daylight table alone: the
+## scenario's own sky (5, or 4 in MASS DESTRUCTION) over ground 8. Any other
+## horizon pair keeps the source polygons and their own colours.
+## Three kinds of pass stay as they were. A frontend pass is never recoloured.
+## A pass without a background record is never presented (the frame falls back
+## on its warning). A single-colour record has been recorded only for the
+## commander's lower-left view, which no sampled presentation carries.
+static func daylight_table(pass_data: Dictionary) -> bool:
+	var background: Variant = pass_data.get("background")
+	if not background is Dictionary or background.get("kind","")!="horizon" or Colour.is_frontend_palette(pass_data.get("palette_rgb",[])): return true
+	var seen: Variant = background.get("colors")
+	if not seen is Array or seen.size()!=2: return false
+	# Browser JSON decodes numbers as floats: accept exact integers of either type.
+	for value: Variant in seen:
+		if not (value is int or value is float) or float(value)!=floorf(float(value)): return false
+	return int(seen[1])==8 and int(seen[0]) in [5,4]
 
 static func compile_position_coefficients(source: Array, positions: PackedVector3Array) -> PackedFloat64Array:
 	# The source-face basis and point coordinates are catalogue invariants.
@@ -828,6 +863,9 @@ func mapping(object: Dictionary, polygon: Dictionary, frame: Dictionary, palette
 	var mapped_corners: Array = []
 	var projected_corners := PackedVector2Array()
 	var near_y := float(frame.near_raw)
+	var cx := float(frame.center[0]) if not primitive_gate else 0.0
+	var cy := float(frame.center[1]) if not primitive_gate else 0.0
+	var focal := float(frame.focal_pixels)
 	for corner: Dictionary in face.corners:
 		var point: Vector3 = positions[corner.position]
 		var vertex: Array=[point.x,point.y,point.z]
@@ -863,13 +901,22 @@ func mapping(object: Dictionary, polygon: Dictionary, frame: Dictionary, palette
 		if primitive_gate:
 			clipped = clip_to_source([a,b,c],points,frame)
 		elif float(a[1])>=near_y and float(b[1])>=near_y and float(c[1])>=near_y:
-			# Same native triangulator, including winding and tiny/degenerate
-			# rejection. Only redundant near clipping and projection are skipped.
-			screen[0]=projected_corners[corners[0]]
-			screen[1]=projected_corners[corners[1]]
-			screen[2]=projected_corners[corners[2]]
-			clipped = []
-			for index in Geometry2D.triangulate_polygon(screen): clipped.append(mapped_corners[corners[index]])
+			# Geometry.triangle_vertices minus its redundant near clip: the same
+			# double-precision 3-vertex winding fast path and vertex order, then
+			# the same native triangulator for near-degenerate screen triangles.
+			var da := float(a[1]); var db := float(b[1]); var dc := float(c[1])
+			var x0 := cx+float(a[0])*focal/da; var y0 := cy-float(a[2])*focal/da
+			var x1 := cx+float(b[0])*focal/db; var y1 := cy-float(b[2])*focal/db
+			var x2 := cx+float(c[0])*focal/dc; var y2 := cy-float(c[2])*focal/dc
+			var area2 := (x1-x0)*(y2-y0)-(y1-y0)*(x2-x0)
+			if area2>0.01: clipped = [a,b,c]
+			elif area2<-0.01: clipped = [c,b,a]
+			else:
+				screen[0]=projected_corners[corners[0]]
+				screen[1]=projected_corners[corners[1]]
+				screen[2]=projected_corners[corners[2]]
+				clipped = []
+				for index in Geometry2D.triangulate_polygon(screen): clipped.append(mapped_corners[corners[index]])
 		else:
 			clipped = Geometry.triangle_vertices([a,b,c],frame)
 		if not clipped.is_empty(): result.append({"points":clipped,"color":triangle.color,"depth":depth,"kind":triangle.moving_kind if moving else triangle.structure_kind})
@@ -935,6 +982,54 @@ func load_tree(root: String) -> void:
 	image.generate_mipmaps()
 	tree_texture = ImageTexture.create_from_image(image)
 	tree_metadata = metadata
+
+## Tactical conifer atlas: 4 trees x 2 views, albedo row over a companion row,
+## each cell with its own coverage-preserving mips, shipped as the exact RGBA8
+## mip chain in one zstd frame (decodes several times faster than PNG). Pinned
+## like every authored texture; any mismatch leaves Tactical on the pinned
+## illustration.
+func load_tactical_trees(root: String) -> bool:
+	tactical_tree_texture = null
+	var directory := root.path_join(TACTICAL_TREE_DIR)
+	var manifest_path := directory.path_join("manifest.json")
+	if not _file_exists(manifest_path): return false
+	var manifest = JSON.parse_string(_read_text(manifest_path))
+	if not manifest is Dictionary or int(manifest.get("schema",-1))!=2 or int(manifest.get("shape_index",-1))!=103: return false
+	if manifest.get("file","")!="atlas.rgba.zst" or manifest.get("sha256","")!=TACTICAL_TREE_HASH: return false
+	if manifest.get("atlas_size",[])!=[float(TACTICAL_TREE_SIZE.x),float(TACTICAL_TREE_SIZE.y)] or float(manifest.get("alpha_cutoff",0))!=0.5: return false
+	if int(manifest.get("bytes",-1))!=tactical_tree_chain_bytes(): return false
+	var packed := FileAccess.get_file_as_bytes(directory.path_join("atlas.rgba.zst"))
+	if packed.is_empty(): return false
+	var hashing := HashingContext.new()
+	hashing.start(HashingContext.HASH_SHA256)
+	hashing.update(packed)
+	if hashing.finish().hex_encode()!=TACTICAL_TREE_HASH: return false
+	var image := tactical_tree_image(packed.decompress(tactical_tree_chain_bytes(),FileAccess.COMPRESSION_ZSTD))
+	if image==null: return false
+	tactical_tree_texture = ImageTexture.create_from_image(image)
+	return true
+
+## First use by the Tactical daylight program loads the atlas (once per
+## load_assets); Modern and every other program never read or decode it.
+func ensure_tactical_trees() -> Texture2D:
+	if not _tactical_tree_tried and _tactical_tree_root!="":
+		_tactical_tree_tried = true
+		load_tactical_trees(_tactical_tree_root)
+	return tactical_tree_texture
+
+## Bytes of the full RGBA8 mip chain Godot expects for the atlas size.
+static func tactical_tree_chain_bytes() -> int:
+	var size := TACTICAL_TREE_SIZE
+	var total := size.x*size.y*4
+	while size!=Vector2i.ONE:
+		size = Vector2i(maxi(size.x>>1,1),maxi(size.y>>1,1))
+		total += size.x*size.y*4
+	return total
+
+static func tactical_tree_image(chain: PackedByteArray) -> Image:
+	if chain.size()!=tactical_tree_chain_bytes(): return null
+	var image := Image.create_from_data(TACTICAL_TREE_SIZE.x,TACTICAL_TREE_SIZE.y,true,Image.FORMAT_RGBA8,chain)
+	return image if image!=null and not image.is_empty() and image.has_mipmaps() else null
 
 static func tree_colour_variant(object: Dictionary, frame: Dictionary) -> float:
 	# Stable source placement, not painter-slot identity, camera angle or time.

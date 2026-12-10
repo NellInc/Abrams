@@ -92,12 +92,12 @@ def free_get(path, deadline):
         time.sleep(delay);delay=min(delay*2,60)
 
 
-def complete(out, action):
+def complete(out, action, state='completed'):
     with (out/'paid-ledger.lock').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
         ledger_path=out/"paid-ledger.json";ledger=json.loads(ledger_path.read_text())
         for item in ledger:
-            if item["action"]==action:item["state"]="completed"
+            if item["action"]==action:item["state"]=state
         ledger_path.write_text(json.dumps(ledger,indent=2)+"\n")
 
 
@@ -118,6 +118,7 @@ def image(brief, out):
     target=out/'motion/media/tank-keyframe.png'
     target.write_bytes(picture)
     receipt(out,'keyframe',{**metadata,'usage':j.get('usage'),'created':j.get('created'),'raw_response_sha256':hashlib.sha256(r.content).hexdigest()},target)
+    complete(out,'keyframe')
     print('KEYFRAME_COMPLETE',target)
 
 
@@ -135,6 +136,7 @@ def speech(brief,out,action='narration'):
     with wave.open(str(target),'wb') as wav:
         wav.setnchannels(1);wav.setsampwidth(2);wav.setframerate(24000);wav.writeframes(r.content)
     receipt(out,action,{'request':payload,'content_type':content_type,'generation_id':r.headers.get('x-generation-id'),'pcm_contract':'signed 16-bit little-endian mono 24000 Hz','raw_sha256':hashlib.sha256(r.content).hexdigest()},target)
+    complete(out,action)
     print('NARRATION_COMPLETE',target)
 
 
@@ -161,6 +163,8 @@ def finish_video(out,action,model,prompt,j):
         j=free_get('/videos/'+job_id,deadline).json()
         receipt(out,action,{'model':model,'prompt':prompt,'job_id':job_id,'status':j.get('status'),'usage':j.get('usage')})
     if j.get('status') not in ('completed','succeeded'):
+        # Provider-reported outcome: recorded, reservation kept, never resubmitted.
+        complete(out,action,'provider_failed')
         raise RuntimeError('Video generation ended with '+str(j.get('status')))
     target=out/'motion/media'/(action+'.mp4');target.parent.mkdir(parents=True,exist_ok=True)
     response=free_get('/videos/'+job_id+'/content?index=0',time.monotonic()+600)
@@ -193,6 +197,7 @@ def music(brief,out):
         raise RuntimeError(f'ElevenLabs music HTTP {r.status_code}. No automatic paid retry.')
     target=out/'motion/media/music-elevenlabs.mp3';target.write_bytes(r.content)
     receipt(out,'elevenlabs-music',{'provider':'ElevenLabs','model':'music_v2_5','direction':brief['music_direction'],'song_id':r.headers.get('song-id')},target)
+    complete(out,'elevenlabs-music')
     print('MUSIC_COMPLETE',target)
 
 

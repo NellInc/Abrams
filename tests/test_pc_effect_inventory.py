@@ -63,7 +63,9 @@ class EffectInventoryTests(unittest.TestCase):
         # UV.x may carry the selected donor, never a different effect kind.
         body = re.search(r'func _add_effect\(.*?(?=\nfunc )', draw, re.S)
         self.assertIsNotNone(body)
-        kinds = re.findall(r'materials\.append\(Vector2\(([^\n]*),\s*([^,\n]*?)\)\)\n', body[0])
+        # Every material UV written in the body comes from this one value.
+        kinds = re.findall(r'var mat_uv := Vector2\(([^\n]*),\s*([^,\n]*?)\)\n', body[0])
+        self.assertEqual(re.findall(r'_surface_materials\[[^\]]*\] = ([^\n]*)\n', body[0]), ['mat_uv'])
         self.assertTrue(kinds)
         self.assertEqual({kind.replace(' ', '') for _, kind in kinds}, {'4+_owner*32'})
         self.assertTrue(all('effect.donor' in x or x.strip() == '0' for x, _ in kinds))

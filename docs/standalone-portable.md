@@ -38,6 +38,14 @@ The profile contains imported content, versioned installations, saves and logs. 
 
 Do not open two games against one profile. Close the game before closing setup. Moving the installation does not move or delete the profile.
 
+## Window icon
+
+The renderer is the stock Godot executable (`renderer/AbramsRenderer`). With no project icon, Godot gives the game windows its own logo in the title bar and taskbar. The setup screen and the game therefore load the kit's `branding/abrams-icon.png` at start-up, scale it to 256×256, and set it as the window icon (`apply_window_icon` in `godot/scripts/pc_interface_theme.gd`). This happens only when the display server reports `FEATURE_ICON` and the file exists. Headless runs, the browser edition, and source kits without branding art do nothing. macOS is skipped, because there the bundle icon applies (see [App icon](standalone-macos.md#app-icon)). The Windows `.exe` launcher already carries the icon in its resources. The renderer executable's own embedded icon, which Explorer shows for the file, is still Godot's.
+
+[Unverified] Both builds call the engine's documented `DisplayServer.set_icon`, but neither has been checked on Windows or Linux yet. The guards are checked on macOS: a headless run reports `FEATURE_ICON` false and sets nothing.
+
+Working if: on Windows and Linux, the setup window and the game window show the Abrams icon in the title bar and taskbar, and a kit without `branding/abrams-icon.png` starts without an error.
+
 ## Troubleshooting
 
 * **Import rejected:** choose the complete supported folder, not a ZIP or executables alone. See the supported file inventory in `tools/package/game-inputs.json`.

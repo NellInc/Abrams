@@ -1,5 +1,8 @@
 shader_type spatial;
-render_mode unshaded, cull_back, depth_test_disabled, depth_draw_never, fog_disabled;
+// Depth-tested plant volumes: an opaque depth prepass sorts leaves within and
+// between plants; translucent contact footprints never write depth. The
+// scenery ground writes no depth, so only plants and visible vehicles occlude.
+render_mode unshaded, cull_disabled, depth_draw_always, fog_disabled;
 uniform sampler2D source_ownership : filter_nearest, repeat_disable;
 uniform sampler2D allowed_ground : filter_nearest, repeat_disable;
 uniform float owner_count;
@@ -22,6 +25,16 @@ varying vec3 leaf_normal;
 varying vec3 leaf_eye;
 varying vec2 material_point;
 varying float root_ok;
+// Authored revision-2 attributes: baked occlusion, root-to-tip position,
+// flower/seed-head flag, plant-local position (source units) and the sun in
+// plant-local axes for leaf-clump relief.
+varying float occlusion;
+varying float along;
+varying float blossom;
+varying vec3 local_point;
+varying vec3 local_sun;
+// 0..1: margin weight of a verge or bush-skirt tuft (planted on the CPU).
+varying float verge;
 #include "res://scripts/pc_tactical_materials.gdshaderinc"
 
 // Sin-free quintic noise for Nyquist-filtered organic leaf clusters, blossom flecks & stem bark.
@@ -35,6 +48,34 @@ float fol_noise(vec2 p) {
     vec2 u=f*f*f*(f*(f*6.0-15.0)+10.0);
     return mix(mix(fol_hash(i),fol_hash(i+vec2(1.0,0.0)),u.x),
                mix(fol_hash(i+vec2(0.0,1.0)),fol_hash(i+vec2(1.0,1.0)),u.x),u.y);
+}
+// Plant-local 3D value noise: leaf clumps stay attached to the bush.
+float fol_hash3(vec3 p) {
+    p=fract(p*0.1031);
+    p+=dot(p,p.zyx+31.32);
+    return fract((p.x+p.y)*p.z);
+}
+float fol_noise3(vec3 p) {
+    vec3 i=floor(p);vec3 f=fract(p);
+    vec3 u=f*f*(3.0-2.0*f);
+    float a=mix(mix(fol_hash3(i),fol_hash3(i+vec3(1,0,0)),u.x),mix(fol_hash3(i+vec3(0,1,0)),fol_hash3(i+vec3(1,1,0)),u.x),u.y);
+    float b=mix(mix(fol_hash3(i+vec3(0,0,1)),fol_hash3(i+vec3(1,0,1)),u.x),mix(fol_hash3(i+vec3(0,1,1)),fol_hash3(i+vec3(1,1,1)),u.x),u.y);
+    return mix(a,b,u.z);
+}
+// Leaf cells: x = distance to the nearest jittered leaf centre (0 at a leaf's
+// heart, ~1 in the gaps), y = that leaf's own random value.
+vec2 fol_cells(vec3 p) {
+    vec3 i=floor(p);vec3 f=fract(p);
+    float best=8.0;float id=0.0;
+    for (int z=-1;z<=1;z++) for (int y=-1;y<=1;y++) for (int x=-1;x<=1;x++) {
+        vec3 g=vec3(float(x),float(y),float(z));
+        vec3 c=i+g;
+        vec3 o=vec3(fol_hash3(c),fol_hash3(c+vec3(7.1,3.3,1.9)),fol_hash3(c+vec3(2.7,9.2,5.4)));
+        vec3 r=g+o-f;
+        float d=dot(r,r);
+        if (d<best) {best=d;id=fol_hash3(c+vec3(4.4,6.6,8.8));}
+    }
+    return vec2(sqrt(best),id);
 }
 
 // Resolution-aware sheen only. Leaf colour, broad transmission, stems and
@@ -55,7 +96,18 @@ bool grass_at(vec2 uv) {
 
 void vertex() {
     plant=INSTANCE_CUSTOM;
-    root_ok=grass_at(plant.xy) ? 1.0 : 0.0;
+    bool authored=UV.x>1.5 && UV2.x<0.75;
+    float code=authored ? UV.y-2.0 : 0.0;
+    float id=floor(code+0.001);
+    // Bit 8: near-only parts (daughter tufts, shrub stems); bit 4: heads.
+    float near_only=id>7.5 ? 1.0 : 0.0;
+    id-=8.0*near_only;
+    float variant=mod(id,4.0);
+    // Each authored mesh carries three silhouettes; the instance keeps one,
+    // and the other two collapse before any texture lookup.
+    // INSTANCE_CUSTOM.w = layer + (variant + 0.9*margin)/8.
+    float chosen=floor(fract(plant.w)*8.0+0.05);
+    root_ok=(variant>0.5 && abs(variant-chosen)>0.5) ? 0.0 : grass_at(plant.xy) ? 1.0 : 0.0;
     if (root_ok<0.5) {
         VERTEX=vec3(0.0);
         material_point=vec2(0.0);
@@ -66,23 +118,42 @@ void vertex() {
         leaf_eye=vec3(0.0,0.0,1.0);
         light=1.0;
         distance_fade=1.0;
+        occlusion=1.0;along=0.0;blossom=0.0;verge=0.0;
+        local_point=vec3(0.0);local_sun=vec3(0.0,1.0,0.0);
     } else {
+        vec3 sun=normalize(vec3(-0.58,0.34,0.74));
+        mat3 to_camera=inverse(camera_to_local);
+        vec3 camera_sun=to_camera*vec3(sun.x,-sun.y,sun.z);
+        vec3 root=(MODEL_MATRIX*vec4(0.0,0.0,0.0,1.0)).xyz;
+        float root_depth=-root.z*64.0;
+        // Near-only parts shrink into the plant's root between 300 and 520
+        // source units, so distant plants rasterise no sub-pixel slivers and
+        // nothing pops.
+        if (near_only>0.5) VERTEX*=1.0-smoothstep(300.0,520.0,root_depth);
+        // Verge and bush-skirt grass (world-fixed margin weight from the CPU)
+        // stands taller and spreads into a continuous ragged margin.
+        verge=(plant.w>0.5 && authored) ? clamp((fract(plant.w)*8.0-chosen)/0.9,0.0,1.0) : 0.0;
+        VERTEX.y*=1.0+0.85*verge;
+        VERTEX.xz*=1.0+0.55*verge;
+        vec3 plant_sun=inverse(mat3(MODEL_MATRIX))*vec3(camera_sun.x,camera_sun.z,-camera_sun.y);
+        local_sun=normalize(plant_sun);
+        local_point=VERTEX;
         if (sun_footprint && UV2.x>0.75) {
             // The contact footprint leans away from the shared Tactical sun by the
             // plant's height times the sun's cotangent, anchored at the root. The
             // footprint quad, its alpha and its verified-grass gate are unchanged.
-            vec3 sun=normalize(vec3(-0.58,0.34,0.74));
-            vec3 camera_sun=inverse(camera_to_local)*vec3(sun.x,-sun.y,sun.z);
-            vec3 plant_sun=inverse(mat3(MODEL_MATRIX))*vec3(camera_sun.x,camera_sun.z,-camera_sun.y);
             vec2 away=-plant_sun.xz;
             float run=length(away);
             if (run>0.0001 && plant_sun.y>0.05) {
-                float radius=INSTANCE_CUSTOM.w>0.5 ? 5.0 : 25.0;
-                float reach=min((INSTANCE_CUSTOM.w>0.5 ? 9.0 : 7.0)*run/plant_sun.y,radius*3.0);
+                float radius=INSTANCE_CUSTOM.w>0.5 ? 6.5 : 16.0;
+                float reach=min((INSTANCE_CUSTOM.w>0.5 ? 4.0 : 7.5)*run/plant_sun.y,radius*2.0);
                 vec2 direction=away/run;
                 VERTEX.xz+=direction*reach*clamp((dot(VERTEX.xz,direction)/radius+1.0)*0.5,0.0,1.0);
             }
         }
+        // Footprints write depth too: a per-plant height step keeps overlapping
+        // contact shadows from z-fighting (source units, under the plant).
+        if (UV2.x>0.75) VERTEX.y+=0.30*plant.z;
         // Face-local dominant planes keep leaf proportions on roof and side facets.
         float axis=mod(round(UV2.x*16.0),8.0);
         material_point=axis<0.5 ? VERTEX.zy : axis<1.5 ? VERTEX.xz : VERTEX.xy;
@@ -90,18 +161,38 @@ void vertex() {
         material_kind=floor(material_kind*2.0)/2.0;
         tone=UV2.y;
         plant_height=clamp(VERTEX.y/(plant.w>0.5 ? 11.0 : 12.5),0.0,1.0);
+        occlusion=authored ? clamp(UV.x-2.0,0.0,1.0) : mix(0.55,1.0,plant_height);
+        along=authored ? clamp((code-id)/0.9,0.0,1.0) : plant_height;
+        blossom=id>3.5 ? 1.0 : 0.0;
         // Undo the captured camera once so the sun does not rotate with the optic.
         // Plant proportions vary independently, so normals need inverse scale.
         vec3 view_normal=MODEL_NORMAL_MATRIX*NORMAL;
         vec3 local_normal=camera_to_local*vec3(view_normal.x,-view_normal.z,view_normal.y);
         local_normal=normalize(vec3(local_normal.x,-local_normal.y,local_normal.z));
         leaf_normal=local_normal;
-        light=0.62+0.38*max(dot(local_normal,normalize(vec3(-0.58,0.34,0.74))),0.0);
+        light=0.62+0.38*max(dot(local_normal,sun),0.0);
         vec3 view_position=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;
         vec3 local_eye=camera_to_local*vec3(-view_position.x,view_position.z,-view_position.y);
         leaf_eye=vec3(local_eye.x,-local_eye.y,local_eye.z);
         distance_fade=smoothstep(10.0,46.0,length(view_position));
     }
+}
+
+vec3 grass_species(float s) {
+    // Meadow grasses a shade deeper than the sward they grow from: perennial
+    // rye, cocksfoot (blue-green), fescue (olive) and Yorkshire fog (grey-green).
+    return s<0.30 ? vec3(0.28,0.355,0.185) : s<0.55 ? vec3(0.26,0.345,0.205)
+        : s<0.80 ? vec3(0.31,0.365,0.185) : vec3(0.30,0.355,0.225);
+}
+
+vec3 flower_colour(float s, float centre) {
+    // Ox-eye daisy, meadow buttercup, red clover, yarrow, rare poppy and cornflower.
+    if (s<0.34) return mix(vec3(0.93,0.92,0.84),vec3(0.95,0.76,0.16),centre);
+    if (s<0.62) return mix(vec3(0.96,0.80,0.14),vec3(0.86,0.62,0.10),centre);
+    if (s<0.78) return mix(vec3(0.74,0.38,0.53),vec3(0.62,0.28,0.44),centre);
+    if (s<0.90) return mix(vec3(0.90,0.88,0.80),vec3(0.80,0.78,0.66),centre);
+    if (s<0.96) return mix(vec3(0.80,0.17,0.10),vec3(0.18,0.10,0.08),centre);
+    return mix(vec3(0.36,0.46,0.84),vec3(0.28,0.30,0.55),centre);
 }
 
 void fragment() {
@@ -115,151 +206,121 @@ void fragment() {
     // Both rooted position and covered pixel must be observed flat grass.
     // Original actors, trees, effects, roads and banks always remain on top.
     if (root_ok<0.5 || !grass_at(SCREEN_UV)) discard;
-    vec3 leaf=mix(vec3(0.24,0.34,0.13),vec3(0.45,0.52,0.23),plant.z);
-    // Root-to-tip variation follows the mesh, not the screen or a noise clock.
-    // Broad gradients survive distance filtering without stippled leaf shimmer.
-    leaf*=mix(vec3(0.74,0.83,0.72),vec3(1.14,1.11,0.92),plant_height);
-    float detail_px=max(length(detail_dx),length(detail_dy));
-    float leaf_f1=1.0-smoothstep(0.12,0.52,detail_px*4.5);
-    float leaf_f2=1.0-smoothstep(0.12,0.52,detail_px*11.0);
-    // Uncorrelated uniform species hash decoupled from planting density threshold
-    // (plant.z is biased >0.55 by cell density filtering; fract(plant.z * prime)
-    // distributes every Central European shrub and grass species evenly at all sizes).
-    float sp_g=fract(plant.z*53.71+0.19);
+    vec3 sun=normalize(vec3(-0.58,0.34,0.74));
+    float detail=1.0-distance_fade;
+    // Leaf-clump footprint in source units per pixel, for Nyquist fades.
+    float clump_px=max(length(dFdx(local_point)),length(dFdy(local_point)));
+    float clump_f=1.0-smoothstep(0.35,1.4,clump_px);
     float sp=fract(plant.z*73.173+0.37);
-    if (plant.w>0.5) {
-        // Sunlit Fulda meadow grasses harmonized with the pasture beneath them:
-        // emerald ryegrass, golden meadow fescue, silvery-sage sedge, and sunlit oat-grass.
-        vec3 grass_a=vec3(0.32,0.44,0.15);
-        vec3 grass_b=vec3(0.50,0.53,0.20);
-        vec3 grass_c=vec3(0.36,0.46,0.24);
-        vec3 grass_d=vec3(0.59,0.54,0.23);
-        vec3 species_g=sp_g<0.34 ? mix(grass_a,grass_b,sp_g/0.34)
-            : sp_g<0.68 ? mix(grass_b,grass_c,(sp_g-0.34)/0.34)
-            : mix(grass_c,grass_d,(sp_g-0.68)/0.32);
-        // Single natural root-to-tip warmth gradient (no stacked base crush).
-        leaf=species_g*mix(vec3(0.86,0.90,0.79),vec3(1.16,1.13,0.90),plant_height);
-        leaf=mix(leaf,vec3(0.68,0.63,0.27),smoothstep(0.34,0.95,plant_height)*(0.24+0.34*sp_g));
-        // Feathery sunlit golden-straw fescue & wild-oat seed-plume tips + dainty
-        // buttercup-gold and chamomile-ivory wildflower tips on taller drift clumps.
-        float plume=smoothstep(0.68,0.98,plant_height)*smoothstep(0.35,0.85,sp_g)*(1.0-distance_fade*0.60);
-        leaf=mix(leaf,vec3(0.82,0.75,0.38),plume*0.52);
-        float wf_pick=fract(plant.z*137.41+0.11);
-        float wf_tip=smoothstep(0.74,0.97,plant_height)*smoothstep(0.76,0.96,wf_pick)*(1.0-distance_fade*0.65);
-        vec3 wf_col=wf_pick>0.88 ? vec3(0.92,0.89,0.72) : vec3(0.92,0.79,0.18);
-        leaf=mix(leaf,wf_col,wf_tip*0.72);
-        // Subtle longitudinal blade-rib & fibrous striation on close grass blades.
-        float rib=(fol_noise(vec2(material_point.x*1.8+sp_g*13.0,material_point.y*0.42))-0.5)*0.16*leaf_f1;
-        leaf*=1.0+rib;
-    } else if (material_kind<0.25) {
-        // Six authentic Central European / Fulda countryside shrub species distributed
-        // uniformly across all sizes: hawthorn/bramble, golden gorse/broom, dusty-lilac
-        // heather, sun-burnished russet bracken, cream meadowsweet, and wild pink dog-rose!
-        vec2 fp=material_point*0.36+vec2(sp*19.3,plant.z*11.7);
-        float c1=fol_noise(fp);
-        float c2=fol_noise(fp*2.45+vec2(7.4,3.1));
-        float crown_bud=smoothstep(0.40,0.86,plant_height)*smoothstep(0.86,1.02,tone)*(1.0-distance_fade*0.55);
-        // Natural organic 3D flower-cluster distribution with sunlit upper-petal highlights.
-        float blossom=crown_bud*smoothstep(0.46,0.80,c1*0.55+c2*0.45)*max(leaf_f1,0.38);
-        float petal_lit=mix(0.84,1.18,smoothstep(0.28,0.84,c2))*mix(0.90,1.08,plant_height);
-        float dapple=(c1-0.5)*0.25*leaf_f1+(c2-0.5)*0.22*leaf_f2;
-        float cavity=smoothstep(0.44,0.14,c1*0.62+c2*0.38)*(1.0-plant_height*0.45)*leaf_f1;
-        if (sp<0.22) {
-            // Deep woodland hawthorn & bramble cushion with fresh olive crown shoots.
-            leaf=mix(vec3(0.11,0.23,0.10),vec3(0.29,0.43,0.15),plant_height);
-            leaf=mix(leaf,vec3(0.42,0.52,0.19)*petal_lit,blossom*0.48);
-        } else if (sp<0.40) {
-            // German broom / golden gorse scrub dusted with sunlit yellow blossoms.
-            leaf=mix(vec3(0.17,0.30,0.13),vec3(0.36,0.44,0.18),plant_height);
-            leaf=mix(leaf,vec3(0.90,0.76,0.14)*petal_lit,blossom*0.92);
-        } else if (sp<0.56) {
-            // Silvery-sage Fulda heath & wild heather accented with dusty-lilac flowers.
-            leaf=mix(vec3(0.19,0.28,0.21),vec3(0.35,0.42,0.32),plant_height);
-            leaf=mix(leaf,vec3(0.66,0.43,0.62)*petal_lit,blossom*0.88);
-        } else if (sp<0.72) {
-            // Sun-burnished autumn-tinged bracken & warm russet fern fronds.
-            leaf=mix(vec3(0.27,0.24,0.12),vec3(0.55,0.38,0.16),plant_height);
-            leaf=mix(leaf,vec3(0.68,0.43,0.17)*petal_lit,crown_bud*(0.36+0.44*c2));
-        } else if (sp<0.87) {
-            // Bright sunlit wild elderflower / meadowsweet with pale cream flower clusters.
-            leaf=mix(vec3(0.21,0.36,0.14),vec3(0.42,0.52,0.21),plant_height);
-            leaf=mix(leaf,vec3(0.91,0.89,0.75)*petal_lit,blossom*0.88);
-        } else {
-            // Wild European dog-rose / briar bush with soft blush-pink wildflower blossoms.
-            leaf=mix(vec3(0.16,0.29,0.13),vec3(0.34,0.45,0.19),plant_height);
-            leaf=mix(leaf,vec3(0.86,0.57,0.63)*petal_lit,blossom*0.86);
+    float sp_g=fract(plant.z*53.71+0.19);
+    vec3 leaf;
+    float alpha=1.0;
+    if (material_kind>0.75) {
+        // A soft contact shadow, never a new shadow/depth viewport. It is
+        // clipped by exactly the same verified grass pixels as the plant.
+        vec2 q=plant.w>0.5 ? UV/vec2(0.17,0.14) : UV/vec2(0.56,0.46);
+        float foot_alpha=plant.w>0.5 ? (sun_footprint ? 0.26 : 0.20) : (sun_footprint ? 0.40 : 0.32);
+        alpha=(1.0-smoothstep(0.10,1.0,length(q)))*foot_alpha;
+        leaf=vec3(0.050,0.075,0.050);
+    } else if (material_kind>0.25) {
+        // Rooted stems: dark bark under the canopy overhang.
+        float bark_g=(fol_noise(vec2(material_point.x*1.2,material_point.y*0.35)+vec2(plant.z*9.0,2.1))-0.5)*0.22*clump_f;
+        leaf=mix(vec3(0.16,0.13,0.09),vec3(0.30,0.25,0.17),along)*(1.0+bark_g);
+        leaf*=mix(0.55,1.0,occlusion)*light*tone;
+        leaf*=tactical_environment_tint(n,0.40*detail);
+    } else if (plant.w>0.5) {
+        // Grass: dark, fine tufts that sit in the meadow, lit like the sward.
+        vec3 base=grass_species(sp_g);
+        float variant=floor(fract(plant.w)*8.0+0.05);
+        vec3 tip=mix(base*vec3(1.36,1.34,1.26),vec3(0.50,0.52,0.32),0.12+0.18*sp);
+        // Verge grass is taller and a little strawier toward its tips.
+        tip=mix(tip,vec3(0.56,0.55,0.34),0.35*verge);
+        leaf=mix(base*vec3(0.80,0.83,0.78),tip,smoothstep(0.0,1.0,along));
+        if (blossom>0.5) {
+            vec3 head=variant>2.5 ? flower_colour(fract(plant.z*137.41+0.11),1.0-smoothstep(0.12,0.42,along))
+                : mix(vec3(0.50,0.45,0.30),vec3(0.66,0.58,0.36),sp)*mix(0.85,1.08,along);
+            // Heads merge into the tuft's tip colour once a head spans fewer
+            // than about six pixels: no single bright pixels at mid range.
+            float head_f=1.0-smoothstep(0.08,0.25,clump_px);
+            leaf=mix(tip,head,variant>2.5 ? head_f : mix(0.5,1.0,head_f));
         }
-        leaf*=1.0+dapple-cavity*0.34;
-    }
-    // Existing instance seed supplies a small, camera-stable hue difference.
-    // Broad colour only: crown silhouette and source-admitted coverage stay.
-    float crown_variation=(plant.z-0.5)*(1.0-distance_fade*0.50);
-    leaf*=vec3(1.0+crown_variation*0.09,1.0+crown_variation*0.030,1.0-crown_variation*0.055);
-    if (material_kind>0.25 && material_kind<0.75) {
-        float bark_g=(fol_noise(vec2(material_point.x*1.2,material_point.y*0.35)+vec2(plant.z*9.0,2.1))-0.5)*0.22*leaf_f1;
-        leaf=mix(vec3(0.22,0.18,0.12),vec3(0.42,0.34,0.21),plant_height)*(1.0+bark_g);
-    }
-    if (material_kind<0.75) {
-        if (plant.w>0.5 && material_kind<0.25) {
-            // Grass roots keep a gentle warm-meadow seat instead of a dark collar.
-            float g_seat=(1.0-smoothstep(0.0,0.24,plant_height))*(1.0-distance_fade*0.50);
-            leaf*=mix(vec3(1.0),vec3(0.92,0.93,0.86),g_seat);
-        } else {
-            // Shrub crowns and stems keep deep woody root-collar soil occlusion.
-            float basal=(1.0-smoothstep(0.02,0.42,plant_height))*(1.0-distance_fade*0.42);
-            float root_ao=(1.0-smoothstep(0.0,0.24,plant_height))*(1.0-distance_fade*0.50);
-            leaf*=mix(vec3(1.0),vec3(0.84,0.82,0.76),basal);
-            leaf*=mix(vec3(1.0),vec3(0.66,0.70,0.64),root_ao);
-            leaf=mix(leaf,leaf*vec3(1.06,0.99,0.88),basal*0.42);
-        }
-    }
-    if (material_kind<0.25) {
-        // Interpolate the rounded normals, then relight per fragment. No new
-        // geometry or texture is needed to soften the existing canopy facets.
-        vec3 sun=normalize(vec3(-0.58,0.34,0.74));
+        float ndl=dot(n,sun);
+        float wrap=clamp((ndl+0.45)/1.45,0.0,1.0);
         float sky=clamp(n.z*0.5+0.5,0.0,1.0);
-        vec3 fill=mix(vec3(0.45,0.51,0.42),vec3(0.71,0.81,0.87),sky);
-        float direct=max(dot(n,sun),0.0);
-        // Wrapped diffuse mimics thin translucent foliage catching grazing sun.
-        float wrap=clamp((dot(n,sun)+0.35)/1.35,0.0,1.0);
-        vec3 lit=leaf*(fill+vec3(0.43,0.40,0.28)*(direct*0.72+wrap*0.28));
-        // Broad highlights and luminous golden-chartreuse chlorophyll backlighting
-        // disappear gradually at range (no noise, clock, or alpha change).
-        float detail=1.0-distance_fade;
-        float crown=smoothstep(0.12,0.78,plant_height);
-        float back=pow(max(dot(-eye,sun),0.0),2.2);
-        float side_trans=pow(1.0-abs(dot(n,eye)),2.1)*(0.38+0.62*wrap);
-        lit+=leaf*vec3(0.54,0.48,0.14)*(back*0.92+side_trans*0.34)*crown*detail;
-        // sun+eye is zero when exactly backlit: a bounded denominator keeps
-        // the half vector finite even there.
+        vec3 fill=mix(vec3(0.42,0.46,0.36),vec3(0.64,0.72,0.78),sky);
+        vec3 lit=leaf*(fill*mix(0.70,1.0,occlusion)+vec3(0.52,0.48,0.34)*wrap*occlusion);
+        // Thin blades glow where the sun shines through them toward the eye.
+        float back=pow(max(dot(-eye,sun),0.0),3.0)*along*detail;
+        lit+=leaf*vec3(0.55,0.62,0.18)*back*(blossom>0.5 ? 0.3 : 0.9);
+        leaf=lit*tone*tactical_environment_tint(n,0.5*detail);
+    } else {
+        // Shrub: closed leaf mass. Plant-local leaf clumps with sun relief,
+        // baked hemisphere occlusion, sunlit crown and shaded underside.
+        vec3 dark; vec3 bright;
+        // Olive meadow-bush greens: shade no darker than about a third of the
+        // sward, sunlit crowns within 15 degrees of its hue.
+        if (sp<0.30) { dark=vec3(0.24,0.29,0.17); bright=vec3(0.44,0.51,0.29); }      // hawthorn / blackthorn
+        else if (sp<0.58) { dark=vec3(0.26,0.30,0.17); bright=vec3(0.47,0.53,0.30); }   // hazel
+        else if (sp<0.80) { dark=vec3(0.24,0.29,0.18); bright=vec3(0.44,0.50,0.31); }   // dogwood / privet
+        else { dark=vec3(0.27,0.31,0.17); bright=vec3(0.50,0.55,0.30); }                // broom / young growth
+        vec3 p=local_point*0.42+vec3(plant.z*17.0,0.0,sp*11.0);
+        float c1=fol_noise3(p);
+        float c2=fol_noise3(p*2.3+vec3(5.1,1.7,3.3));
+        // Emboss: each clump is brighter on its sun side, darker behind it.
+        float relief=(fol_noise3(p+local_sun*0.55)-c1)*2.2;
+        float clumps=mix(0.5,c1*0.65+c2*0.35,clump_f);
+        // Individual leaves (about 1.2 source units) with dark gaps between
+        // them; near the silhouette the gaps open, giving a ragged leafy edge.
+        float leaf_f=1.0-smoothstep(0.30,1.05,clump_px);
+        // The 27-cell search runs only where single leaves can be resolved.
+        vec2 cell=leaf_f>0.0 ? fol_cells(local_point*0.85+vec3(plant.z*31.0,1.3,sp*23.0)) : vec2(0.0,0.5);
+        float edge=smoothstep(0.50,0.92,1.0-abs(dot(n,eye)))*leaf_f;
+        if (cell.x>mix(1.3,0.62,edge)) discard;
+        float gap=smoothstep(0.58,0.98,cell.x)*leaf_f;
+        float ndl=dot(n,sun);
+        float wrap=clamp((ndl+0.30)/1.30,0.0,1.0);
+        float lit_side=wrap*wrap*(3.0-2.0*wrap);
+        float sky=clamp(n.z*0.5+0.5,0.0,1.0);
+        vec3 albedo=mix(dark,bright,clamp(0.18+0.55*along+0.35*(clumps-0.5)+0.25*lit_side,0.0,1.0));
+        albedo*=mix(1.0,0.86+0.28*cell.y,leaf_f)*(1.0-0.20*gap);
+        float occ=occlusion*mix(0.82,1.08,clumps*clump_f+(1.0-clump_f)*0.5);
+        vec3 fill=mix(vec3(0.36,0.40,0.30),vec3(0.62,0.70,0.78),sky);
+        vec3 lit=albedo*(fill*mix(0.78,1.0,occ)+vec3(0.80,0.74,0.50)*lit_side*clamp(occ+0.15,0.0,1.0)*(1.0+relief*0.55*clump_f));
+        // Sun through the thin outer leaves when the bush is back-lit.
+        float rim=pow(1.0-abs(dot(n,eye)),2.0);
+        float back=pow(max(dot(-eye,sun),0.0),2.4);
+        lit+=albedo*vec3(0.60,0.62,0.16)*back*(0.35+0.65*rim)*occ*detail;
         vec3 half_sum=sun+eye;
         vec3 half_light=half_sum/max(length(half_sum),0.001);
-        float sheen=pow(max(dot(n,half_light),0.0),15.0);
-        lit+=vec3(0.095,0.102,0.060)*sheen*direct*crown*detail*highlight_detail;
-        // Broad, bounded fill uses existing normals and distance filtering.
-        // Root colour stays subdued; plant height, placement and alpha stay.
-        float fill_strength=mix(0.45,0.72,plant_height)*(1.0-distance_fade);
-        leaf=lit*tone*tactical_environment_tint(n,fill_strength);
-    } else {
-        // Stems and contact footprints retain their established materials.
-        leaf*=light*tone;
-        if(material_kind<0.75)leaf*=tactical_environment_tint(n,0.40*(1.0-distance_fade));
+        float sheen=pow(max(dot(n,half_light),0.0),18.0);
+        lit+=vec3(0.07,0.08,0.045)*sheen*lit_side*highlight_detail*detail*clumps;
+        // Occasional elder or dog-rose blossom on a few sunlit crowns.
+        float flowering=step(0.86,fract(plant.z*29.17+0.61));
+        float fleck=smoothstep(0.80,0.90,c2)*smoothstep(0.45,0.85,along)*flowering*clump_f*detail;
+        lit=mix(lit,(sp<0.5 ? vec3(0.86,0.84,0.72) : vec3(0.84,0.58,0.62))*(0.55+0.5*lit_side),fleck*0.8);
+        leaf=lit*tone*tactical_environment_tint(n,mix(0.45,0.72,along)*detail);
+    }
+    // Small, camera-stable per-plant hue difference.
+    float crown_variation=(plant.z-0.5)*(1.0-distance_fade*0.50);
+    leaf*=vec3(1.0+crown_variation*0.07,1.0+crown_variation*0.03,1.0-crown_variation*0.05);
+    // Grass roots meet the sward without a dark collar; bushes keep a seat.
+    if (material_kind<0.75) {
+        float seat=(1.0-smoothstep(0.0,plant.w>0.5 ? 0.12 : 0.20,plant_height))*detail;
+        leaf*=mix(vec3(1.0),plant.w>0.5 ? vec3(0.92,0.94,0.90) : vec3(0.80,0.82,0.78),seat);
     }
     // realism fades are in source units, like pc_surface; leaf_eye is MODEL units.
     if(tactical_realism_ready && material_kind<0.75)leaf*=realism_gain(detail_uv,detail_dx,detail_dy,material_kind>0.25 ? 4.0 : plant.w>0.5 ? 8.0 : 9.0,length(leaf_eye)*64.0);
-    // One restrained woodland-green transition for crowns and stems. Existing
-    // aerial colour below remains the sole directional atmospheric response.
-    leaf=mix(leaf,vec3(0.39,0.435,0.315),distance_fade*0.28);
-    float alpha=1.0;
-    if (material_kind>0.75) {
-        // A soft material footprint, never a new shadow/depth viewport. It is
-        // clipped by exactly the same verified grass pixels as the plant.
-        float radius=plant.w>0.5 ? 0.20 : 1.0;
-        vec2 q=UV/vec2(radius,radius*0.72);
-        float foot_alpha=plant.w>0.5 ? (sun_footprint ? 0.25 : 0.19) : (sun_footprint ? 0.34 : 0.26);
-        alpha=(1.0-smoothstep(0.25,1.0,length(q)))*foot_alpha;
-        leaf=vec3(0.055,0.088,0.072);
+    // Shade floor: no bush leaf or stem falls below about 40% of the sward's
+    // luminance, however deep its occlusion, gap or seat darkening.
+    if (material_kind<0.75 && plant.w<0.5) {
+        float lum=dot(leaf,vec3(0.2126,0.7152,0.0722));
+        leaf*=max(1.0,0.19/max(lum,0.001));
     }
+    // Far plants lose contrast toward a meadow olive instead of reading as specks.
+    if (material_kind<0.75) leaf=mix(leaf,vec3(0.32,0.38,0.22),distance_fade*0.30);
+    // Same grade as the Tactical meadow (artifacts palette): chroma at 72%,
+    // luminance unchanged, so plants sit in the sward's colour family.
+    if (material_kind<0.75) leaf=mix(vec3(dot(leaf,vec3(0.2126,0.7152,0.0722))),leaf,0.72);
     leaf=OUTPUT_IS_SRGB ? leaf : pow(leaf,vec3(2.2));
     // MODEL units are source units / 64. Leaves and stems share the original
     // ground's observed eye height; contact opacity/material stays unchanged.

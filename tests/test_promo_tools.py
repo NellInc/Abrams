@@ -377,6 +377,56 @@ class PaidResultsKept(unittest.TestCase):
             self.assertNotIn('status', json.loads((out / 'keyframe-receipt.json').read_text()))
 
 
+class PaidLedgerSettles(unittest.TestCase):
+    """A returned, recorded paid call leaves submitted_or_uncertain; an uncertain one does not."""
+    BRIEF = PaidResultsKept.BRIEF
+
+    def states(self, out):
+        return {e['action']: e['state'] for e in json.loads((out / 'paid-ledger.json').read_text())}
+
+    def test_image_and_speech_success_complete_their_reservations(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d); authorize(out)
+            body = {'data': [{'b64_json': 'iVBORw=='}], 'created': 1}
+            pcm = Response(200, content=b'\1\0' * 240, content_type='audio/pcm; rate=24000; channels=1')
+            with mock.patch.object(generate, 'data_url', lambda p: 'data:'), mock.patch('builtins.print'):
+                with mock.patch.object(generate, 'request', return_value=Response(200, body, content=json.dumps(body).encode())):
+                    generate.image(dict(self.BRIEF), out)
+                with mock.patch.object(generate, 'request', return_value=pcm):
+                    generate.speech(dict(self.BRIEF), out)
+            self.assertEqual(self.states(out), {'keyframe': 'completed', 'narration': 'completed'})
+
+    def test_unparsed_paid_response_stays_uncertain(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d); authorize(out)
+            body = {'data': [{'url': 'https://example.invalid/x.png'}]}
+            with mock.patch.object(generate, 'request', return_value=Response(200, body, content=json.dumps(body).encode())), \
+                    mock.patch.object(generate, 'data_url', lambda p: 'data:'):
+                with self.assertRaises(RuntimeError):
+                    generate.image(dict(self.BRIEF), out)
+            self.assertEqual(self.states(out), {'keyframe': 'submitted_or_uncertain'})
+
+    def test_provider_failed_video_is_recorded_not_released(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d); (out / 'motion/media').mkdir(parents=True)
+            (out / 'paid-ledger.json').write_text(json.dumps([{'action': 'veo-opening', 'reserved_usd': 1.6, 'state': 'submitted_or_uncertain'}]))
+            with mock.patch.object(generate, 'secret', lambda *a: 'token'), mock.patch('builtins.print'):
+                with self.assertRaisesRegex(RuntimeError, 'ended with failed'):
+                    generate.finish_video(out, 'veo-opening', 'm', 'p', {'id': 'job', 'status': 'failed'})
+            ledger = json.loads((out / 'paid-ledger.json').read_text())
+            self.assertEqual((ledger[0]['state'], ledger[0]['reserved_usd']), ('provider_failed', 1.6))
+
+    def test_asr_calls_complete_their_reservations(self):
+        with tempfile.TemporaryDirectory() as d:
+            production = Path(d); out = production / 'final-review'; out.mkdir(); authorize(production)
+            CaptionsAsrGate.run_captions(self, out)
+            wav = production / 'dry.wav'; silent_wav(wav)
+            reply = Response(200, {'text': 'Abrams', 'words': [], 'usage': {}})
+            with mock.patch.object(v3_audio, 'request', return_value=reply):
+                v3_audio.asr(production, wav, 'dry-asr-0')
+            self.assertEqual(self.states(production), {'captions-asr': 'completed', 'dry-asr-0': 'completed'})
+
+
 class ReviseV3Base(unittest.TestCase):
     """#175: revise_v3 takes --base-html and refuses an unusable base before any write."""
 

@@ -236,6 +236,13 @@ func observe_pass(data: Dictionary, assets: RefCounted, ready: bool = true) -> v
 		return
 	_observe_kills(data)
 
+## A pass the refined view does not show (night, thermal, smoke, a flash, an
+## unsupported palette) forgets every intact sighting, so a vehicle that died
+## during it never throws debris afterwards. A burst already in flight keeps its
+## birth and resumes with the next refined pass.
+func unshown_pass() -> void:
+	_intact_seen.clear()
+
 ## Object indices of impact sprites (shapes 168-185) that the original spawned
 ## at a kill's wreck, while that kill's blast is showing. The original places
 ## its explosion object at exactly the wreck's world position (traced: T-64
@@ -333,19 +340,25 @@ func _debris(object: Dictionary, owner: int, seed: float, birth: float) -> void:
 
 # effect_mappings, when supplied, holds art.mapping(object,camera,palette) for
 # every pass object in order (the draw pass already computed them this frame).
-func prepare(data: Dictionary, mapping: Dictionary, ownership: Texture2D, assets: RefCounted, art: RefCounted, effect_mappings: Array = [], preindexed_actors = null, precomputed_replaced = null) -> void:
+## immersion_only: the pass was drawn inside the original's own smoke, where every
+## surface is one colour. Only the immersed billows are queued, and they may cross
+## every owner, so nothing the original hides there shows as a flat patch.
+func prepare(data: Dictionary, mapping: Dictionary, ownership: Texture2D, assets: RefCounted, art: RefCounted, effect_mappings: Array = [], preindexed_actors = null, precomputed_replaced = null, immersion_only: bool = false) -> void:
 	# Mesh clears happen on every moving-camera pass. Only the next original
 	# observation prunes lifetimes; visibility still disappears immediately.
 	var previous_births:=_impact_births
 	clear()
-	_impact_births={}
+	# For every other effect an immersion-only pass is an unshown pass: their
+	# lifetimes stay exactly as unshown_pass() left them.
+	if not immersion_only: _impact_births={}
 	# A pass that cannot be presented forgets every intact sighting, so a
 	# vehicle that died while unseen never throws debris when it reappears.
 	if mapping.is_empty() or ownership==null or not assets.supported_palette(data.get("palette_rgb",[])):
+		if immersion_only: return
 		_intact_seen.clear();_kill_births.clear()
 		material.set_shader_parameter("dynamics_time",-1.0)
 		return
-	if not (precomputed_replaced is Dictionary):
+	if not immersion_only and not (precomputed_replaced is Dictionary):
 		_observe_kills(data)
 	_frame=data.camera
 	_clip=Rect2(Vector2(_frame.clip[0],_frame.clip[1]),Vector2(_frame.clip[2]-_frame.clip[0]+1,_frame.clip[3]-_frame.clip[1]+1))
@@ -376,7 +389,7 @@ func prepare(data: Dictionary, mapping: Dictionary, ownership: Texture2D, assets
 					var at:=_clip.position+_clip.size*Vector2((float(i%5)+0.5)/5.0+sin(float(i)*2.3+age*2.0)*0.025,(float(i/5)+0.5)/3.0+cos(float(i)*1.7+age)*0.025)
 					var raw:=Modern.vec(Geometry.unproject(at,256.0,_frame))
 					_puff(raw,_clip.size.x*256.0/float(_frame.focal_pixels)*0.21,0.23*(1.0-smoothstep(0.85,1.0,age)),0.0,float(i)*0.37+age*0.9,0,at)
-			for i in 24 if not immersed else 0:
+			for i in 24 if not immersed and not immersion_only else 0:
 				var angle:=float(i)*2.399963
 				var ring:=sqrt(float(i+1)/24.0)*(110.0+age*240.0)
 				var point:=position+Vector3(cos(angle)*ring,sin(angle)*ring,38.0+float(i%5)*23.0+age*110.0)
@@ -388,7 +401,7 @@ func prepare(data: Dictionary, mapping: Dictionary, ownership: Texture2D, assets
 	var objects: Array = data.objects
 	var obj_count := objects.size()
 	var has_kills := not _kill_births.is_empty()
-	for i in obj_count:
+	for i in 0 if immersion_only else obj_count:
 		var object: Dictionary=objects[i]
 		var owner: int=i+1
 		var actor:=actor_for(object,data,actors)
@@ -521,7 +534,7 @@ func prepare(data: Dictionary, mapping: Dictionary, ownership: Texture2D, assets
 		var object: Dictionary = objects[i]
 		var sh := int(object.get("shape_index",-1))
 		var off := (i+1)*4
-		if assets.is_terrain(object): allowed_bytes[off]=255
+		if immersion_only or assets.is_terrain(object): allowed_bytes[off]=255
 		if object.get("kind","")=="sprite" and sh>=168 and sh<186: allowed_bytes[off+1]=255
 		allowed_bytes[off+3]=255
 	# The whitelist only changes with the object list; identical bytes keep the

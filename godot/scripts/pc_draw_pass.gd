@@ -62,6 +62,9 @@ var tactical_landscape := false:
 		var was: bool = tactical_landscape
 		if was!=value:clear_mesh_cache()
 		tactical_landscape=value
+		# Choosing Tactical decodes the conifer atlas once, at the mode switch (which
+		# already rebuilds the mesh), never mid-pass and never in Modern.
+		if value and modern_assets!=null and modern_assets.ready:modern_assets.ensure_tactical_trees()
 		if not value and tactical_vehicle_view!=null:tactical_vehicle_view.clear()
 		# Its source classes enter the ownership mesh, so only a rebuild adds it.
 		if not value and tactical_light!=null:tactical_light.clear()
@@ -116,6 +119,13 @@ var modern_frame_status := "No paired Modern frame"
 var ownership = ModernOwnership.new()
 var _owner := 0
 var _modern_active := false
+## False when the original drew the current pass through its night, thermal,
+## smoke or flash colour table (ModernAssets.daylight_table). Such a pass keeps
+## the source polygons and their own colours.
+var _daylight_table := true
+## True when this pass painted the ownership mask: every refined pass, and every
+## pass kept on source colours for its light state, whose audio beds still read it.
+var ownership_painted := false
 var _modern_shader: Shader
 var _groundlight_shader: Shader
 var presentation_palette: Array = []
@@ -243,6 +253,8 @@ func _groundlight_source() -> String:
 	# Extend the existing source template; no duplicate baseline shader to drift.
 	var code:=SurfaceShader.code
 	var edits:Dictionary={
+		"#include \"res://scripts/pc_tactical_materials.gdshaderinc\"":"#include \"res://scripts/pc_tactical_materials.gdshaderinc\"\n#include \"res://scripts/pc_tactical_trees.gdshaderinc\"",
+		"    } else if (UV.y > 20.5) {\n        vec4 tree = tactical_landscape ? textureGrad(modern_tree,UV2,tree_dx,tree_dy) : texture(modern_tree,UV2);":"    } else if (UV.y > 20.5 && tactical_tree_atlas_ready && tactical_landscape) {\n        vec4 tree_lit=tactical_tree_fragment(modern_tree,UV2,tree_dx,tree_dy,UV.x,tactical_normal,tactical_position_dx,tactical_position_dy,tactical_to_eye,camera_basis_ready && tactical_daylight_observed());\n        if (tree_lit.a < TACTICAL_TREE_CUTOFF) discard;\n        ALBEDO=OUTPUT_IS_SRGB ? tree_lit.rgb : pow(tree_lit.rgb,vec3(2.2));\n    } else if (UV.y > 20.5) {\n        vec4 tree = tactical_landscape ? textureGrad(modern_tree,UV2,tree_dx,tree_dy) : texture(modern_tree,UV2);",
 		"#include \"res://scripts/pc_tactical_effect_finish.gdshaderinc\"":"#include \"res://scripts/pc_tactical_effect_finish.gdshaderinc\"\n#include \"res://scripts/pc_tactical_polish.gdshaderinc\"",
 		"                    crown=tactical_crown(tree.rgb,UV2,UV.x);":"                    crown=tactical_polish_crown(tactical_crown(tree.rgb,UV2,UV.x),UV2,UV.x,bark_footprint);",
 		"    return mix(colour,lit,cloud*0.40);":"    if(coherent)return tactical_polish_sky_clouds(colour,lit,world_direction,height,p,shape,cloud);\n    return mix(colour,lit,cloud*0.40);",
@@ -252,18 +264,20 @@ func _groundlight_source() -> String:
 		"        finish_sample=realism_sample(realism_uv,realism_dx,realism_dy,family,length(realism_local));\n        finish_sampled=true;\n        finish_normal=tactical_relief_normal":"        finish_sample=tactical_finish_grain_sample(realism_uv,realism_dx,realism_dy,family,length(realism_local));\n        finish_sampled=true;\n        finish_normal=tactical_relief_normal",
 		"vec3 tactical_textured_finish_light(vec3 base,vec3 normal,vec3 eye,float legacy_sheen,float family,float distance,float eye_pixel,float texture_gain) {":"#include \"res://scripts/pc_tactical_finishgrain.gdshaderinc\"\n#include \"res://scripts/pc_tactical_diffusion.gdshaderinc\"\n\nvec3 tactical_textured_finish_light(vec3 base,vec3 normal,vec3 eye,float legacy_sheen,float family,float distance,float eye_pixel,float texture_gain) {",
 		"    vec3 result=tactical_daylight(base,normal,eye,0.0);":"    vec3 result=tactical_daylight(base,normal,eye,0.0);\n    float rough_gain=tactical_rough_gain(normal,eye,family,texture_gain,distance,eye_pixel);\n    result*=OUTPUT_IS_SRGB ? vec3(rough_gain) : vec3(pow(rough_gain,2.2));",
-		"vec3 tactical_soil(vec3 base, vec2 surface, vec2 dx, vec2 dy, vec3 face, vec3 eye, float kind, float distance) {":"#include \"res://scripts/pc_tactical_groundlight.gdshaderinc\"\n\n// Shared exact Fulda meadow evaluator for seamless road verges and riverbanks.\nvec3 tactical_exact_meadow(vec2 ground,vec2 dx,vec2 dy,vec2 footprint,vec3 face,vec3 eye,vec2 r_uv,vec2 r_dx,vec2 r_dy,float local_xy_len,float r_dist,float eye_pixel,float broad,float uv_y,float source_family,float source_gain) {\n    float fine_fade=tactical_ground_detail(footprint,96.0);\n    float colour_fade=tactical_ground_colour_fade(dx,dy,96.0);\n    float range=local_xy_len/6000.0;\n    float distance_fade=1.0/(1.0+range*range);\n    float m_mid=textureGrad(field_detail,ground/384.0,dx/384.0,dy/384.0).r;\n    float m_fin=textureGrad(field_detail,ground/96.0,dx/96.0,dy/96.0).r;\n    float m_pat=clamp(broad*0.55+m_mid*0.30+mix(m_mid,m_fin,colour_fade)*0.15,0.0,1.0);\n    float m_sx=textureGrad(field_detail,(ground+vec2(24.0,0.0))/96.0,dx/96.0,dy/96.0).r-m_fin;\n    float m_sy=textureGrad(field_detail,(ground+vec2(0.0,24.0))/96.0,dx/96.0,dy/96.0).r-m_fin;\n    float m_scale=realism_period(source_family)/realism_period(8.0);\n    vec3 m_atlas=realism_sample(r_uv*m_scale,r_dx*m_scale,r_dy*m_scale,8.0,r_dist);\n    vec3 m_slope=tactical_terrain_slope(face,m_atlas.yz,r_uv*m_scale,uv_y,8.0);\n    vec3 m_norm=tactical_slope_normal(face,vec2(m_sx,m_sy)*fine_fade,uv_y);\n    m_norm=tactical_terrain_normal(face,m_norm,m_slope,8.0);\n    m_norm=tactical_meadow_normal(face,m_norm,ground,footprint,r_dist,eye_pixel,false);\n    float m_sun=0.70+0.36*max(dot(m_norm,normalize(vec3(-0.58,0.34,0.74))),0.0);\n    vec3 m_col=mix(vec3(0.32,0.37,0.16),vec3(0.56,0.60,0.27),clamp(0.5+(m_pat-0.432)*1.65,0.0,1.0));\n    m_col*=mix(1.0,m_sun,distance_fade);\n    m_col*=tactical_environment_tint(m_norm,0.55);\n    m_col=tactical_meadow(m_col,ground,footprint,mix(1.0,m_sun,distance_fade));\n    m_col=tactical_meadow_highres(m_col,ground,footprint,r_dist,eye_pixel,false);\n    m_col=mix(m_col,vec3(0.50,0.54,0.36),(1.0-distance_fade)*0.35);\n    m_col*=tactical_rough_gain(m_norm,eye,8.0,m_atlas.x,r_dist,eye_pixel);\n    return m_col*(m_atlas.x/max(source_gain,0.25));\n}\n\nvec3 tactical_soil(vec3 base, vec2 surface, vec2 dx, vec2 dy, vec3 face, vec3 eye, float kind, float distance,vec3 atlas_slope,float atlas_gain,bool brown,vec3 world_point,float eye_pixel) {",
+		"vec3 tactical_soil(vec3 base, vec2 surface, vec2 dx, vec2 dy, vec3 face, vec3 eye, float kind, float distance) {":"#include \"res://scripts/pc_tactical_groundlight.gdshaderinc\"\n\n// Shared exact Fulda meadow evaluator for seamless road verges and riverbanks.\nvec3 tactical_exact_meadow(vec2 ground,vec2 dx,vec2 dy,vec2 footprint,vec3 face,vec3 eye,vec2 r_uv,vec2 r_dx,vec2 r_dy,float local_xy_len,float r_dist,float eye_pixel,float broad,float uv_y,float source_family,float source_gain) {\n    float fine_fade=tactical_ground_detail(footprint,96.0);\n    float colour_fade=tactical_ground_colour_fade(dx,dy,96.0);\n    float range=local_xy_len/6000.0;\n    float distance_fade=1.0/(1.0+range*range);\n    vec2 m_iso=vec2(max(length(dx),length(dy)),0.0);\n    float m_mid=textureGrad(field_detail,ground/384.0,m_iso/384.0,m_iso.yx/384.0).r;\n    float m_fin=textureGrad(field_detail,ground/96.0,m_iso/96.0,m_iso.yx/96.0).r;\n    float m_pat=clamp(broad*0.55+m_mid*0.30+mix(m_mid,m_fin,colour_fade)*0.15,0.0,1.0);\n    float m_sx=textureGrad(field_detail,(ground+vec2(24.0,0.0))/96.0,dx/96.0,dy/96.0).r-m_fin;\n    float m_sy=textureGrad(field_detail,(ground+vec2(0.0,24.0))/96.0,dx/96.0,dy/96.0).r-m_fin;\n    float m_scale=realism_period(source_family)/realism_period(8.0);\n    vec3 m_atlas=realism_sample(r_uv*m_scale,r_dx*m_scale,r_dy*m_scale,8.0,r_dist);\n    vec3 m_slope=tactical_terrain_slope(face,m_atlas.yz,r_uv*m_scale,uv_y,8.0);\n    vec3 m_norm=tactical_slope_normal(face,vec2(m_sx,m_sy)*fine_fade,uv_y);\n    m_norm=tactical_terrain_normal(face,m_norm,m_slope,8.0);\n    m_norm=tactical_meadow_normal(face,m_norm,ground,footprint,r_dist,eye_pixel,false);\n    float m_sun=0.70+0.36*max(dot(m_norm,normalize(vec3(-0.58,0.34,0.74))),0.0);\n    vec3 m_col=mix(vec3(0.32,0.37,0.16),vec3(0.56,0.60,0.27),clamp(0.5+(m_pat-0.432)*1.65,0.0,1.0));\n    m_col*=mix(1.0,m_sun,distance_fade);\n    m_col*=tactical_environment_tint(m_norm,0.55);\n    m_col=tactical_meadow(m_col,ground,footprint,mix(1.0,m_sun,distance_fade));\n    m_col=tactical_meadow_highres(m_col,ground,footprint,r_dist,eye_pixel,false);\n    m_col=mix(m_col,vec3(0.50,0.54,0.36),(1.0-distance_fade)*0.35);\n    m_col*=tactical_rough_gain(m_norm,eye,8.0,m_atlas.x,r_dist,eye_pixel);\n    return tactical_meadow_grade(m_col*(m_atlas.x/max(source_gain,0.25)),ground,footprint,r_dist,eye_pixel,true);\n}\n\nvec3 tactical_soil(vec3 base, vec2 surface, vec2 dx, vec2 dy, vec3 face, vec3 eye, float kind, float distance,vec3 atlas_slope,float atlas_gain,bool brown,vec3 world_point,float eye_pixel,float source_shade) {",
 		"    vec3 normal=tactical_slope_normal(face,vec2(sx,sy)*fine_fade,kind);":"    vec3 normal=tactical_slope_normal(face,vec2(sx,sy)*fine_fade,kind);\n    normal=tactical_terrain_normal(face,normal,atlas_slope,10.0);",
-		"    base*=OUTPUT_IS_SRGB ? tint : pow(tint,vec3(2.2));\n    vec3 lit=tactical_daylight(base,normal,eye,0.0);":"    vec3 hill_lit_normal=normal;\n    vec3 hill_far_normal=face;\n    if(brown) {\n        vec2 colour_filters=vec2(tactical_ground_colour_fade(dx,dy,96.0),tactical_ground_detail(footprint,960.0)/(1.0+pow(distance/32000.0,2.0)));\n        vec3 earth=tactical_hill_earth(face,world_point,vec3(broad,middle,fine),colour_filters,atlas_gain,hill_mean);\n        float hill_px=max(distance*max(eye_pixel,0.0004),1.0);\n        earth=tactical_hill_highres(earth,face,world_point,hill_px,distance);\n        hill_lit_normal=tactical_hill_normal(face,normal,world_point,hill_px,distance);\n        hill_far_normal=tactical_hill_normal(face,face,world_point,hill_px,distance);\n        base=OUTPUT_IS_SRGB ? earth : pow(earth,vec3(2.2));\n    } else base*=OUTPUT_IS_SRGB ? tint : pow(tint,vec3(2.2));\n    vec3 lit=tactical_daylight(base,hill_lit_normal,eye,0.0);\n    float rough_near=tactical_rough_gain(hill_lit_normal,eye,10.0,atlas_gain,distance,eye_pixel);\n    lit*=OUTPUT_IS_SRGB ? vec3(rough_near) : vec3(pow(rough_near,2.2));",
+		"    base*=OUTPUT_IS_SRGB ? tint : pow(tint,vec3(2.2));\n    vec3 lit=tactical_daylight(base,normal,eye,0.0);":"    vec3 hill_lit_normal=normal;\n    vec3 hill_far_normal=face;\n    if(brown) {\n        vec2 hill_relief;\n        vec3 earth=tactical_hill_upland(face,surface,dx,dy,vec3(broad,middle,fine),hill_mean,world_point.z,source_shade,hill_relief);\n        vec3 hill_n=tactical_slope_normal(face,vec2(sx,sy)*fine_fade+hill_relief,kind);\n        hill_n=tactical_terrain_normal(face,hill_n,atlas_slope,10.0);\n        vec3 hill_lit=tactical_daylight(OUTPUT_IS_SRGB ? earth : pow(earth,vec3(2.2)),hill_n,eye,0.0);\n        float hill_rough=tactical_rough_gain(hill_n,eye,10.0,atlas_gain,distance,eye_pixel)*tactical_hill_sun(face);\n        hill_lit*=OUTPUT_IS_SRGB ? vec3(hill_rough) : vec3(pow(hill_rough,2.2));\n        if(modern_environment_polish && tactical_daylight_observed()) {\n            vec3 hill_tint=tactical_environment_tint(hill_n,0.55);\n            hill_lit*=OUTPUT_IS_SRGB ? hill_tint : pow(hill_tint,vec3(2.2));\n        }\n        return hill_lit;\n    }\n    base*=OUTPUT_IS_SRGB ? tint : pow(tint,vec3(2.2));\n    vec3 lit=tactical_daylight(base,hill_lit_normal,eye,0.0);\n    float rough_near=tactical_rough_gain(hill_lit_normal,eye,10.0,atlas_gain,distance,eye_pixel);\n    lit*=OUTPUT_IS_SRGB ? vec3(rough_near) : vec3(pow(rough_near,2.2));",
 		"    vec3 distant=tactical_daylight(base,face,eye,0.0);":"    vec3 distant=tactical_daylight(base,hill_far_normal,eye,0.0);\n    float rough_far=tactical_rough_gain(hill_far_normal,eye,10.0,atlas_gain,distance,eye_pixel);\n    distant*=OUTPUT_IS_SRGB ? vec3(rough_far) : vec3(pow(rough_far,2.2));",
 		"    vec3 finish_normal=tactical_normal;":"    vec3 terrain_atlas_slope=vec3(0.0);\n    bool terrain_finish=tactical_landscape && modern_active && modern_environment_polish && modern_surface_variation &&\n        tactical_realism_ready && detail_levels>1.0 && tactical_daylight_observed() && realism_usable && realism_ground(family) &&\n        ((UV.y>0.5 && UV.y<3.5) || (UV.y>6.5 && UV.y<9.5));\n    if(terrain_finish) {\n        finish_sample=realism_sample(realism_uv,realism_dx,realism_dy,family,length(realism_local));\n        finish_sampled=true;\n        vec3 face=UV.y>2.5 && UV.y<3.5 ? vec3(0.0,0.0,1.0) : tactical_normal;\n        terrain_atlas_slope=tactical_terrain_slope(face,finish_sample.yz,realism_uv,UV.y,family);\n    }\n    vec3 finish_normal=tactical_normal;",
 		"        terrain_footprint=abs(terrain_dx)+abs(terrain_dy);\n    }":"        terrain_footprint=abs(terrain_dx)+abs(terrain_dy);\n    }\n    vec2 road_edge_d=vec2(dFdx(UV2.x),dFdy(UV2.x));",
 		"                    vec3 normal=tactical_slope_normal(face,vec2(slope_x,slope_y)*fine_fade,UV.y);":"                    vec3 normal=tactical_slope_normal(face,vec2(slope_x,slope_y)*fine_fade,UV.y);\n                    if(terrain_finish)normal=tactical_terrain_normal(face,normal,terrain_atlas_slope,family);\n                    if(grass && terrain_finish)normal=tactical_meadow_normal(face,normal,ground,terrain_footprint,length(realism_local),tactical_eye_pixel,UV.y>6.5);\n                    if(road && terrain_finish)normal=tactical_road_normal(face,normal,ground,UV2,terrain_dx,terrain_dy,road_edge_d,terrain_footprint,length(realism_local),tactical_eye_pixel);",
-		"                    base=mix(base,distant,(1.0-distance_fade)*0.35);":"                    float road_verge_meadow=0.0;\n                    if(road && terrain_finish) {\n                        vec4 road_hr=tactical_road_verge(base,ground,UV2,terrain_footprint,length(realism_local),tactical_eye_pixel);\n                        base=road_hr.rgb;\n                        road_verge_meadow=road_hr.a;\n                    }\n                    if(grass && terrain_finish)base=tactical_meadow_highres(base,ground,terrain_footprint,length(realism_local),tactical_eye_pixel,UV.y>6.5);\n                    base=mix(base,distant,(1.0-distance_fade)*0.35);\n                    if(terrain_finish)base*=tactical_rough_gain(normal,tactical_to_eye,family,finish_sample.x,length(realism_local),tactical_eye_pixel);\n                    if(road && terrain_finish)base=tactical_asphalt_light(base,normal,tactical_to_eye,finish_sample.x,length(realism_local),tactical_eye_pixel);\n                    if(road && terrain_finish)base=tactical_polish_road_edge(base,UV2,terrain_dx,terrain_dy,length(realism_local));\n                    if(road && terrain_finish && road_verge_meadow>0.0001)base=mix(base,tactical_exact_meadow(ground,terrain_dx,terrain_dy,terrain_footprint,face,tactical_to_eye,realism_uv,realism_dx,realism_dy,length(local.xy),length(realism_local),tactical_eye_pixel,broad,UV.y,family,finish_sample.x),road_verge_meadow);",
-		"                ALBEDO=tactical_soil(ALBEDO,surface,terrain_dx,terrain_dy,tactical_normal,tactical_to_eye,UV.y,length(local.xy));":"                ALBEDO=tactical_soil(ALBEDO,surface,terrain_dx,terrain_dy,tactical_normal,tactical_to_eye,UV.y,length(local.xy),terrain_atlas_slope,finish_sample.x,terrain_finish && (abs(UV.x-17.0)<0.25 || abs(UV.x-26.0)<0.25),position,tactical_eye_pixel);",
+		"                    base=mix(base,distant,(1.0-distance_fade)*0.35);":"                    float road_verge_meadow=0.0;\n                    if(road && terrain_finish) {\n                        vec4 road_hr=tactical_road_verge(tactical_asphalt_grade(base),ground,UV2,terrain_footprint,length(realism_local),tactical_eye_pixel);\n                        base=road_hr.rgb;\n                        road_verge_meadow=road_hr.a;\n                    }\n                    if(grass && terrain_finish)base=tactical_meadow_highres(base,ground,terrain_footprint,length(realism_local),tactical_eye_pixel,UV.y>6.5);\n                    base=mix(base,distant,(1.0-distance_fade)*0.35);\n                    if(terrain_finish)base*=tactical_rough_gain(normal,tactical_to_eye,family,finish_sample.x,length(realism_local),tactical_eye_pixel);\n                    if(road && terrain_finish)base=tactical_asphalt_light(base,normal,tactical_to_eye,finish_sample.x,length(realism_local),tactical_eye_pixel);\n                    if(road && terrain_finish)base=tactical_polish_road_edge(base,UV2,terrain_dx,terrain_dy,length(realism_local));\n                    if(road && terrain_finish && road_verge_meadow>0.0001)base=mix(base,tactical_exact_meadow(ground,terrain_dx,terrain_dy,terrain_footprint,face,tactical_to_eye,realism_uv,realism_dx,realism_dy,length(local.xy),length(realism_local),tactical_eye_pixel,broad,UV.y,family,finish_sample.x),road_verge_meadow);\n                    if(grass && terrain_finish)base=tactical_meadow_grade(base,ground,terrain_footprint,length(realism_local),tactical_eye_pixel,UV.y<6.5);",
+		"                ALBEDO=tactical_soil(ALBEDO,surface,terrain_dx,terrain_dy,tactical_normal,tactical_to_eye,UV.y,length(local.xy));":"                ALBEDO=tactical_soil(ALBEDO,surface,terrain_dx,terrain_dy,tactical_normal,tactical_to_eye,UV.y,length(local.xy),terrain_atlas_slope,finish_sample.x,terrain_finish && (abs(UV.x-17.0)<0.25 || abs(UV.x-26.0)<0.25),position,tactical_eye_pixel,abs(UV.x-17.0)<0.25 ? 1.0 : 0.0);",
 		"                        water_colour=tactical_textured_water(water,terrain_footprint,tactical_normal,tactical_to_eye,broad,fine,tactical_eye_pixel,length(original_view),finish_sample.x);":"                        vec4 water_hr=tactical_water_highres(water,UV2,terrain_footprint,tactical_normal,tactical_to_eye,broad,fine,tactical_eye_pixel,length(original_view),finish_sample.x);\n                        water_colour=water_hr.rgb;\n                        if(water_hr.a>0.0001)water_colour=mix(water_colour,tactical_exact_meadow(water,terrain_dx,terrain_dy,terrain_footprint,tactical_normal,tactical_to_eye,realism_uv,realism_dx,realism_dy,length(local.xy),length(realism_local),tactical_eye_pixel,broad+0.4323640162,1.0,family,finish_sample.x),water_hr.a);",
 		"            ALBEDO *= 1.0+ground_grain_sample(ground,terrain_dx,terrain_dy)*0.5;":"            vec3 ct_srgb=OUTPUT_IS_SRGB ? ALBEDO : pow(max(ALBEDO,vec3(0.0)),vec3(1.0/2.2));\n            vec3 ct_out=tactical_courtyard_turf(ct_srgb,ground,terrain_footprint,length(original_view),tactical_eye_pixel);\n            ALBEDO=OUTPUT_IS_SRGB ? ct_out : pow(ct_out,vec3(2.2));",
 		"                        ALBEDO=tactical_textured_glazing(ALBEDO,tactical_normal,tactical_to_eye,length(original_view),tactical_eye_pixel,finish_sample.x);":"                        vec3 gl_srgb=OUTPUT_IS_SRGB ? ALBEDO : pow(max(ALBEDO,vec3(0.0)),vec3(1.0/2.2));\n                        vec3 gl_out=tactical_glazing_highres(gl_srgb,tactical_normal,tactical_to_eye,UV2,length(original_view),tactical_eye_pixel,finish_sample.x);\n                        ALBEDO=OUTPUT_IS_SRGB ? gl_out : pow(gl_out,vec3(2.2));",
+		"        float middle=road ? textureGrad(road_detail,ground/384.0,terrain_dx/384.0,terrain_dy/384.0).r : textureGrad(field_detail,ground/384.0,terrain_dx/384.0,terrain_dy/384.0).r;":"        // The field atlas is a photographed grass mat. Grass samples it with an isotropic\n        // major-axis footprint: anisotropic filtering kept its bright strands along the\n        // foreshortened axis and laid them out as a diagonal hatch at grazing angles.\n        vec2 field_iso=vec2(max(length(terrain_dx),length(terrain_dy)),0.0);\n        float middle=road ? textureGrad(road_detail,ground/384.0,terrain_dx/384.0,terrain_dy/384.0).r : textureGrad(field_detail,ground/384.0,field_iso/384.0,field_iso.yx/384.0).r;",
+		"        float fine=road ? textureGrad(road_detail,ground/96.0,terrain_dx/96.0,terrain_dy/96.0).r : textureGrad(field_detail,ground/96.0,terrain_dx/96.0,terrain_dy/96.0).r;":"        float fine=road ? textureGrad(road_detail,ground/96.0,terrain_dx/96.0,terrain_dy/96.0).r : textureGrad(field_detail,ground/96.0,field_iso/96.0,field_iso.yx/96.0).r;",
 		"            if (tactical_landscape) ALBEDO=tactical_structure(ALBEDO,UV2,finish_footprint,UV.y);":"            if (tactical_landscape) {\n                ALBEDO=tactical_structure(ALBEDO,UV2,finish_footprint,UV.y);\n                vec3 sw_tint=tactical_structure_weathering_tint(UV2,finish_footprint,UV.y,length(original_view),tactical_eye_pixel);\n                ALBEDO*=OUTPUT_IS_SRGB ? sw_tint : pow(sw_tint,vec3(2.2));\n            }"
 	}
 	for anchor:String in edits:
@@ -289,6 +303,10 @@ func refresh_surface_shader(active:Material) -> void:
 	var selected:Shader=(_groundlight_shader if eligible else _modern_shader) if _modern_active else SurfaceShader
 	if material.shader==selected:return
 	material.shader=selected
+	if _modern_active:
+		var tree_atlas:bool=selected==_groundlight_shader and modern_assets.ensure_tactical_trees()!=null
+		material.set_shader_parameter("modern_tree",modern_assets.tactical_tree_texture if tree_atlas else modern_assets.tree_texture)
+		material.set_shader_parameter("tactical_tree_atlas_ready",tree_atlas)
 	if retain_render_target and get_viewport() is SubViewport:
 		get_viewport().render_target_update_mode=SubViewport.UPDATE_ONCE
 
@@ -330,6 +348,15 @@ static func camera_point(raw: Array) -> Vector3:
 
 func _screen_light_eligible(pass_data: Dictionary) -> bool:
 	return screen_light_enabled and solid_enabled and modern_enabled and tactical_landscape and TacticalLight.daylight(pass_data)
+
+## True for a Tactical pass the original drew inside its own smoke. Its smoke
+## table paints every surface colour 2, so the refined view is off and the frame
+## is one flat colour. Tactical's immersed billows soften that colour across the
+## whole view, and so hide exactly what the original hides.
+func _smoke_immersed(pass_data: Dictionary) -> bool:
+	if not (modern_enabled and tactical_landscape and ownership_painted) or _daylight_table: return false
+	var colours: Variant = pass_data.background.get("colors")
+	return colours is Array and colours.size()==2 and int(colours[0])==2 and int(colours[1])==2
 
 func clear_mesh_cache() -> void:
 	_cached_pass.clear()
@@ -378,7 +405,7 @@ func _mesh_config() -> Array:
 	return [solid_enabled,modern_enabled,presentation_palette,
 		tactical_landscape,screen_light_enabled,tactical_vehicle_assets.revision,tactical_vehicle_assets.ready,
 		get_viewport().get_visible_rect().size,RenderingServer.get_current_rendering_method(),
-		tactical_material_atlas,tactical_material_textures,modern_assets,modern_assets.revision,modern_assets.ready,modern_assets.colour_texture,modern_assets.tree_texture,
+		tactical_material_atlas,tactical_material_textures,modern_assets,modern_assets.revision,modern_assets.ready,modern_assets.colour_texture,modern_assets.tree_texture,modern_assets.tactical_tree_texture,
 		terrain_style,terrain_style.textures if terrain_style else {},terrain_style.hill_texture if terrain_style else null,
 		effect_art,effect_art.atlas if effect_art else null,effect_art.correction if effect_art else null,
 		effect_art.revision if effect_art else -1,effect_art.loaded if effect_art else false,
@@ -432,6 +459,12 @@ func apply_pass(pass_data: Dictionary) -> void:
 				_effects_inputs=effects_input.duplicate(true)
 				if retain_render_target and get_viewport() is SubViewport:
 					get_viewport().render_target_update_mode=SubViewport.UPDATE_ONCE
+		elif _smoke_immersed(pass_data) and not _effects_inputs.recursive_equal(effects_input,64):
+			# The source smoke clock moves the immersed billows without a rebuild.
+			tactical_effects.prepare(pass_data,_foliage_mapping,ownership.get_texture(),modern_assets,effect_art,[],actors,{},true)
+			_effects_inputs=effects_input.duplicate(true)
+			if retain_render_target and get_viewport() is SubViewport:
+				get_viewport().render_target_update_mode=SubViewport.UPDATE_ONCE
 		if mesh_node.mesh!=null and mesh_node.mesh.get_surface_count()>0:
 			refresh_surface_shader(mesh_node.mesh.surface_get_material(0))
 		render_warnings.assign(_cached_warnings)
@@ -466,6 +499,8 @@ func apply_pass(pass_data: Dictionary) -> void:
 	_effects_inputs={}
 	_owner = 0
 	_modern_active = false
+	_daylight_table = true
+	ownership_painted = false
 	_river_present = false
 	_river_visible = false
 	modern_tree_count = 0
@@ -489,8 +524,11 @@ func apply_pass(pass_data: Dictionary) -> void:
 		if _modern_active:
 			modern_frame_status="%d refined faces, %d tree planes, %d source fallbacks, %d observed round forms"%[modern_polygon_count,modern_tree_count,modern_fallback_polygon_count,source_round_count]
 		elif modern_enabled and pass_data.get("camera") is Dictionary:
-			modern_frame_status="Source fallback: Modern assets unavailable" if not modern_assets.ready else "Source fallback: unsupported palette or ownership"
-		if cacheable and mesh_node.mesh!=null and (not modern_enabled or _modern_active) and _motion_misses<MOTION_SNAPSHOT_SKIP:
+			modern_frame_status="Source fallback: Modern assets unavailable" if not modern_assets.ready else "Source colours: original night, thermal, smoke or flash view" if not _daylight_table else "Source fallback: unsupported palette or ownership"
+		# A light-table fallback is decided by the pass itself, so its mesh may be
+		# reused; a failed ownership paint is retried on the next pass instead.
+		var settled_fallback: bool = not _daylight_table and ownership_painted
+		if cacheable and mesh_node.mesh!=null and (not modern_enabled or _modern_active or settled_fallback) and _motion_misses<MOTION_SNAPSHOT_SKIP:
 			_cached_pass=render_input.duplicate(true)
 			_cached_config=config.duplicate(true)
 			_cached_warnings.assign(render_warnings)
@@ -540,11 +578,15 @@ func _apply_surfaces(pass_data: Dictionary, effects_input: Dictionary) -> void:
 	var obj_count := objects.size()
 	var is_terrain_flags := PackedByteArray()
 	_modern_active = modern_enabled and modern_assets.ready and modern_assets.supported_palette(pass_data.palette_rgb)
+	# Refined colours are authored for the original's daylight table only. A
+	# night, thermal, smoke or flash pass keeps the source polygons. It still
+	# paints ownership, which the audio beds read, exactly as it did before.
+	if _modern_active: _daylight_table = ModernAssets.daylight_table(pass_data)
 	if _modern_active:
 		var owner_started: int=Time.get_ticks_usec() if profile_builds else 0
 		is_terrain_flags.resize(obj_count)
 		var guarded_owners:Dictionary={}
-		var vehicle_masks:bool=tactical_landscape and tactical_vehicle_assets.ready
+		var vehicle_masks:bool=_daylight_table and tactical_landscape and tactical_vehicle_assets.ready
 		for index in obj_count:
 			var terrain_obj: bool = modern_assets.is_terrain(objects[index])
 			is_terrain_flags[index] = 1 if terrain_obj else 0
@@ -556,6 +598,11 @@ func _apply_surfaces(pass_data: Dictionary, effects_input: Dictionary) -> void:
 		var light_classes:Dictionary=TacticalLight.classes(pass_data,modern_assets) if _screen_light_eligible(pass_data) else {}
 		_modern_active = ownership.prepare(pass_data,Vector2i(get_viewport().get_visible_rect().size),null,tactical_vehicle_assets.protected_lines if vehicle_masks else {},guarded_owners,tactical_vehicle_assets.protected_surfaces if vehicle_masks else {},pose_overrides,light_classes,true)
 		if profile_builds: last_apply_timings_usec.ownership=Time.get_ticks_usec()-owner_started
+		ownership_painted = _modern_active
+		if not _daylight_table: _modern_active = false
+	# Kill debris never starts across a pass the refined view does not show; a
+	# burst already in flight keeps its birth and resumes with the next refined pass.
+	if modern_enabled and tactical_landscape and not _modern_active: tactical_effects.unshown_pass()
 	var palette: Array = presentation_palette if presentation_palette.size() == 16 else pass_data.palette_rgb
 	if modern_enabled: palette = ModernAssets.DAY_PALETTE if _modern_active else pass_data.palette_rgb
 	_surface_vcount = 0
@@ -593,8 +640,9 @@ func _apply_surfaces(pass_data: Dictionary, effects_input: Dictionary) -> void:
 			var points: Array = []
 			for point: Vector2 in background.points: points.append(SurfaceGeometry.unproject(point, 1024.0, frame))
 			var kind := 3 if terrain_active and pass_data.background.kind == "horizon" and int(background.material) == 8 else 0
-			# Only the observed daylight sky, never a blue actor or ground face.
-			if _modern_active and terrain_active and int(background.material)==5: kind=16
+			# Only the background record's own daylight sky (5, or 4 in MASS
+			# DESTRUCTION), never a blue actor, water or ground face.
+			if _modern_active and terrain_active and int(background.material) in [5,4]: kind=16
 			_add_triangles(SurfaceGeometry.triangle_vertices(points, frame), int(background.material), pass_data.materials.size(),kind)
 	else:
 		render_warnings.append("Original background observation unavailable")
@@ -782,7 +830,7 @@ func _apply_surfaces(pass_data: Dictionary, effects_input: Dictionary) -> void:
 	var background_colours:Array=background.colors if background.get("colors") is Array else []
 	var horizon_line := Vector3.ZERO
 	# Browser JSON decodes numbers as floats; Array equality is type-sensitive.
-	if background.get("kind","")=="horizon" and background_colours.size()==2 and int(background_colours[0])==5 and int(background_colours[1])==8:
+	if background.get("kind","")=="horizon" and background_colours.size()==2 and int(background_colours[0]) in [5,4] and int(background_colours[1])==8:
 		var a:=Vector2(background.line[0][0],background.line[0][1])
 		var b:=Vector2(background.line[1][0],background.line[1][1])
 		if a.x>b.x:
@@ -804,7 +852,10 @@ func _apply_surfaces(pass_data: Dictionary, effects_input: Dictionary) -> void:
 		material.set_shader_parameter("source_ownership",ownership.get_texture())
 		material.set_shader_parameter("modern_colours",modern_assets.colour_texture)
 		material.set_shader_parameter("modern_colour_count",float(modern_assets.colour_indices.size()))
-		material.set_shader_parameter("modern_tree",modern_assets.tree_texture)
+		# Tactical conifer atlas only in the daylight program; every other program keeps the pinned illustration.
+		var tree_atlas: bool = selected_shader==_groundlight_shader and modern_assets.ensure_tactical_trees()!=null
+		material.set_shader_parameter("modern_tree",modern_assets.tactical_tree_texture if tree_atlas else modern_assets.tree_texture)
+		material.set_shader_parameter("tactical_tree_atlas_ready",tree_atlas)
 		material.set_shader_parameter("tactical_realism_ready",tactical_material_atlas!=null)
 		material.set_shader_parameter("tactical_realism_atlas",tactical_material_atlas)
 		material.set_shader_parameter("tactical_material_ready",tactical_material_textures.size()==3)
@@ -814,6 +865,7 @@ func _apply_surfaces(pass_data: Dictionary, effects_input: Dictionary) -> void:
 		material.set_shader_parameter("modern_colours",null)
 		material.set_shader_parameter("modern_colour_count",0.0)
 		material.set_shader_parameter("modern_tree",null)
+		material.set_shader_parameter("tactical_tree_atlas_ready",false)
 		material.set_shader_parameter("tactical_realism_ready",false)
 		material.set_shader_parameter("tactical_realism_atlas",null)
 		material.set_shader_parameter("tactical_material_ready",false)
@@ -849,10 +901,13 @@ func _apply_surfaces(pass_data: Dictionary, effects_input: Dictionary) -> void:
 		material.set_shader_parameter("world_origin",Vector3.ZERO)
 	if _modern_active and _screen_light_eligible(pass_data):
 		tactical_light.prepare(ownership,frame,basis)
+		tactical_light.prepare_pass(ownership,pass_data,tactical_vehicle_view,tactical_vehicle_assets)
 	material.set_shader_parameter("source_origin", Vector2(frame.clip[0], frame.clip[1]))
 	material.set_shader_parameter("source_dimensions", Vector2(frame.clip[2] - frame.clip[0] + 1, frame.clip[3] - frame.clip[1] + 1))
 	material.set_shader_parameter("source_focal_pixels",float(frame.focal_pixels))
 	material.set_shader_parameter("source_horizon_line",horizon_line)
+	# MASS DESTRUCTION authors the deeper sky 4; the Tactical sky reads this key.
+	material.set_shader_parameter("tactical_sky_cobalt",1.0 if background_colours.size()==2 and int(background_colours[0])==4 else 0.0)
 	_surface_mesh.surface_set_material(0, material)
 	mesh_node.mesh = _surface_mesh
 	if profile_builds: last_apply_timings_usec.upload=Time.get_ticks_usec()-upload_started
@@ -870,6 +925,10 @@ func _apply_surfaces(pass_data: Dictionary, effects_input: Dictionary) -> void:
 			if profile_builds: last_apply_timings_usec.effects=Time.get_ticks_usec()-prepare_started
 			# apply_pass already walked these inputs for its cache check.
 			_effects_inputs=effects_input.duplicate(true)
+	elif _smoke_immersed(pass_data):
+		_foliage_mapping=mapping
+		tactical_effects.prepare(pass_data,mapping,ownership.get_texture(),modern_assets,effect_art,[],_pass_actors,{},true)
+		_effects_inputs=effects_input.duplicate(true)
 	_prewarm_source_surface(material)
 
 func _prewarm_source_surface(material:ShaderMaterial) -> void:
@@ -1258,6 +1317,7 @@ func _prewarm_modern() -> bool:
 	if tactical_vehicle_assets.ready:programs.append(TacticalVehicleShader)
 	programs.append(TacticalEffects.ShaderSource)
 	programs.append(TacticalLight.DepthShader)
+	programs.append(TacticalLight.SunShader)
 	var mask:=Image.create(1,1,false,Image.FORMAT_RGBA8)
 	mask.fill(Color(1.0/255.0,0,8.0/255.0,1))
 	var ownership_texture:=ImageTexture.create_from_image(mask)
@@ -1293,7 +1353,10 @@ func _prewarm_modern() -> bool:
 			material.set_shader_parameter("source_horizon_line",Vector3(0,1,0) if shader==_groundlight_shader else Vector3.ZERO)
 			material.set_shader_parameter("tactical_realism_ready",tactical_material_atlas!=null)
 			if tactical_material_atlas!=null:material.set_shader_parameter("tactical_realism_atlas",tactical_material_atlas)
-			if modern_assets.tree_texture!=null:material.set_shader_parameter("modern_tree",modern_assets.tree_texture)
+			var warm_atlas:bool=shader==_groundlight_shader and tactical_landscape and modern_assets.ensure_tactical_trees()!=null
+			if warm_atlas:material.set_shader_parameter("modern_tree",modern_assets.tactical_tree_texture)
+			elif modern_assets.tree_texture!=null:material.set_shader_parameter("modern_tree",modern_assets.tree_texture)
+			material.set_shader_parameter("tactical_tree_atlas_ready",warm_atlas)
 			material.set_shader_parameter("tactical_material_ready",tactical_material_textures.size()==3)
 			for name in tactical_material_textures:material.set_shader_parameter("tactical_"+str(name)+"_detail",tactical_material_textures[name])
 		elif shader==TacticalVehicleShader:
@@ -1320,6 +1383,14 @@ func _prewarm_modern() -> bool:
 		else:
 			if shader==TacticalLight.DepthShader:label="tactical-light-depth"
 			arrays[Mesh.ARRAY_TEX_UV]=PackedVector2Array([Vector2(1.0/255.0,0),Vector2(1.0/255.0,0),Vector2(1.0/255.0,0)])
+			if shader==TacticalLight.SunShader:
+				# The sun caster must pass its own validation: the centre point
+				# projects onto the 1x1 mask, whose owner ID 1 matches the UV bytes.
+				label="tactical-sun"
+				material.set_shader_parameter("source_ownership",ownership_texture)
+				material.set_shader_parameter("source_center",Vector2(0.5,0.5))
+				material.set_shader_parameter("source_focal_pixels",1.0)
+				material.set_shader_parameter("ids_compat",false)
 		mesh.clear_surfaces();mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
 		mesh.surface_set_material(0,material)
 		var begin:=Time.get_ticks_usec()
@@ -1350,12 +1421,26 @@ func _prewarm_modern() -> bool:
 	quad_arrays[Mesh.ARRAY_TEX_UV2]=PackedVector2Array([Vector2.ZERO,Vector2.ZERO,Vector2.ZERO,Vector2.ZERO,Vector2.ZERO,Vector2.ZERO])
 	mesh.clear_surfaces();mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,quad_arrays)
 	mesh.surface_set_material(0,trace_material)
+	# The second draw takes the sun-view cast-shadow branch: a 2x2 sun map
+	# whose caster lies a full range sun-ward of every receiver must darken it.
+	var sun_texel:=Image.create(2,2,false,Image.FORMAT_RGBA8);sun_texel.fill(Color8(255,255,255,255))
+	var sun_texture:=ImageTexture.create_from_image(sun_texel)
+	# Cloud shade off for both draws: the cast-shadow admission needs a receiver
+	# the cloud field cannot already hold at the shade floor.
+	trace_material.set_shader_parameter("cloud_strength",0.0)
+	for cascade in 2:
+		trace_material.set_shader_parameter("sun_map%d"%cascade,sun_texture)
+		trace_material.set_shader_parameter("sun_range%d"%cascade,1.0e6)
 	var trace_begin:=Time.get_ticks_usec()
-	RenderingServer.force_draw(false);RenderingServer.force_sync()
-	var trace_image:=RenderingServer.texture_2d_get(RenderingServer.viewport_get_texture(warm))
-	var trace_pixel:Color=trace_image.get_pixel(32,32) if trace_image!=null and trace_image.get_size()==Vector2i(64,64) else Color(0,0,0,0)
-	var trace_admitted:bool=trace_pixel.a>0.5 and trace_pixel.r<0.99
-	modern_prewarm_rows.append({"program":"tactical-light-trace","render_usec":Time.get_ticks_usec()-trace_begin,"admitted":trace_admitted})
+	var traced:Array[Color]=[]
+	for sun in [false,true]:
+		trace_material.set_shader_parameter("sun_ready",sun)
+		RenderingServer.force_draw(false);RenderingServer.force_sync()
+		var trace_image:=RenderingServer.texture_2d_get(RenderingServer.viewport_get_texture(warm))
+		traced.append(trace_image.get_pixel(32,32) if trace_image!=null and trace_image.get_size()==Vector2i(64,64) else Color(0,0,0,0))
+	var trace_pixel:Color=traced[1]
+	var trace_admitted:bool=traced[0].a>0.5 and trace_pixel.a>0.5 and trace_pixel.r<traced[0].r-0.01
+	modern_prewarm_rows.append({"program":"tactical-light-trace","render_usec":Time.get_ticks_usec()-trace_begin,"admitted":trace_admitted,"red":[traced[0].r,trace_pixel.r],"alpha":[traced[0].a,trace_pixel.a]})
 	complete=complete and trace_admitted
 	RenderingServer.viewport_set_transparent_background(warm,false)
 	var light_texel:=Image.create(1,1,false,Image.FORMAT_RGBA8)
@@ -1383,6 +1468,35 @@ func _prewarm_modern() -> bool:
 	var light_admitted:bool=shaded[0]>0.0 and shaded[1]>=0.0 and shaded[1]<shaded[0]-0.01
 	modern_prewarm_rows.append({"program":"tactical-light","render_usec":Time.get_ticks_usec()-light_begin,"admitted":light_admitted})
 	complete=complete and light_admitted
+	# The tree variant (screen-texture read) is bound only on passes with a tree;
+	# compile it here so the first tree in view does not stall a frame.
+	light_material.shader=TacticalLight.upsample_trees_shader()
+	var tree_begin:=Time.get_ticks_usec()
+	RenderingServer.force_draw(false);RenderingServer.force_sync()
+	var tree_image:=RenderingServer.texture_2d_get(RenderingServer.viewport_get_texture(warm))
+	var tree_admitted:bool=tree_image!=null and tree_image.get_size()==Vector2i(64,64) and tree_image.get_pixel(32,32).r<shaded[0]-0.01
+	modern_prewarm_rows.append({"program":"tactical-light-trees","render_usec":Time.get_ticks_usec()-tree_begin,"admitted":tree_admitted})
+	complete=complete and tree_admitted
+	# Ground inside a refined vehicle's silhouette: the 1x1 mask's owner 1 is
+	# marked refined, so the far-plane quad must pass its depth test and darken.
+	var refined_table:=Image.create(2,1,false,Image.FORMAT_R8);refined_table.set_pixel(1,0,Color(1,0,0))
+	var gap_material:=ShaderMaterial.new()
+	gap_material.shader=TacticalLight.GapShader
+	gap_material.set_shader_parameter("source_ownership",ownership_texture)
+	gap_material.set_shader_parameter("refined_owners",ImageTexture.create_from_image(refined_table))
+	gap_material.set_shader_parameter("light_buffer",light_buffer_tex)
+	gap_material.set_shader_parameter("far_view",15.9)
+	mesh.surface_set_material(0,gap_material)
+	var gap_begin:=Time.get_ticks_usec()
+	var gap_shaded:Array[float]=[]
+	for strength in [0.0,1.0]:
+		gap_material.set_shader_parameter("light_strength",strength)
+		RenderingServer.force_draw(false);RenderingServer.force_sync()
+		var gap_image:=RenderingServer.texture_2d_get(RenderingServer.viewport_get_texture(warm))
+		gap_shaded.append(gap_image.get_pixel(32,32).r if gap_image!=null and gap_image.get_size()==Vector2i(64,64) else -1.0)
+	var gap_admitted:bool=gap_shaded[0]>0.0 and gap_shaded[1]>=0.0 and gap_shaded[1]<gap_shaded[0]-0.01
+	modern_prewarm_rows.append({"program":"tactical-light-gap","render_usec":Time.get_ticks_usec()-gap_begin,"admitted":gap_admitted})
+	complete=complete and gap_admitted
 	RenderingServer.viewport_set_active(warm,false)
 	RenderingServer.free_rid(instance)
 	RenderingServer.free_rid(warm_camera)

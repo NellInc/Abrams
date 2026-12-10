@@ -63,7 +63,7 @@ func _run() -> void:
 		elif materials[i].x<0.75 and shrub_vertices[i].y==0.0: rooted_stems+=1
 	check(canopy_low>=0.0 and canopy_high<=12.5,"shrub crown must remain above ground and below half-height")
 	var authored:bool=shrubs.mesh.get_meta("author_sha256","")==foliage.WORLD_AUTHOR_SHA
-	check(rooted_stems==(75 if authored else 50),"shrub branches must retain their approved grounded roots")
+	check(rooted_stems==(180 if authored else 50),"shrub branches must retain their approved grounded roots")
 	var has_ground:=false
 	var has_stem:=false
 	var lit_tones:=not materials.is_empty()
@@ -74,7 +74,7 @@ func _run() -> void:
 	check(has_ground,"soft contact footprint missing")
 	check(has_stem,"visible shrub stems missing")
 	check(lit_tones,"foliage material UV2 lost its lighting tones")
-	check(mesh_arrays[Mesh.ARRAY_VERTEX].size()<=(2100 if authored else 600),"shrub geometry exceeded bounded triangle budget")
+	check(mesh_arrays[Mesh.ARRAY_VERTEX].size()<=(3600 if authored else 600),"shrub geometry exceeded bounded triangle budget")
 	var normals: PackedVector3Array=mesh_arrays[Mesh.ARRAY_NORMAL]
 	var soft_leaf_normals:=false
 	var valid_normals:=true
@@ -83,9 +83,9 @@ func _run() -> void:
 		if i%3==0 and materials[i].x<0.25:
 			soft_leaf_normals=soft_leaf_normals or not normals[i].is_equal_approx(normals[i+1])
 	check(valid_normals and soft_leaf_normals,"rounded shrub normals must remain finite and unit length")
-	check(mesh_arrays[Mesh.ARRAY_VERTEX].size()==(2046 if authored else 441),"shrub changed its approved authored or fallback triangle design")
+	check(mesh_arrays[Mesh.ARRAY_VERTEX].size()==(2955 if authored else 441),"shrub changed its approved authored or fallback triangle design")
 	check(foliage.plants.size()==2,"vegetation added a rendering batch")
-	check(foliage.plants[1].multimesh.mesh.surface_get_array_len(0) in [96,366],"grass changed its approved authored or fallback triangle budget")
+	check(foliage.plants[1].multimesh.mesh.surface_get_array_len(0) in [96,909],"grass changed its approved authored or fallback triangle budget")
 	var source_before:=JSON.stringify(data)
 	var buffer_before: PackedFloat32Array=shrubs.buffer.duplicate()
 	# The dummy renderer serves no per-instance reads; compare the uploaded buffer.
@@ -279,6 +279,67 @@ func camera_basis() -> void:
 		var basis: Variant=material.get_shader_parameter("camera_to_local")
 		var origin: Variant=material.get_shader_parameter("world_origin")
 		check(basis is Basis and basis.is_finite() and absf(basis.determinant())>0.5 and origin is Vector3 and origin.is_finite(),"flat-world Tactical camera basis not finite")
+	# The original draws night, the thermal sight, smoke and a hit or cannon flash
+	# through its own colour tables and records the sky and ground it then painted.
+	# Refined colours are authored for the daylight table alone.
+	var Assets := preload("res://scripts/pc_modern_assets.gd")
+	for row: Array in [[[5,8],true],[[4,8],true],[[5.0,8.0],true],[[0,0],false],[[0,3],false],[[6,3],false],
+			[[2,2],false],[[3,2],false],[[6,6],false],[[10,10],false],
+			[[8,5],false],[[5.5,8],false],[["5",8],false],[[5,8,8],false],[null,false]]:
+		var probe := {"background":{"kind":"horizon","line":[[0,48],[255,48]],"colors":row[0]},"palette_rgb":Assets.PC_PALETTE}
+		check(Assets.daylight_table(probe)==row[1],"horizon colours %s read as the wrong original colour table"%str(row[0]))
+	check(Assets.daylight_table({"background":{"kind":"horizon","colors":[0,0]},"palette_rgb":preload("res://scripts/pc_colour.gd").FRONTEND_PALETTE}),"a frontend pass must never be recoloured")
+	check(Assets.daylight_table({"background":{"kind":"solid","color":0},"palette_rgb":Assets.PC_PALETTE}) and Assets.daylight_table({"palette_rgb":Assets.PC_PALETTE}),"a single-colour or missing background record must keep its preceding path")
+	# Every state still paints ownership (the audio beds read it); only daylight is refined.
+	var flying := {9:[0.0,142]}
+	for row: Array in [[[4,8],true],[[0,0],false],[[0,3],false],[[6,3],false],[[2,2],false],[[6,6],false],[[10,10],false],[[5,8],true]]:
+		var state := basis_pass(true)
+		state.palette_rgb=Assets.PC_PALETTE.duplicate(true)
+		state.background.colors=row[0]
+		var label := "sky %d over ground %d"%row[0]
+		if not row[1]:
+			tactical.tactical_effects._intact_seen={7:[1,141]}
+			tactical.tactical_effects._kill_births=flying.duplicate(true)
+		tactical.apply_pass(state)
+		check(tactical._modern_active==row[1],label+(": refined colours withheld from a daylight pass" if row[1] else ": refined colours shown outside the daylight table"))
+		check(tactical.ownership_painted,label+": ownership mask missing")
+		material = tactical.mesh_node.mesh.surface_get_material(0) if tactical.mesh_node.mesh!=null else null
+		check(material!=null and material.get_shader_parameter("modern_active")==row[1],label+": surface material disagrees with the pass")
+		check(preload("res://scripts/pc_tactical_light.gd").daylight(state)==row[1],label+": screen light must follow the daylight table")
+		if row[1]: continue
+		check(tactical.modern_frame_status.begins_with("Source colours"),label+": status must name the source-colour view, got "+tactical.modern_frame_status)
+		check(tactical.tactical_effects._intact_seen.is_empty() and tactical.tactical_effects._kill_births==flying,label+": an unshown pass must forget intact sightings and keep a burst in flight")
+		check(not tactical.tactical_effects.visible and not tactical.tactical_foliage.visible,label+": plants or effects drawn outside the daylight table")
+		var builds: int=tactical.mesh_build_count
+		var reuses: int=tactical.mesh_reuse_count
+		tactical.apply_pass(state)
+		check(tactical.mesh_build_count==builds and tactical.mesh_reuse_count==reuses+1,label+": a settled source-colour pass must reuse its mesh")
+		check(not tactical._modern_active and tactical.ownership_painted,label+": a reused pass must keep its light state")
+		tactical.tactical_effects.reset_dynamics()
+	# Inside its own smoke the original paints every surface one colour. Tactical
+	# adds its immersed billows there and nothing else; Modern stays flat.
+	var style = preload("res://scripts/pc_terrain_style.gd").new()
+	var blank := ImageTexture.create_from_image(Image.create(2,2,false,Image.FORMAT_RGBA8))
+	style.textures={"field":blank,"road":blank}
+	tactical.terrain_style=style
+	var smoke := basis_pass(true)
+	smoke.palette_rgb=Assets.PC_PALETTE.duplicate(true)
+	smoke.background.colors=[2,2]
+	smoke.world={"presentation_effects":{"schema":1,"smoke":{"active":true,"world_position_raw":smoke.camera.world_position_raw.duplicate(),"remaining_raw":15}}}
+	tactical.tactical_effects._kill_births=flying.duplicate(true)
+	tactical.apply_pass(smoke)
+	var effects = tactical.tactical_effects
+	check(not tactical._modern_active and effects.visible and effects.counts.smoke==15 and effects.counts.exhaust==0 and effects.counts.debris==0 and not tactical.tactical_foliage.visible,"inside smoke Tactical must draw its immersed billows and nothing else (%s)"%[effects.counts])
+	check(effects._kill_births==flying,"immersed billows must keep a burst in flight")
+	var later := smoke.duplicate(true)
+	later.world.presentation_effects.smoke.remaining_raw=14
+	var first_billow: Variant=effects.puffs[0] if not effects.puffs.is_empty() else null
+	var smoke_builds: int=tactical.mesh_build_count
+	tactical.apply_pass(later)
+	check(tactical.mesh_build_count==smoke_builds and effects.visible and not effects.puffs.is_empty() and effects.puffs[0]!=first_billow,"the source smoke clock must move the billows without a rebuild")
+	tactical.tactical_landscape=false
+	tactical.apply_pass(smoke)
+	check(not effects.visible and effects.counts.smoke==0,"Modern must not draw the Tactical billows")
 	stage.queue_free()
 	await process_frame
 

@@ -140,6 +140,20 @@ func run() -> void:
 	var uncoloured:=bare.duplicate(true);uncoloured.background={"kind":"horizon","colors":null}
 	queued(effects,uncoloured,mapping,ownership,assets,art)
 	check(effects.counts.get("smoke",0)>0 and effects.counts.exhaust==7,"null background colours keep smoke and fumes")
+	# Inside its own smoke the original paints every surface colour 2. The draw
+	# pass then asks for the immersed billows alone, across every owner, so
+	# nothing hidden in the smoke shows as a flat patch and no fumes are drawn.
+	var immersed:=bare.duplicate(true);immersed.background={"kind":"horizon","line":[[32,61],[287,61]],"colors":[2,2]}
+	effects.prepare(immersed,mapping,ownership,assets,art,[],null,{},true)
+	var open_owners:=true
+	for owner in immersed.objects.size()+1: open_owners=open_owners and effects._allowed_bytes[owner*4]==255
+	check(effects.counts.smoke==15 and effects.counts.exhaust==0 and effects.counts.effect==0 and effects.counts.debris==0 and effects.visible,"inside smoke only the immersed billows are queued (%s)"%[effects.counts])
+	check(open_owners,"immersed billows may cross every owner, hiding what the original hides")
+	var outside:=immersed.duplicate(true);outside.background.colors=[0,3]
+	effects.prepare(outside,mapping,ownership,assets,art,[],null,{},true)
+	check(effects.puffs.is_empty() and not effects.visible,"no billows are queued outside the smoke background")
+	queued(effects,bare,mapping,ownership,assets,art)
+	check(effects.counts.exhaust==7 and effects._allowed_bytes[4]==(255 if assets.is_terrain(bare.objects[0]) else 0),"an ordinary pass restores fumes and the per-owner whitelist")
 	var plants:=Foliage.new()
 	for variant: Dictionary in [bare,uncoloured]:
 		plants.prepare(variant,mapping,ownership)
@@ -298,6 +312,19 @@ func kill_debris(effects: Node3D, directory: String, mapping: Dictionary, owners
 	for n in ceili(Effects.DEBRIS_LIFE/0.05)+2: effects.advance_dynamics(0.05)
 	effects.prepare(unseen,mapping,ownership,assets,art)
 	check(effects._kill_births.is_empty(),"a spent burst is dropped while undrawn")
+	# The draw pass reports a night, thermal, smoke or flash pass without
+	# preparing it. A kill across it throws nothing; a burst in flight resumes.
+	effects.reset_dynamics()
+	effects.prepare(at.call(alive,300),mapping,ownership,assets,art)
+	effects.unshown_pass()
+	effects.prepare(at.call(dead,302),mapping,ownership,assets,art)
+	check(effects.counts.debris==0 and effects._kill_births.is_empty(),"a kill across an unshown pass throws nothing")
+	effects.reset_dynamics()
+	effects.prepare(at.call(alive,310),mapping,ownership,assets,art);effects.prepare(at.call(dead,311),mapping,ownership,assets,art)
+	first=effects._kill_births.get(99,[])
+	effects.unshown_pass()
+	effects.prepare(at.call(dead,313),mapping,ownership,assets,art)
+	check(effects.counts.debris==1 and effects._kill_births.get(99,[])==first and not first.is_empty(),"a burst in flight resumes after an unshown pass")
 	# The original may leave a dying vehicle undrawn for a pass or two around
 	# the swap; a gap inside the window still counts as one observed kill.
 	for gap in [1,window]:

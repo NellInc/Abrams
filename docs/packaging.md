@@ -101,6 +101,47 @@ moved; close all game windows, retain that directory, and explicitly copy the
 whole profile to the new `saves` directory if desired. Back up profiles before
 upgrades; native snapshot compatibility is governed by the core/format checks.
 
+## Abrams icon for checkout and kit runs on macOS
+
+A checkout runs the stock engine bundle, so by default macOS shows a process
+named "Godot" with the Godot logo in the Dock, the app switcher and Stage Manager.
+Calling `DisplayServer.set_icon()` at run time changes only the Dock tile. The
+icon macOS reports for the process stays the engine's. To fix this, build the
+wrapper:
+
+```sh
+tools/dev_app_icon.sh            # build .runtime/Godot-Abrams.app; re-running leaves it unchanged
+tools/dev_app_icon.sh --remove   # back to the stock icon
+```
+
+The wrapper copies the engine's `Info.plist` and makes four changes. It points
+`CFBundleIconFile` at `Abrams.icns`, made by `tools/app_icon.py` (see
+[App icon](standalone-macos.md#app-icon)). It drops `CFBundleIconName`, because
+that would override the icon file. It drops the document and type declarations,
+so the wrapper never registers as a second handler for `.tscn` and `.godot`
+files. It also adds a relative link to `.runtime/Godot.app/Contents/MacOS/Godot`.
+The engine bundle and its link are never modified.
+
+The bundle identifier and name stay `org.godotengine.godot` and "Godot", so
+preferences and permissions keep their keys. The app switcher still labels the
+process "Godot". `tools/godot.sh` prefers the wrapper after `GODOT_BIN`, and the
+kit launcher (`tools/package_runtime.py`) prefers it before
+`.runtime/Godot.app`. For a kit, the import stamp records the engine path, so the
+first launch after building or removing the wrapper re-imports resources once.
+
+Observed on macOS 27.2.1 (8 December 2026):
+- A windowed run through `tools/godot.sh` registers the wrapper as its bundle
+  (`lsappinfo info <pid>`), and the process reports the Abrams icon with no plate.
+- A headless run never registers with LaunchServices, so it has no Dock tile.
+- `OS.get_executable_path()` still returns the pinned engine's real path.
+- Screen scale (2.0) and window size match a stock-path run.
+- A Tactical capture through the wrapper was byte-identical to the stock-engine
+  capture of the same commit.
+
+Working if: `lsappinfo info` for a windowed checkout run shows `bundle
+path=".../.runtime/Godot-Abrams.app"` and `python3 tools/app_icon.py check
+.runtime/Godot-Abrams.app` prints "without a plate".
+
 ## Rebuild from separately owned inputs
 
 A source kit deliberately omits originals and generated presentation assets.

@@ -38,6 +38,10 @@ case "${1:-}" in
   *) echo "usage: tools/validate.sh [--list]" >&2; exit 2 ;;
 esac
 GODOT_VERSION=4.7.2
+# Windowed (native and live) checks open behind every other window and never
+# take keyboard focus (tools/godot.sh); ABRAMS_GODOT_BACKGROUND=0 restores
+# ordinary activation.
+export ABRAMS_GODOT_BACKGROUND="${ABRAMS_GODOT_BACKGROUND:-1}"
 TIER=default
 # A mistyped limit must fail, not silently disable itself in a [ -gt ] test.
 for limit in VALIDATE_CHECK_TIMEOUT VALIDATE_MAX_SKIPS VALIDATE_SOAK_SECONDS; do
@@ -138,6 +142,7 @@ receipt_for() {
     pc_world_audio) echo '^PC_WORLD_AUDIO: [1-9][0-9]* checks, 0 errors$' ;;
     pc_suno_music) echo '^PC_SUNO_MUSIC: [1-9][0-9]* checks, 0 errors$' ;;
     pc_radio) echo '^PC_RADIO: [1-9][0-9]* checks, 0 failures$' ;;
+    pc_tactical_trees) echo '^PC_TACTICAL_TREES: [1-9][0-9]* checks, 0 errors(; atlas absent)?$' ;;
     audio_shutdown) echo '^AUDIO_SHUTDOWN: three live playback instances released before teardown$' ;;
     runtime) echo '^RUNTIME_SMOKE_PASS:' ;;
     pc_portrait_art|pc_cockpit_mask_reuse|pc_gunner_trim|pc_cockpit_refinement|pc_commander_trim|pc_instrument_damage|pc_instrument_status|pc_instrument_lock|pc_reticle_target|pc_newspapers|pc_wilson_completion|pc_map_art|pc_dynamic_map|pc_audio_limiter|pc_tactical_hud|pc_tactical_effects|pc_tactical_world|pc_tactical_dynamics|pc_frontend_completeness|pc_frontdoor|pc_frontdoor_live|pc_draw_pass|pc_optional_genesis|pc_play_menu|pc_render_quality|pc_play_shortcuts|pc_bridge_transport|pc_reference_search|pc_genesis_cockpits|pc_portrait_coverage|pc_rocket_audio|pc_audio_mix|pc_audio_polish|pc_frontend_music|pc_remaining_audio)
@@ -337,6 +342,7 @@ run_check pc_play_display ./tools/godot.sh --headless --quit-after 1200 --script
 run_check pc_tactical_hud ./tools/godot.sh --headless --quit-after 1200 --script res://tests/test_pc_tactical_hud.gd
 run_check pc_tactical_effects ./tools/godot.sh --headless --quit-after 1200 --script res://tests/test_pc_tactical_effects.gd
 run_check pc_tactical_world ./tools/godot.sh --headless --quit-after 1200 --script res://tests/test_pc_tactical_world.gd
+run_check pc_tactical_trees ./tools/godot.sh --headless --script res://tests/test_pc_tactical_trees.gd
 run_check pc_tactical_dynamics ./tools/godot.sh --headless --audio-driver Dummy --script res://tests/test_pc_tactical_dynamics.gd -- --output "$(fresh tactical-dynamics)"
 run_check pc_frame_pacing ./tools/godot.sh --headless --quit-after 1200 --script res://tests/test_pc_frame_pacing.gd
 run_check pc_live_scheduling ./tools/godot.sh --headless --quit-after 1200 --script res://tests/test_pc_live_scheduling.gd

@@ -232,6 +232,7 @@ func _initialize() -> void:
 	wire_mode = "--wire" in OS.get_cmdline_user_args()
 	_configure_art_requests(args)
 	var directory := "/" if OS.has_feature("web") else ProjectSettings.globalize_path("res://").trim_suffix("/").get_base_dir()
+	InterfaceTheme.apply_window_icon(directory)
 	output = directory.path_join("artifacts/pc-boot-viewer" if boot_mode else ("artifacts/pc-trace-viewer" if trace_mode else "artifacts/pc-bridge-viewer"))
 	if "--output" in args:
 		var index := args.find("--output")+1
@@ -1025,9 +1026,11 @@ func _restore_tandem_update_mode() -> void:
 ## size so this frame's ownership, depth and light match the composited world.
 func _reapply_pass_if_resized() -> void:
 	if draw_view == null: return
-	var modern_active: Variant = draw_view.get("_modern_active")
+	# Painted, not refined: a night or thermal pass keeps source colours but
+	# still sizes ownership for the audio beds.
+	var painted: Variant = draw_view.get("ownership_painted")
 	var ownership: Variant = draw_view.get("ownership")
-	if not (modern_active is bool and modern_active) or ownership == null or world_viewport == null or ownership.size == world_viewport.size: return
+	if not (painted is bool and painted) or ownership == null or world_viewport == null or ownership.size == world_viewport.size: return
 	var drawing = previous_presentation.get("draw_pass")
 	if not drawing is Dictionary: return
 	var displayed: Dictionary = drawing.duplicate(false)
@@ -1586,7 +1589,7 @@ func _apply_sample(message: Dictionary) -> void:
 		frontend = _present_tandem(image, previous_presentation, world_viewport.get_texture(), previous_program)
 		if play_mode and not frontend: _reapply_pass_if_resized()
 		tandem_frame.set_tactical_dynamics(tactical_dynamics.shift if tactical_dynamics.enabled else Vector2.ZERO)
-		if pc_audio and dynamics_transport and tandem_frame.world_enabled and not frontend and draw_view._modern_active and draw_view.render_warnings.is_empty():
+		if pc_audio and dynamics_transport and tandem_frame.world_enabled and not frontend and draw_view.ownership_painted and draw_view.render_warnings.is_empty():
 			var world_drawing: Dictionary = previous_presentation.get("draw_pass", {})
 			var world_ui: Dictionary = previous_presentation.get("ui_overlay", {})
 			pc_audio.world_audio.observe(world_drawing, draw_view.ownership, tandem_frame._decoded_mask("ui", str(world_ui.get("mask_png", ""))), int(message.audio.frame), int(message.audio.epoch),

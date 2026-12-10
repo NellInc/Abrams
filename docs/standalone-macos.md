@@ -112,6 +112,37 @@ This Modern build updates the trace core. Earlier snapshot saves remain on disk 
 Changes to frozen-runtime inputs require a fresh `--cache` directory. Compiler
 bit-reproducibility is separate work.
 
+## App icon
+
+Observed on macOS 27.2.1 (8 December 2026): the installed alpha's icon
+(`/Applications/M1 Abrams Battle Tank Fan Remaster.app`, and its
+`AbramsRenderer.app` helper) is shown shrunk onto a grey plate. Its `Abrams.icns`
+is byte-identical to the earlier recipe, which downscaled the full
+`branding/abrams-icon.png` with `sips`. macOS draws that plate behind any icon
+whose alpha does not match the system icon outline. Throwaway bundles showed that
+art fitted inside the outline, a full-bleed square, and analytic superellipse
+masks all get the plate.
+
+The builder now makes `Abrams.icns` with `tools/app_icon.py`, run under the
+`--python` build environment for Pillow, for both the app and the renderer
+helper. The script crops the approved art to its opaque area and scales it so its
+shorter side is 838 px on a 1024 canvas. It then multiplies the alpha by
+`tools/app_icon_outline.png`, the system outline that macOS 27.2.1 drew as the
+plate, so the alpha equals the outline exactly. Covers from 834 to 846 px were
+all presented without the plate. Below 834, the art's own corners leave gaps.
+The icon cache key covers the source art, the script and the outline, so an older
+cache never reuses the plated icon. `python3 tools/app_icon.py check <app or
+icns>` reports how macOS presents a bundle without launching it (needs pyobjc;
+it exits 3 when pyobjc is missing). `python3 tools/app_icon.py outline <png>`
+recaptures the outline on a newer macOS. Before and after images are kept locally
+under `artifacts/nuts-20261208/icon/final/`.
+
+[Inference] On macOS before 26, the same image reads as an icon on Apple's
+standard 824-in-1024 grid. No app has been rebuilt with it yet.
+
+Working if: `python3 tools/app_icon.py check "<new app>"` prints "without a
+plate" for both the app and `Contents/Helpers/AbramsRenderer.app`.
+
 ## Verification boundaries
 
 Importer contracts use tiny synthetic fixtures in source-only CI. Native checks

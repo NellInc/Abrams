@@ -117,6 +117,9 @@ func set_frame(source: Image, ui: Image, presentation: Dictionary, ui_bytes_in: 
 	material.set_shader_parameter("strokes",strokes)
 	material.set_shader_parameter("stroke_count",shape.size())
 	material.set_shader_parameter("ink_color",color)
+	var backdrop: Variant = draw_pass_dict.get("background") if draw_pass_dict is Dictionary else null
+	var pair: Variant = backdrop.get("colors") if backdrop is Dictionary else null
+	material.set_shader_parameter("plain_backdrop",pair is Array and pair.size()==2 and pair[0]==pair[1] and int(pair[0])!=0)
 	packet=item.duplicate(true)
 	show()
 	return true

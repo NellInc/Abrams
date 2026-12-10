@@ -167,22 +167,50 @@ vec3 tactical_horizon_palette(vec3 direction) {
     return colour*mix(vec3(1.0),vec3(0.985,1.0,1.012),cool);
 }
 
-vec3 tactical_sky_finish(vec3 base,vec3 direction,float height) {
+// Tactical sky palettes, chosen once. `cobalt` 0 is the cyan-sky missions'
+// summer blue (EGA colour 5); 1 is the deeper, clearer high-pressure blue of
+// the blue-sky mission (EGA colour 4). x: zenith, y: horizon haze, z: haze
+// falloff with height, w: aureole colour. Clouds: lit, shade, cover threshold
+// (higher is fewer) and size scale (higher is smaller).
+void tactical_sky_palette(float cobalt,out vec3 zenith,out vec3 haze,out float falloff,out vec3 aureole) {
+    zenith=mix(vec3(0.455,0.600,0.800),vec3(0.345,0.490,0.790),cobalt);
+    haze=mix(vec3(0.800,0.810,0.800),vec3(0.740,0.785,0.835),cobalt);
+    falloff=mix(9.0,11.5,cobalt);
+    aureole=mix(vec3(0.920,0.900,0.830),vec3(0.880,0.890,0.880),cobalt);
+}
+void tactical_cloud_palette(float cobalt,out vec3 lit,out vec3 shade,out float threshold,out float scale) {
+    lit=mix(vec3(0.955,0.958,0.955),vec3(0.960,0.965,0.970),cobalt);
+    shade=mix(vec3(0.600,0.650,0.760),vec3(0.560,0.620,0.770),cobalt);
+    threshold=mix(0.19,0.29,cobalt);
+    scale=mix(2.4,3.1,cobalt);
+}
+
+// Tactical summer sky: pale warm haze at the horizon deepening to a clear blue
+// overhead, a broad sunward aureole and a slightly deeper blue across the sky
+// at right angles to the sun. It depends only on the world view direction and
+// the palette, and replaces the preceding gradient (`base`).
+vec3 tactical_sky_finish_palette(vec3 base,vec3 direction,float height,float cobalt) {
+    vec3 zenith;vec3 haze_colour;float falloff;vec3 aureole_colour;
+    tactical_sky_palette(cobalt,zenith,haze_colour,falloff,aureole_colour);
     vec3 d=direction/max(length(direction),0.0001);
     vec3 sun=normalize(vec3(-0.58,0.34,0.74));
     float h=clamp(height,0.0,1.0);
-    float low=1.0-smoothstep(0.0,0.34,h);
-    base=mix(base,tactical_horizon_palette(d),low*0.58);
-    // Clear alpine European cerulean sky gradient above the luminous warm-pale horizon band.
-    base=mix(base,vec3(0.34,0.62,0.91),smoothstep(0.05,0.52,h)*0.63);
-    // Broad pearlescent Rayleigh-Mie sunward aureole (no disc, bloom, or actor reflection).
-    float halo=pow(max(dot(d,sun),0.0),3.4);
-    halo*=0.062+0.105*(1.0-smoothstep(0.08,0.68,h));
-    base=mix(base,vec3(0.97,0.93,0.79),halo);
-    float opposite=pow(max(dot(d,-sun),0.0),2.0)*(1.0-smoothstep(0.15,0.70,h));
-    base*=mix(vec3(1.0),vec3(0.980,1.004,1.024),opposite*0.5);
-    base*=mix(vec3(1.0),vec3(0.968,1.002,1.032),smoothstep(0.22,0.86,h)*0.55);
-    return clamp(base,vec3(0.0),vec3(1.0));
+    float mu=dot(d,sun);
+    float haze=exp2(-h*falloff);
+    vec3 pale=mix(tactical_horizon_palette(d),haze_colour,0.55);
+    vec3 sky=mix(zenith,pale,haze);
+    float side=1.0-mu*mu;
+    sky*=mix(vec3(1.0),vec3(0.955,0.985,1.025),side*(1.0-haze)*0.70);
+    float aureole=pow(max(mu,0.0),4.0)*0.30+pow(max(mu,0.0),22.0)*0.20;
+    sky=mix(sky,aureole_colour,clamp(aureole*(0.45+0.55*haze),0.0,0.6));
+    return clamp(sky,vec3(0.0),vec3(1.0));
+}
+// Set per pass by pc_draw_pass: 1 when the horizon record's sky is EGA
+// colour 4 (the blue-sky mission), else 0. Declared here, beside the wrapper
+// that reads it, so text-extracted GPU contracts still compile.
+uniform float tactical_sky_cobalt = 0.0;
+vec3 tactical_sky_finish(vec3 base,vec3 direction,float height) {
+    return tactical_sky_finish_palette(base,direction,height,tactical_sky_cobalt);
 }
 
 // Reuse the preceding cloud field and density, never add another noise octave.

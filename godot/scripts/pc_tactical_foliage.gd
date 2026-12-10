@@ -4,7 +4,7 @@ const Surface = preload("res://scripts/pc_surface_geometry.gd")
 const Terrain = preload("res://scripts/pc_terrain_style.gd")
 const ShaderSource = preload("res://scripts/pc_tactical_foliage.gdshader")
 # Shrub and grass planting: grid spacing and radius in source units.
-const LAYERS := [[220.0,3200.0],[34.0,1250.0]]
+const LAYERS := [[220.0,3200.0],[31.0,1250.0]]
 # 12 transform floats (3x4 row-major) plus 4 custom floats per instance.
 const STRIDE := 16
 var plants: Array[MultiMeshInstance3D] = []
@@ -20,8 +20,38 @@ var _cell_active: Array[PackedByteArray] = [PackedByteArray(),PackedByteArray()]
 var _cell_gx: Array[PackedFloat32Array] = [PackedFloat32Array(),PackedFloat32Array()]
 var _cell_gy: Array[PackedFloat32Array] = [PackedFloat32Array(),PackedFloat32Array()]
 var _cell_seed: Array[PackedFloat32Array] = [PackedFloat32Array(),PackedFloat32Array()]
+# INSTANCE_CUSTOM.w per cell: layer + silhouette variant/8 (see the shader).
+var _cell_w: Array[PackedFloat32Array] = [PackedFloat32Array(),PackedFloat32Array()]
+# Margin tufts of the current frame (verge rows and bush skirts): basis,
+# seed and INSTANCE_CUSTOM.w, addressed by negative visit slots.
+var _m_basis: Array[Basis] = []
+var _m_seed := PackedFloat32Array()
+var _m_w := PackedFloat32Array()
+var _road_key := 0
+var _road_edges := PackedVector2Array()
+var _road_normals := PackedVector2Array()
+var _road_inner := PackedByteArray()
+# Verge tufts per outer road edge, keyed by its snapped endpoints and filled
+# lazily per (k, j) row slot: [state, x, y, seed, w, basis]; state 0 unknown,
+# 1 planted, 2 past the edge's end.
+var _edge_tufts := {}
+# Bush-skirt tufts per shrub grid slot (16 slots each), filled lazily the
+# first time the bush is in grass range; 255 marks a refilled slot.
+const SKIRT_MAX := 16
+var _sk_n := PackedByteArray()
+var _sk_x := PackedFloat32Array()
+var _sk_y := PackedFloat32Array()
+var _sk_seed := PackedFloat64Array()
+var _sk_w := PackedFloat32Array()
+var _sk_basis: Array[Basis] = []
+# Instances depend only on the camera, the ground mapping and the road set:
+# an unchanged signature reuses the uploaded buffers (stationary views).
+var _instance_sig: Array = []
+var _instance_counts := PackedInt32Array([0,0])
 var _cell_basis0: Array[Basis] = []
 var _cell_basis1: Array[Basis] = []
+# _shrub_site per shrub grid slot: where grass keeps out of each bush.
+var _cell_site0 := PackedVector3Array()
 var _grid_build_count := 0
 var _buffers: Array[PackedFloat32Array] = []
 var _sort_keys: Array[PackedInt64Array] = []
@@ -55,8 +85,17 @@ func _init() -> void:
 		_cell_gx[layer].resize(total_cells)
 		_cell_gy[layer].resize(total_cells)
 		_cell_seed[layer].resize(total_cells)
-		if layer==0: _cell_basis0.resize(total_cells)
-		else: _cell_basis1.resize(total_cells)
+		_cell_w[layer].resize(total_cells)
+		if layer==0:
+			_cell_basis0.resize(total_cells)
+			_sk_n.resize(total_cells); _sk_n.fill(255)
+			_cell_site0.resize(total_cells)
+			_sk_x.resize(total_cells*SKIRT_MAX); _sk_y.resize(total_cells*SKIRT_MAX)
+			_sk_seed.resize(total_cells*SKIRT_MAX); _sk_w.resize(total_cells*SKIRT_MAX)
+			_sk_basis.resize(total_cells*SKIRT_MAX)
+		else:
+			_cell_basis1.resize(total_cells)
+			_m_basis.resize(total_cells); _m_seed.resize(total_cells); _m_w.resize(total_cells)
 		node.multimesh.instance_count = total_cells
 		node.multimesh.visible_instance_count = 0
 		var buffer := PackedFloat32Array()
@@ -80,7 +119,15 @@ func _init() -> void:
 
 # Optional Blender-authored presentation meshes. Every absent or malformed asset
 # falls back independently, without changing the source admission/planting path.
-const WORLD_AUTHOR_SHA := "5e6109af1daa46154797bf7417f880e287cfef5a065634a54c92a1abff209d08"
+const WORLD_AUTHOR_SHA := "ceba3c5d30919b784717d94744a3a93b9e4e13e95522c949129cc316d9e663f5"
+const WORLD_REVISION := 2
+# Footprint half-size, height cap and vertex budget (three silhouette variants each).
+# Natural margins: two staggered rows of taller verge tufts every MARGIN_STEP
+# source units along each outer edge of an original road polygon, and a ring
+# of them around every bush in grass range (INSTANCE_CUSTOM.w carries the
+# margin weight, see the shader).
+const MARGIN_STEP := 14.0
+const WORLD_LIMITS := {"shrub":[16.0,12.5,3600],"grass":[6.5,11.0,1000]}
 static func _authored_mesh(name: String) -> ArrayMesh:
 	var path := "res://assets/tactical_world_v1/"+name+".tres"
 	if ResourceLoader.exists(path):
@@ -89,7 +136,8 @@ static func _authored_mesh(name: String) -> ArrayMesh:
 	return _shrub() if name=="shrub" else _grass()
 
 static func _valid_authored_mesh(mesh: ArrayMesh, name: String) -> bool:
-	if mesh.get_meta("tactical_world_revision",0)!=1 or mesh.get_meta("author_sha256","")!=WORLD_AUTHOR_SHA: return false
+	if not WORLD_LIMITS.has(name): return false
+	if mesh.get_meta("tactical_world_revision",0)!=WORLD_REVISION or mesh.get_meta("author_sha256","")!=WORLD_AUTHOR_SHA: return false
 	if mesh.get_surface_count()!=1 or mesh.surface_get_primitive_type(0)!=Mesh.PRIMITIVE_TRIANGLES: return false
 	var arrays:=mesh.surface_get_arrays(0)
 	if not arrays[Mesh.ARRAY_VERTEX] is PackedVector3Array or not arrays[Mesh.ARRAY_NORMAL] is PackedVector3Array or not arrays[Mesh.ARRAY_TEX_UV] is PackedVector2Array or not arrays[Mesh.ARRAY_TEX_UV2] is PackedVector2Array: return false
@@ -98,10 +146,11 @@ static func _valid_authored_mesh(mesh: ArrayMesh, name: String) -> bool:
 	var normals: PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
 	var uv: PackedVector2Array=arrays[Mesh.ARRAY_TEX_UV]
 	var tags: PackedVector2Array=arrays[Mesh.ARRAY_TEX_UV2]
-	if vertices.size()<6 or vertices.size()>(2100 if name=="shrub" else 480) or vertices.size()%3!=0: return false
+	var limits: Array=WORLD_LIMITS[name]
+	if vertices.size()<6 or vertices.size()>int(limits[2]) or vertices.size()%3!=0: return false
 	if normals.size()!=vertices.size() or tags.size()!=vertices.size() or uv.size()!=vertices.size(): return false
-	var radius:=25.0 if name=="shrub" else 5.0
-	var height:=12.5 if name=="shrub" else 11.0
+	var radius: float=limits[0]
+	var height: float=limits[1]
 	var footprint: Array[Vector3]=[Vector3(-radius,.08,-radius),Vector3(radius,.08,-radius),Vector3(radius,.08,radius),Vector3(-radius,.08,-radius),Vector3(radius,.08,radius),Vector3(-radius,.08,radius)]
 	for i in vertices.size():
 		var p:=vertices[i];var n:=normals[i];var tag:=tags[i]
@@ -115,6 +164,8 @@ static func _valid_authored_mesh(mesh: ArrayMesh, name: String) -> bool:
 		if i<6:
 			if not p.is_equal_approx(footprint[i]) or kind!=1.0: return false
 		elif kind==1.0:return false
+		# Leaves and stems carry (2+occlusion, 2+variant id+0.9*t).
+		elif uv[i].x<2.0 or uv[i].x>3.0 or uv[i].y<2.0 or uv[i].y>=18.0: return false
 	return true
 
 func set_material_atlas(atlas: Texture2D) -> void:
@@ -216,19 +267,68 @@ static func _drift_field(cell: Vector2i, layer: int) -> float:
 	var b := lerpf(seed_at(i + Vector2i(0, 1), s), seed_at(i + Vector2i(1, 1), s), f.x)
 	return lerpf(a, b, f.y)
 
+# The shrub planted in shrub-grid cell (cx,cy), mirroring _fill_strip layer 0
+# exactly: Vector3(x, y, leaf-mass radius), radius 0 where no shrub grows.
+static func _shrub_site(cx: int, cy: int) -> Vector3:
+	var inv_scale := 1.0/3.2
+	var px := float(cx)*inv_scale
+	var py := float(cy)*inv_scale
+	var ix := floori(px)
+	var iy := floori(py)
+	var fx := px-float(ix)
+	var fy := py-float(iy)
+	fx = fx*fx*(3.0-2.0*fx)
+	fy = fy*fy*(3.0-2.0*fy)
+	var a0 := _seed_xy(ix,iy,719)
+	var a := a0+(_seed_xy(ix+1,iy,719)-a0)*fx
+	var b0 := _seed_xy(ix,iy+1,719)
+	var b := b0+(_seed_xy(ix+1,iy+1,719)-b0)*fx
+	var drift := a+(b-a)*fy
+	var dense := clampf((drift-0.28)*2.3,0.0,1.0)
+	var seed := _seed_xy(cx,cy,198803)
+	if seed<0.22+(1.0-dense)*0.70: return Vector3.ZERO
+	var spacing: float = LAYERS[0][0]
+	var gx := (float(cx)+_seed_xy(cx,cy,17))*spacing
+	var gy := (float(cy)+_seed_xy(cx,cy,53))*spacing
+	var size_mult := 0.72+_seed_xy(cx,cy,97)*0.56
+	return Vector3(gx,gy,13.0*(0.86+seed*0.28)*size_mult*(0.7+seed*0.9))
+
 static func _seed_xy(cx: int, cy: int, salt: int) -> float:
 	var value: int = (cx*73856093) ^ (cy*19349663) ^ salt
 	value = ((value ^ (value>>13))*1274126177) & 0x7fffffff
 	return float(value & 65535)/65535.0
 
-func _fill_strip(layer: int, x0: int, x1: int, y0: int, y1: int, spacing: float, inv_scale: float, d_min_x: int, d_min_y: int, dw: int, dlattice: PackedFloat32Array) -> void:
+func _fill_strip(layer: int, x0: int, x1: int, y0: int, y1: int, spacing: float, inv_scale: float) -> void:
 	if x0>x1 or y0>y1: return
+	# The coarse drift lattice under this strip only (4 corners per cell).
+	var dsalt := 719+layer*37
+	var d_min_x := floori(float(x0)*inv_scale)
+	var d_min_y := floori(float(y0)*inv_scale)
+	var dw := floori(float(x1)*inv_scale)+2-d_min_x
+	var dh := floori(float(y1)*inv_scale)+2-d_min_y
+	var dlattice := PackedFloat32Array(); dlattice.resize(dw*dh)
+	for ly in dh:
+		var lrow := ly*dw
+		for lx in dw:
+			dlattice[lrow+lx] = _seed_xy(d_min_x+lx,d_min_y+ly,dsalt)
+	# Slow (about 7-cell) bilinear bloom field that gathers wildflowers into
+	# patches: its lattice under this strip, in exact doubles (grass only).
+	var bloom := PackedFloat64Array()
+	var b_min_x := 0; var b_min_y := 0; var bw := 0
+	if layer==1:
+		b_min_x = floori(float(x0)/7.0); b_min_y = floori(float(y0)/7.0)
+		bw = floori(float(x1)/7.0)+2-b_min_x
+		var bh := floori(float(y1)/7.0)+2-b_min_y
+		bloom.resize(bw*bh)
+		for ly in bh:
+			for lx in bw: bloom[ly*bw+lx] = _seed_xy(b_min_x+lx,b_min_y+ly,911)
 	var side: int = _grid_side[layer]
 	var active: PackedByteArray = _cell_active[layer]
 	var gx_arr: PackedFloat32Array = _cell_gx[layer]
 	var gy_arr: PackedFloat32Array = _cell_gy[layer]
 	var seed_arr: PackedFloat32Array = _cell_seed[layer]
 	var basis_arr: Array[Basis] = _cell_basis0 if layer==0 else _cell_basis1
+	var w_arr: PackedFloat32Array = _cell_w[layer]
 	var salt_main: int = 198803+layer
 	var salt_w: int = 97+layer
 	var salt_h: int = 131+layer
@@ -236,6 +336,52 @@ func _fill_strip(layer: int, x0: int, x1: int, y0: int, y1: int, spacing: float,
 	var inv65535 := 1.0/65535.0
 	var inv64 := 1.0/64.0
 	var sway_axis := Vector3(0.45,0.0,0.893)
+	var shrub_spacing: float = LAYERS[0][0]
+	# Shrub sites around the strip, so grass can keep out of every bush.
+	var s_min_x := 0; var s_min_y := 0; var sw := 0
+	var sites := PackedVector3Array()
+	var excl := PackedByteArray()
+	if is_grass:
+		s_min_x = floori((float(x0)+0.5)*spacing/shrub_spacing-0.5)
+		s_min_y = floori((float(y0)+0.5)*spacing/shrub_spacing-0.5)
+		sw = floori((float(x1)+0.5)*spacing/shrub_spacing-0.5)+2-s_min_x
+		var sh := floori((float(y1)+0.5)*spacing/shrub_spacing-0.5)+2-s_min_y
+		# Read from the shrub grid's site table (same values as _shrub_site); the
+		# shrub grid is refreshed first and reaches well past grass range.
+		sites.resize(sw*sh)
+		var side0: int = _grid_side[0]
+		for ly in sh:
+			var srow := posmod(s_min_y+ly,side0)*side0
+			for lx in sw: sites[ly*sw+lx] = _cell_site0[srow+posmod(s_min_x+lx,side0)]
+		# Each bush marks the strip cells whose centre it covers, testing only
+		# the bushes of the 2x2 shrub cells around that centre, as always.
+		var strip_w := x1-x0+1
+		excl.resize(strip_w*(y1-y0+1))
+		for ly in sh:
+			for lx in sw:
+				var site: Vector3 = sites[ly*sw+lx]
+				if site.z<=0.0: continue
+				var r := site.z*0.75
+				for gy in range(maxi(y0,floori((site.y-r)/spacing-0.5)-1),mini(y1,floori((site.y+r)/spacing-0.5)+1)+1):
+					var wy := (float(gy)+0.5)*spacing
+					var sy0 := floori(wy/shrub_spacing-0.5)
+					if s_min_y+ly!=sy0 and s_min_y+ly!=sy0+1: continue
+					for gx in range(maxi(x0,floori((site.x-r)/spacing-0.5)-1),mini(x1,floori((site.x+r)/spacing-0.5)+1)+1):
+						var wx := (float(gx)+0.5)*spacing
+						var sx0 := floori(wx/shrub_spacing-0.5)
+						if s_min_x+lx!=sx0 and s_min_x+lx!=sx0+1: continue
+						if Vector2(wx-site.x,wy-site.y).length()<site.z*0.75: excl[(gy-y0)*strip_w+gx-x0] = 1
+	else:
+		for cy in range(y0,y1+1):
+			var ky := cy%side
+			if ky<0: ky+=side
+			var kx := x0%side
+			if kx<0: kx+=side
+			for cx in range(x0,x1+1):
+				_sk_n[ky*side+kx] = 255
+				_cell_site0[ky*side+kx] = _shrub_site(cx,cy)
+				kx+=1
+				if kx==side: kx=0
 	for cy in range(y0,y1+1):
 		var sy := cy%side
 		if sy<0: sy+=side
@@ -249,6 +395,12 @@ func _fill_strip(layer: int, x0: int, x1: int, y0: int, y1: int, spacing: float,
 		var cy_hash := cy*19349663
 		var cly := cy>>1
 		var cly_hash := cly*19349663
+		var bpy := float(cy)/7.0
+		var biy := floori(bpy)
+		var bfy := bpy-float(biy)
+		bfy = bfy*bfy*(3.0-2.0*bfy)
+		var brow0 := (biy-b_min_y)*bw
+		var brow1 := brow0+bw
 		var sx := x0%side
 		if sx<0: sx+=side
 		for cx in range(x0,x1+1):
@@ -269,8 +421,15 @@ func _fill_strip(layer: int, x0: int, x1: int, y0: int, y1: int, spacing: float,
 			var b0 := dlattice[row1+lx]
 			var b := b0+(dlattice[row1+lx+1]-b0)*fx
 			var drift := a+(b-a)*fy
-			var cutoff := (0.14+(1.0-drift)*0.62) if is_grass else (0.20+(1.0-drift)*0.56)
+			# Drifts and bare gaps: the smooth drift envelope is contrast-stretched
+			# so meadow patches fill in and open ground stays open.
+			var dense := clampf((drift-0.28)*2.3,0.0,1.0)
+			var cutoff := (0.10+(1.0-dense)*0.84) if is_grass else (0.22+(1.0-dense)*0.70)
 			if seed<cutoff:
+				active[slot] = 0
+				continue
+			# Grass never grows inside a bush (its skirt is planted in prepare).
+			if is_grass and excl[(cy-y0)*(x1-x0+1)+cx-x0]==1:
 				active[slot] = 0
 				continue
 			var v1: int = cx_hash ^ cy_hash ^ 17
@@ -297,9 +456,24 @@ func _fill_strip(layer: int, x0: int, x1: int, y0: int, y1: int, spacing: float,
 			var vh: int = cx_hash ^ cy_hash ^ salt_h
 			vh = ((vh ^ (vh>>13))*1274126177) & 0x7fffffff
 			var h_seed := float(vh & 65535)*inv65535
+			var vv: int = cx_hash ^ cy_hash ^ (577+layer)
+			vv = ((vv ^ (vv>>13))*1274126177) & 0x7fffffff
+			var pick := float(vv & 65535)*inv65535
+			var variant := 1+mini(int(pick*3.0),2)
 			var shape: Vector3
 			if is_grass:
-				shape = Vector3((0.68+w_seed*0.64)*(0.86+drift*0.32),(0.62+h_seed*0.78)*(0.82+drift*0.38),(0.72+(1.0-w_seed)*0.54)*(0.86+drift*0.32))
+				# Wildflowers bloom in their own slow drifts; seed heads stand in
+				# the denser grass. Everything else is a fine leafy tuft.
+				var bpx := float(cx)/7.0
+				var bix := floori(bpx)
+				var bfx := bpx-float(bix)
+				bfx = bfx*bfx*(3.0-2.0*bfx)
+				var blx := bix-b_min_x
+				var bloom_v := lerpf(lerpf(bloom[brow0+blx],bloom[brow0+blx+1],bfx),lerpf(bloom[brow1+blx],bloom[brow1+blx+1],bfx),bfy)
+				if bloom_v>0.58 and pick<(bloom_v-0.58)*2.4: variant=3
+				elif pick>0.80-dense*0.30: variant=2
+				else: variant=1
+				shape = Vector3((0.80+w_seed*0.40)*(0.90+drift*0.20),(0.70+h_seed*0.50)*(0.86+drift*0.30),(0.80+(1.0-w_seed)*0.40)*(0.90+drift*0.20))
 			else:
 				var size_mult := 0.72+w_seed*0.56
 				var z_mult := 0.78+h_seed*0.56
@@ -312,6 +486,7 @@ func _fill_strip(layer: int, x0: int, x1: int, y0: int, y1: int, spacing: float,
 			gx_arr[slot] = gx
 			gy_arr[slot] = gy
 			seed_arr[slot] = seed
+			w_arr[slot] = float(layer)+float(variant)*0.125
 			basis_arr[slot] = orient*Basis.from_scale(shape*inv64)
 
 func _update_planting_grid(layer: int, center: Vector2i, spacing: float, reach: int) -> void:
@@ -321,20 +496,6 @@ func _update_planting_grid(layer: int, center: Vector2i, spacing: float, reach: 
 	var min_x := center.x-reach; var max_x := center.x+reach
 	var min_y := center.y-reach; var max_y := center.y+reach
 	var inv_scale := 1.0/(3.2 if layer==0 else 4.2)
-	var dsalt := 719+layer*37
-	# Precompute the coarse drift lattice once (~20x20 instead of 4x per cell).
-	var d_min_x := floori(float(min_x)*inv_scale)
-	var d_max_x := floori(float(max_x)*inv_scale)+1
-	var d_min_y := floori(float(min_y)*inv_scale)
-	var d_max_y := floori(float(max_y)*inv_scale)+1
-	var dw := d_max_x-d_min_x+1
-	var dh := d_max_y-d_min_y+1
-	var dlattice := PackedFloat32Array(); dlattice.resize(dw*dh)
-	for ly in dh:
-		var wy := d_min_y+ly
-		var lrow := ly*dw
-		for lx in dw:
-			dlattice[lrow+lx] = _seed_xy(d_min_x+lx,wy,dsalt)
 	var prev_center := _grid_centers[layer]
 	var reuse := _grid_ready[layer] and absi(center.x-prev_center.x)<=reach and absi(center.y-prev_center.y)<=reach
 	if reuse:
@@ -342,16 +503,31 @@ func _update_planting_grid(layer: int, center: Vector2i, spacing: float, reach: 
 		# only the newly entered perimeter strips are generated.
 		var pmin_x := prev_center.x-reach; var pmax_x := prev_center.x+reach
 		var pmin_y := prev_center.y-reach; var pmax_y := prev_center.y+reach
-		if min_y<pmin_y: _fill_strip(layer,min_x,max_x,min_y,pmin_y-1,spacing,inv_scale,d_min_x,d_min_y,dw,dlattice)
-		if max_y>pmax_y: _fill_strip(layer,min_x,max_x,pmax_y+1,max_y,spacing,inv_scale,d_min_x,d_min_y,dw,dlattice)
+		if min_y<pmin_y: _fill_strip(layer,min_x,max_x,min_y,pmin_y-1,spacing,inv_scale)
+		if max_y>pmax_y: _fill_strip(layer,min_x,max_x,pmax_y+1,max_y,spacing,inv_scale)
 		var oy0 := maxi(min_y,pmin_y); var oy1 := mini(max_y,pmax_y)
-		if min_x<pmin_x: _fill_strip(layer,min_x,pmin_x-1,oy0,oy1,spacing,inv_scale,d_min_x,d_min_y,dw,dlattice)
-		if max_x>pmax_x: _fill_strip(layer,pmax_x+1,max_x,oy0,oy1,spacing,inv_scale,d_min_x,d_min_y,dw,dlattice)
+		if min_x<pmin_x: _fill_strip(layer,min_x,pmin_x-1,oy0,oy1,spacing,inv_scale)
+		if max_x>pmax_x: _fill_strip(layer,pmax_x+1,max_x,oy0,oy1,spacing,inv_scale)
 	else:
-		_fill_strip(layer,min_x,max_x,min_y,max_y,spacing,inv_scale,d_min_x,d_min_y,dw,dlattice)
+		_fill_strip(layer,min_x,max_x,min_y,max_y,spacing,inv_scale)
 	_grid_centers[layer]=center
 	_grid_ready[layer]=true
 	_grid_build_count+=1
+
+static func _in_ring(p: Vector2, ring: PackedVector2Array) -> bool:
+	# Convex source polygon, either winding.
+	var sign := 0.0
+	for k in ring.size():
+		var a: Vector2 = ring[k]
+		var c := (ring[(k+1)%ring.size()]-a).cross(p-a)
+		if absf(c)<1e-6: continue
+		if sign==0.0: sign=signf(c)
+		elif signf(c)!=sign: return false
+	return true
+
+static func _mix_hash(v: int) -> int:
+	v = ((v ^ (v>>13))*1274126177) & 0x7fffffff
+	return v ^ (v>>16)
 
 static func _finite_num(value: Variant) -> bool:
 	return (value is int or value is float) and is_finite(float(value))
@@ -366,7 +542,7 @@ func prepare(data: Dictionary, mapping: Dictionary, ownership: Texture2D, ground
 	if mapping.is_empty() or ownership==null: return
 	var background: Dictionary = data.background if data.get("background") is Dictionary else {}
 	var colors: Array = background.colors if background.get("colors") is Array else []
-	if background.get("kind","")!="horizon" or colors.size()!=2 or int(colors[0])!=5 or int(colors[1])!=8: return
+	if background.get("kind","")!="horizon" or colors.size()!=2 or not int(colors[0]) in [5,4] or int(colors[1])!=8: return
 	var raw_camera: Variant = data.get("camera")
 	var raw_objects: Variant = data.get("objects")
 	if not raw_camera is Dictionary or not raw_objects is Array: return
@@ -423,6 +599,13 @@ func prepare(data: Dictionary, mapping: Dictionary, ownership: Texture2D, ground
 	allowed_bytes.resize((obj_count+1)*4)
 	allowed_bytes[0]=255; allowed_bytes[1]=255; allowed_bytes[2]=255; allowed_bytes[3]=255
 	var origin_z := origin.z
+	# Road polygon edges on the ground plane, in planting-grid coordinates.
+	var road_edges := PackedVector2Array()
+	# Road identity (guest pointer, shape, primitive) keys the distance cache:
+	# it changes only when a road enters or leaves the draw list, never with
+	# the camera's fixed-point rounding.
+	var road_sig := PackedInt64Array()
+	var road_rings: Array[PackedVector2Array] = []
 	for i in obj_count:
 		var flat: bool = i in ground_owners
 		if not flat:
@@ -441,6 +624,65 @@ func prepare(data: Dictionary, mapping: Dictionary, ownership: Texture2D, ground
 		if flat:
 			var off := (i+1)*4
 			allowed_bytes[off]=255; allowed_bytes[off+1]=255; allowed_bytes[off+2]=255; allowed_bytes[off+3]=255
+		else:
+			# Original road surfaces stay disallowed; their outline on the
+			# ground plane (whole source units) places the verge margin.
+			# Only road shapes (49-54) can hold a road surface; actors are skipped.
+			var road_object: Dictionary = objects[i]
+			var road_shape: Variant = road_object.get("shape_index",-1)
+			if not (road_shape is int or road_shape is float) or int(road_shape)<49 or int(road_shape)>54: continue
+			for road_poly: Variant in road_object.get("polygons",[]):
+				if road_poly is Dictionary and Terrain.surface_kind(road_object,road_poly)==2:
+					road_sig.append(int(road_object.get("pointer",-1))); road_sig.append(int(road_object.get("shape_index",-1))); road_sig.append(int(road_poly.get("primitive",-1)))
+					var ring := PackedVector2Array()
+					for raw: Array in road_poly.camera_vertices:
+						var local: Vector3 = inv_basis*Vector3(raw[0],raw[1],raw[2])
+						if not local.is_finite() or absf(local.z+origin_z)>=8.0:
+							ring.clear()
+							break
+						# Road vertices sit on the 256-unit terrain grid; the camera's
+						# fixed-point rounding moves them by a unit or two, so they
+						# snap to 8 units and the verge stays put while driving.
+						ring.append(Vector2(roundf((origin.x+local.x)*0.125)*8.0,roundf((origin.y-local.y)*0.125)*8.0))
+					if ring.size()>=3:
+						road_rings.append(ring)
+						for k in ring.size():
+							road_edges.append(ring[k]); road_edges.append(ring[(k+1)%ring.size()])
+					break
+	# Outward normal per road edge; an edge whose outer side lies inside another
+	# road polygon is a joint between segments and grows no verge. Recomputed
+	# only when the snapped outline changes.
+	if road_edges!=_road_edges:
+		_road_edges=road_edges
+		_road_normals=PackedVector2Array()
+		_road_inner=PackedByteArray()
+		for ring: PackedVector2Array in road_rings:
+			var centre := Vector2.ZERO
+			for q: Vector2 in ring: centre+=q
+			centre/=float(ring.size())
+			for k in ring.size():
+				var ra: Vector2 = ring[k]
+				var rb: Vector2 = ring[(k+1)%ring.size()]
+				var rt := (rb-ra).normalized()
+				var nrm := Vector2(rt.y,-rt.x)
+				if nrm.dot((ra+rb)*0.5-centre)<0.0: nrm=-nrm
+				_road_normals.append(nrm)
+				var probe := (ra+rb)*0.5+nrm*4.0
+				var inner := 0
+				for other: PackedVector2Array in road_rings:
+					if other!=ring and _in_ring(probe,other):
+						inner=1
+						break
+				_road_inner.append(inner)
+		# Keep cached verge rows only for edges still in the draw list.
+		var kept := {}
+		for e in range(0,road_edges.size(),2):
+			var ek := Vector4i(int(road_edges[e].x),int(road_edges[e].y),int(road_edges[e+1].x),int(road_edges[e+1].y))
+			if _edge_tufts.has(ek): kept[ek]=_edge_tufts[ek]
+		_edge_tufts=kept
+	var road_normals := _road_normals
+	var road_inner := _road_inner
+	_road_key=hash(road_sig)
 	material.set_shader_parameter("source_ownership",ownership)
 	# The whitelist only changes with the object list; identical bytes keep the
 	# uploaded texture, and a changed list gets a fresh exact one.
@@ -484,13 +726,30 @@ func prepare(data: Dictionary, mapping: Dictionary, ownership: Texture2D, ground
 	var hp2_a := kx1*vxy-vxx*focal; var hp2_b := kx1*vyy-vyx*focal; var hp2_c := kx1*vzy_z-vzx_z*focal
 	var ky1 := clip_y1-cy
 	var hp3_a := vxz*focal+ky1*vxy; var hp3_b := vyz*focal+ky1*vyy; var hp3_c := vzz_z*focal+ky1*vzy_z
+	var sig := [origin,inv_basis,clip,near_cutoff,focal,cx,cy,_road_key]
+	if sig==_instance_sig:
+		for layer in 2:
+			plants[layer].multimesh.visible_instance_count=_instance_counts[layer]
+			instance_count+=_instance_counts[layer]
+		visible = instance_count>0
+		return
+	_instance_sig=sig
 	for layer in 2:
 		var spacing: float = LAYERS[layer][0]
 		var inv_spacing := 1.0/spacing
 		var radius: float = LAYERS[layer][1]
 		var radius_sq: float = radius*radius
-		var fade_start: float = radius*0.76
+		# Grass thins out sooner than shrubs: far tufts are sub-pixel specks.
+		# Each plant's fade starts between fade_lo and fade_lo+fade_span of the
+		# radius and ends at the radius: at least 0.30R (shrubs) or 0.35R
+		# (grass) long, so even top speed takes six frames to fade a plant in.
+		var fade_lo := 0.55 if layer==0 else 0.40
+		var fade_span := 0.15 if layer==0 else 0.25
+		var fade_start: float = radius*fade_lo
 		var fade_start_sq: float = fade_start*fade_start
+		var size_base := 0.7 if layer==0 else 0.78
+		var size_seed := 0.9 if layer==0 else 0.42
+		var cell_w: PackedFloat32Array = _cell_w[layer]
 		var center := Vector2i(floori(ox*inv_spacing),floori(oy*inv_spacing))
 		var reach := ceili(radius*inv_spacing)
 		_update_planting_grid(layer,center,spacing,reach)
@@ -508,7 +767,6 @@ func prepare(data: Dictionary, mapping: Dictionary, ownership: Texture2D, ground
 		var vis_px: PackedFloat32Array = _vis_px[layer]
 		var vis_py: PackedFloat32Array = _vis_py[layer]
 		var vis_sf: PackedFloat32Array = _vis_sf[layer]
-		var flayer := float(layer)
 		var count := 0
 		var min_x := center.x-reach; var max_x := center.x+reach
 		var min_y := center.y-reach; var max_y := center.y+reach
@@ -569,7 +827,12 @@ func prepare(data: Dictionary, mapping: Dictionary, ownership: Texture2D, ground
 				var proj_y := cy-raw_z*inv_y
 				if proj_y<clip_y0 or proj_y>=clip_y1: continue
 				var seed := seed_arr[slot]
-				var sf := (0.7+seed*0.9) if dist_sq<=fade_start_sq else (0.7+seed*0.9)*(1.0-smoothstep(fade_start,radius,sqrt(dist_sq)))
+				# Each plant dissolves over its own seed-staggered band, so the
+				# planting edge is a soft thinning instead of a ring.
+				var sf := size_base+seed*size_seed
+				if dist_sq>fade_start_sq:
+					var own := radius*(fade_lo+fade_span*fmod(seed*7.31,1.0))
+					sf *= 1.0-smoothstep(own,radius,sqrt(dist_sq))
 				if sf<=0.001: continue
 				# Pack descending depth (1/1024 source-unit precision) + visit index into a
 				# 64-bit integer so C++ PackedInt64Array.sort() replaces GDScript lambdas.
@@ -583,6 +846,191 @@ func prepare(data: Dictionary, mapping: Dictionary, ownership: Texture2D, ground
 				vis_py[count] = proj_y
 				vis_sf[count] = sf
 				count+=1
+		if layer==1:
+			# Margin tufts: world points hashed from exact road vertices and
+			# shrub cells, then projected, faded and drawn exactly like grass.
+			# Their placement, seed and shape are cached per road edge and per
+			# shrub slot; only projection and fade run every frame.
+			var mi := 0
+			var o2 := Vector2(ox,oy)
+			var reach_m := radius+40.0
+			var sway_axis := Vector3(0.45,0.0,0.893)
+			for e in range(0,road_edges.size(),2):
+				if road_inner[e>>1]==1: continue
+				var ea: Vector2 = road_edges[e]
+				var eab: Vector2 = road_edges[e+1]-ea
+				var elen := eab.length()
+				if elen<1.0: continue
+				var et := eab/elen
+				var en: Vector2 = road_normals[e>>1]
+				var rel := o2-ea
+				var perp := absf(rel.dot(en))
+				if perp>=reach_m: continue
+				var along := rel.dot(et)
+				var half := sqrt(reach_m*reach_m-perp*perp)
+				var s_lo := along-half
+				var s_hi := along+half
+				# Clip the edge to the view's ground half-planes (40-unit slack).
+				var mid := ea+en*15.0
+				var mdx := mid.x-ox
+				var mdy := oy-mid.y
+				var clipped := false
+				for hp: Vector3 in [Vector3(hp0_a,hp0_b,hp0_c),Vector3(hp1_a,hp1_b,hp1_c),Vector3(hp2_a,hp2_b,hp2_c),Vector3(hp3_a,hp3_b,hp3_c)]:
+					var f0 := hp.x*mdx+hp.y*mdy+hp.z+(absf(hp.x)+absf(hp.y))*40.0
+					var fm := hp.x*et.x-hp.y*et.y
+					if fm>1e-9: s_lo=maxf(s_lo,-f0/fm)
+					elif fm< -1e-9: s_hi=minf(s_hi,-f0/fm)
+					elif f0<0.0: clipped=true
+				if clipped or s_lo>s_hi: continue
+				var k0 := maxi(0,floori(s_lo/MARGIN_STEP-1.4))
+				var nk := floori(elen/MARGIN_STEP)
+				var k1 := mini(nk,ceili(s_hi/MARGIN_STEP))
+				if k0>k1: continue
+				var ek := Vector4i(int(ea.x),int(ea.y),int(ea.x+eab.x),int(ea.y+eab.y))
+				var entry: Array = _edge_tufts.get(ek,[])
+				if entry.is_empty():
+					var st := PackedByteArray(); st.resize((nk+1)*2)
+					var ex := PackedFloat32Array(); ex.resize((nk+1)*2)
+					var ey := PackedFloat32Array(); ey.resize((nk+1)*2)
+					var es := PackedFloat64Array(); es.resize((nk+1)*2)
+					var ew := PackedFloat32Array(); ew.resize((nk+1)*2)
+					var eb: Array[Basis] = []; eb.resize((nk+1)*2)
+					entry = [st,ex,ey,es,ew,eb]
+					_edge_tufts[ek] = entry
+				var e_state: PackedByteArray = entry[0]
+				var e_x: PackedFloat32Array = entry[1]
+				var e_y: PackedFloat32Array = entry[2]
+				var e_seed: PackedFloat64Array = entry[3]
+				var e_w: PackedFloat32Array = entry[4]
+				var e_basis: Array[Basis] = entry[5]
+				var ehash: int = (int(ea.x)*73856093) ^ (int(ea.y)*19349663) ^ (int(ea.x+eab.x)*83492791) ^ (int(ea.y+eab.y)*50331653)
+				for k in range(k0,k1+1):
+					for j in 2:
+						var ti := k*2+j
+						var state := e_state[ti]
+						if state==0:
+							var h := _mix_hash(ehash ^ (k*40503) ^ (j*1640531))
+							var sa := (float(k)+0.5*float(j)+0.10+float(h & 255)/255.0*0.8)*MARGIN_STEP
+							if sa<0.0 or sa>elen:
+								state = 2
+							else:
+								state = 1
+								var off_n := 4.0+float(j)*10.0+float((h>>8) & 255)/255.0*12.0
+								var tp := ea+et*sa+en*off_n
+								e_x[ti] = tp.x; e_y[ti] = tp.y
+								var t_seed := float(h & 65535)*(1.0/65535.0)
+								var g1 := float((h>>16) & 255)/255.0
+								var g2 := float((h>>24) & 127)/127.0
+								e_seed[ti] = t_seed
+								e_w[ti] = 1.0+(float(2 if g1>0.55 else 1)+0.9*(1.0-0.25*float(j)))*0.125
+								e_basis[ti] = Basis(sway_axis,0.06+0.10*g2)*Basis(Vector3.UP,t_seed*TAU)*Basis.from_scale(Vector3(0.80+0.40*g2,0.62+0.60*fmod(g1*3.7+g2,1.0),0.80+0.40*(1.0-g2))*inv64)
+							e_state[ti] = state
+						if state!=1 or count>=keys.size(): continue
+						var dx: float = e_x[ti]-ox
+						var dy: float = oy-e_y[ti]
+						var raw_y := vxy*dx+vyy*dy+vzy_z
+						if raw_y<near_cutoff: continue
+						var dist_sq := dx*dx+dy*dy
+						if dist_sq>=radius_sq: continue
+						var inv_y := focal/raw_y
+						var raw_x := vxx*dx+vyx*dy+vzx_z
+						var proj_x := cx+raw_x*inv_y
+						if proj_x<clip_x0 or proj_x>=clip_x1: continue
+						var raw_z := vxz*dx+vyz*dy+vzz_z
+						var proj_y := cy-raw_z*inv_y
+						if proj_y<clip_y0 or proj_y>=clip_y1: continue
+						var seed: float = e_seed[ti]
+						var sf := size_base+seed*size_seed
+						if dist_sq>fade_start_sq:
+							var own := radius*(fade_lo+fade_span*fmod(seed*7.31,1.0))
+							sf *= 1.0-smoothstep(own,radius,sqrt(dist_sq))
+						if sf<=0.001: continue
+						_m_basis[mi] = e_basis[ti]; _m_seed[mi] = seed; _m_w[mi] = e_w[ti]
+						keys[count] = ((0x7fffffff-mini(int(raw_y*1024.0),0x7fffffff))<<16)|count
+						vis_slot[count] = -(mi+1)
+						vis_rx[count] = raw_x
+						vis_ry[count] = raw_y
+						vis_rz[count] = raw_z
+						vis_px[count] = proj_x
+						vis_py[count] = proj_y
+						vis_sf[count] = sf
+						count+=1
+						mi+=1
+			# Every bush site in grass range keeps its skirt, whether or not the
+			# bush's own root is on screen this frame: each tuft passes its own
+			# root gate, so a bush crossing the view edge no longer takes the
+			# visible half of its skirt with it.
+			var s_active: PackedByteArray = _cell_active[0]
+			var s_gx: PackedFloat32Array = _cell_gx[0]
+			var s_gy: PackedFloat32Array = _cell_gy[0]
+			var s_side: int = _grid_side[0]
+			var s_center: Vector2i = _grid_centers[0]
+			var s_reach := ceili(reach_m/float(LAYERS[0][0]))+1
+			var s_span := 2*s_reach+1
+			for si in s_span*s_span:
+				var scx := s_center.x-s_reach+si%s_span
+				var scy := s_center.y-s_reach+si/s_span
+				var sslot := posmod(scy,s_side)*s_side+posmod(scx,s_side)
+				if s_active[sslot]==0: continue
+				var sp := Vector2(s_gx[sslot],s_gy[sslot])
+				if sp.distance_squared_to(o2)>=reach_m*reach_m: continue
+				var sdx := sp.x-ox
+				var sdy := oy-sp.y
+				if hp0_a*sdx+hp0_b*sdy+hp0_c+(absf(hp0_a)+absf(hp0_b))*40.0<0.0: continue
+				if hp1_a*sdx+hp1_b*sdy+hp1_c+(absf(hp1_a)+absf(hp1_b))*40.0<0.0: continue
+				if hp2_a*sdx+hp2_b*sdy+hp2_c+(absf(hp2_a)+absf(hp2_b))*40.0<0.0: continue
+				if hp3_a*sdx+hp3_b*sdy+hp3_c+(absf(hp3_a)+absf(hp3_b))*40.0<0.0: continue
+				var tufts: int = _sk_n[sslot]
+				var base := sslot*SKIRT_MAX
+				if tufts==255:
+					var sr: float = _cell_basis0[sslot].x.length()*64.0*14.0
+					tufts = clampi(int(TAU*(sr+6.0)/12.0),6,SKIRT_MAX)
+					var shash: int = (int(sp.x*4.0)*73856093) ^ (int(sp.y*4.0)*19349663) ^ 911
+					for t in tufts:
+						var h := _mix_hash(shash ^ (t*40503))
+						var ang := (float(t)+float(h & 255)/255.0*0.6)/float(tufts)*TAU
+						var rad := sr*0.78+float((h>>8) & 255)/255.0*10.0
+						var tp := sp+Vector2(cos(ang),sin(ang))*rad
+						var t_seed := float(h & 65535)*(1.0/65535.0)
+						var g1 := float((h>>16) & 255)/255.0
+						var g2 := float((h>>24) & 127)/127.0
+						_sk_x[base+t] = tp.x; _sk_y[base+t] = tp.y; _sk_seed[base+t] = t_seed
+						_sk_w[base+t] = 1.0+(float(2 if g1>0.55 else 1)+0.9*0.800000011920928955078125)*0.125
+						_sk_basis[base+t] = Basis(sway_axis,0.06+0.10*g2)*Basis(Vector3.UP,t_seed*TAU)*Basis.from_scale(Vector3(0.80+0.40*g2,0.62+0.60*fmod(g1*3.7+g2,1.0),0.80+0.40*(1.0-g2))*inv64)
+					_sk_n[sslot] = tufts
+				for t in tufts:
+					if count>=keys.size(): break
+					var ti := base+t
+					var dx: float = _sk_x[ti]-ox
+					var dy: float = oy-_sk_y[ti]
+					var raw_y := vxy*dx+vyy*dy+vzy_z
+					if raw_y<near_cutoff: continue
+					var dist_sq := dx*dx+dy*dy
+					if dist_sq>=radius_sq: continue
+					var inv_y := focal/raw_y
+					var raw_x := vxx*dx+vyx*dy+vzx_z
+					var proj_x := cx+raw_x*inv_y
+					if proj_x<clip_x0 or proj_x>=clip_x1: continue
+					var raw_z := vxz*dx+vyz*dy+vzz_z
+					var proj_y := cy-raw_z*inv_y
+					if proj_y<clip_y0 or proj_y>=clip_y1: continue
+					var seed: float = _sk_seed[ti]
+					var sf := size_base+seed*size_seed
+					if dist_sq>fade_start_sq:
+						var own := radius*(fade_lo+fade_span*fmod(seed*7.31,1.0))
+						sf *= 1.0-smoothstep(own,radius,sqrt(dist_sq))
+					if sf<=0.001: continue
+					_m_basis[mi] = _sk_basis[ti]; _m_seed[mi] = seed; _m_w[mi] = _sk_w[ti]
+					keys[count] = ((0x7fffffff-mini(int(raw_y*1024.0),0x7fffffff))<<16)|count
+					vis_slot[count] = -(mi+1)
+					vis_rx[count] = raw_x
+					vis_ry[count] = raw_y
+					vis_rz[count] = raw_z
+					vis_px[count] = proj_x
+					vis_py[count] = proj_y
+					vis_sf[count] = sf
+					count+=1
+					mi+=1
 		# Transparent draw order is far to near; convex lobes have backface culling.
 		var mm: MultiMesh = plants[layer].multimesh
 		if count>0:
@@ -593,15 +1041,22 @@ func prepare(data: Dictionary, mapping: Dictionary, ownership: Texture2D, ground
 				var vi := active_keys[i]&0xffff
 				var slot := vis_slot[vi]
 				var sf := vis_sf[vi]
-				var mb: Basis = orientation*basis_arr[slot]
+				var mb: Basis
+				var seed_out: float
+				var w_out: float
+				if slot>=0:
+					mb = orientation*basis_arr[slot]; seed_out = seed_arr[slot]; w_out = cell_w[slot]
+				else:
+					mb = orientation*_m_basis[-slot-1]; seed_out = _m_seed[-slot-1]; w_out = _m_w[-slot-1]
 				var mx := mb.x*sf; var my := mb.y*sf; var mz := mb.z*sf
 				var dst := i*STRIDE
 				buffer[dst]=mx.x; buffer[dst+1]=my.x; buffer[dst+2]=mz.x; buffer[dst+3]=vis_rx[vi]*inv64
 				buffer[dst+4]=mx.y; buffer[dst+5]=my.y; buffer[dst+6]=mz.y; buffer[dst+7]=vis_rz[vi]*inv64
 				buffer[dst+8]=mx.z; buffer[dst+9]=my.z; buffer[dst+10]=mz.z; buffer[dst+11]=-vis_ry[vi]*inv64
-				buffer[dst+12]=(vis_px[vi]-clip_x0)*inv_clip_w; buffer[dst+13]=(vis_py[vi]-clip_y0)*inv_clip_h; buffer[dst+14]=seed_arr[slot]; buffer[dst+15]=flayer
+				buffer[dst+12]=(vis_px[vi]-clip_x0)*inv_clip_w; buffer[dst+13]=(vis_py[vi]-clip_y0)*inv_clip_h; buffer[dst+14]=seed_out; buffer[dst+15]=w_out
 			# Instances past visible_instance_count keep stale data and are not drawn.
 			mm.buffer = buffer
 		mm.visible_instance_count = count
+		_instance_counts[layer] = count
 		instance_count += count
 	visible = instance_count>0
