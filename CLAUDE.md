@@ -115,7 +115,6 @@ except Exception as e:
 ## 5. Session Continuity
 
 ### Memory Locations
-- `~/.claude/memory/diary/` - Global diary entries
 - `docs/WORK_LEDGER.md` and `_contprompts/` - this project's dated evidence and continuation state
 
 ### Commands
