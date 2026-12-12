@@ -42,7 +42,11 @@ SECRET_PATTERNS = [
     (re.compile(rb'gh[pousr]_[A-Za-z0-9]{36,}\b'), True),
     (re.compile(rb'github_pat_[A-Za-z0-9_]{70,}\b'), True),
     (re.compile(rb'AKIA[0-9A-Z]{16}\b'), True),
-    (re.compile(rb'sk-(?:proj-)?[A-Za-z0-9_-]{32,}\b'), True),
+    # A hyphen can end these signatures, so a trailing word boundary misses
+    # valid candidates before quotes, whitespace or the end of the file.
+    (re.compile(rb'sk-(?:proj-)?[A-Za-z0-9_-]{32,}(?!\w)'), True),
+    (re.compile(rb'AIza[0-9A-Za-z_-]{35}(?!\w)'), True),
+    (re.compile(rb'xox[baprs]-[0-9A-Za-z-]{10,}(?!\w)'), True),
 ]
 LFS_POINTER = b'version https://git-lfs.github.com/spec/'
 WEB_GENERATED = 'website/dist/play/.generated/'
