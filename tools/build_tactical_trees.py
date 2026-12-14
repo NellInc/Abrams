@@ -26,7 +26,7 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools.source_guard import inside_source  # noqa: E402
+from tools.source_guard import guard_output_files, inside_source  # noqa: E402
 
 REVISION = 3
 CELL = (512, 768)          # one view, legacy UV [0,1]^2 inside an 8 px gutter
@@ -466,14 +466,24 @@ def bake_species(ti):
     return chains, stats
 
 
+PREVIEW_FILES = ('albedo.png', 'companion.png', 'shaded.png')
+
+
+def _guard_atlas(output, preview):
+    guard_output_files((output / name for name in ('atlas.png', 'atlas.rgba.zst', 'manifest.json')), ROOT)
+    if preview is not None:
+        guard_output_files((preview / name for name in PREVIEW_FILES), ROOT)
+
+
 def build(output, preview=None, jobs=1):
     output = Path(output).resolve()
-    if inside_source(output):
+    if inside_source(output, ROOT):
         raise ValueError('Cannot write inside original game inputs')
     if preview is not None:
         preview = Path(preview).resolve()
-        if inside_source(preview):
+        if inside_source(preview, ROOT):
             raise ValueError('Cannot write inside original game inputs')
+    _guard_atlas(output, preview)
     output.mkdir(parents=True, exist_ok=True)
     chains = {}
     stats = {}
@@ -525,6 +535,7 @@ def build(output, preview=None, jobs=1):
             strip[y:y + h, W0:W0 + w] = q
             rects.append([W0, y, w, h])
             y += h
+    _guard_atlas(output, preview)  # The bake can take minutes; check again before writing.
     atlas_path = output / 'atlas.png'
     Image.fromarray(strip, 'RGBA').save(atlas_path, optimize=False, compress_level=9)
     import zstandard
@@ -550,6 +561,7 @@ def build(output, preview=None, jobs=1):
 
 def write_preview(atlas, directory):
     """Albedo over grey, companion channels and a fixed-sun shaded proof sheet."""
+    guard_output_files((directory / name for name in PREVIEW_FILES), ROOT)
     directory.mkdir(parents=True, exist_ok=True)
     H0 = CELL[1]
     alb, cov = atlas[:H0, :, :3], atlas[:H0, :, 3:4]

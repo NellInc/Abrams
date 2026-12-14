@@ -29,6 +29,28 @@ func variant_census(mesh:ArrayMesh)->Dictionary:
 			census.height[variant]=maxf(census.height[variant],p.y)
 	return census
 func _initialize()->void:
+	# GLSL ES leaves smoothstep undefined for equal or descending edges.
+	# A driver that happens to invert those ramps can hide this in GPU tests.
+	var ramp:=RegEx.create_from_string(r"smoothstep\s*\(\s*(-?[0-9.]+)\s*,\s*(-?[0-9.]+)\s*,")
+	for layer:String in ["groundlight","polish"]:
+		var source:=FileAccess.get_file_as_string("res://scripts/pc_tactical_"+layer+".gdshaderinc")
+		var ramps:=ramp.search_all(source)
+		check(not ramps.is_empty(),layer+": found terrain and vegetation ramps")
+		for hit:RegExMatch in ramps:
+			check(hit.get_string(1).to_float()<hit.get_string(2).to_float(),layer+": unordered "+hit.get_string())
+		if layer=="groundlight":
+			# Both inner grass limits are strictly inside the outer lip, even
+			# on the narrowest strip. These ramps have no literal endpoints.
+			for edge:String in ["lip_dist","shore_dist"]:
+				var reversed:=RegEx.create_from_string(r"smoothstep\s*\(\s*"+edge+r"\s*,\s*grass_reach\s*,")
+				check(reversed.search(source)==null,"descending grass fringe at "+edge)
+	# A desktop compiler can fold pow(signed_offset, 2.0) to a multiply
+	# while WebGL receives a negative base. Check callers as well as the GPU probe.
+	for path:String in ["pc_tactical_groundlight.gdshaderinc","pc_tactical_field.gdshaderinc","pc_tactical_effects.gdshader","cover_scene.gd"]:
+		var code := FileAccess.get_file_as_string("res://scripts/"+path)
+		check("pc_gaussian(" in code and "exp(-pow(" not in code,path+": signed highlight and shadow offsets")
+	var foliage := FileAccess.get_file_as_string("res://scripts/pc_tactical_foliage.gdshader")
+	check("pow(1.0-abs(dot(" not in foliage and not foliage.is_empty(),"roundoff-safe grazing angles")
 	for name:String in ["shrub","grass"]:
 		var mesh:=Foliage._authored_mesh(name)
 		if not ResourceLoader.exists("res://assets/tactical_world_v1/"+name+".tres"):

@@ -11,6 +11,7 @@ var pending := true
 var request_timeout_ms := STEP_TIMEOUT_MS
 var failure := ""
 var waiting_id := -1
+var expected_reply := "ready"
 var next_id := 0
 var request_started := 0
 var closing := false
@@ -38,6 +39,7 @@ func step(frames: int, keys: Array) -> bool:
 		return false
 	waiting_id = next_id
 	next_id += 1
+	expected_reply = "sample"
 	if not bool(host.send(JSON.stringify({"op":"step", "id":waiting_id,
 			"frames":frames, "keys":keys.slice(0, Keyboard.MAX_KEYS)}))):
 		failure = "Original PC browser step could not be sent."
@@ -52,6 +54,7 @@ func state_command(operation: String, slot: int) -> bool:
 	if operation not in ["save_state", "load_state", "load_previous"] or slot < 0 or slot > 5 or (operation != "load_state" and slot == 0): return false
 	waiting_id = next_id
 	next_id += 1
+	expected_reply = "state_result"
 	if not bool(host.send(JSON.stringify({"op":operation, "id":waiting_id, "slot":slot}))):
 		failure = "Original PC browser state command could not be sent."
 		return false
@@ -70,7 +73,7 @@ func poll() -> Array[Dictionary]:
 			failure = "Oversized original PC browser response."
 			break
 		var value = JSON.parse_string(raw)
-		if not value is Dictionary:
+		if not value is Dictionary or not value.get("type") is String:
 			failure = "Malformed original PC browser response."
 			break
 		if value.get("type") == "error":
@@ -78,7 +81,7 @@ func poll() -> Array[Dictionary]:
 			break
 		var raw_id: Variant = value.get("id")
 		var valid_id: bool = (raw_id is int or raw_id is float) and is_finite(float(raw_id)) and float(raw_id) == floorf(float(raw_id)) and int(raw_id) == waiting_id
-		if not pending or value.get("type") not in ["ready", "sample", "state_result"] or not valid_id:
+		if not pending or value.get("type") != expected_reply or not valid_id:
 			failure = "Unexpected original PC browser response sequence."
 			break
 		if value.get("type") == "ready":
@@ -91,6 +94,9 @@ func poll() -> Array[Dictionary]:
 		# Web bridge copies the typed array directly, without base64 or JSON.
 		var frame = host.takeFrame()
 		var restored = value.get("restored")
+		if value.has("restored") and (expected_reply != "state_result" or not restored is Dictionary or not restored.get("type") is String or restored.get("type") != "sample" or typeof(restored.get("id")) not in [TYPE_INT, TYPE_FLOAT] or restored.id != waiting_id):
+			failure = "Malformed original PC browser restore."
+			break
 		var expects_frame: bool = value.get("type") in ["ready", "sample"] or restored is Dictionary
 		if expects_frame:
 			if frame == null or not JavaScriptBridge.is_js_buffer(frame):

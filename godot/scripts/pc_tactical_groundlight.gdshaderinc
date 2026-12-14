@@ -302,35 +302,35 @@ vec4 tactical_road_verge(vec3 base,vec2 ground,vec2 edges,vec2 footprint,float d
         if(lat_fade>0.0001) {
             float u=clamp(edges.x/width,0.0,1.0);
             float u_w=u+(n0-0.5)*0.028*f0;
-            float t_left=exp(-pow((u_w-0.27)/0.105,2.0));
-            float t_right=exp(-pow((u_w-0.73)/0.105,2.0));
+            float t_left=pc_gaussian((u_w-0.27)/0.105);
+            float t_right=pc_gaussian((u_w-0.73)/0.105);
             float tracks=clamp(t_left+t_right,0.0,1.0)*lat_fade;
-            float crown=exp(-pow((u_w-0.50)/0.115,2.0))*lat_fade;
+            float crown=pc_gaussian((u_w-0.50)/0.115)*lat_fade;
             // Twin darker armoured/truck wheel ruts + pale dusty central crown ridge.
             col*=1.0-tracks*(0.13+0.03*(n1-0.5)*f1)+crown*0.075;
             col=mix(col,col*vec3(1.055,1.032,0.955),crown*0.45);
             // Subtle weathered bitumen center-crown paving seam (iconic two-pass rural asphalt joint).
             float seam_w=max(width*0.007,2.4);
             float seam_fade=(1.0-smoothstep(0.22,0.65,px/max(seam_w,1.0)))*lat_fade;
-            float center_seam=exp(-pow((abs(u_w-0.50)*width)/max(seam_w,1.4),2.0))*smoothstep(0.22,0.72,n2*0.6+n3*0.4)*seam_fade;
+            float center_seam=pc_gaussian((abs(u_w-0.50)*width)/max(seam_w,1.4))*smoothstep(0.22,0.72,n2*0.6+n3*0.4)*seam_fade;
             col*=1.0-center_seam*0.24;
             // Subtle weathered pale-chalk rural road edge guidelines (broken by wear/grit).
             float line_pos=min(width*0.175,78.0);
             float line_w=max(width*0.015,4.2);
             float line_fade=(1.0-smoothstep(0.22,0.65,px/max(line_w,1.0)))*lat_fade;
             float wear=smoothstep(0.24,0.62,n1*0.5+n2*0.35+n3*0.15);
-            float edge_line=exp(-pow((d_edge-line_pos)/max(line_w*0.65,1.5),2.0))*wear*line_fade;
+            float edge_line=pc_gaussian((d_edge-line_pos)/max(line_w*0.65,1.5))*wear*line_fade;
             col=mix(col,vec3(0.68,0.67,0.60),edge_line*0.30);
         }
         // Crisp chipped asphalt lip stepping cleanly down onto the pebbly gravel shoulder.
         float lip_aa=max(1.8,spx*0.28);
         float tarmac_mask=smoothstep(lip_dist-lip_aa,lip_dist+lip_aa,d_edge);
         // Tight dark cast-shadow drop crease right beneath the crumbled asphalt lip.
-        float lip_crease=exp(-pow((d_edge-(lip_dist-2.8))/max(3.6+spx*0.20,1.8),2.0))*lat_fade;
+        float lip_crease=pc_gaussian((d_edge-(lip_dist-2.8))/max(3.6+spx*0.20,1.8))*lat_fade;
         // Crisp worn sunlit grey chipped bevel + light dust drift right along the tarmac rim.
-        float lip_bevel=exp(-pow((d_edge-(lip_dist+2.6))/max(3.2+spx*0.20,1.8),2.0))*lat_fade;
+        float lip_bevel=pc_gaussian((d_edge-(lip_dist+2.6))/max(3.2+spx*0.20,1.8))*lat_fade;
         float silt_reach=10.0+16.0*smoothstep(0.45,0.88,n0*0.55+n1*0.45);
-        float gutter_dust=exp(-pow((d_edge-(lip_dist+silt_reach*0.50))/max(silt_reach+spx*0.25,6.0),2.0))*smoothstep(0.32,0.80,n1*0.58+n2*0.42)*lat_fade;
+        float gutter_dust=pc_gaussian((d_edge-(lip_dist+silt_reach*0.50))/max(silt_reach+spx*0.25,6.0))*smoothstep(0.32,0.80,n1*0.58+n2*0.42)*lat_fade;
         col=mix(col,vec3(0.48,0.45,0.36),gutter_dust*0.24*tarmac_mask);
         col+=vec3(0.068,0.064,0.054)*lip_bevel*(0.72+0.55*n4)*tarmac_mask;
         // Crisp pebbly pale-limestone & warm Fulda loam gravel shoulder outside the tarmac.
@@ -342,7 +342,7 @@ vec4 tactical_road_verge(vec3 base,vec2 ground,vec2 edges,vec2 footprint,float d
         col=mix(gravel,col,tarmac_mask);
         col*=1.0-lip_crease*0.22*tarmac_mask;
         // Scattered stray meadow-grass tufts poking organically through the outer gravel shoulder.
-        float stray_tuft=smoothstep(0.66,0.88,n2*0.42+n3*0.58)*(1.0-tarmac_mask)*smoothstep(lip_dist,grass_reach,d_edge)*lat_fade;
+        float stray_tuft=smoothstep(0.66,0.88,n2*0.42+n3*0.58)*(1.0-tarmac_mask)*(1.0-smoothstep(grass_reach,lip_dist,d_edge))*lat_fade;
         verge_meadow=clamp(verge_meadow+stray_tuft*0.62,0.0,1.0);
     }
     return vec4(clamp(col,vec3(0.06),vec3(0.80)),verge_meadow);
@@ -381,7 +381,7 @@ vec3 tactical_meadow_highres(vec3 base,vec2 ground,vec2 footprint,float distance
     float field_c=tactical_hill_vnoise((TACTICAL_ROT2*gw)/1650.0+vec2(4.2,23.6)).x;
     float pasture=clamp(n0*0.56+n1*0.44,0.0,1.0);
     float dry=smoothstep(0.48,0.82,pasture)*max(f0,f1);
-    float lush=smoothstep(0.50,0.18,pasture)*max(f0,f1);
+    float lush=(1.0-smoothstep(0.18,0.50,pasture))*max(f0,f1);
     float field_fade=1.0/(1.0+pow(max(distance,0.0)/28000.0,2.0));
     vec3 ag_tint=mix(vec3(0.94,1.03,0.95),vec3(1.07,1.03,0.89),smoothstep(0.25,0.75,field_w));
     ag_tint=mix(ag_tint,vec3(0.95,1.00,0.96),smoothstep(0.58,0.88,field_c)*0.45);
@@ -404,7 +404,7 @@ vec3 tactical_meadow_highres(vec3 base,vec2 ground,vec2 footprint,float distance
     float r3=1.0-abs(2.0*n3-1.0);
     float clump=(r2*r2-0.35)*0.16*f2+(r3*r3-0.35)*0.15*f3;
     float micro=(n2-0.5)*0.14*f2+(n3-0.5)*0.15*f3+(n4-0.5)*0.14*f4;
-    float thatch=smoothstep(0.30,0.08,mix(1.0,n2*0.55+n3*0.45,max(f2,f3)))*(hill_slope ? 0.16 : 0.12);
+    float thatch=(1.0-smoothstep(0.08,0.30,mix(1.0,n2*0.55+n3*0.45,max(f2,f3))))*(hill_slope ? 0.16 : 0.12);
     col*=1.0+(clump+micro)*slope_boost-thatch;
     // Fine close-range turf root-dapple & subtle directional grass-blade fiber
     // micro-texture (7.5u/px Nyquist-filtered).
@@ -518,7 +518,7 @@ vec3 tactical_courtyard_turf(vec3 base,vec2 ground,vec2 footprint,float distance
     vec3 col=base;
     // Worn earthy paddock patches & lush clover tufts around the farmhouse yard.
     float worn=smoothstep(0.56,0.86,n0*0.60+n1*0.40)*max(f0,f1);
-    float lush=smoothstep(0.46,0.16,n0*0.55+n1*0.45)*max(f0,f1);
+    float lush=(1.0-smoothstep(0.16,0.46,n0*0.55+n1*0.45))*max(f0,f1);
     col=mix(col,col*vec3(1.12,1.03,0.80),worn*0.58);
     col=mix(col,col*vec3(0.86,0.98,0.80),lush*0.52);
     col*=1.0+(n1-0.5)*0.16*f1+(n2-0.5)*0.18*f2;
@@ -606,8 +606,8 @@ vec3 tactical_road_normal(vec3 face,vec3 broad_normal,vec2 ground,vec2 edges,vec
                 // so normal tilts slightly outward toward each verge (real rural road camber!).
                 float camber=-(u-0.5)*0.36*lat_fade;
                 // Subtle concave wheel-rut depressions at u=0.27 and u=0.73.
-                float rut_l=((u-0.27)/0.085)*exp(-pow((u-0.27)/0.085,2.0));
-                float rut_r=((u-0.73)/0.085)*exp(-pow((u-0.73)/0.085,2.0));
+                float rut_l=((u-0.27)/0.085)*pc_gaussian((u-0.27)/0.085);
+                float rut_r=((u-0.73)/0.085)*pc_gaussian((u-0.73)/0.085);
                 float ruts=(rut_l+rut_r)*0.105*lat_fade;
                 // Crumbled tarmac step-down lip slope where asphalt meets the gravel verge,
                 // fading cleanly to flat meadow normal before the polygon edge (d_edge == 0).
@@ -615,7 +615,7 @@ vec3 tactical_road_normal(vec3 face,vec3 broad_normal,vec2 ground,vec2 edges,vec
                 float side_sign=edges.x<edges.y ? 1.0 : -1.0;
                 float lip_base=min(width*0.14,72.0);
                 float lip_dist=lip_base*(1.0+(g1.x-0.5)*0.44*f1+(g2.x-0.5)*0.32*f2);
-                float lip_bevel=exp(-pow((d_edge-lip_dist)/max(4.0+spx*0.25,2.2),2.0))*0.28*side_sign*lat_fade;
+                float lip_bevel=pc_gaussian((d_edge-lip_dist)/max(4.0+spx*0.25,2.2))*0.28*side_sign*lat_fade;
                 float road_zone=smoothstep(lip_base*0.35,lip_base*0.72,d_edge);
                 grad-=across*((camber+ruts)*road_zone+lip_bevel);
                 grad*=road_zone;
@@ -705,7 +705,7 @@ vec4 tactical_water_highres_at(vec2 water,vec2 bank_edges,vec2 footprint,vec3 fa
     vec3 body=mix(deep_col,shoal_col,clamp(current*0.72+broad*1.25,0.0,1.0));
     body*=0.94+0.12*w1.x*f1+0.06*w2.x*f2+fine*0.03;
     float crest=smoothstep(0.50,0.86,w2.x*0.55+w3.x*0.45)*max(f2,f3)*fine_gust;
-    float trough=smoothstep(0.46,0.14,w1.x*0.55+w2.x*0.45)*max(f1,f2);
+    float trough=(1.0-smoothstep(0.14,0.46,w1.x*0.55+w2.x*0.45))*max(f1,f2);
     vec3 colour=mix(body,sky_refl,clamp(fresnel,0.06,0.90));
     colour+=vec3(0.042,0.060,0.056)*crest-vec3(0.018,0.028,0.026)*trough;
     // Crisp band-limited sunlit sparkle glints dancing along wind-ruffled ripple facets.
@@ -742,9 +742,9 @@ vec4 tactical_water_highres_at(vec2 water,vec2 bank_edges,vec2 footprint,vec3 fa
         }
         // Gentle animated shoreline water-lap shimmer & soft bank-overhang shadow.
         float lap_wave=sin(d_water*0.24-ph*2.2+b1*4.5)*0.5+0.5;
-        float lap=exp(-pow((d_water-9.0)/max(10.0+spx*0.30,4.2),2.0))*(0.45+0.55*lap_wave)*detail_fade;
+        float lap=pc_gaussian((d_water-9.0)/max(10.0+spx*0.30,4.2))*(0.45+0.55*lap_wave)*detail_fade;
         colour=mix(colour,mix(vec3(0.72,0.80,0.78),sky_refl+vec3(0.20),0.48),lap*0.46);
-        float bank_shadow=exp(-pow(max(d_water,0.0)/max(16.0+spx*0.35,5.5),2.0))*smoothstep(-3.0,7.0,d_water);
+        float bank_shadow=pc_gaussian(max(d_water,0.0)/max(16.0+spx*0.35,5.5))*smoothstep(-3.0,7.0,d_water);
         colour*=1.0-bank_shadow*0.20;
         // Warm sunlit Fulda loam & river-cobble shoreline shelf with damp waterline darkening.
         vec3 cobble=mix(vec3(0.31,0.285,0.205),vec3(0.51,0.470,0.350),clamp(b1*0.46+b2*0.34+b3*0.20,0.0,1.0));
@@ -755,7 +755,7 @@ vec4 tactical_water_highres_at(vec2 water,vec2 bank_edges,vec2 footprint,vec3 fa
         float water_mask=smoothstep(-water_aa,water_aa,d_water);
         colour=mix(cobble,colour,water_mask);
         // Scattered stray riverbank grass tufts poking through the outer cobble shelf.
-        float stray_tuft=smoothstep(0.64,0.88,b1*0.45+b2*0.55)*(1.0-water_mask)*smoothstep(shore_dist,grass_reach,d_edge)*detail_fade;
+        float stray_tuft=smoothstep(0.64,0.88,b1*0.45+b2*0.55)*(1.0-water_mask)*(1.0-smoothstep(grass_reach,shore_dist,d_edge))*detail_fade;
         bank_meadow=clamp(bank_meadow+stray_tuft*0.55,0.0,1.0);
     }
     return vec4(clamp(colour,vec3(0.04),vec3(0.96)),bank_meadow);

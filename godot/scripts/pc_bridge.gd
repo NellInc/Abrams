@@ -11,6 +11,7 @@ var _last_rgb := PackedByteArray()
 var log_file: FileAccess
 var next_id := 0
 var waiting_id := -1
+var expected_reply := "ready"
 var request_started := 0
 # Frames answer within milliseconds; a checkpoint (capture or restore plus a
 # disk write) measured 3 to 8 s and gets more room on a slow or busy machine.
@@ -37,6 +38,9 @@ func start(python: String, state_path: String, save_path: String, log_path: Stri
 	var project_root := ProjectSettings.globalize_path("res://").trim_suffix("/").get_base_dir()
 	host_log_path = log_path
 	log_file = FileAccess.open(log_path, FileAccess.WRITE)
+	if log_file == null:
+		failure = "Cannot open PC bridge log: %s (%s)" % [log_path, error_string(FileAccess.get_open_error())]
+		return false
 	expected_protocol = 4 if backend == "trace" else 2
 	var arguments := ["-u",project_root.path_join("tools/pc_bridge_host.py"),"--saves",save_path,"--backend",backend]
 	if not state_path.is_empty(): arguments.append_array(["--state",state_path])
@@ -51,8 +55,9 @@ func start(python: String, state_path: String, save_path: String, log_path: Stri
 	return true
 
 func step(frames: int, keys: Array) -> bool:
-	if pending or closing or not failure.is_empty() or process.is_empty():
+	if pending or closing or not failure.is_empty() or process.is_empty() or frames < 1 or frames > 600:
 		return false
+	expected_reply = "sample"
 	waiting_id = next_id
 	next_id += 1
 	# Safety net for every caller: the host treats an oversized key set as fatal.
@@ -65,6 +70,7 @@ func step(frames: int, keys: Array) -> bool:
 func state_command(operation: String, slot: int) -> bool:
 	if pending or closing or not failure.is_empty() or process.is_empty(): return false
 	if operation not in ["save_state","load_state","load_previous"] or slot<0 or slot>5 or (operation!="load_state" and slot==0): return false
+	expected_reply="state_result"
 	waiting_id=next_id
 	next_id+=1
 	_write({"op":operation,"id":waiting_id,"slot":slot})
@@ -91,18 +97,24 @@ func _is_raw_prefix(buf: PackedByteArray) -> bool:
 	return n > 0
 
 const MAX_BUFFER_BYTES := 2 * 1024 * 1024
+const RGB_BYTES := 320 * 200 * 3
 
-func _has_complete_frame(buf: PackedByteArray) -> bool:
+# Total wire budget includes the header and any pixels, or the line ending.
+# A checkpoint also carries the restored sample, slot metadata and a PNG.
+func _frame_size(buf: PackedByteArray) -> int:
+	if buf.size() < 12: return 0
+	var json_len := buf.decode_u32(4)
+	var rgb_len := buf.decode_u32(8)
+	var total := 12 + json_len + rgb_len
+	if json_len == 0 or rgb_len not in [0, RGB_BYTES] or total > MAX_BUFFER_BYTES:
+		return -1
+	return total
+
+func _has_complete_frame(buf: PackedByteArray, offset: int) -> bool:
 	if _is_raw_header(buf):
-		if buf.size() < 12: return false
-		var json_len := buf.decode_u32(4)
-		var rgb_len := buf.decode_u32(8)
-		if (rgb_len != 0 and rgb_len != 320 * 200 * 3) or 12 + json_len + rgb_len > MAX_BUFFER_BYTES:
-			return true
-		return buf.size() >= 12 + json_len + rgb_len
-	if buf.size() < 4 and _is_raw_prefix(buf):
-		return false
-	return buf.has(10)
+		var size := _frame_size(buf)
+		return size != 0 and buf.size() >= size
+	return buf.size() >= MAX_BUFFER_BYTES or buf.find(10, offset) >= 0
 
 static func _exact_id(raw: Variant, expected: int) -> bool:
 	return (raw is int or raw is float) and is_finite(float(raw)) and float(raw) == floorf(float(raw)) and int(raw) == expected
@@ -129,67 +141,77 @@ func poll() -> Array[Dictionary]:
 	var total_read := 0
 	var read_started := Time.get_ticks_usec()
 	for _read in 256:
-		var chunk: PackedByteArray = process.stdio.get_buffer(65536)
+		var chunk: PackedByteArray = process.stdio.get_buffer(mini(65536, MAX_BUFFER_BYTES - buffered.size()))
 		if chunk.is_empty():
 			if total_read == 0 or Time.get_ticks_usec()-read_started >= read_budget_usec: break
 			OS.delay_usec(50)
 		else:
 			buffered.append_array(chunk)
 			total_read += chunk.size()
-			if _has_complete_frame(buffered): break
+			if _has_complete_frame(buffered, buffered.size() - chunk.size()): break
 		if total_read >= MAX_BUFFER_BYTES or Time.get_ticks_usec()-read_started >= read_budget_usec: break
 	if buffered.size() > MAX_BUFFER_BYTES:
 		failure = "Oversized PC bridge response."
 		return messages
 	while not buffered.is_empty():
 		var value = null
-		if _is_raw_header(buffered):
-			if buffered.size() < 12: break
-			var json_len := buffered.decode_u32(4)
-			var rgb_len := buffered.decode_u32(8)
-			if (rgb_len != 0 and rgb_len != 320 * 200 * 3) or 12 + json_len + rgb_len > MAX_BUFFER_BYTES:
+		var binary := _is_raw_header(buffered)
+		var rgb := PackedByteArray()
+		if binary:
+			var total := _frame_size(buffered)
+			if total < 0:
 				failure = "Malformed PC bridge binary frame."
 				break
-			var total := 12 + json_len + rgb_len
-			if buffered.size() < total: break
-			value = JSON.parse_string(buffered.slice(12, 12 + json_len).get_string_from_utf8())
-			var rgb_payload := buffered.slice(12 + json_len, total) if rgb_len > 0 else PackedByteArray()
+			if total == 0 or buffered.size() < total: break
+			var end := 12 + buffered.decode_u32(4)
+			value = JSON.parse_string(buffered.slice(12, end).get_string_from_utf8())
+			rgb = buffered.slice(end, total)
 			buffered = buffered.slice(total)
-			if not value is Dictionary:
-				failure = "Malformed PC bridge response."
-				break
-			if rgb_len == 320 * 200 * 3:
-				_last_rgb = rgb_payload
-				value["rgb_bytes"] = _last_rgb
-			elif value.get("rgb_same", false):
-				if _last_rgb.size() != 320 * 200 * 3:
-					failure = "Missing previous raw framebuffer."
-					break
-				value["rgb_bytes"] = _last_rgb
-			else:
+		else:
+			if buffered[0] == 0:
+				if _is_raw_prefix(buffered): break
 				failure = "Malformed PC bridge binary frame."
 				break
-		else:
-			if buffered.size() < 4 and _is_raw_prefix(buffered): break
 			var end := buffered.find(10)
-			if end < 0: break
-			var line := buffered.slice(0, end).get_string_from_utf8()
-			buffered = buffered.slice(end + 1)
-			value = JSON.parse_string(line)
-			if not value is Dictionary:
-				failure = "Malformed PC bridge response."
+			if end < 0:
+				if buffered.size() >= MAX_BUFFER_BYTES: failure = "Oversized PC bridge response."
 				break
-			if value.get("type") != "state_result" or value.has("restored"):
-				_last_rgb = PackedByteArray()
+			value = JSON.parse_string(buffered.slice(0, end).get_string_from_utf8())
+			buffered = buffered.slice(end + 1)
+		if not value is Dictionary or not value.get("type") is String:
+			failure = "Malformed PC bridge response."
+			break
 		if value.get("type") == "error":
 			failure = str(value.get("message", "PC core error"))
+			if failure.is_empty(): failure = "PC core error"
 			break
-		if not pending or value.get("type") not in ["ready", "sample", "state_result"] or not _exact_id(value.get("id"), waiting_id):
+		if not pending or value.get("type") != expected_reply or not _exact_id(value.get("id"), waiting_id):
 			failure = "Unexpected PC bridge response sequence."
 			break
 		if value.get("type") == "ready" and not _exact_id(value.get("protocol"), expected_protocol):
 			failure = "Unsupported original-PC bridge protocol."
 			break
+		if value.has("restored"):
+			var restored: Variant = value.restored
+			if expected_reply != "state_result" or not restored is Dictionary or not restored.get("type") is String or restored.get("type") != "sample" or not _exact_id(restored.get("id"), waiting_id):
+				failure = "Malformed PC bridge restore."
+				break
+		if binary:
+			var same := rgb.is_empty()
+			var marker: Variant = value.get("rgb_same" if same else "rgb_raw")
+			if expected_reply != "sample" or not marker is bool or not marker or value.has("rgb_raw" if same else "rgb_same"):
+				failure = "Malformed PC bridge binary frame."
+				break
+			if same and _last_rgb.size() != RGB_BYTES:
+				failure = "Missing previous raw framebuffer."
+				break
+			if not same: _last_rgb = rgb
+			value["rgb_bytes"] = _last_rgb
+		elif value.has("rgb_same") or value.has("rgb_raw"):
+			failure = "Malformed PC bridge binary frame."
+			break
+		elif expected_reply != "state_result" or value.has("restored"):
+			_last_rgb = PackedByteArray()
 		pending = false
 		messages.append(value)
 	# Keep the first, most specific failure (a host error line precedes its exit).

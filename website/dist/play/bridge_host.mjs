@@ -2,9 +2,10 @@
 // desktop pipe. Visitor game data stays inside this browser origin.
 const MAX_QUEUE = 8;
 const MAX_JSON = 8192;
+const MAX_RESPONSE = 8 * 1024 * 1024; // pc_bridge_web.gd
 
-function parseObject(json) {
-  if (typeof json !== 'string' || json.length > MAX_JSON) return null;
+function parseObject(json, limit = MAX_JSON) {
+  if (typeof json !== 'string' || json.length > limit) return null;
   try {
     const value = JSON.parse(json);
     return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
@@ -19,7 +20,7 @@ export function createBridgeHost(zip, catalog, buildId, onStatus, onControls) {
   let ready = false;
   let failed = false;
   let closed = false;
-  let pending = null;
+  let pending = {id: -1, op: 'boot'};
   let firstResolve;
   let firstReject;
   const first = new Promise((resolve, reject) => { firstResolve = resolve; firstReject = reject; });
@@ -37,7 +38,7 @@ export function createBridgeHost(zip, catalog, buildId, onStatus, onControls) {
     takenFrame = null;
     queue.length = 0;
     controls.length = 0;
-    queue.push({packet: {type: 'error', message}, rgb: null});
+    queue.push({json: JSON.stringify({type: 'error', message}), rgb: null});
     firstReject(new Error(message));
     viewerReject(new Error(message));
     worker.terminate();
@@ -62,22 +63,45 @@ export function createBridgeHost(zip, catalog, buildId, onStatus, onControls) {
     if (!message || typeof message !== 'object') { fail('Invalid original worker message'); return; }
     if (message.type === 'progress') { onStatus?.(message); return; }
     if (message.type === 'error') { fail(String(message.message || 'Original PC worker failed')); return; }
-    if (message.type !== 'packet') return;
+    if (message.type !== 'packet') { fail('Invalid original worker message'); return; }
     const packet = message.packet;
     if (!packet || typeof packet !== 'object' || typeof packet.type !== 'string') {
       fail('Invalid original worker packet'); return;
     }
-    if (message.rgb && (!(message.rgb instanceof Uint8Array) || message.rgb.byteLength !== 320 * 200 * 3)) {
-      fail('Invalid original RGB frame'); return;
+    if (queue.length >= MAX_QUEUE) { fail('Original bridge response queue is full'); return; }
+    const expected = pending?.op === 'boot' ? 'ready' : pending?.op === 'step' ? 'sample' : 'state_result';
+    if (!pending || packet.id !== pending.id || packet.type !== expected) {
+      fail('Unexpected original worker response sequence'); return;
     }
-    // Sample packets arrive already serialised once by the observer; packet is
-    // then only their small envelope for status and request matching.
-    if (message.json !== undefined && (typeof message.json !== 'string' || message.json[0] !== '{')) {
+    let json = message.json;
+    let frame = true;
+    if (expected === 'state_result') {
+      frame = packet.success && pending.op !== 'save_state';
+      const restored = packet.restored;
+      if (json !== undefined || typeof packet.success !== 'boolean' ||
+          (frame ? restored?.type !== 'sample' || restored.id !== packet.id : restored !== undefined)) {
+        fail('Invalid original worker state result'); return;
+      }
+      try { json = JSON.stringify(packet); }
+      catch { fail('Invalid original worker state result'); return; }
+    }
+    if (typeof json !== 'string' || json.length > MAX_RESPONSE || json[0] !== '{' || !json.endsWith('}')) {
       fail('Invalid original worker packet'); return;
     }
-    if (queue.length >= MAX_QUEUE) { fail('Original bridge response queue is full'); return; }
-    queue.push({packet, json: message.json ?? null, rgb: message.rgb || null});
-    if (pending === packet.id) pending = null;
+    // Validate the first packet before starting the engine. For live samples
+    // Godot parses the complete text; avoid a second large parse per frame.
+    if (expected === 'ready') {
+      const firstPacket = parseObject(json, MAX_RESPONSE);
+      if (firstPacket?.type !== 'ready' || firstPacket.id !== -1 || firstPacket.protocol !== 4) {
+        fail('Invalid original worker ready packet'); return;
+      }
+    }
+    if (frame ? !(message.rgb instanceof Uint8Array) || message.rgb.byteLength !== 320 * 200 * 3
+              : message.rgb != null) {
+      fail('Invalid original RGB frame'); return;
+    }
+    queue.push({json, rgb: message.rgb ?? null});
+    pending = null;
     if (packet.type === 'ready') { ready = true; firstResolve(); }
     onStatus?.(packet);
   };
@@ -102,17 +126,14 @@ export function createBridgeHost(zip, catalog, buildId, onStatus, onControls) {
             message.keys.some(key => typeof key !== 'string') || new Set(message.keys).size !== message.keys.length) return false;
       } else if (!Number.isInteger(message.slot) || message.slot < 0 || message.slot > 5 ||
                  (message.op !== 'load_state' && message.slot === 0)) return false;
-      try { worker.postMessage(message); pending = message.id; return true; }
+      try { worker.postMessage(message); pending = message; return true; }
       catch (error) { fail(`Original PC worker send failed: ${error.message}`); return false; }
     },
     take() {
       if (closed || !queue.length) return '';
       const item = queue.shift();
-      try {
-        const json = item.json ?? JSON.stringify(item.packet);
-        takenFrame = item.rgb;
-        return json;
-      } catch { fail('Invalid original bridge response'); return ''; }
+      takenFrame = item.rgb;
+      return item.json;
     },
     takeFrame() { const frame = takenFrame; takenFrame = null; return frame; },
     queueControl(value) {

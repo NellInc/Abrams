@@ -403,6 +403,14 @@ func compile_gpu_faces() -> void:
 	# updates only its original anchors; no CPU triangle traversal while playing.
 	for shape in models:
 		gpu_faces[shape]={}
+		# One original, centred deck frame per span, including broken halves,
+		# expansion joints and separately selected underside primitives.
+		var extent:=Vector2.ZERO
+		if shape in BRIDGE_SHAPES:
+			for surface:Dictionary in models[shape].faces.values():
+				if surface.source.size()<3:continue
+				for raw:Array in surface.source:
+					extent=extent.max(Vector2(raw[0],raw[1]).abs())
 		for primitive in models[shape].faces:
 			if primitive in protected_surfaces.get(shape,{}):continue
 			var face:Dictionary=models[shape].faces[primitive]
@@ -419,6 +427,7 @@ func compile_gpu_faces() -> void:
 			if source_triangles.is_empty():continue
 			var affine:=PackedVector3Array();var piecewise:=PackedVector3Array()
 			var uv:=PackedVector2Array();var ids:=PackedVector2Array();var indices:=PackedInt32Array()
+			var deck:=PackedFloat32Array()
 			var corner_family:=PackedFloat32Array();corner_family.resize(face.corners.size())
 			for t in face.triangles.size():
 				for corner_index:int in face.triangles[t].corner_indices:
@@ -429,6 +438,13 @@ func compile_gpu_faces() -> void:
 				affine.append(Vector3(face.position_coefficients[offset],face.position_coefficients[offset+1],face.position_coefficients[offset+2]))
 				uv.append(Vector2(corner.extras[0],corner.extras[1]))
 				var point:=vec(corner.raw)
+				# The atlas has separate islands for expansion joints and slabs.
+				# Keep one continuous cross-section and chainage in both fits.
+				if extent.x>0 and extent.y>0:
+					if extent.x<extent.y:
+						deck.append(point.x/extent.x);deck.append(point.y)
+					else:
+						deck.append(point.y/extent.y);deck.append(point.x)
 				var delta:Vector3=point-fit.origin
 				var projected:=Vector2(delta.dot(axis_x),delta.dot(axis_y))
 				var best:float=-INF
@@ -453,7 +469,11 @@ func compile_gpu_faces() -> void:
 			for positions in [affine,piecewise]:
 				var arrays:=[];arrays.resize(Mesh.ARRAY_MAX)
 				arrays[Mesh.ARRAY_VERTEX]=positions;arrays[Mesh.ARRAY_TEX_UV]=uv;arrays[Mesh.ARRAY_TEX_UV2]=ids;arrays[Mesh.ARRAY_INDEX]=indices
-				var mesh:=ArrayMesh.new();mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays);meshes.append(mesh)
+				var flags:=0
+				if not deck.is_empty():
+					arrays[Mesh.ARRAY_CUSTOM0]=deck
+					flags=Mesh.ARRAY_CUSTOM_RG_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
+				var mesh:=ArrayMesh.new();mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays,[],{},flags);meshes.append(mesh)
 			gpu_faces[shape][primitive]={"affine":meshes[0],"piecewise":meshes[1],"triangles":face.triangles.size()}
 
 func compile_gpu_poses(data:Dictionary) -> void:

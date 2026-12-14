@@ -62,6 +62,9 @@ var status: Label
 var caption: Label
 var previous: Dictionary = {}
 var previous_program: Dictionary = {}
+# Replay permission belongs to the accepted sample, never to a field in a
+# saved SIM draw. Mode switches and resize reuse it without ticking the guest.
+var _start_preview:=false
 var elapsed := 0.0
 var _live_process_begin_usec := 0
 var _live_process_credit_enabled := false
@@ -236,18 +239,20 @@ func _initialize() -> void:
 	output = directory.path_join("artifacts/pc-boot-viewer" if boot_mode else ("artifacts/pc-trace-viewer" if trace_mode else "artifacts/pc-bridge-viewer"))
 	if "--output" in args:
 		var index := args.find("--output")+1
-		if index>=args.size() or args[index].begins_with("--"):
+		if index>=args.size() or args[index].begins_with("--") or args[index].strip_edges().is_empty():
 			printerr("--output requires a directory")
 			quit(2)
 			return
-		output = anchor_path(directory,args[index])
-		# Play and every capture write saves, logs and images here. Never beside
-		# the original executables or ROM, in any case (APFS is case-insensitive).
-		if output_inside_source(directory,output):
-			printerr("--output must be outside original sources (GAME, GENESIS)")
+		output = anchor_path(directory,args[index]).simplify_path()
+	if not OS.has_feature("web"):
+		if output_inside_source(directory,output,capture):
+			printerr("--output must be outside original sources (GAME, GENESIS), the project and pinned evidence; output files cannot be links")
 			quit(2)
 			return
-	DirAccess.make_dir_recursive_absolute(output)
+		if DirAccess.make_dir_recursive_absolute(output)!=OK:
+			printerr("Cannot create viewer output directory: "+output)
+			quit(2)
+			return
 	_build_ui()
 	# Ordinary Play paints its cover before the synchronous presentation preload.
 	# Capture/headless diagnostics keep their established synchronous setup.
@@ -624,11 +629,32 @@ func _advance_frontdoor() -> bool:
 	elif frontdoor_route.phase=="fallback":frontdoor.show_route(frontdoor_route.failure,true)
 	return false
 
-## True if path is, or lies under, root/GAME or root/GENESIS, in any case.
-static func output_inside_source(root: String, path: String) -> bool:
-	var target := path.simplify_path().to_lower().trim_suffix("/")+"/"
-	for name: String in ["game","genesis"]:
-		if target.begins_with(root.simplify_path().to_lower().trim_suffix("/").path_join(name)+"/"): return true
+## Check what the viewer itself writes, including host.log, before the host's
+## separate save-directory check. A pinned capture.json may be in an unpinned folder.
+static func output_inside_source(root: String, path: String, capturing := false) -> bool:
+	var guard = load("res://scripts/main.gd")
+	if guard.capture_directory(path,root).is_empty(): return true
+	var names := ["host.log"]
+	if capturing:
+		names.append_array(["paired-view.png","surface-view.png","tandem-frame.png","original-frame.png","capture.json"])
+	if DirAccess.dir_exists_absolute(path):
+		var folder := DirAccess.open(path)
+		if folder==null: return true
+		for name: String in names:
+			if folder.is_link(name) or folder.dir_exists(name): return true
+	var manifest := root.path_join("tests/gate_fixtures.json")
+	if not FileAccess.file_exists(manifest): return false
+	var pins = JSON.parse_string(FileAccess.get_file_as_string(manifest))
+	if not pins is Dictionary: return true
+	var target: String = guard._real_path(path).to_lower().trim_suffix("/")+"/"
+	for group in ["fixtures","live"]:
+		var entries = pins.get(group,{})
+		if not entries is Dictionary: return true
+		for entry: String in entries:
+			var fixture := root.path_join(entry)
+			if not FileAccess.file_exists(fixture) and not DirAccess.dir_exists_absolute(fixture): continue
+			var blocked: String = guard._real_path(fixture).to_lower()
+			if blocked.is_empty() or target.begins_with(blocked+"/") or (blocked.get_base_dir()+"/"==target and blocked.get_file() in names): return true
 	return false
 
 ## Godot runs from godot/ under --path; relative paths mean the repo root, as in the launchers.
@@ -997,7 +1023,7 @@ func _choose_graphics(mode: String) -> void:
 		var displayed: Dictionary=drawing.duplicate(false)
 		if previous_presentation.get("palette_rgb") is Array:
 			displayed.palette_rgb=previous_presentation.palette_rgb
-		draw_view.apply_pass(displayed)
+		draw_view.apply_pass(displayed,_start_preview)
 	else:
 		draw_view.apply_pass({"objects":[]})
 	# Present again now the world is rebuilt in the new mode: whether the world
@@ -1040,7 +1066,7 @@ func _reapply_pass_if_resized() -> void:
 	var was_light_val: Variant = light_node.get("active") if light_node != null else false
 	var was_light: bool = was_light_val is bool and was_light_val
 	var was_clean: bool = draw_view.render_warnings.is_empty()
-	draw_view.apply_pass(displayed)
+	draw_view.apply_pass(displayed,_start_preview)
 	var now_light_val: Variant = light_node.get("active") if light_node != null else false
 	var now_light: bool = now_light_val is bool and now_light_val
 	var cached_source: Variant = tandem_frame.get("_cached_source") if tandem_frame != null else null
@@ -1426,6 +1452,11 @@ func _reset_timeline_presentation() -> void:
 	if frontdoor_route: frontdoor_route.reset_observation()
 
 func _apply_sample(message: Dictionary) -> void:
+	# A bad divisor can strand Play with no request in flight and no timeout.
+	var rate: Variant = message.get("fps")
+	if typeof(rate) not in [TYPE_INT,TYPE_FLOAT] or not is_finite(float(rate)) or rate<=0 or not is_finite(1.0/float(rate)):
+		bridge.failure="invalid original frame rate"
+		return
 	if message.get("timeline_reset",false): _reset_timeline_presentation()
 	if message.has("slots") and audio_menu and audio_menu.has_method("set_state_status"):
 		audio_menu.set_state_status(message.slots)
@@ -1452,7 +1483,7 @@ func _apply_sample(message: Dictionary) -> void:
 		return
 	samples += 1
 	if capture: print("PC_VIEW_SAMPLE %d sequence=%d" % [samples, int(message.sequence)])
-	fps = float(message.fps)
+	fps = float(rate)
 	if _original_exited(message):
 		# Keep the last original game frame; never present the DOS prompt.
 		if not closing: _advance_live_frame()
@@ -1505,6 +1536,7 @@ func _apply_sample(message: Dictionary) -> void:
 		else:
 			picture.texture = ImageTexture.create_from_image(image)
 	previous_program = message.get("program", {}) if message.get("program") is Dictionary else {}
+	_start_preview=false
 	# The intro's authored shot is timed by original frames, never by wall clock.
 	var frontend_layer = tandem_frame.get("frontend_art") if tandem_frame else null
 	if frontend_layer != null: frontend_layer.intro_art.source_frame = int(message.get("sequence", -1))
@@ -1530,7 +1562,8 @@ func _apply_sample(message: Dictionary) -> void:
 				else: world_viewport.size=dimensions*4
 				# Ownership and colour viewports must use the same extent on the
 				# first menu frame, before either mesh is built.
-				draw_view.apply_pass(displayed)
+				_start_preview=true
+				draw_view.apply_pass(displayed,_start_preview)
 				preview_world=world_viewport.get_texture()
 			else:
 				draw_view.apply_pass({"objects": []})
@@ -1548,10 +1581,11 @@ func _apply_sample(message: Dictionary) -> void:
 		world_view.set_geometry(message.static_wire_geometry)
 	var position: Array = state.world_position_raw
 	var frame = state.camera
+	var paired_world: Texture2D = null
 	if trace_mode:
 		previous_presentation = message.get("presentation", {})
 		var drawing = previous_presentation.get("draw_pass")
-		if drawing is Dictionary:
+		if drawing is Dictionary and drawing.get("camera") is Dictionary:
 			var displayed: Dictionary = drawing.duplicate(false)
 			if previous_presentation.get("palette_rgb") is Array:
 				displayed.palette_rgb = previous_presentation.palette_rgb
@@ -1566,6 +1600,7 @@ func _apply_sample(message: Dictionary) -> void:
 				# As on the menu: ownership and colour viewports share this clip's
 				# extent, so a station switch never registers at the old aspect.
 				draw_view.apply_pass(displayed)
+				paired_world=world_viewport.get_texture()
 			else:
 				draw_view.apply_pass({"objects": []})
 			if capture_effect>=0 and not capture_effect_seen:
@@ -1586,7 +1621,7 @@ func _apply_sample(message: Dictionary) -> void:
 				world_aspect.ratio = float(dimensions.x) / (float(dimensions.y) * 1.2)
 	var frontend := false
 	if trace_mode:
-		frontend = _present_tandem(image, previous_presentation, world_viewport.get_texture(), previous_program)
+		frontend = _present_tandem(image, previous_presentation, paired_world, previous_program)
 		if play_mode and not frontend: _reapply_pass_if_resized()
 		tandem_frame.set_tactical_dynamics(tactical_dynamics.shift if tactical_dynamics.enabled else Vector2.ZERO)
 		if pc_audio and dynamics_transport and tandem_frame.world_enabled and not frontend and draw_view.ownership_painted and draw_view.render_warnings.is_empty():
@@ -1656,12 +1691,16 @@ func _capture() -> void:
 	# This deferred method runs on the main thread and advances no PC frames.
 	RenderingServer.force_draw(false)
 	RenderingServer.force_sync()
-	root.get_texture().get_image().save_png(output.path_join("paired-view.png"))
-	world_viewport.get_texture().get_image().save_png(output.path_join("surface-view.png"))
-	if trace_mode: tandem_viewport.get_texture().get_image().save_png(output.path_join("tandem-frame.png"))
-	picture.texture.get_image().save_png(output.path_join("original-frame.png"))
-	var file := FileAccess.open(output.path_join("capture.json"), FileAccess.WRITE)
-	file.store_string(JSON.stringify({"state": previous, "program": previous_program, "samples": samples, "presentation": previous_presentation,
+	var views := {"paired-view.png":root.get_texture(),"surface-view.png":world_viewport.get_texture(),"original-frame.png":picture.texture}
+	if trace_mode: views["tandem-frame.png"]=tandem_viewport.get_texture()
+	for name: String in views:
+		var view: Texture2D = views[name]
+		var image := view.get_image() if view!=null else null
+		if image==null or image.is_empty() or image.save_png(output.path_join(name))!=OK:
+			bridge.failure="Could not capture "+name
+			_close()
+			return
+	var receipt := JSON.stringify({"state": previous, "program": previous_program, "samples": samples, "presentation": previous_presentation,
 		"graphics_mode":tandem_frame.graphics_mode if trace_mode else "reference",
 		"hud_style":play_display.hud_style if play_mode and play_display else "restored","fast_forward":fast_forward,
 		"display": play_display.description() if play_mode else {"mode":"comparison"},
@@ -1692,9 +1731,22 @@ func _capture() -> void:
 		"frontend_art": tandem_frame.frontend_art.active if trace_mode else {},
 		"frontend_text": tandem_frame.frontend_art.typography.runs.map(func(r):return r.text) if trace_mode else [],
 		"menu_text": tandem_frame.frontend_art.flow_typography.runs.map(func(r):return r.text) if trace_mode else [],
-		"scope": ("scanout-paired original wireframe diagnostic" if wire_mode else "scanout-paired Godot surfaces and effects; optional proven-pixel cockpit materials with original instruments/HUD; exact raster edges and unsupported commands remain open") if trace_mode else "original camera and static face selection; dynamic rendering, solid occlusion and materials unresolved"}, "  "))
+		"scope": ("scanout-paired original wireframe diagnostic" if wire_mode else "scanout-paired Godot surfaces and effects; optional proven-pixel cockpit materials with original instruments/HUD; exact raster edges and unsupported commands remain open") if trace_mode else "original camera and static face selection; dynamic rendering, solid occlusion and materials unresolved"}, "  ")
+	if not _write_capture_receipt(output,receipt):
+		bridge.failure="Could not write capture.json"
+		_close()
+		return
 	print("PC_BRIDGE_VIEW_CAPTURED " + output)
 	_close()
+
+static func _write_capture_receipt(directory: String, receipt: String) -> bool:
+	var file := FileAccess.open(directory.path_join("capture.json"), FileAccess.WRITE)
+	if file==null: return false
+	var saved := file.store_string(receipt)
+	file.flush()
+	var complete := saved and file.get_error()==OK and file.get_length()==receipt.to_utf8_buffer().size()
+	file.close()
+	return complete
 
 func _drain_audio() -> void:
 	if frontdoor and not await frontdoor.drain_for_shutdown(): bridge.failure="Cover menu audio did not drain"

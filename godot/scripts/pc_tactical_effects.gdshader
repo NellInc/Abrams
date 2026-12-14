@@ -16,6 +16,7 @@ varying flat float confined;
 varying flat float extent;
 varying flat vec3 plume_frame;
 varying flat float debris_seen;
+#include "res://scripts/pc_shader_math.gdshaderinc"
 #include "res://scripts/pc_tactical_effect_finish.gdshaderinc"
 float hash(vec2 p) { return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
 float noise(vec2 p) {
@@ -163,7 +164,7 @@ vec4 kill_debris(vec2 q, float age, float seed, vec2 down, float pixel, float ba
             float half_w=0.0052+0.0058*c;
             float half_h=0.0032+0.0038*d;
             vec2 nr=local/vec2(half_w,half_h);
-            float ang=atan(nr.y,nr.x);
+            float ang=pc_atan2(nr.y,nr.x);
             float jag=1.0+0.24*sin(ang*3.0+a*6.28)+0.16*cos(ang*5.0-b*6.28);
             float sdf=(length(nr)-jag)*min(half_w,half_h);
             float hit=(1.0-smoothstep(-half_px,half_px,sdf))*life_k;
@@ -269,12 +270,13 @@ vec4 kill_blast(vec2 q, float age, float seed, vec2 down, float base) {
         vec2 dp=p-vec2(0.0,ground+0.12);
         float sr=0.14+age*2.85;
         float d_ring=length(dp);
-        float ang=atan(dp.y,dp.x);
+        float ang=pc_atan2(dp.y,dp.x);
         float wisp=efx_fbm4(vec2(ang*3.2+seed*7.0,d_ring*6.5-age*5.5));
         float lead_w=0.022+age*0.045;
         float trail_w=0.058+age*0.135;
         float delta_r=d_ring-(sr+(wisp-0.5)*0.036);
-        float dome_shell=delta_r>0.0 ? exp(-pow(delta_r/lead_w,2.0)) : exp(-pow(delta_r/trail_w,2.0))*0.68;
+        float ring_offset=delta_r/(delta_r>0.0 ? lead_w : trail_w);
+        float dome_shell=pc_gaussian(ring_offset)*(delta_r>0.0 ? 1.0 : 0.68);
         float mist=dome_shell*(0.42+0.88*smoothstep(0.28,0.82,wisp))*(1.0-smoothstep(0.05,0.29,age))*above;
         float low_flash=1.0-smoothstep(0.0,0.48,max(dp.y,0.0));
         vec3 ring_col=mix(vec3(0.89,0.91,0.90),vec3(1.0,0.82,0.54),low_flash*(1.0-smoothstep(0.0,0.22,age))*0.52);

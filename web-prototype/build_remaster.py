@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Produce a local Godot Web Play export plus authored-asset pack."""
 from pathlib import Path
+import hashlib
 import os
 import shutil
 import subprocess
@@ -12,7 +13,7 @@ import json
 _HERE = str(Path(__file__).resolve().parent)
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
-from build_remaster_assets import (GODOT_FILES, generated_lock, output_identity,
+from build_remaster_assets import (GODOT_FILES, GODOT_RECEIPT, generated_lock, guard_output, output_identity,
                                    install_outputs, stage_assets, fingerprint)
 
 
@@ -151,7 +152,22 @@ def verify_presentation(source, expected):
         raise SystemExit('Presentation source changed during building; previous build retained')
 
 
+def export_identity(snapshot, web):
+    """Bind the six exported files to content, independent of local inode and mtime."""
+    sources = {name: identity[-1] for name, identity in snapshot.items()}
+    return {
+        'schema': 1,
+        'builder_sha256': fingerprint(Path(__file__))[-1],
+        'sources_sha256': hashlib.sha256(json.dumps(sources, sort_keys=True).encode()).hexdigest(),
+        'outputs': {name: fingerprint(web / name)[-1] for name in GODOT_FILES},
+    }
+
+
 def stage_export(stage, web):
+    for target in (stage, web, stage.parent / 'export-sources.json', stage.parent / 'export.log'):
+        guard_output(target, ROOT)
+        if target.is_symlink() or target.exists():
+            raise SystemExit('Export staging requires fresh private paths')
     web.mkdir(parents=True)
     stage.mkdir()
     # Export from a clean presentation project. The desktop checkout contains
@@ -220,6 +236,8 @@ def main():
     if not GODOT.is_file():
         raise SystemExit('Pinned local Godot 4.7.2 editor is missing')
     generated = WEB.parent
+    guard_output(ROOT / '.runtime', ROOT)
+    recipe = fingerprint(Path(__file__))[-1]
     with generated_lock(generated):
         expected = output_identity(generated, include_godot=True)
         # Unique task-owned staging, never delete another invocation's project.
@@ -233,6 +251,12 @@ def main():
             if receipt.get('schema') != 1 or not isinstance(receipt.get('files'), dict):
                 raise SystemExit('Missing verified presentation source receipt')
             verify_presentation(ROOT / 'godot', receipt['files'])
+            identity = export_identity(receipt['files'], workspace / 'export')
+            if identity['builder_sha256'] != recipe:
+                raise SystemExit('Web export recipe changed during building; previous build retained')
+            record = workspace / GODOT_RECEIPT
+            record.write_text(json.dumps(identity, indent=2) + '\n')
+            inputs['godot/' + GODOT_RECEIPT] = record
             install_outputs(inputs, generated, expected, include_godot=True)
     print('Local Web Play export ready under ignored web-prototype/.generated/')
 

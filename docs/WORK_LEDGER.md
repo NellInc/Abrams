@@ -10954,3 +10954,87 @@ dimming the own hull at night (a departure from the original), the Web tree
 atlas (a publication decision).
 
 Working if the gate logs under `artifacts/nuts-20261208/gate-final-*` pass.
+
+## 2026-12-12: Local audit and Tactical model lighting
+
+Local only. The checkout started at aeea8e6 with native and Web bridge edits
+in progress. The review covered transport, save rotation, presentation,
+output destinations, validation and the local Web scripts. The wire and
+recovery rules are in docs/pc-live-bridge.md. The model changes are in
+docs/graphics-modes.md. The local Web inventory covers the updated JavaScript;
+the exported Godot pack and published asset banks remain at their previous
+versions. No change to gameplay, original inputs, trace core or publication.
+
+Evidence directory: artifacts/audit-20261212-ab/. The paired native material
+run passed 55 checks including six exact white-mask comparisons. A failed
+native slot replacement and a malformed Web row could each displace the
+previous save. Both have regression cases. Pre-existing pinned asset builders
+remain unchanged pending a provenance refresh.
+
+Working if: both validation runs have exact receipts, isolated real saves and
+loads preserve the paired timeline, and the native view reports meet the
+coverage and Modern restoration checks.
+
+## 2026-12-12: Local export, output checks and shader consistency
+
+The local Web pack now includes the model finish and shared shader maths.
+All 36 shader resources match their sources, and the observer matches the
+current Python files. The local export receipt travels with the developer
+build only. All 211 reviewed artwork files in 18 parts, both cores and the
+publication list retain their prior bytes. No upload or live site change.
+
+The Tactical world, tree and request-sound builders check output files as
+well as parent folders. The mesh helper checks both destinations before
+saving either. Historical world and tree author hashes still identify the
+original bakes. Reproducing the five request sounds in isolation gave
+identical WAV files; only their builder receipt changed. The two foliage
+meshes also reproduced byte for byte in isolation.
+
+Working if: a stale pack or observer, an edited site or a redirected
+output fails before replacement, the native surface probe passes, and
+the four live keyboard checks can run with explicit foreground opt-in
+while all ordinary validation windows stay in the background. Evidence:
+`artifacts/audit-20261212-ab/completion/`.
+
+## 2026-12-13: Live checkpoint and window checks
+
+Three paced sessions stopped on an observer refusal. Replaying the second
+session showed a pending display update at sequence 3888. The final run
+stopped at 3840 with the same status; the core exposes no cause code.
+The host now reports the sequence and the player sees how to try again.
+The soak counts only confirmed restores and still fails on refusal.
+The native checkpoint ABI and the requested frame are unchanged.
+
+The inline-menu resize check passed all six transitions on a private Linux
+display. It compares the Restored pixels below the 32-pixel menu, then
+checks the Tactical layout. The macOS application-menu check is unchanged.
+
+Working if: a refused load keeps the overlay and both slots, the next
+explicit inputs match the control, and the window tests leave the original
+frame untouched. See `artifacts/audit-20261212-ab/completion/`, especially
+`v4-checkpoint-proof.log` and the inline resize report.
+
+## 2026-12-13: START crossing and material coordinates
+
+The non-playable Tactical preview builds a flanged section on each of
+the original twelve members. Its deck meets both approaches on the four
+observed corners. A buried end face could overpaint the near road, so
+there is no end face. The road texture continues over the span. The
+viewer supplies the preview flag separately from the PC packet.
+Ordinary draws keep the original visibility limit.
+
+In START the local Y and the camera Y advance in the same direction.
+The Modern and Tactical preview now convert both to the material map.
+The stationary span test failed in 16 of 16 observations before this
+change. All 78 camera checks passed afterwards. See
+`artifacts/audit-20261212-ab/completion/span-anchor-after/anchor.log`.
+
+The native selector test passed 972 checks for 23 selectors including
+all eight missions. The menu replay rendered all 373 distinct views.
+Across 42 matched draws with and without the crossing, no protected
+pixel changed. See `span-scene-menu-final/pc_frontend_scene_native.log`
+and `span-reel-final/verified.log` under the same evidence directory.
+
+Working if: a direct replay never grants preview geometry, the near
+lane stays flush, the camera turn leaves both road landmarks fixed,
+and the original controls and other painters survive the crossing.

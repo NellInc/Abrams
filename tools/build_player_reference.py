@@ -29,8 +29,13 @@ except ModuleNotFoundError:
     canvas = rl_config = HexColor = Color = A4 = landscape = pdfmetrics = TTFont = Paragraph = ParagraphStyle = None
 try:
     from tools.build_pc_modern_assets import load_catalog
-except ModuleNotFoundError:
+    from tools.build_reference_maps import stage_commit
+    from tools.source_guard import inside_source
+except ModuleNotFoundError as error:
+    if error.name != 'tools':raise
     from build_pc_modern_assets import load_catalog
+    from build_reference_maps import stage_commit
+    from source_guard import inside_source
 
 ROOT=Path(__file__).resolve().parents[1]
 REF=ROOT/'docs/player-reference'
@@ -227,16 +232,9 @@ def model_polygons(model,width=640,height=245):
     return [([(ox+(x-xmin)*scale,oy+(y-ymin)*scale) for x,y in points],color) for points,color in ordered]
 
 
-def stage_commit(staged):
-    """Write every staged reference file only after all renderers succeeded, each via an atomic replace."""
-    for path,content in staged.items():
-        temporary=path.with_name('.'+path.name+'.tmp')
-        try:
-            temporary.write_bytes(content.encode('utf-8') if isinstance(content,str) else content)
-            os.replace(temporary,path)
-        except BaseException:
-            temporary.unlink(missing_ok=True)
-            raise
+def check_output(path):
+    if inside_source(path, ROOT):
+        raise ValueError('Reference output must be outside original sources and pinned evidence')
 
 
 def modern_catalogues():
@@ -318,6 +316,7 @@ def catalogue_html(data):
 
 class Book:
     def __init__(self,path,title,page_size=A4,doc_title=None):
+        check_output(path)
         self.c=canvas.Canvas(str(path),pagesize=page_size,pageCompression=1)
         self.c.setTitle(doc_title or title);self.c.setAuthor('Nell Watson / Abrams Fan Remaster')
         self.c.setSubject('Player reference for the fan remaster of Dynamix’s Abrams Battle Tank')
@@ -550,9 +549,10 @@ def native_maps(staged):
     if not poppler:raise RuntimeError('Map authoring requires pdftoppm')
     visuals=json.loads((REF/'visuals.json').read_text())
     provenance=json.loads((REF/'maps-provenance.json').read_text())
-    destination=PDF/'native-maps';destination.mkdir(parents=True,exist_ok=True)
+    destination=PDF/'native-maps';check_output(destination);destination.mkdir(parents=True,exist_ok=True)
     for row in visuals['maps']:
         name=Path(row['file']).stem
+        check_output(destination/(name+'.png'))
         book=Book(destination/(name+'.pdf'),row['name'],(1130,868))
         pdf_image(book,row['file'],0,868,1130,868);book.finish()
         subprocess.run([poppler,'-singlefile','-scale-to','2400','-png',str(destination/(name+'.pdf')),str(destination/name)],check=True)
@@ -666,6 +666,7 @@ def main():
         print(f'LLM UI Smells check passed ({checked} HTML/CSS files).')
         return
     if pdfmetrics is None:raise RuntimeError('ReportLab is required to build player references')
+    check_output(REF);check_output(PDF)
     REF.mkdir(parents=True,exist_ok=True);PDF.mkdir(parents=True,exist_ok=True)
     data=json.loads((REF/'manual-content.json').read_text())
     if len(data['missions'])!=8 or len(data['vehicles'])!=16:raise ValueError('manual content must hold 8 missions and 16 vehicles')

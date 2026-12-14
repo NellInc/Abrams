@@ -499,6 +499,18 @@ func configure(data: Dictionary) -> bool:
 		# unless mapping's exact-keyed position cache already holds its inputs;
 		# no actor state is retained here.
 		for face: Dictionary in faces.values():
+			if face.has("line_colour"):
+				# Measure from the actual shoe: [0,1] end portal, [4,5] inner
+				# support. Elevated or broken members [2,3] have no deck paint.
+				face.line_span=Vector2(2,3)
+				if has_bounds and bounds_min_z==bounds_max_z:
+					for end_index in 2:
+						var foot:=vec(face.source[end_index])
+						if foot.z!=bounds_min_z:continue
+						var extent:=vec(model.bounds["min"]).abs().max(vec(model.bounds["max"]).abs())
+						var portal:=maxf(absf(foot.x),absf(foot.y))==maxf(extent.x,extent.y)
+						face.line_span=Vector2(end_index,1-end_index)+(Vector2.ZERO if portal else Vector2(4,4))
+						break
 			var unique: Dictionary = {}
 			var unique_corners: Dictionary = {}
 			var corners: Array = []
@@ -992,13 +1004,11 @@ func load_tactical_trees(root: String) -> bool:
 	tactical_tree_texture = null
 	var directory := root.path_join(TACTICAL_TREE_DIR)
 	var manifest_path := directory.path_join("manifest.json")
-	if not _file_exists(manifest_path): return false
-	var manifest = JSON.parse_string(_read_text(manifest_path))
-	if not manifest is Dictionary or int(manifest.get("schema",-1))!=2 or int(manifest.get("shape_index",-1))!=103: return false
-	if manifest.get("file","")!="atlas.rgba.zst" or manifest.get("sha256","")!=TACTICAL_TREE_HASH: return false
-	if manifest.get("atlas_size",[])!=[float(TACTICAL_TREE_SIZE.x),float(TACTICAL_TREE_SIZE.y)] or float(manifest.get("alpha_cutoff",0))!=0.5: return false
-	if int(manifest.get("bytes",-1))!=tactical_tree_chain_bytes(): return false
-	var packed := FileAccess.get_file_as_bytes(directory.path_join("atlas.rgba.zst"))
+	var raw := _read_bounded(manifest_path)
+	if raw.is_empty(): return false
+	var manifest = JSON.parse_string(raw.get_string_from_utf8())
+	if not valid_tree_manifest(manifest): return false
+	var packed := _read_bounded(directory.path_join("atlas.rgba.zst"))
 	if packed.is_empty(): return false
 	var hashing := HashingContext.new()
 	hashing.start(HashingContext.HASH_SHA256)
@@ -1008,6 +1018,19 @@ func load_tactical_trees(root: String) -> bool:
 	if image==null: return false
 	tactical_tree_texture = ImageTexture.create_from_image(image)
 	return true
+
+static func valid_tree_manifest(manifest: Variant) -> bool:
+	# Check exact numbers before conversion: int(2.5) used to accept a
+	# different schema, and null fields could abort the fallback path.
+	if not manifest is Dictionary: return false
+	for key in ["schema","shape_index","alpha_cutoff","bytes"]:
+		if typeof(manifest.get(key)) not in [TYPE_INT,TYPE_FLOAT]: return false
+	if not manifest.get("file") is String or not manifest.get("sha256") is String or not manifest.get("atlas_size") is Array: return false
+	return (manifest.get("schema")==2
+		and manifest.get("shape_index")==103 and manifest.get("file")=="atlas.rgba.zst"
+		and manifest.get("sha256")==TACTICAL_TREE_HASH
+		and manifest.get("atlas_size")==[float(TACTICAL_TREE_SIZE.x),float(TACTICAL_TREE_SIZE.y)]
+		and manifest.get("alpha_cutoff")==0.5 and manifest.get("bytes")==tactical_tree_chain_bytes())
 
 ## First use by the Tactical daylight program loads the atlas (once per
 ## load_assets); Modern and every other program never read or decode it.

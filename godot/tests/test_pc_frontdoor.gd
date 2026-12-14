@@ -88,7 +88,16 @@ func check_practice_and_mission_guide()->void:
 	# The range screen (reachable only from the standalone calibration range)
 	# keeps a clickable MENU [ESC] and clean pause buttons; exercised here
 	# through the embedded scene's own range screen.
+	# Finish the cover's initial layout before starting playback. Otherwise
+	# the entire exercise, including the shutdown timer, can run in frame 0.
+	var layout_frame:=Engine.get_process_frames()
+	await process_frame
+	await process_frame
+	check(Engine.get_process_frames()>layout_frame and cover.is_inside_tree(),"embedded menu completes a frame before practice")
 	cover.main.start_range()
+	var voice:AudioStreamPlayer=cover.main.sound.voice
+	var ready_playback:WeakRef=weakref(voice.get_stream_playback()) if voice.has_stream_playback() else null
+	check(ready_playback!=null,"range starts the ready voice before returning to the menu")
 	var menu_btn:Button=null
 	for entry in cover.main.ui.buttons:
 		if entry.node.text=="MENU [ESC]":menu_btn=entry.node
@@ -112,6 +121,9 @@ func check_practice_and_mission_guide()->void:
 	check(cover.main.screen=="menu" and not cover.main.paused,"MAIN MENU returns directly to cover")
 	var reader_node:=root.get_node_or_null("PlayerReference")
 	if reader_node!=null:root.remove_child(reader_node);reader_node.free()
+	# The mixer can still hold the stopped voice. Drain while the cover has a tree, as Play does.
+	check(await cover.drain_for_shutdown(),"embedded cover audio drains before teardown")
+	check(ready_playback!=null and ready_playback.get_ref()==null,"mixer released the ready voice")
 	root.remove_child(cover);cover.free()
 	root.remove_child(menu);menu.free()
 
@@ -239,7 +251,7 @@ func _initialize()->void:
 
 func finish()->void:
 	check_settings_slider()
-	check_practice_and_mission_guide()
+	await check_practice_and_mission_guide()
 	check_artwork_viewer()
 	print("PC_FRONTDOOR: %d checks, %d errors"%[checks,errors.size()])
 	for error in errors:printerr("FAIL: "+error)

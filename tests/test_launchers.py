@@ -106,7 +106,7 @@ class LauncherTests(unittest.TestCase):
             (root / 'tools').mkdir()
             (root / '.runtime/pc-core').mkdir(parents=True)
             for name in ['Play.command', 'Calibration Range.command', 'Art Review.command',
-                         'PC Bridge.command', 'tools/godot.sh']:
+                         'PC Bridge.command', 'tools/godot.sh', 'tools/source_guard.py']:
                 _cc_copy2(ROOT / name, root / name)
             for name in ['abrams-ref.zip', 'abrams-trace.dylib', 'abrams-trace.json']:
                 (root / '.runtime/pc-core' / name).touch()

@@ -48,7 +48,7 @@ class TestDraw extends Node3D:
 	var presentation_palette: Array = []
 	var tactical_effects := TestEffects.new()
 	func reset_water_animation() -> void: pass
-	func apply_pass(_drawing: Dictionary) -> void:
+	func apply_pass(_drawing: Dictionary,_preview:bool=false) -> void:
 		events.append("draw")
 		# What DrawPass hands Modern ownership.prepare as its extent.
 		extents.append(Vector2i(get_viewport().get_visible_rect().size))
@@ -56,9 +56,11 @@ class TestDraw extends Node3D:
 class TestFrame extends TextureRect:
 	var events: Array
 	var world_enabled := true
+	var supplied_world := false
 	var graphics_mode := "ega"
 	func set_tactical_dynamics(_shift: Vector2) -> void: pass
 	func set_frame(_source: Image, _presentation: Dictionary, _world: Texture2D, _program: Dictionary={}) -> bool:
+		supplied_world=_world!=null
 		events.append("frame")
 		return false
 
@@ -79,7 +81,9 @@ class ModeDraw extends Node3D:
 	var modern_enabled := false
 	var tactical_landscape := false
 	var tactical_effects := TestEffects.new()
-	func apply_pass(_drawing: Dictionary) -> void: order.append("world")
+	var preview:=false
+	func apply_pass(_drawing: Dictionary,is_preview:bool=false) -> void:
+		preview=is_preview;order.append("world")
 
 class TestAudio extends Node:
 	var failure := "synthetic invalid audio packet"
@@ -102,6 +106,10 @@ class TestCoverAudio extends Node:
 class TestCover extends Control:
 	var active := false
 	func set_active(value: bool) -> void: active=value
+
+class SoakProbe extends "res://tests/test_pc_soak.gd":
+	# The actual presentation path is exercised separately in this suite.
+	func _apply_sample(message: Dictionary) -> void: latest_sequence=int(message.sequence)
 
 func check(ok: bool, why: String) -> void:
 	checks+=1
@@ -160,6 +168,19 @@ func reply() -> void:
 	events.clear()
 
 func run() -> void:
+	var soak := SoakProbe.new()
+	soak._state_result({"success":false,"message":"frame unavailable"})
+	soak._finish_checkpoint("load_state",3888,1)
+	check(soak.reset_count==0 and soak.errors==["checkpoint load_state at sequence 3888: frame unavailable"],"refused loads retain the reason and never count as resets")
+	soak._state_result({"success":true,"message":"loaded"})
+	soak._finish_checkpoint("load_state",3890,1)
+	check(soak.reset_count==0 and soak.errors.back().ends_with("missing restored timeline"),"a status alone cannot prove a load")
+	soak._state_result({"success":true,"restored":{"sequence":3360,"timeline_reset":true}})
+	for replies in [0,2]:soak._finish_checkpoint("load_state",3891,replies)
+	soak._finish_checkpoint("save_state",3892,1)
+	soak._finish_checkpoint("load_state",3893,1)
+	check(soak.reset_count==1 and soak.errors.size()==4,"only a single confirmed load increments the reset count")
+	soak.free()
 	check(audio_requested(true,[]),"original-event audio enabled by default")
 	check(audio_requested(true,["--audio"]),"legacy explicit audio remains supported")
 	check(not audio_requested(true,["--no-audio"]),"explicit diagnostic audio disable")
@@ -398,6 +419,13 @@ func run() -> void:
 	events.clear()
 
 	# Failures known before rendering must not advance the original.
+	var prior_rate:=fps
+	for bad_rate in [null,false,0,-1,"60",NAN,INF]:
+		var invalid:=valid_sample.duplicate()
+		invalid.fps=bad_rate
+		_apply_sample(invalid)
+		check(bridge.failure=="invalid original frame rate" and fps==prior_rate and events.is_empty() and bridge.requests.size()==stopped_count,"bad source clock stops before rendering or dispatch: "+str(bad_rate))
+		bridge.failure=""
 	trace_mode=false
 	events.clear()
 	_apply_sample(valid_sample)
@@ -438,6 +466,9 @@ func run() -> void:
 		_apply_sample(sim)
 		var wanted := Vector2i(clip[2]-clip[0]+1,clip[3]-clip[1]+1)*4
 		check(draw_view.extents==[wanted] and world_viewport.size==wanted,"SIM pass built at the current clip's world extent %s: %s"%[wanted,draw_view.extents])
+		sim.presentation.draw_pass.camera.focal_pixels=0
+		_apply_sample(sim)
+		check(not tandem_frame.supplied_world and world_viewport.size==wanted,"failed projection cannot composite the previous world")
 	draw_view.reparent(root)
 	world_viewport.queue_free()
 	world_viewport=null
@@ -452,6 +483,7 @@ func run() -> void:
 	check(bridge.stopped and not closing,"error gracefully closes only the child, leaving explanation visible")
 	check(anchor_path("/repo","artifacts/x")=="/repo/artifacts/x" and anchor_path("/repo","/abs/x")=="/abs/x","relative --output/--saves resolve against the repo root")
 	check(anchor_path("/repo","user://x")==ProjectSettings.globalize_path("user://x"),"Godot virtual paths keep their meaning")
+	check_output_guard()
 	# The host's own error line outlives its prompt exit; a silent exit stays generic.
 	for script in ["printf '{\"type\":\"error\",\"message\":\"Rebuild the local trace core for X\"}\\n'","exit 1"]:
 		var real := Bridge.new()
@@ -524,6 +556,32 @@ func run() -> void:
 	check(_close_expired(),"hung host Close is bounded")
 	finish()
 
+func check_output_guard() -> void:
+	var scratch:=OS.get_cache_dir().path_join("abrams-viewer-%d-%d"%[OS.get_process_id(),Time.get_ticks_usec()])
+	for name in ["GAME","tests","out"]:
+		check(DirAccess.make_dir_recursive_absolute(scratch.path_join(name))==OK,"viewer output probe: "+name)
+	var folder:=DirAccess.open(scratch)
+	if folder==null: return
+	var out:=scratch.path_join("out")
+	var target:=out.path_join("capture.json")
+	check(not _write_capture_receipt(out.path_join("missing"),"{}"),"failed receipt open cannot signal capture success")
+	check(_write_capture_receipt(out,"{\"label\":\"café\"}") and FileAccess.get_file_as_string(target)=="{\"label\":\"café\"}","capture receipt written in full")
+	var manifest:=FileAccess.open(scratch.path_join("tests/gate_fixtures.json"),FileAccess.WRITE)
+	if manifest!=null:
+		manifest.store_string(JSON.stringify({"live":{"out/capture.json":{}}}))
+		manifest.close()
+		check(output_inside_source(scratch,out,true) and not output_inside_source(scratch,out,false),"pin protects capture leaf while allowing adjacent Play log")
+	else: check(false,"viewer pin probe setup")
+	if folder.create_link(scratch.path_join("GAME"),scratch.path_join("alias"))==OK:
+		check(output_inside_source(scratch,scratch.path_join("alias/new")),"source directory alias refused before mkdir")
+		folder.remove("alias")
+	if folder.create_link(target,out.path_join("host.log"))==OK:
+		check(output_inside_source(scratch,out),"linked log refused before truncation")
+		folder.remove("out/host.log")
+	for name in ["out/capture.json","tests/gate_fixtures.json","out","tests","GAME"]:
+		folder.remove(name)
+	check(DirAccess.remove_absolute(scratch)==OK,"viewer output probe cleaned up")
+
 func finish() -> void:
 	for error in errors: printerr("FAIL: "+error)
 	print("PC_LIVE_SCHEDULING: %d checks, %d errors"%[checks,errors.size()])
@@ -540,6 +598,14 @@ func check_graphics_switch_order() -> void:
 	tandem_frame=frame;draw_view=draw;pc_audio=null
 	_choose_graphics("tactical")
 	check(frame.order.has("world") and frame.order.rfind("present")>frame.order.rfind("world"),"a graphics switch presents after rebuilding the world: "+str(frame.order))
+	var prior:=previous_presentation
+	var was_preview:=_start_preview
+	previous_presentation={"draw_pass":{"frontend_scene":"START/ANIM","frontend_view":"menu"}}
+	_start_preview=true;_choose_graphics("tactical")
+	check(draw.preview,"paired START preview stays active through a mode change")
+	_start_preview=false;_choose_graphics("tactical")
+	check(not draw.preview,"draw fields alone cannot opt a replay into START scenery")
+	previous_presentation=prior;_start_preview=was_preview
 	tandem_frame=saved_frame;draw_view=saved_draw;pc_audio=saved_audio
 	frame.free();draw.free()
 	if not had_menu:

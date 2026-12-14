@@ -41,7 +41,28 @@ class _ClientGone(Exception):
 
 
 RAW_MAGIC = b'\x00ABR'
+# Internal worker and diagnostic clients can carry full resume data; Play
+# has its own smaller, aggregate on-wire budget. JSON is ASCII on this pipe.
 MAX_FRAME_JSON = 40 * 1024 * 1024
+
+
+def encode_reply(message):
+    text = json.dumps(message, separators=(',', ':'), allow_nan=False)
+    if len(text) > MAX_FRAME_JSON:
+        raise ValueError('Oversized original-game worker response')
+    return text
+
+
+def _read_line(stream, first=''):
+    newline = b'\n' if isinstance(first, bytes) else '\n'
+    line = first + stream.readline(MAX_FRAME_JSON + 2 - len(first))
+    if not line:
+        return line
+    if not line.endswith(newline):
+        raise RuntimeError('Oversized or incomplete original-game worker response')
+    if len(line) - (2 if line.endswith(b'\r\n' if isinstance(first, bytes) else '\r\n') else 1) > MAX_FRAME_JSON:
+        raise RuntimeError('Oversized original-game worker response')
+    return line
 
 
 def _read_exact(stream, count):
@@ -81,14 +102,13 @@ def _read_binary_frame(stream):
         if len(hdr) != 11 or first + hdr[:3] != RAW_MAGIC:
             raise RuntimeError('Malformed binary frame header from original-game worker')
         json_len, rgb_len = struct.unpack('<II', hdr[3:11])
-        if json_len > MAX_FRAME_JSON or rgb_len not in (0, 320 * 200 * 3):
+        if not 0 < json_len <= MAX_FRAME_JSON or rgb_len not in (0, 320 * 200 * 3):
             raise RuntimeError('Invalid binary frame length from original-game worker')
         payload = _read_exact(stream, json_len + rgb_len)
         if len(payload) != json_len + rgb_len:
             raise RuntimeError('Original-game worker ended mid-frame')
         return first + hdr + payload
-    rest = stream.readline(MAX_FRAME_JSON)
-    return first + rest
+    return _read_line(stream, first)
 
 
 def _parse_reply(reply):
@@ -128,10 +148,15 @@ class Worker:
         else:
             self.process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                 text=True, bufsize=1, **({"pass_fds": (lock.fileno(),)} if os.name != "nt" else {}))
-            reader = lambda: self.process.stdout.readline(MAX_FRAME_JSON)
+            reader = lambda: _read_line(self.process.stdout)
         # A thread, not select(): a worker wedged mid-line must still be observable.
         self.lines = queue.Queue()
-        self._pump_thread = threading.Thread(target=_pump, args=(reader, self.lines), daemon=True)
+        # A rejected length can leave the child blocked writing the body.
+        # Release the read end when the pump stops, before close() waits.
+        def pump():
+            with self.process.stdout:
+                _pump(reader, self.lines)
+        self._pump_thread = threading.Thread(target=pump, daemon=True)
         try:
             self._pump_thread.start()
             self.ready = self.read()
@@ -274,7 +299,7 @@ def supervise(args, argv, lock_saves, validate_command):
         core_path = bridge_root / ('.runtime/pc-core/abrams-trace' + core_suffix())
     lock = worker = snapshot = None
     def send(message):
-        try: print(json.dumps(message, separators=(',', ':')), flush=True)
+        try: print(encode_reply(message), flush=True)
         except OSError as error:
             if _closed_pipe(error): raise _ClientGone() from error
             raise
@@ -428,7 +453,8 @@ def supervise(args, argv, lock_saves, validate_command):
                                 try: aside.unlink()
                                 except OSError as error: print(f'Damaged overlay copy kept: {error}', file=sys.stderr, flush=True)
                         message = {'save_state': f'Slot {slot} saved',
-                                   'load_state': f'Slot {slot} loaded; previous session kept in recovery slot',
+                                   'load_state': ('Restored previous session' if slot == 0 else
+                                                  f'Slot {slot} loaded; previous session kept in recovery slot'),
                                    'load_previous': f'Overwritten slot {slot} loaded; previous session kept in recovery slot'}[operation]
                         if live_overlay_error is not None:
                             message = message.split(';')[0] + f'; recovery slot not updated ({live_overlay_error})'

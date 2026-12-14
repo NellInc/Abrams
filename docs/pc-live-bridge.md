@@ -324,6 +324,10 @@ pipes, each checked by `validate_command()` before the supervisor in
 * `load_previous` (slot 1 to 5), which loads that slot's overwritten archive;
 * `quit` (no other fields).
 
+The player sees **Undo last load** for recovery slot 0 and **Restored
+previous session** when it succeeds. The numeric slot stays on the wire.
+Any warning that recovery could not be updated still accompanies the result.
+
 The checkpoint operations need the trace backend. Each is answered by one
 `state_result` with `id`, `success`, `message`, `slots`, and on success (or
 after a rollback) `restored`, the new worker's first sample with
@@ -333,6 +337,56 @@ arbitrary file operation or replacement simulation. The internal `_capture`
 operation passes only between the supervisor and its own `--state-worker`; the
 supervisor picks the capture directory under its slot store, and the external
 validator rejects `_capture`.
+
+### Reply and recovery checks (12 December 2026)
+
+The receiver checks both the pending operation and its numeric ID. A restored
+sample repeats the ID of the enclosing state result. Native Play admits at
+most 2 MiB per wire frame, including the line ending or the 12-byte binary
+header and any RGB payload. A raw sample has exactly one true flag:
+`rgb_raw` with 192,000 bytes, or `rgb_same` with no bytes and a previous
+frame on this timeline. Restore invalidates that cache. The internal Python
+worker and diagnostic tools allow 40 MiB of JSON for full samples. The Web
+bridge limits its JSON string to 8 Mi characters and transfers RGB separately.
+
+Numbered desktop saves stage a durable copy of an existing previous archive
+before rotation. If replacing the current slot fails, the store restores the
+previous archive. An interrupted rotation or failed rollback can leave a
+hidden `.rollback` file under `states/`. Keep it for manual recovery. A
+directory sync failure after replacement leaves the new pair in place.
+Checkpoint reads reject special files before waiting for bytes. Saves,
+overlays and the session lock require ordinary, single-link destinations.
+
+A desktop checkpoint can land midway through an original display update.
+If the observer declines that frame, Play keeps the live session and both
+slots. Continue playing briefly, then request the operation again. The host
+logs the sequence and the refusal. The native interface gives no specific
+cause. Play never advances the original to find a more convenient frame.
+This also applies to a load, which must first capture the current session
+for recovery.
+
+Working if: the refusal leaves the campaign and slots intact, the next
+explicit inputs match a run without the refused request, and the soak counts
+only confirmed restores. A refusal still fails the soak.
+
+The Web worker checks the stored checkpoint structure, presentation and
+sequence before offering or rotating a slot. A valid previous row survives
+an invalid same-build current row. Loading also verifies the restored RAM
+in a fresh core and serializes the reply before writing undo. A browser
+lock refusal disables checkpoints for that session.
+
+Working if: malformed replies stop delivery, valid rollback samples display,
+failed replacements preserve both archives, and invalid Web rows cannot
+displace the last usable previous presentation.
+
+Both save stores check the shape of the saved display and audio data before
+listing, loading or rotating it. A snapshot cannot supply slot status, a
+nested restore or a raw-video delta. Native packets can retain a startup
+or held frame. Their sequence, when present, must match the saved sequence.
+
+Working if: a malformed current presentation with valid file hashes is
+refused before live capture, a new save preserves the usable previous copy,
+and an immediate save of a restored frame remains readable.
 
 All size, integrity and compatibility checks, including validation of the overlay
 as last flushed, precede a capture. A worker that dies during capture stops the
@@ -376,6 +430,22 @@ The 1,020-frame control/audio A/B replay matches every paired RAM/video hash and
 packet. Local timing results vary under load; latest stationary probes measured
 57.21 fps gunner and 59.91 driver against the core's 59.92 Hz rate. Slow execution
 still slows the original instead of creating catch-up input batches.
+
+On macOS, leave ordinary validation and the native GPU tier in the background.
+For an uninterrupted keyboard interval, use
+`VALIDATE_LIVE=1 VALIDATE_LIVE_FOCUS=1 ./tools/validate.sh`. Only the shortcut,
+mixer replay, endurance and soak tests may activate. Each can request real focus
+once after setup. Switching apps can invalidate the run. Input filtering and
+the original game clock are unchanged.
+
+Resize acceptance uses the full window under the macOS application menu.
+With an inline menu, the top 32 pixels belong to the controls. The separate
+`pc_play_resize_inline` receipt checks the remaining area at all six
+transitions, including fullscreen and the return to a window.
+
+Working if: `--list` shows `--request-profile-focus` only for those four tests
+with the explicit opt-in, the shortcut logs show window and menu focus, and
+the replay, endurance and soak receipts confirm the original frame comparisons.
 Standalone-original and historical-machine wall-clock calibration remain open;
 [pacing research](pc-pacing-research.md) records both faster and slower A/B runs,
 unchanged-source evidence and limits.

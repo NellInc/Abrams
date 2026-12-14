@@ -3,6 +3,14 @@ extends SceneTree
 const Bridge=preload("res://scripts/pc_bridge.gd")
 var errors: Array[String]=[]
 var checks:=0
+class WebHost extends RefCounted:
+	var reply: String
+	func take() -> String:
+		var result:=reply
+		reply=""
+		return result
+	func takeFrame(): return null
+
 class Pipe extends RefCounted:
 	var raw:=PackedByteArray()
 	var read_count:=0
@@ -57,6 +65,7 @@ func _initialize() -> void:
 	pipe.replenish=false
 	# A Windows host may end lines with CRLF. Place the CR as the last byte of
 	# a 512-byte fragment so the LF arrives in the next one.
+	bridge.expected_reply="sample"
 	var sample: Dictionary={"type":"sample","id":-1,"payload":""}
 	var base_size:=JSON.stringify(sample).to_utf8_buffer().size()
 	sample.payload="c".repeat(posmod(511-base_size,512)+1024)
@@ -112,6 +121,65 @@ func _initialize() -> void:
 		bridge.poll()
 		if not bridge.failure.is_empty(): break
 	check(bridge.failure=="Oversized PC bridge response.","oversized fragmented reply remains rejected")
+	for size in [0,Bridge.MAX_BUFFER_BYTES-11]:
+		var header:=hdr.duplicate()
+		header.encode_u32(4,size); header.encode_u32(8,0)
+		rejected(header,"Malformed PC bridge binary frame.")
+	rejected(PackedByteArray([0,65,88]),"Malformed PC bridge binary frame.")
+	rejected("a".repeat(Bridge.MAX_BUFFER_BYTES).to_utf8_buffer(),"Oversized PC bridge response.")
+	rejected(packet({"type":"sample","id":7,"rgb_same":true}),"Missing previous raw framebuffer.")
+	rejected(packet({"type":"sample","id":7,"rgb_same":"yes"}),"Malformed PC bridge binary frame.")
+	rejected(packet({"type":"sample","id":7,"rgb_raw":true,"rgb_same":true},raw_rgb),"Malformed PC bridge binary frame.")
+	rejected(packet({"type":"sample","id":7},raw_rgb),"Malformed PC bridge binary frame.")
+	rejected(line_for({"type":42,"id":7}),"Malformed PC bridge response.")
+	rejected(line_for({"type":"state_result","id":7}),"Unexpected PC bridge response sequence.")
+	rejected(line_for({"type":"sample","id":7,"rgb_raw":true}),"Malformed PC bridge binary frame.")
+	rejected(line_for({"type":"state_result","id":7,"restored":{"type":"sample","id":6}}),"Malformed PC bridge restore.","state_result")
+	for restored in [false,true]:
+		var test:=Bridge.new()
+		var input:=Pipe.new()
+		test.process={"stdio":input,"stderr":Pipe.new(),"pid":OS.get_process_id()}
+		test.closing=true;test.waiting_id=7;test.expected_reply="state_result";test._last_rgb=raw_rgb
+		var state:={"id":7,"type":"state_result","success":false}
+		if restored:state.restored={"type":"sample","id":7}
+		input.raw=line_for(state)
+		check(test.poll().size()==1 and test._last_rgb.is_empty()==restored,"only a restored timeline invalidates previous pixels")
+	var bad_log:=Bridge.new()
+	check(not bad_log.start("unused","","",ProjectSettings.globalize_path("res://")) and bad_log.process.is_empty() and bad_log.failure.begins_with("Cannot open PC bridge log"),"log open failure prevents launch")
+	var web:=preload("res://scripts/pc_bridge_web.gd").new()
+	web.host=WebHost.new()
+	web.connected=true
+	web.host.reply=JSON.stringify({"type":"state_result","id":-1})
+	check(web.poll().is_empty() and web.failure=="Unexpected original PC browser response sequence.","web response must answer the pending operation")
+	web.failure="";web.expected_reply="state_result";web.waiting_id=3
+	web.host.reply=JSON.stringify({"type":"state_result","id":3,"restored":{"type":"sample","id":4}})
+	check(web.poll().is_empty() and web.failure=="Malformed original PC browser restore.","web restore must belong to this response")
+	web.failure=""
+	web.host.reply=JSON.stringify({"type":"state_result","id":3,"restored":{"type":"sample","id":"3"}})
+	check(web.poll().is_empty() and web.failure=="Malformed original PC browser restore.","web restore ID must be numeric")
 	for error in errors: printerr("FAIL: "+error)
 	print("PC_BRIDGE_TRANSPORT: %d checks, %d errors"%[checks,errors.size()])
 	quit(0 if errors.is_empty() else 1)
+
+func line_for(value:Dictionary) -> PackedByteArray:
+	return (JSON.stringify(value)+"\n").to_utf8_buffer()
+
+func packet(value:Dictionary,rgb:=PackedByteArray()) -> PackedByteArray:
+	var data:=JSON.stringify(value).to_utf8_buffer()
+	var wire:=PackedByteArray([0,65,66,82])
+	wire.resize(12)
+	wire.encode_u32(4,data.size());wire.encode_u32(8,rgb.size())
+	wire.append_array(data);wire.append_array(rgb)
+	return wire
+
+func rejected(data:PackedByteArray,reason:String,expected:="sample") -> void:
+	var test:=Bridge.new()
+	var input:=Pipe.new()
+	test.process={"stdio":input,"stderr":Pipe.new(),"pid":OS.get_process_id()}
+	test.closing=true;test.waiting_id=7;test.expected_reply=expected
+	input.raw=data;input.width=65536
+	for i in 64:
+		if not test.poll().is_empty() or not test.failure.is_empty() or input.raw.is_empty():break
+	check(test.pending and test.failure==reason,"bad frame rejected immediately: "+reason)
+	input.raw=line_for({"type":"sample","id":7})
+	check(test.poll().is_empty() and test.failure==reason and test.buffered.is_empty(),"bad stream stays closed")

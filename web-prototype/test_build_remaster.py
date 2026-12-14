@@ -97,6 +97,37 @@ class GeneratedBuildTests(unittest.TestCase):
                     with assets.generated_lock(self.out, exclusive): pass
         with assets.generated_lock(self.out, False):
             with assets.generated_lock(self.out, False): pass
+    def test_redirected_generation_and_export_refused_before_mkdir(self):
+        original = self.root / 'GENESIS'; original.mkdir()
+        link = self.root / 'redirect'; link.symlink_to(original, target_is_directory=True)
+        out = link / 'new'
+        with patch.object(assets, 'ROOT', self.root), patch.object(build, 'ROOT', self.root):
+            with self.assertRaisesRegex(SystemExit, 'original sources'):
+                with assets.generated_lock(out): pass
+            with self.assertRaisesRegex(SystemExit, 'original sources'): assets.stage_assets(out)
+            with self.assertRaisesRegex(SystemExit, 'original sources'): assets.install_outputs(self.inputs, out, {})
+            with self.assertRaisesRegex(SystemExit, 'original sources'): build.stage_export(out, self.root / 'web')
+            with patch.object(assets, 'PUBLICATION', out / 'data.json'), self.assertRaisesRegex(SystemExit, 'original sources'):
+                assets.update_publication()
+        self.assertEqual(list(original.iterdir()), [])
+        self.assertFalse((self.root / 'web').exists())
+    def test_existing_pinned_obsolete_output_never_retired(self):
+        (self.root / 'tests').mkdir()
+        (self.root / 'tests/gate_fixtures.json').write_text(json.dumps({
+            'fixtures': {'generated/remaster-assets-01.zip': {}},
+        }))
+        with patch.object(assets, 'ROOT', self.root):
+            with self.assertRaisesRegex(SystemExit, 'pinned evidence'):
+                with assets.generated_lock(self.out): pass
+            with self.assertRaisesRegex(SystemExit, 'pinned evidence'): self.install()
+        self.unchanged()
+    def test_foreign_staging_and_special_lock_refused(self):
+        lock = self.out / '.abrams-build.lock'; os.mkfifo(lock)
+        with self.assertRaisesRegex(SystemExit, 'Invalid generated build lock'):
+            with assets.generated_lock(self.out): pass
+        self.assertTrue(lock.is_fifo())
+        with self.assertRaisesRegex(SystemExit, 'empty private directory'): assets.stage_assets(self.out)
+        self.unchanged()
     def test_site_packager_observes_the_generated_writer_lock(self):
         generated = self.root / '.generated'
         with assets.generated_lock(generated), patch.object(package, 'SOURCE', self.root):
@@ -239,6 +270,28 @@ class GeneratedBuildTests(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, 'Staged presentation differs'):
                 self.export()
         self.assertFalse((self.root / 'export.log').exists()); self.unchanged()
+
+    def test_site_requires_matching_unpublished_export_receipt(self):
+        self.export()
+        web = self.root / 'private-export'; source = self.root / 'godot'
+        identity = build.export_identity(build.presentation_snapshot(source), web)
+        record = web / assets.GODOT_RECEIPT
+        with patch.object(package, 'ROOT', self.root):
+            with self.assertRaisesRegex(SystemExit, 'receipt'): package.verified_export(web)
+            record.write_text(json.dumps(identity))
+            os.utime(source / 'project.godot', (1, 1))
+            expected = package.verified_export(web)
+            self.assertEqual(expected, {'.generated/godot/' + name: {'sha256': package.sha(web / name)}
+                                        for name in assets.GODOT_FILES})
+            self.assertNotIn(assets.GODOT_RECEIPT, package.GODOT)
+            with patch.object(build, '__file__', str(self.input)), self.assertRaisesRegex(SystemExit, 'differs'):
+                package.verified_export(web)
+            for file in (source / 'scripts/pc_bridge_viewer.gd', web / 'index.pck', web / 'index.js'):
+                old = file.read_bytes(); file.write_bytes(old + b' changed')
+                with self.subTest(file=file.name), self.assertRaisesRegex(SystemExit, 'differs'):
+                    package.verified_export(web)
+                file.write_bytes(old)
+            self.assertEqual(package.verified_export(web), expected)
 
     def test_presentation_edits_additions_removals_and_config_drift_refused(self):
         self.setup_project(); source = self.root / 'godot'

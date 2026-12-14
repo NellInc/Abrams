@@ -1,3 +1,4 @@
+#include "res://scripts/pc_shader_math.gdshaderinc"
 // Quiet olive enamel, shared by the HUD housing and source-owned crew art.
 // Spatial only: no time input, shimmer, new data or changed coverage.
 float field_hash(vec2 p) {
@@ -83,7 +84,7 @@ vec3 field_round_barrel(vec3 original,vec2 p,int station) {
 	// Driver's overhanging gun tube picks up warm sunlit Fulda meadow ground-bounce!
 	if(upper) {
 		colour+=vec3(0.062,0.095,0.122)*pow(dome,1.6)*0.72;
-		float horizon_band=exp(-pow((abs(x)-0.48)/0.18,2.0));
+		float horizon_band=pc_gaussian((abs(x)-0.48)/0.18);
 		colour+=vec3(0.055,0.062,0.052)*horizon_band*0.62;
 	} else {
 		float bounce=smoothstep(0.15,0.95,dome)*(0.55+0.45*(1.0-diffuse));

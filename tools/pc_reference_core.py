@@ -20,9 +20,11 @@ except ModuleNotFoundError as _pil_error:
     Image = None
 
 try:
+    from tools.source_guard import guard_output_files, inside_source
     from tools.genesis_capture import AVInfo, GameInfo, Variable
 except ModuleNotFoundError as error:
     if error.name != 'tools': raise
+    from source_guard import guard_output_files, inside_source
     from genesis_capture import AVInfo, GameInfo, Variable
 
 def core_suffix():
@@ -53,6 +55,10 @@ class ThrottleState(C.Structure):
     _fields_ = [("mode", C.c_uint), ("rate", C.c_float)]
 
 
+class ObserverCaptureRefused(ValueError):
+    """The native observer declined a snapshot at the current frame."""
+
+
 class PcReferenceCore:
     def __init__(self, library: Path, content: Path, saves: Path, *, expected_sha256: str = CORE_SHA256):
         # The ordinary bridge retains the reviewed upstream-binary pin. Separate
@@ -64,6 +70,9 @@ class PcReferenceCore:
         self.core_sha256 = expected_sha256
         if content.suffix.lower() != ".zip":
             raise ValueError("load a ZIP to keep source game writes isolated")
+        if inside_source(saves):
+            raise ValueError("save overlay must be outside original sources and pinned inputs")
+        guard_output_files([saves / (content.stem + '.pure.zip')])
         saves.mkdir(parents=True, exist_ok=True)
         self.directory = str(saves.resolve()).encode()
         self.core = C.CDLL(str(library.resolve()))
@@ -266,6 +275,8 @@ class PcReferenceCore:
     def dump(self, directory: Path):
         # RAM is from the next completed VGA frame relative to last_video.
         # Keep that known offset explicit until a synchronized bridge is built.
+        if inside_source(directory):
+            raise ValueError("dump must be outside original sources and pinned inputs")
         ram = self.conventional_memory()
         directory.mkdir(parents=True, exist_ok=False)
         self.screenshot().save(directory / "screen.png")
@@ -344,7 +355,7 @@ class PcReferenceCore:
         function = getattr(self.core, 'abrams_observer_checkpoint_' + ('save' if raw is None else 'load'))
         function.argtypes, function.restype = [C.c_void_p, C.c_size_t], C.c_bool
         if not function(buffer, size):
-            if raw is None: raise ValueError("Observer checkpoint capture refused: observer state is not checkpointable")
+            if raw is None: raise ObserverCaptureRefused("Observer checkpoint capture refused: observer state is not checkpointable")
             raise ValueError("Observer checkpoint does not match the restored native display")
         return buffer.raw
 

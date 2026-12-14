@@ -10,6 +10,7 @@ ROOT_FOR_IMPORT = Path(__file__).resolve().parents[1]
 if str(ROOT_FOR_IMPORT) not in sys.path: sys.path.insert(0, str(ROOT_FOR_IMPORT))
 from tools.inspect_scenarios import decode_resource,parse_world
 from tools.unpack_pc_executables import unpack
+from tools.source_guard import inside_source
 ROOT=Path(__file__).resolve().parents[1]
 REF=ROOT/'docs/player-reference'
 ORDER=['Nuremberg Highway','Mass Destruction','The Road to Bonn','Hannover Push','Convoy','The Mossel Intercept','The Mossel Defense','Siegen Infiltration']
@@ -133,6 +134,8 @@ def frame(faces):
     return x0*CELL,y0*CELL,fw,fh
 
 def stage_commit(staged):
+    if any(inside_source(dest,ROOT) for dest in staged):
+        raise ValueError('Reference output must be outside original sources and pinned evidence')
     temps=[]
     try:
         for dest,content in staged.items():

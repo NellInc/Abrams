@@ -39,12 +39,55 @@ func _initialize() -> void:
 	create_timer(600.0).timeout.connect(func(): printerr("FAIL: PC_SURFACES deadline"); quit(1))
 	_run.call_deferred()
 
+func _check_signed_shader_math() -> void:
+	# Sample the actual shared shader on both sides of the origin and on-axis.
+	var probe := SubViewport.new()
+	probe.size = Vector2i(10,4)
+	probe.disable_3d = true
+	probe.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	var strip := ColorRect.new()
+	strip.size = Vector2(probe.size)
+	var shader := Shader.new()
+	shader.code = """shader_type canvas_item;
+#include "res://scripts/pc_shader_math.gdshaderinc"
+void fragment() {
+    float d=floor(UV.x*5.0)-2.0;
+    COLOR=vec4(pc_gaussian(d),0.5+pc_atan2(d,0.0)/PI,0.5+pc_atan2(d,1.0)/PI,1.0);
+}"""
+	var material := ShaderMaterial.new()
+	material.shader = shader
+	strip.material = material
+	probe.add_child(strip)
+	root.add_child(probe)
+	await process_frame
+	await RenderingServer.frame_post_draw
+	var image := probe.get_texture().get_image()
+	for i in 5:
+		var d := float(i-2)
+		var pixel := image.get_pixel(2*i+1,2)
+		check(absf(pixel.r-exp(-d*d))<0.005 and absf(pixel.g-(0.5+signf(d)*0.5))<0.005 and
+			absf(pixel.b-(0.5+atan(d)/PI))<0.005, "signed falloff and polar axis at %s: %s" % [d,pixel])
+	probe.free()
+
 func _run() -> void:
 	var clipped := Geometry.near_clip([[-64,8,0],[64,32,0],[0,32,64]], 16.0)
 	check(clipped.size() == 4, "near plane must insert two intersections")
 	for point: Array in clipped: check(point[1] >= 16, "vertex behind near plane")
 	check(Geometry.triangle_vertices([[-64,8,0],[64,8,0],[0,8,64]], frame).is_empty(), "hidden polygon survived")
 	check(Geometry.line_vertices([-64,128,0],[64,128,0],frame).size() == 6, "screen-width line needs two triangles")
+	# The clipped end is a quarter of the way up this beam, even if authored
+	# top first. The finish cannot move the six original display vertices.
+	for reverse in [false,true]:
+		var a:=[-16,8,0];var b:=[20,40,12]
+		var from_point:=b if reverse else a
+		var to_point:=a if reverse else b
+		var plain:=Geometry.line_vertices(from_point,to_point,frame)
+		var steel:=Geometry.line_vertices(from_point,to_point,frame,Vector2(1,0) if reverse else Vector2(0,1))
+		check(plain.size()==6 and steel.size()==6,"clipped steel ribbon")
+		for i in steel.size():
+			check(plain[i].size()==3 and steel[i].slice(0,3)==plain[i],"bridge paint cannot expand coverage")
+			check(is_equal_approx(steel[i][3],0.25 if steel[i][1]==16.0 else 1.0),"no false collar on near plane")
+			check(steel[i][4]==[0,1,1,0,1,0][i],"consistent cross-section across both triangles")
 	viewport = SubViewport.new()
 	viewport.own_world_3d = true
 	viewport.size = Vector2i(1024,388)
@@ -64,6 +107,7 @@ func _run() -> void:
 	check(view.mesh_node.mesh != null and view.mesh_node.mesh.surface_get_array_len(0) == 102, "one background and sixteen ordered quads")
 	check(view.render_warnings.is_empty(), "unexpected surface warning")
 	if "--native" in OS.get_cmdline_user_args():
+		await _check_signed_shader_math()
 		await process_frame
 		await RenderingServer.frame_post_draw
 		var im := viewport.get_texture().get_image()

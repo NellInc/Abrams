@@ -8,6 +8,7 @@ test under godot/tests or a check without a receipt fails here first.
 """
 import itertools
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -102,8 +103,9 @@ def manual_script(name):
     return script
 
 
-def gate_table():
-    result = subprocess.run(['sh', str(GATE), '--list'], cwd=ROOT, check=True, text=True, capture_output=True)
+def gate_table(focus='0'):
+    result = subprocess.run(['sh', str(GATE), '--list'], cwd=ROOT, check=True, text=True, capture_output=True,
+                            env=dict(os.environ, VALIDATE_LIVE_FOCUS=focus))
     return [line.split('\t', 3) for line in result.stdout.splitlines() if line.strip()]
 
 
@@ -251,6 +253,125 @@ class ValidateGateTests(unittest.TestCase):
     def test_shell_syntax(self):
         subprocess.run(['sh', '-n', str(GATE)], check=True)
 
+    def test_web_unit_stages_run_the_same_tests_as_the_public_package(self):
+        unit = ['web_prototype_unit', 'web_package_site', 'web_build_remaster', 'web_browser_observer']
+        rows = [r for r in self.table if r[1] in unit]
+        self.assertEqual([r[1] for r in rows], unit)
+        scripts = []
+        for tier, name, receipt, command in rows:
+            self.assertEqual(tier, 'default')
+            if name == 'web_prototype_unit':
+                self.assertTrue(command.startswith('node --test --test-reporter=tap '))
+                self.assertRegex('# pass 1', receipt)
+                self.assertNotRegex('# pass 0', receipt)
+            else:
+                self.assertTrue(command.endswith(f' web-prototype/test_{name[4:]}.py -q'))
+                self.assertRegex('OK', receipt)
+            scripts.extend(re.findall(r'web-prototype/(test_\w+\.(?:mjs|py))', command))
+        self.assertEqual(len(scripts), len(set(scripts)))
+        package = ROOT / 'web-prototype/package.json'
+        if package.is_file():
+            script = json.loads(package.read_text())['scripts']['test']
+            self.assertEqual(scripts, re.findall(r'test_\w+\.(?:mjs|py)', script))
+
+    def test_local_web_stages_own_their_process_and_receipt(self):
+        expected = [
+            ('web_derived_art', 'test_derived_art.mjs', 'PASS: visitor-derived Genesis effects match the desktop decode'),
+            ('web_claim_catalog', 'test_claim_catalog.mjs', 'PASS: 336060 visitor-derived claim catalog bytes match desktop'),
+            ('web_core', 'test_core.mjs', '{"stage":"desktop-frontend-replay","frames":241}'),
+            ('web_mission', 'test_mission.mjs', '{"stage":"desktop-replay","events":534}'),
+            ('web_prototype_local', 'test_bridge.mjs', '{"stage":"step-save-load-step","loads":4,"core_workers":{}}')]
+        package = ROOT / 'web-prototype/package.json'
+        if package.is_file():  # Deliberately absent in the source-only kit.
+            local = json.loads(package.read_text())['scripts']['test:local']
+            self.assertEqual(re.findall(r'test_\w+\.mjs', local), [file for _, file, _ in expected])
+            self.assertIn('node --expose-gc test_bridge.mjs', local)
+        rows = [r for r in self.table if r[1] in {name for name, _, _ in expected}]
+        self.assertEqual([r[1] for r in rows], [name for name, _, _ in expected])
+        for (tier, name, receipt, command), (_, file, positive) in zip(rows, expected):
+            with self.subTest(stage=name):
+                self.assertEqual(tier, 'default')
+                prefix = 'node --expose-gc' if file=='test_bridge.mjs' else 'node'
+                self.assertEqual(command, f'{prefix} web-prototype/{file}')
+                self.assertRegex(positive, receipt)
+                self.assertNotRegex('{"stage":"load","load":3}', receipt)
+                self.assertNotRegex('{"stage":"step-save-load-step","loads":0,"core_workers":{}}', receipt)
+                if name in ('web_core', 'web_mission', 'web_prototype_local'):
+                    self.assertRegex('SKIP: local inputs absent (GAME/SIM.EXE)', receipt)
+
+    def test_local_web_stages_share_deadline_and_report_missing_game(self):
+        functions = 'run_web_stage() {' + GATE.read_text().split('run_web_stage() {', 1)[1].split('# The source kit ships', 1)[0]
+        # A deterministic shell clock exercises expiry without timing out a child.
+        script = '''set -eu
+LIST=0
+OUT=.
+now=100
+date() { echo "$now"; }
+run_check() { echo "$1 $CHECK_TIMEOUT"; now=$((now+1)); }
+''' + functions + '\nlocal_web_checks\necho "restored $CHECK_TIMEOUT"\n'
+        with tempfile.TemporaryDirectory() as work:
+            first = subprocess.run(['sh', '-c', script], cwd=work, capture_output=True, text=True,
+                                   env=dict(os.environ, CHECK_TIMEOUT='10'), check=True)
+            self.assertEqual(first.stdout.splitlines(), ['web_derived_art 10', 'web_core 9', 'web_mission 8',
+                                                         'web_prototype_local 7', 'restored 10'])
+            self.assertIn('SKIP: test_claim_catalog (GAME/ absent)', (Path(work)/'results.txt').read_text())
+            (Path(work)/'GAME').mkdir()
+            last = subprocess.run(['sh', '-c', script], cwd=work, capture_output=True, text=True,
+                                  env=dict(os.environ, CHECK_TIMEOUT='2'))
+            self.assertEqual(last.returncode, 124)
+            self.assertEqual(last.stdout.splitlines(), ['web_derived_art 2', 'web_claim_catalog 1'])
+            self.assertIn('FAIL web_core web-suite-timeout=2s', (Path(work)/'results.txt').read_text())
+
+    def test_live_resize_selects_the_platform_menu_contract(self):
+        for platform, test, other in [('Darwin', 'pc_play_resize', 'pc_play_resize_inline'),
+                                      ('Linux', 'pc_play_resize_inline', 'pc_play_resize')]:
+            with self.subTest(platform=platform):
+                # Inspect both command tables without launching either window.
+                table = subprocess.check_output(
+                    ['sh', '-c', 'uname() { echo "$TEST_OS"; }; . "$0"', str(GATE), '--list'],
+                    cwd=ROOT, text=True, env=dict(os.environ, TEST_OS=platform, VALIDATE_LIVE_FOCUS='1'))
+                rows = [line.split('\t', 3) for line in table.splitlines() if line.strip()]
+                self.assertEqual([r[0] for r in rows if r[1]==other], ['manual'])
+                [(tier, _, receipt, cmd)] = [r for r in rows if r[1]==test]
+                self.assertEqual(tier, 'live')
+                self.assertIn(f'--script res://tests/test_{test}.gd -- --boot --play --capture --frame-audit', cmd)
+                self.assertNotIn('--request-profile-focus', cmd)
+                self.assertTrue(any(template_matches(t, receipt) for t in print_templates(TESTS / f'test_{test}.gd')))
+                if platform == 'Linux':
+                    self.assertEqual(receipt, '^PC_PLAY_RESIZE_INLINE: 6 samples, 0 errors$')
+
+    @unittest.skipUnless(shutil.which('perl'), 'validate.sh requires Perl')
+    def test_nonzero_exit_with_receipt_is_not_a_signal_or_a_pass(self):
+        body = GATE.read_text().split('run_check() {', 1)[1].split('\n}\n', 1)[0]
+        probe = ("TIER=default; LIST=0; OUT=.; CHECK_TIMEOUT=30\n"
+                 "receipt_for() { echo '^DONE$'; }\nrun_check() {" + body +
+                 "\n}\nrun_check isolated sh -c 'echo DONE; exit 143'")
+        with tempfile.TemporaryDirectory() as directory:
+            result = subprocess.run(['sh', '-c', probe], cwd=directory, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 143, result.stderr)
+            log = (Path(directory) / 'isolated.log').read_text()
+            self.assertRegex(log, r'DONE\nCHECK_PROCESS: exit=143 signal=0 alarm=0 elapsed=\d+s')
+            self.assertEqual((Path(directory) / 'results.txt').read_text(), 'FAIL isolated exit=143\n')
+
+    def test_foreground_requires_explicit_opt_in_and_only_for_live_input(self):
+        override = 'env ABRAMS_GODOT_BACKGROUND=0 '
+        expected = {'pc_conveniences', 'pc_mix_bridge', 'pc_endurance', 'pc_soak'}
+        for focus in ('0', '1'):
+            activated = set()
+            for tier, name, _, command in gate_table(focus):
+                self.assertEqual(command.count('--request-profile-focus'),
+                                 int(focus == '1' and name in expected), name)
+                if 'ABRAMS_GODOT_BACKGROUND=' in command:
+                    self.assertEqual(tier, 'live')
+                    self.assertTrue(command.startswith(override + './tools/godot.sh '), name)
+                    self.assertIn(' -- ', command)
+                    self.assertTrue(command.endswith(' --request-profile-focus'), name)
+                    activated.add(name)
+            self.assertEqual(activated, expected if focus == '1' else set())
+        with self.assertRaises(subprocess.CalledProcessError) as invalid:
+            gate_table('yes')
+        self.assertEqual(invalid.exception.returncode, 2)
+
     def test_listing_runs_nothing(self):
         # A private copy, so a concurrent real gate run cannot race this check.
         with tempfile.TemporaryDirectory() as directory:
@@ -269,6 +390,10 @@ class ValidateGateTests(unittest.TestCase):
                                      capture_output=True, env={'PATH': '/usr/bin:/bin', name: value})
                 self.assertEqual(run.returncode, 2, name)
                 self.assertIn(f'{name} must be a whole number', run.stderr)
+                overflow = subprocess.run(['sh', 'tools/validate.sh', '--list'], cwd=directory, text=True,
+                                          capture_output=True, env={'PATH':'/usr/bin:/bin', name:'9'*25})
+                self.assertEqual(overflow.returncode, 2)
+                self.assertIn(f'{name} exceeds', overflow.stderr)
 
     def test_partial_skips_reach_the_summary(self):
         # A passing check's own NOT RUN or SKIP lines are copied to results.txt,

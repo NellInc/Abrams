@@ -7,13 +7,13 @@ import json
 import subprocess
 from pathlib import Path
 from generate import budget,complete,request,receipt
-from output_guard import guarded_output
+from output_guard import guarded_output, output_file
 
 ROOT=Path(__file__).resolve().parents[2]
 
 def main():
     p=argparse.ArgumentParser();p.add_argument('--video',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--action',default='final-av-review');p.add_argument('--model',default='google/gemini-3.8-flash');p.add_argument('--reasoning-effort',choices=['low','medium','high']);a=p.parse_args()
-    out=guarded_output(p,a.output);video=a.video.resolve();proxy=out/'critic-proxy.mp4';video_sha=hashlib.sha256(video.read_bytes()).hexdigest()
+    out=guarded_output(p,a.output);video=a.video.resolve();proxy=output_file(out,'critic-proxy.mp4');video_sha=hashlib.sha256(video.read_bytes()).hexdigest()
     brief_path=out/'production-brief.json'
     brief=json.loads((brief_path if brief_path.exists() else ROOT/'tools/promo/brief.json').read_text())
     serial=['-threads','1'] if brief.get('revision')=='v5' else []
@@ -42,7 +42,8 @@ def main():
     assert response['choices'][0].get('finish_reason')=='stop','Truncated audiovisual review is not acceptance evidence'
     parsed=json.loads(review)
     if isinstance(parsed,list) and len(parsed)==1:parsed=parsed[0]
-    assert parsed['audio_accessible'] and parsed['video_accessible'],'Critic did not access actual audiovisual input'
+    if parsed.get('audio_accessible') is not True or parsed.get('video_accessible') is not True:
+        raise ValueError('Critic did not access actual audiovisual input')
     for field in ['narration_issues','crew_call_heard','motion_issues','caption_issues','endcard_issues','delivery_assessment']:assert field in parsed,field
     if brief.get('revision')=='v2':
         for field in ['logo','colonel','avatars_station_line','four_barks','unit_pairs','requirement_and_dedication']:assert parsed['revision_checks'].get(field),field

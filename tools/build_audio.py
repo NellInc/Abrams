@@ -19,6 +19,11 @@ import struct
 import subprocess
 import tempfile
 import wave
+try:
+    from tools.source_guard import inside_source
+except ModuleNotFoundError as error:
+    if error.name != 'tools': raise
+    from source_guard import inside_source
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "godot/assets/audio"
@@ -72,6 +77,8 @@ def write_approved_switch(path: Path) -> dict:
     before touching the destination. No external libraries or downloads.
     """
     raw, meta = read_approved_switch()
+    if inside_source(path, ROOT):
+        raise ValueError('Switch output must be outside original sources and pinned evidence')
     path.write_bytes(raw)
     return meta
 
@@ -136,6 +143,8 @@ def main() -> None:
     group.add_argument("--effects-only", action="store_true", help="Default behavior: preserve voices")
     group.add_argument("--scratch-voices", action="store_true", help="Opt into legacy eSpeak development takes")
     args = parser.parse_args()
+    if inside_source(OUT, ROOT):
+        parser.error('Audio output must be outside original sources and pinned evidence')
     OUT.mkdir(parents=True, exist_ok=True)
     receipt = OUT / "provenance.json"
     manifest = json.loads(receipt.read_text()) if receipt.exists() else {}
@@ -153,6 +162,8 @@ def main() -> None:
     staged: list[tuple[Path, Path]] = []
 
     def stage_path(dest: Path) -> Path:
+        if inside_source(dest, ROOT):
+            raise ValueError('Audio output must be outside original sources and pinned evidence')
         fd, tmp = tempfile.mkstemp(dir=OUT, prefix="." + dest.stem + ".", suffix=dest.suffix)
         os.close(fd)
         tmp_path = Path(tmp)

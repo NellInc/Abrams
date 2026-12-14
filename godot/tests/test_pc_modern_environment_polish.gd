@@ -1,5 +1,9 @@
 extends "res://tests/test_pc_modern.gd"
 ## Source-bound sky/water/foliage regression and bounded native GPU comparisons.
+# These probes compile pieces of pc_surface without its normal include block.
+const SURFACE_MATH_PREFIX := """shader_type canvas_item; render_mode unshaded;
+#include "res://scripts/pc_shader_math.gdshaderinc"
+"""
 var rows:=[]
 func _initialize() -> void: run.call_deferred()
 
@@ -569,7 +573,7 @@ func groundlight_gpu_contract() -> void:
 	# The include's water and glazing helpers call base-shader optics; neutral
 	# stand-ins let this contract compile. None is reached by the cases below.
 	var optics_stubs:="uniform float tactical_water_phase=0.0;\nvec3 tactical_sky_colour(vec3 d){return vec3(0.5);}\nvec3 tactical_optical_environment(vec3 s,vec3 r,float g){return s;}\nfloat tactical_optical_fresnel(float f,float a,float b){return a;}\nvec2 tactical_optical_response(float g,float p,float e){return vec2(0.0,p);}\nfloat tactical_glint_fade(float d,float e){return 0.0;}\n"
-	var prefix:="shader_type canvas_item; render_mode unshaded;\n"+coordinates+periods+optics_stubs+functions
+	var prefix:=SURFACE_MATH_PREFIX+coordinates+periods+optics_stubs+functions
 	prefix+="\nvec3 tactical_hill_upland_probe(vec3 face,vec2 plane,vec2 footprint,vec3 detail,float mean,float height,float shade){vec2 r;return tactical_hill_upland(face,plane,vec2(footprint.x,0.0),vec2(0.0,footprint.y),detail,mean,height,shade,r);}\nvec3 tactical_hill_relief_probe(vec2 plane,vec2 footprint){vec2 r;tactical_hill_upland(vec3(0.0,0.448,0.894),plane,vec2(footprint.x,0.0),vec2(0.0,footprint.y),vec3(0.46),0.46,300.0,0.0,r);return vec3(r*4.0+0.5,length(r)<0.26 ? 1.0 : 0.0);}\n"
 	var cases:Array=[]
 	# Brown upland hill: at a footprint past every procedural octave the
@@ -1060,7 +1064,7 @@ func bevel_gpu_contract() -> void:
 	var source:=FileAccess.get_file_as_string("res://scripts/pc_surface.gdshader")
 	var begin:=source.find("float tactical_bevel_slope(")
 	var functions:=source.substr(begin,source.find("void vertex()",begin)-begin)
-	var prefix:="shader_type canvas_item;render_mode unshaded;\n"+functions
+	var prefix:=SURFACE_MATH_PREFIX+functions
 	# The sign/period derivative comes from the actual preceding smooth seam.
 	for row:Array in [[0.0,0.02,0.065,-0.09],[0.0715,0.02,0.065,-0.09],[-0.0715,0.02,0.065,-0.09],[1.0715,0.02,0.065,-0.09],[0.0715,0.5,0.065,-0.09]]:
 		var x:float=fposmod(float(row[0])+0.5,1.0)-0.5;var pixel:float=row[1];var edge:float=maxf(pixel*0.65,0.008)

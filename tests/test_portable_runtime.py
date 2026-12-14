@@ -352,8 +352,9 @@ class CrossProcessLockTests(unittest.TestCase):
                 self.assertEqual(holder.stdout.readline().strip(),'locked')
                 with self.assertRaisesRegex(ValueError,'already open'):lock_saves(directory)
             finally:
-                holder.stdin.write('\n');holder.stdin.flush();holder.wait(timeout=30)
+                holder.communicate('\n',timeout=30)
             self.assertEqual(holder.returncode,0)
+            self.assertTrue(holder.stdin.closed and holder.stdout.closed)
             lock_saves(directory).close()
 
 if __name__=='__main__':unittest.main()

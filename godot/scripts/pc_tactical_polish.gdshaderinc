@@ -87,13 +87,13 @@ vec3 tactical_polish_crown(vec3 colour,vec2 uv,float seed,vec2 footprint) {
         // cool spruce-indigo self-shadows onto the shaded tier directly beneath.
         float tier_phase=sin(uv.y*34.0+(b1-0.5)*3.4+seed*6.28318);
         float tier_lit=smoothstep(-0.15,0.85,tier_phase)*f1;
-        float tier_under=smoothstep(0.10,-0.88,tier_phase)*f1*(0.45+0.55*lower);
+        float tier_under=(1.0-smoothstep(-0.88,0.10,tier_phase))*f1*(0.45+0.55*lower);
         // Directional upper-left sun kisses outer bough tips; interior crevices & core deepen.
         float sun_side=clamp(1.18-uv.x*1.12,0.10,1.0);
         float outer_edge=smoothstep(0.14,0.44,abs(uv.x-0.50));
         float inner_core=(1.0-outer_edge)*smoothstep(0.18,0.72,uv.y)*resolved;
         float tip=smoothstep(0.40,0.82,b1*0.52+b2*0.48)*f1*(0.38+0.62*upper)*sun_side*(0.76+0.24*tier_lit);
-        float cavity=smoothstep(0.46,0.12,b1*0.58+b2*0.42)*f1*(0.52+0.48*lower);
+        float cavity=(1.0-smoothstep(0.12,0.46,b1*0.58+b2*0.42))*f1*(0.52+0.48*lower);
         float needles=(b2-0.5)*0.25*f2;
         // Backlit translucent golden-olive outer pine needles on sunward left flank.
         float rim_frond=outer_edge*clamp((0.52-uv.x)*2.8,0.0,1.0)*(0.45+0.55*upper)*f1;
@@ -123,7 +123,7 @@ vec3 tactical_polish_collar(vec3 bark,vec2 uv,vec2 footprint) {
         float warp=tactical_polish_noise(vec2(uv.x*70.0,uv.y*16.0)+vec2(3.2,7.1))-0.5;
         float ridge1=tactical_polish_noise(vec2((uv.x+warp*0.008)*165.0,uv.y*34.0)+vec2(1.7,4.3));
         float ridge2=tactical_polish_noise(vec2((uv.x+warp*0.005)*320.0,uv.y*76.0)+vec2(9.4,2.8));
-        float fissure=smoothstep(0.42,0.12,ridge1*0.64+ridge2*0.36)*f1;
+        float fissure=(1.0-smoothstep(0.12,0.42,ridge1*0.64+ridge2*0.36))*f1;
         float plate=smoothstep(0.48,0.84,ridge1*0.56+ridge2*0.44)*f1;
         // Warm weathered sun-baked red-cedar bark plates on left vs silvery-green forest lichen on shaded flank.
         float lichen=smoothstep(0.68,0.90,ridge2*0.6+ridge1*0.4)*clamp((uv.x-0.46)*16.0,0.0,1.0)*f1;
@@ -343,7 +343,7 @@ vec3 tactical_polish_horizon_pine_rank(vec3 colour,float angle,float elevation,v
             vec2 far_dx=vec2(abs(footprint.x)*scale/span,tree_dx.y);
             vec2 far_dy=vec2(footprint.y*scale*side/span,tree_dy.y);
             vec4 far=tactical_tree_far(tree_tex,far_uv,far_dx,far_dy,variant,normalize(vec3(-sin(angle),cos(angle),0.0)));
-            float far_alpha=far.a*smoothstep(0.132,0.118,elevation)*step(0.005,far_uv.x)*step(far_uv.x,0.995);
+            float far_alpha=far.a*(1.0-smoothstep(0.118,0.132,elevation))*step(0.005,far_uv.x)*step(far_uv.x,0.995);
             // Distance haze toward a blue-grey air, not the pale horizon air,
             // and no base mist, so the far conifers read as a dark blue-green
             // band below the bright horizon (Trees lane split, 2026-12-09).
@@ -353,7 +353,7 @@ vec3 tactical_polish_horizon_pine_rank(vec3 colour,float angle,float elevation,v
             return colour;
         }
         vec4 tree=tactical_tree_texel(tree_tex,tree_uv,tree_dx,tree_dy,variant);
-        float alpha=smoothstep(0.38,0.76,tree.a)*smoothstep(0.132,0.118,elevation);
+        float alpha=smoothstep(0.38,0.76,tree.a)*(1.0-smoothstep(0.118,0.132,elevation));
         if(alpha>0.001) {
             vec3 base_fol=mix(tree.rgb,vec3(0.31,0.42,0.21),0.36);
             vec3 col=tactical_polish_crown(base_fol,tree_uv,h2,abs(tree_dx)+abs(tree_dy));
@@ -402,13 +402,13 @@ vec3 tactical_polish_forest(vec3 colour,vec3 air,float turn,float elevation,vec4
 // thin ground mist at the source horizon. It is underpaint: original terrain
 // and actors still draw over it, and its base stays light and continuous.
 vec3 tactical_polish_horizon_vegetation_palette(vec3 colour,vec3 direction,float elevation,vec4 footprint,sampler2D tree_tex,float cobalt) {
-    float angle=atan(direction.x,direction.y);
+    float angle=pc_atan2(direction.x,direction.y);
     float turn=angle*(1.0/6.28318530718)+0.5;
     vec2 around=vec2(sin(angle),cos(angle));
     vec3 right=vec3(around.y,around.x,0.0);
     vec3 view=vec3(around.x,-around.y,0.0);
     float pixel_turn=max(abs(footprint.x)+abs(footprint.y),0.001)/96.0;
-    float top_guard=smoothstep(0.138,0.122,elevation);
+    float top_guard=(1.0-smoothstep(0.122,0.138,elevation));
     vec3 air=tactical_sky_finish_palette(colour,view,0.0,cobalt);
     vec3 band=tactical_polish_horizon_foothills(colour,air,turn,elevation,footprint,pixel_turn,right,view);
     band=tactical_polish_forest(band,air,turn,elevation,footprint,pixel_turn,right,view,

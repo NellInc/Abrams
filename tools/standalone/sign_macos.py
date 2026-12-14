@@ -134,6 +134,7 @@ def main():
     p.add_argument('--report',type=Path,required=True)
     a = p.parse_args()
     if sys.platform != 'darwin':p.error('macOS signing tools are required')
+    if inside_source(a.app):p.error('Keep the app outside original sources and pinned evidence')
     if a.report.is_symlink() or a.report.exists():p.error('Use a new report path')
     if inside_source(a.report.resolve()) or inside_source(a.report,a.app.resolve().parent,(a.app.resolve().name,)):p.error('Keep the report outside original sources and the sealed bundle')
     result = sign(a.app.resolve(),a.identity,a.team)

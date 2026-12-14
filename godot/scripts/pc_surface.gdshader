@@ -47,6 +47,7 @@ varying float architecture_finish;
 varying float material_finish;
 varying float realism_family;
 varying vec2 realism_crew_point;
+#include "res://scripts/pc_shader_math.gdshaderinc"
 #include "res://scripts/pc_tactical_materials.gdshaderinc"
 #include "res://scripts/pc_tactical_effect_finish.gdshaderinc"
 uniform bool tactical_material_ready = false;
@@ -74,6 +75,53 @@ float ground_grain_sample(vec2 point, vec2 dx, vec2 dy) {
     float footprint=max(length(dx/2.5),length(dy/2.5));
     // Fade before the grain can shimmer or form a distant screen-door pattern.
     return (ground_noise(cells)-0.5)*0.12*(1.0-smoothstep(0.35,1.25,footprint));
+}
+
+// Area of a band over one display sample. At menu scale the whole section
+// can be only four pixels wide: integrate the lips instead of stroking lines.
+float truss_band(float x, float lo, float hi, float width) {
+    float p=max(width,0.0001);
+    return clamp((x-lo)/p+0.5,0.0,1.0)-clamp((x-hi)/p+0.5,0.0,1.0);
+}
+
+vec3 tactical_truss(vec3 base, vec2 uv, vec2 dx, vec2 dy, float light) {
+    // Original steel colour, with a rolled top flange, recessed blue-green
+    // enamel web and cool reflected lower arris. No extra silhouette pixels.
+    vec3 steel=OUTPUT_IS_SRGB ? base : pow(max(base,vec3(0.0)),vec3(1.0/2.2));
+    vec2 pixel=max(vec2(length(vec2(dx.x,dy.x)),length(vec2(dx.y,dy.y))),vec2(0.0001));
+    bool portal=uv.x<1.5;
+    bool leg=portal || uv.x>3.5;
+    float u=clamp(uv.x-(portal ? 0.0 : (leg ? 4.0 : 2.0)),0.0,1.0);
+    float v=clamp(uv.y,0.0,1.0);
+    float end=min(u,1.0-u);
+    float resolve=1.0-smoothstep(0.010,0.065,pixel.x);
+    float fine=resolve*(1.0-smoothstep(0.14,0.55,pixel.y));
+    float weather=(ground_noise(vec2(u*13.0,v*1.7))-0.5)*resolve;
+    float gleam=smoothstep(-0.24,0.24,light);
+    float lip_a=truss_band(v,-1.0,0.195,pixel.y);
+    float lip_b=truss_band(v,0.805,2.0,pixel.y);
+    float lit=mix(lip_a,lip_b,gleam);
+    float back=mix(lip_b,lip_a,gleam);
+    float web=truss_band(v,0.32,0.68,pixel.y);
+    vec3 dark=steel*vec3(0.34,0.36,0.34);
+    vec3 face=steel*vec3(0.556,0.635,0.589)*(1.0+weather*0.38);
+    vec3 paint=mix(dark,face,web);
+    float scale=mix(0.84,1.04,abs(light));
+    paint+=lit*(mix(steel,vec3(0.632,0.633,0.55),0.76)*scale-dark);
+    paint+=back*(steel*vec3(0.43,0.495,0.48)-dark);
+    // Low-sheen splice plates, dark collars and two pairs of domed rivets.
+    float plate=truss_band(end,-0.5,0.073,pixel.x)*resolve;
+    float neck=truss_band(end,0.073,0.087,pixel.x)*resolve;
+    vec3 joint=steel*(0.43+0.39*lit+0.15*web)+vec3(0.037,0.043,0.019);
+    float rivet=length(vec2((abs(end-0.039)-0.017)/0.009,(abs(v-0.5)-0.235)/0.13));
+    joint+=vec3(0.57,0.54,0.44)*(1.0-smoothstep(0.3,1.3,rivet))*fine;
+    paint=mix(paint,joint,plate);
+    paint=mix(paint,dark*0.89,neck);
+    if(leg) {
+        paint=mix(paint,vec3(0.26,0.145,0.085),(1.0-smoothstep(0.0,0.18,u))*(0.32+0.36*weather)*resolve);
+    }
+    paint=mix(paint,steel*vec3(0.52,0.575,0.55),smoothstep(0.38,0.93,pixel.y));
+    return OUTPUT_IS_SRGB ? paint : pow(max(paint,vec3(0.0)),vec3(2.2));
 }
 
 // Hind paint, shared by both original rotor states. Broad organic patches in
@@ -406,7 +454,7 @@ float tactical_horizon_detail(float pixel) {
 vec3 horizon_vegetation(vec3 colour, vec3 direction, float elevation, vec4 footprint) {
     // Wrap a fixed angular field exactly once around the view. These distant
     // hedges are underpaint, so original terrain and actors still own visibility.
-    float angle=atan(direction.x,direction.y);
+    float angle=pc_atan2(direction.x,direction.y);
     float lane=angle*(96.0/6.28318530718);
     float cell=mod(floor(lane),96.0);
     float seed=ground_hash(vec2(cell,71.0));
@@ -509,6 +557,43 @@ vec3 tactical_daylight(vec3 base, vec3 normal, vec3 to_eye, float sheen) {
     // No view-facing rim, bloom, or lit silhouette through source occluders.
     vec3 result=base*(OUTPUT_IS_SRGB ? tint : pow(tint,vec3(2.2)));
     return result+(OUTPUT_IS_SRGB ? vec3(highlight) : vec3(highlight*0.35));
+}
+
+// START has four pieces of moving artwork outside the SIM catalogue. Give
+// their original dark / two-tone chips a coated finish. The centre of each
+// full PC-pixel outline reads as a fine seam inside the same painter stroke.
+vec3 anim_finish(float chip, bool edge, vec2 point, vec2 footprint,
+                 vec3 normal, vec3 eye, float height) {
+    vec3 paint=vec3(0.294,0.32,0.262);
+    if(chip==0.0)paint=vec3(0.155,0.163,0.147);
+    if(chip==2.0)paint=vec3(0.382,0.394,0.316);
+    if(chip==22.0)paint=vec3(0.325,0.352,0.278);
+    if(chip==30.0)paint=vec3(0.354,0.378,0.295);
+    float dust=1.0-smoothstep(12.0,65.0,height);
+    if(edge) {
+        float w=max(footprint.y,0.01);
+        float seam=truss_band(point.y,0.459,0.541,w);
+        float bevel=truss_band(point.y,0.552,0.70,w);
+        paint*=0.951+0.235*bevel-0.36*seam;
+        if(point.x>1.5)paint=mix(vec3(0.199,0.215,0.19),vec3(0.35,0.355,0.292),bevel);
+    } else {
+        float wide=ground_noise(point/45.0)-0.5;
+        float coarse=ground_noise(point/11.0)-0.5;
+        float resolve=1.0-smoothstep(0.8,3.8,length(footprint));
+        float fine=(ground_noise(point/2.2)-0.5)*resolve;
+        float speck=(ground_noise(point/0.97)-0.5)*resolve*resolve;
+        float cast=smoothstep(0.13,0.37,wide+coarse*0.44+fine*0.23);
+        paint=mix(paint,paint*vec3(0.72,0.754,0.704),cast);
+        paint*=1.0+0.125*wide+0.235*coarse+0.298*fine+0.235*speck;
+        float wash=ground_noise(point*vec2(0.38,0.049))-0.5;
+        paint*=1.0+0.145*wash*(1.0-abs(normal.z))*resolve;
+        paint*=0.835+0.28*max(0.0,normal.z)+0.21*max(0.0,dot(normal,vec3(-0.58,0.34,0.74)));
+        dust=clamp(dust+0.19*coarse+0.25*fine,0.0,1.0);
+    }
+    paint=mix(paint,vec3(0.406,0.359,0.269),dust*0.26);
+    paint*=0.66+0.34*smoothstep(0.0,28.0,height);
+    paint=OUTPUT_IS_SRGB ? paint : pow(paint,vec3(2.2));
+    return edge ? paint : tactical_daylight(paint,normal,eye,0.069);
 }
 
 // Authored material families choose a restrained lobe strength and width.
@@ -758,7 +843,7 @@ vec3 tactical_wheel(vec3 base, vec2 local, vec2 footprint) {
     float fade=1.0-smoothstep(0.10,0.32,pixel);
     float hub=1.0-smoothstep(0.20-pixel,0.20+pixel,radius);
     float rim=(1.0-smoothstep(0.026,0.026+pixel,abs(radius-0.72)))*fade;
-    float spoke_angle=radius>0.001 ? atan(local.y,local.x) : 0.0;
+    float spoke_angle=radius>0.001 ? pc_atan2(local.y,local.x) : 0.0;
     float spokes=1.0-smoothstep(0.14,0.14+pixel*4.0,abs(sin(spoke_angle*3.0)));
     spokes*=smoothstep(0.22,0.22+pixel,radius)*(1.0-smoothstep(0.64-pixel,0.64+pixel,radius))*fade;
     float rubber=smoothstep(0.76-pixel,0.76+pixel,radius);
@@ -789,7 +874,7 @@ vec2 tactical_form_gradient(vec2 source,vec2 footprint,float kind,float distance
         gradient=-source*1.6*dish*resolved;
         float ring=tactical_bevel_slope(radius-0.72,pixel,0.026,0.10);
         gradient+=source/max(radius,0.20)*ring*resolved;
-        float angle=radius>0.001 ? atan(source.y,source.x) : 0.0;
+        float angle=radius>0.001 ? pc_atan2(source.y,source.x) : 0.0;
         float phase=angle*(3.0/3.14159265);
         float angle_pixel=pixel*(3.0/3.14159265)/max(radius,0.20);
         float spoke=tactical_bevel_slope(phase,angle_pixel,0.045,-0.075);
@@ -924,6 +1009,21 @@ void fragment() {
         bark_footprint=abs(tree_dx)+abs(tree_dy);
     }
     vec3 local_view=camera_to_local*original_view;
+    // Recover the signed world direction across the ribbon before ownership
+    // discard. This stays continuous when a source line reverses in projection.
+    float truss_light=0.0;
+    bool truss=tactical_landscape && modern_active && modern_surface_variation && camera_basis_ready && UV.y>14.5 && UV.y<15.5;
+    bool rim=UV.y>16.5 && UV.y<17.5;
+    bool anim=UV.y>17.5 && UV.y<19.5;
+    if(rim || anim) {
+        finish_dx=dFdx(UV2);finish_dy=dFdy(UV2);
+    }
+    if(truss) {
+        finish_dx=dFdx(UV2);finish_dy=dFdy(UV2);
+        vec3 lateral=dFdy(local_view)*finish_dx.x-dFdx(local_view)*finish_dy.x;
+        lateral*=sign(finish_dx.x*finish_dy.y-finish_dx.y*finish_dy.x);
+        truss_light=dot(lateral/max(length(lateral),0.000001),vec3(-0.58,-0.34,0.74));
+    }
     vec2 terrain_dx=vec2(0.0);vec2 terrain_dy=vec2(0.0);
     vec2 terrain_footprint=vec2(0.0);
     if ((modern_active || tactical_landscape || detail_levels > 1.0) &&
@@ -1011,6 +1111,9 @@ void fragment() {
         vec2 packed_owner = round(ownership.rg*255.0);
         float owner = packed_owner.x + packed_owner.y*256.0;
         if (abs(owner-source_owner)>0.25) discard;
+        // A bridge fascia belongs only on ordinary source deck pixels.
+        // A later member (64) or round (255) can have the same owner ID.
+        if(rim && round(ownership.b*255.0)!=8.0) discard;
         // Exact observed round-command writes override inferred model facets.
         if ((ownership.b>0.5) != (UV.y>21.5)) discard;
     }
@@ -1112,7 +1215,7 @@ void fragment() {
             if (tactical_landscape && modern_surface_variation) ALBEDO=tactical_wheel(ALBEDO,UV2,finish_footprint);
             else {
                 float radius = length(UV2);
-                float spoke = abs(sin((radius>0.001 ? atan(UV2.y,UV2.x) : 0.0)*3.0));
+                float spoke = abs(sin((radius>0.001 ? pc_atan2(UV2.y,UV2.x) : 0.0)*3.0));
                 if (radius>0.2 && radius<0.72 && spoke<0.2) ALBEDO *= 0.72;
             }
         } else if (UV.y > 20.1 && UV.y < 20.2) {
@@ -1149,6 +1252,35 @@ void fragment() {
                 ALBEDO=tactical_textured_finish_light(ALBEDO,finish_normal,tactical_to_eye,matte ? 0.0 : 0.028,family,length(original_view),tactical_eye_pixel,finish_sample.x);
             }
         }
+    } else if (anim && tactical_landscape && modern_active && camera_basis_ready) {
+        ALBEDO=anim_finish(round(UV.x),UV.y>18.5,UV2,abs(finish_dx)+abs(finish_dy),
+                           tactical_normal,tactical_to_eye,local_view.z+world_origin.z);
+        if(kind_is(UV.y,18.25)) {
+            // Pressed discs in the painted side band, in its own local frame.
+            // Follow the existing rising ends. No added silhouette or clock.
+            vec2 step_uv=(abs(finish_dx)+abs(finish_dy))/13.2;
+            float pixel=max(0.015,length(step_uv));
+            float column=clamp(round(UV2.x/28.0),-4.0,4.0);
+            vec2 centre=vec2(28.0*column,15.4+max(abs(column)-3.0,0.0)*11.5);
+            vec2 disc=(UV2-centre)/13.2;
+            float radius=length(disc);
+            float shape=1.0-smoothstep(0.96-pixel*0.5,0.96+pixel*0.5,radius);
+            float fade=1.0-smoothstep(0.18,0.58,pixel);
+            float inset=1.0-0.23*fade*(1.0-shape);
+            float relief=1.34+dot(disc,vec2(-0.11,0.20));
+            vec3 enamel=ALBEDO*(OUTPUT_IS_SRGB ? relief : pow(max(relief,0.0),2.2));
+            ALBEDO=mix(ALBEDO*(OUTPUT_IS_SRGB ? inset : pow(inset,2.2)),tactical_wheel(enamel,disc,step_uv),shape*fade);
+        }
+    } else if (rim) {
+        if(!tactical_landscape || !modern_active || !modern_surface_variation || !camera_basis_ready || source_owner<0.5)discard;
+        // Recessed steel fascia under a limestone lip. The deck masks the
+        // inside half of the stroke, whichever side faces the viewer.
+        vec2 step_uv=abs(finish_dx)+abs(finish_dy);
+        float lip=truss_band(UV2.y,0.30,0.70,step_uv.y);
+        float wear=(ground_noise(vec2(UV2.x*19.0,2.74))-0.5)*(1.0-smoothstep(0.01,0.04,step_uv.x));
+        vec3 side=mix(vec3(0.215,0.231,0.221),vec3(0.63,0.60,0.517),lip);
+        side*=1.0+0.34*wear;
+        ALBEDO=OUTPUT_IS_SRGB ? side : pow(side,vec3(2.2));
     } else if (UV.y > 15.5 && UV.y < 16.5 && modern_active) {
         ALBEDO=texture(material_means,vec2((round(UV.x)+0.5)/(pattern_width*0.5),0.5)).rgb;
         if (modern_environment_polish && camera_basis_ready) ALBEDO=daylight_sky(local_view,SCREEN_UV*source_dimensions+source_origin,horizon_footprint);
@@ -1156,6 +1288,7 @@ void fragment() {
         // The original source-line path keeps its far/painter depth and exact
         // width; only the verified bridge framework's colour is replaced.
         ALBEDO=texture(modern_colours,vec2((UV.x+0.5)/modern_colour_count,0.5)).rgb;
+        if(truss) ALBEDO=tactical_truss(ALBEDO,UV2,finish_dx,finish_dy,truss_light);
     } else if (UV.y > 13.5 && UV.y < 14.5 && modern_active) {
         vec3 base = texture(material_means,vec2((round(UV.x)+0.5)/(pattern_width*0.5),16.5/detail_levels)).rgb;
         if (!camera_basis_ready) {

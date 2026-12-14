@@ -416,6 +416,9 @@ def verify(bundle):
 
 
 def build(output, godot, python, cache):
+    verification=output.with_name(output.stem+'-verification.json')
+    if any(inside_source(path) for path in (output,cache,verification)):
+        raise ValueError('Refusing to write inside original sources or pinned evidence')
     if sys.platform!='darwin' or os.uname().machine!='arm64':raise ValueError('This builder targets native ARM64 macOS only')
     if output.suffix!='.app' or output.exists() or output.is_symlink():raise ValueError('Output must be a new .app path')
     if shutil.disk_usage(ROOT).free<2*1024**3:raise ValueError('At least 2 GiB of free build space required; no prior artifacts are removed')
@@ -485,7 +488,7 @@ def build(output, godot, python, cache):
         subprocess.run(['codesign','--force','--sign','-',str(path)],check=True)
     subprocess.run(['codesign','--force','--sign','-',str(output)],check=True)
     report=verify(output)
-    (output.parent/(output.stem+'-verification.json')).write_text(json.dumps(report,indent=2)+'\n')
+    verification.write_text(json.dumps(report,indent=2)+'\n')
     return report
 
 

@@ -295,9 +295,81 @@ class OutputGuard(unittest.TestCase):
             with mock.patch.object(output_guard, 'ROOT', root):
                 self.assertEqual(output_guard.guarded_output(None, root / 'artifacts/../promo'), root / 'promo')
 
+    def test_optimized_interpreter_cannot_skip_acceptance_checks(self):
+        result = subprocess.run([sys.executable, '-O', '-c',
+            'import argparse, output_guard; output_guard.guarded_output(argparse.ArgumentParser(), ".")'],
+            cwd=PROMO, text=True, capture_output=True)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn('acceptance checks', result.stderr)
+
+    def test_av_review_requires_actual_access_booleans(self):
+        import av_review
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d)
+            video = out / 'source.mp4'
+            video.write_bytes(b'video')
+            (out / 'critic-proxy.mp4').write_bytes(b'proxy')
+            authorize(out)
+            response = Response(200, {'choices':[{'finish_reason':'stop', 'message':
+                {'content':'{"audio_accessible":"false","video_accessible":true}'}}]})
+            with mock.patch.object(sys, 'argv', ['av_review', '--video', str(video), '--output', d]), \
+                    mock.patch.object(av_review.subprocess, 'run'), mock.patch.object(av_review, 'request', return_value=response), \
+                    self.assertRaisesRegex(ValueError, 'actual audiovisual input'):
+                av_review.main()
+
 
 class ScriptApprovalGate(unittest.TestCase):
     """#177: paid calls fail closed unless the production records an approved script."""
+
+    def test_invalid_approval_limit_cost_or_action_never_reserves(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d)
+            ledger = out / 'paid-ledger.json'
+            for approved, limit in [('false', 10), (True, float('nan')), (True, True)]:
+                authorize(out, approved=approved, budget=limit)
+                with self.assertRaises(RuntimeError):
+                    generate.budget(out, 'review', .5)
+            authorize(out)
+            for action in ('../other', '/other', 'dir\\other'):
+                with self.assertRaises(ValueError):
+                    generate.budget(out, action, .5)
+            self.assertFalse(ledger.exists())
+            ledger.write_text('[{"action":"prior","reserved_usd":-1}]')
+            with self.assertRaises(RuntimeError):
+                generate.budget(out, 'review', .5)
+
+    def test_linked_ledger_lock_and_media_are_refused_before_spending(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            out = root/'production'
+            out.mkdir()
+            authorize(out)
+            shared = root/'shared'
+            shared.write_text('[]')
+            for name in ('paid-ledger.json', 'paid-ledger.lock'):
+                case = root/(name+'-case')
+                case.mkdir()
+                authorize(case)
+                (case/name).symlink_to(shared)
+                with self.assertRaises(ValueError): generate.budget(case, 'review', .5)
+                with self.assertRaises(ValueError): generate.complete(case, 'review')
+                self.assertTrue((case/name).is_symlink())
+            (out/'motion').symlink_to(root)
+            with mock.patch.object(generate, 'request') as send, self.assertRaises(ValueError):
+                generate.image({}, out)
+            send.assert_not_called()
+            self.assertFalse((root/'media').exists())
+            self.assertEqual(shared.read_text(), '[]')
+
+    def test_failed_ledger_write_preserves_previous_reservations(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d)
+            authorize(out)
+            generate.budget(out, 'review', .5)
+            before = {p.name:p.read_bytes() for p in out.iterdir()}
+            with mock.patch.object(generate.os, 'fsync', side_effect=OSError), self.assertRaises(OSError):
+                generate.complete(out, 'review')
+            self.assertEqual({p.name:p.read_bytes() for p in out.iterdir()}, before)
 
     def test_absent_or_draft_state_refuses_and_approved_proceeds(self):
         for script in [None, 'draft']:

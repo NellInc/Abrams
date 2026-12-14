@@ -129,6 +129,64 @@ test('form editing owns shortcuts; canvas shortcut, focus and fullscreen work', 
   await f.el('#web-fullscreen').listeners.click(); assert.equal(f.el('#web-fullscreen').attrs['aria-pressed'], 'false');
   f.el('#web-focus').listeners.click(); assert.equal(f.el('#game-canvas').focused, true);
 });
+test('real slot labels do not squeeze the canvas; short windows keep the last row', async () => {
+  const f = fixture(); await start(f);
+  const canvas = f.el('#game-canvas'), panel = f.el('#web-checkpoints');
+  canvas.parentElement = {clientWidth: 768};
+  canvas.style = {};
+  canvas.classList.contains = f.ctx.document.body.classList.contains = () => true;
+  let top = 130;
+  canvas.getBoundingClientRect = () => ({top});
+  f.ctx.window.innerHeight = 432;
+  f.ctx.testAPI.updateToolbar(state(false));
+  assert.equal(canvas.style.height, '301px');
+  const collapsed = {...canvas.style};
+  panel.open = true;
+  top = 310;
+  f.ctx.testAPI.updateToolbar(state(false));
+  assert.deepEqual(canvas.style, collapsed);
+  assert.match(f.el('#web-save-slot').options[0].textContent, /overwrite SIM/);
+  panel.open = false;
+  f.ctx.window.innerHeight = 410;
+  f.events.resize();
+  assert.ok(parseInt(canvas.style.height) > 0 && top + parseInt(canvas.style.height) <= 410);
+});
+test('checkpoint panel keeps refused actions visible and returns keyboard on success or Escape', async () => {
+  const f = fixture(); await start(f);
+  const panel = f.el('#web-checkpoints'), canvas = f.el('#game-canvas');
+  f.ctx.testAPI.updateToolbar(state(true));
+  panel.open = true;
+  f.el('#web-save').listeners.click();
+  assert.equal(panel.open, true); assert.equal(f.sent.length, 0);
+  f.ctx.testAPI.updateToolbar(state(false));
+  f.el('#web-save').listeners.click();
+  assert.deepEqual(plain(f.sent.at(-1)), {op: 'save_state', slot: 1});
+  assert.equal(panel.open, false); assert.ok(canvas.focused);
+  for (const item of [panel, f.el('#web-extended')]) {
+    item.open = true; canvas.focused = false;
+    let stopped = false;
+    item.listeners.keydown({key: 'Escape', preventDefault() {}, stopPropagation() { stopped = true; }});
+    assert.ok(stopped && canvas.focused); assert.equal(item.open, false);
+  }
+  assert.equal(f.sent.length, 1);
+});
+test('narrow checkpoint times follow the selected row and clear on an empty or incompatible selection', async () => {
+  const f = fixture(); await start(f);
+  const current = state(false);
+  f.ctx.testAPI.updateToolbar(current);
+  const stamp = new Date(current.slots[0].saved_at).toLocaleString();
+  assert.equal(f.el('#web-save-time').textContent, stamp);
+  assert.equal(f.el('#web-load-time').textContent, stamp);
+  for (const slot of ['2', '3']) {
+    f.el('#web-save-slot').value = slot;
+    f.el('#web-save-slot').listeners.change();
+    assert.equal(f.el('#web-save-time').textContent, '');
+    assert.equal(f.el('#web-load-time').textContent, stamp);
+  }
+  current.slots[0].saved_at = 'bad date';
+  f.ctx.testAPI.updateToolbar(current);
+  assert.equal(f.el('#web-load-time').textContent, '');
+});
 test('pre-engine failure is retryable; partial engine failure requires clean reload', async () => {
   const early = fixture({missingManifest: true}); await start(early);
   assert.equal(early.engines.length, 0); assert.equal(early.el('#start-game').disabled, false); assert.match(early.el('#status').textContent, /connection/); assert.equal(early.el('#start-game').focused, true);
@@ -137,6 +195,22 @@ test('pre-engine failure is retryable; partial engine failure requires clean rel
   assert.equal(late.el('#reload-page').hidden, false); assert.equal(late.el('#start-game').disabled, true);
   late.engines[0].config.onExit(1); late.el('#game-folder').listeners.change();
   assert.equal(late.el('#start-game').disabled, true); assert.equal(late.ctx.AbramsWebHost, undefined);
+});
+
+test('blocked persistence cannot strand startup; a throwing engine cannot strand recovery', async () => {
+  const denied = fixture();
+  Object.defineProperty(denied.ctx.navigator, 'storage', {get() { throw new Error('storage denied'); }});
+  await start(denied);
+  assert.equal(denied.engines[0].starts, 1);
+  const broken = fixture({engineFailure: true});
+  const errors = [];
+  broken.ctx.console = {error: (...args) => errors.push(args)};
+  broken.ctx.Engine.prototype.requestQuit = () => { throw new Error('runtime unavailable'); };
+  await start(broken);
+  assert.match(errors[0][1].message, /runtime unavailable/);
+  assert.equal(broken.hosts[0].closed, true);
+  assert.equal(broken.el('#reload-page').hidden, false);
+  assert.match(broken.el('#status').textContent, /engine failed/);
 });
 
 test('extended quality and all five gains dispatch incumbent controls and report status', async () => {
@@ -187,6 +261,26 @@ test('runtime failure exposes reload and retains real error through engine exit'
   f.el('#game-folder').listeners.change(); assert.equal(f.el('#start-game').disabled, true);
 });
 
+
+test('PC folder comes first and setup guidance tracks the current selection', async () => {
+  const html = await readFile(new URL('./remaster.html', import.meta.url), 'utf8');
+  assert.match(html, /id="game-folder"[^>]* required[^>]*>[\s\S]*id="genesis-rom"/);
+  const f = fixture();
+  const folder = f.el('#game-folder');
+  assert.equal(f.el('#clear-genesis').hidden, true);
+  folder.files = [{name: 'ABRAMS.COM'}, {name: 'SIM.EXE'}];
+  folder.listeners.change();
+  assert.equal(f.el('#start-game').disabled, false);
+  assert.equal(f.el('#pc-selection').textContent, '2 files selected. Exact original files are verified when you start.');
+  assert.match(f.el('#status').textContent, /verify your files locally/);
+  f.el('#genesis-rom').files = [{name: 'example.md'}];
+  f.el('#genesis-rom').listeners.change();
+  assert.equal(f.el('#clear-genesis').hidden, false);
+  folder.files = [];
+  folder.listeners.change();
+  assert.equal(f.el('#start-game').disabled, true);
+  assert.match(f.el('#status').textContent, /Choose your original PC/);
+});
 
 test('unsupported optional ROM clears without losing PC files and retries PC-only', async () => {
   const f = fixture();

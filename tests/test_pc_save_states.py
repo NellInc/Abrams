@@ -207,6 +207,163 @@ class SaveStateTests(unittest.TestCase):
         self.assertEqual(self.store.path(1).with_suffix('.previous.zip').read_bytes(), kept)
         self.assertEqual(list(self.store.root.glob('.slot-1*')), [])
 
+    def test_failed_commit_rolls_back_first_and_later_rotations(self):
+        target = self.store.path(1)
+        previous = target.with_suffix('.previous.zip')
+        replace = os.replace
+        def busy(src, dst):
+            if dst == target: raise OSError('busy')
+            return replace(src, dst)
+        for value in (b'first', b'second'):
+            (self.capture/'state.bin').write_bytes(value)
+            self.store.write(1, self.capture)
+            before = {p.name: p.read_bytes() for p in self.store.root.iterdir()}
+            (self.capture/'state.bin').write_bytes(b'new')
+            with patch('tools.pc_state_store.os.replace', side_effect=busy):
+                with self.assertRaisesRegex(OSError, 'busy'): self.store.write(1, self.capture)
+            self.assertEqual({p.name: p.read_bytes() for p in self.store.root.iterdir()}, before)
+
+        def busy_rollback(src, dst):
+            if str(src).endswith('.rollback'): raise OSError('rollback failed')
+            return busy(src, dst)
+        with patch('tools.pc_state_store.os.replace', side_effect=busy_rollback):
+            with self.assertRaisesRegex(OSError, 'rollback failed'): self.store.write(1, self.capture)
+        backup, = self.store.root.glob('*.rollback')
+        self.assertEqual(backup.read_bytes(), before[previous.name])
+        self.assertEqual(target.read_bytes(), before[target.name])
+
+    def test_unreadable_slot_survives_and_cleanup_fault_does_not_undo_commit(self):
+        from tools.pc_state_store import read_bounded
+        target = self.store.path(1)
+        def unreadable(path, limit):
+            if path == target: raise PermissionError('unreadable')
+            return read_bounded(path, limit)
+        self.store.write(1, self.capture)
+        (self.capture/'state.bin').write_bytes(b'second')
+        with patch('tools.pc_state_store.read_bounded', side_effect=unreadable):
+            with self.assertRaisesRegex(PermissionError, 'unreadable'): self.store.write(1, self.capture)
+        self.assertEqual(self.store.read(1)[1]['state.bin'], b'native-state')
+        self.store.write(1, self.capture)
+        (self.capture/'state.bin').write_bytes(b'third')
+        with patch('tools.pc_state_store.unlink_retry', side_effect=OSError('locked')), contextlib.redirect_stderr(io.StringIO()) as log:
+            self.store.write(1, self.capture)
+        self.assertIn('rollback copy retained', log.getvalue())
+        self.assertEqual([self.store.read(1, old)[1]['state.bin'] for old in (False, True)], [b'third', b'second'])
+
+    def test_directory_sync_failure_keeps_the_matching_pair(self):
+        for state in (b'first', b'second'):
+            (self.capture/'state.bin').write_bytes(state)
+            self.store.write(1, self.capture)
+        (self.capture/'state.bin').write_bytes(b'third')
+        for fail_at, pair in ((1, [b'second', b'first']), (2, [b'second', b'first']), (3, [b'third', b'second'])):
+            # Order: sync rollback backup, previous archive, committed target.
+            errors = [None] * (fail_at - 1) + [OSError('sync failed'), None]
+            with patch('tools.pc_state_store.sync_parent', side_effect=errors):
+                with self.assertRaisesRegex(OSError, 'sync failed'): self.store.write(1, self.capture)
+            self.assertEqual([self.store.read(1, old)[1]['state.bin'] for old in (False, True)], pair)
+
+    def test_invalid_packet_numbers_cannot_rotate_a_good_slot(self):
+        self.store.write(1, self.capture)
+        metadata = self.capture/'resume.json'
+        original = metadata.read_text()
+        for token in ('NaN', '-Infinity', '1e999'):
+            metadata.write_text(original.replace('"packet": {', '"packet": {"bad":' + token + ','))
+            with self.assertRaisesRegex(ValueError, 'non-finite'): self.store.write(1, self.capture)
+        self.assertEqual(self.store.read(1)[1]['resume.json'], original.encode())
+        self.assertFalse(self.store.path(1).with_suffix('.previous.zip').exists())
+
+    def test_checkpoint_accepts_held_frame_but_not_invalid_presentation_fields(self):
+        path = self.capture/'resume.json'
+        resume = json.loads(path.read_bytes())
+        held = dict(type='ready', id=-1, program=None, state=None, presentation={}, audio={},
+                    sequence=1, fps=59.92, held_frame=True, timeline_reset=True)
+        path.write_text(json.dumps(resume | {'packet': held}))
+        self.store.write(1, self.capture)
+        previous = self.store.path(1).read_bytes()
+        for fields in ({'presentation': []}, {'audio': None}, {'state': False}, {'program': {'name': []}},
+                       {'sequence': True}, {'sequence': 1.5}, {'sequence': 2}, {'fps': False}, {'fps': 0},
+                       {'fps': -1}, {'fps': 5e-324}, {'fps': 10**400}, {'original_exited': 'false'},
+                       {'held_frame': 1}, {'timeline_reset': 'no'}, {'slots': []}, {'storage_warning': 'bad'},
+                       {'rgb_same': True}, {'rgb_raw': False}, {'rgb_bytes': []}, {'static_wire_geometry': {}},
+                       {'restored': {}}):
+            with self.subTest(fields=fields):
+                path.write_text(json.dumps(resume | {'packet': held | fields}))
+                with self.assertRaisesRegex(ValueError, 'checkpoint presentation'):
+                    self.store.write(1, self.capture)
+                self.assertEqual(self.store.path(1).read_bytes(), previous)
+        self.assertFalse(self.store.path(1).with_suffix('.previous.zip').exists())
+        self.assertEqual(json.loads(self.store.read(1)[1]['resume.json'])['packet'], held)
+
+    def test_source_guard_before_native_and_checkpoint_writes(self):
+        from tools.pc_reference_core import PcReferenceCore
+        from tools.source_guard import inside_source
+        def guard(path): return inside_source(path, self.root)
+        library, game = self.root/'core', self.root/'game.zip'
+        output = self.root/'GAME'/'saves'
+        with patch('tools.pc_reference_core.inside_source', guard), patch('tools.pc_state_store.inside_source', guard):
+            with self.assertRaisesRegex(ValueError, 'original sources'):
+                PcReferenceCore(library, game, output, expected_sha256=sha(b'core'))
+            with self.assertRaisesRegex(ValueError, 'original sources'):
+                PcReferenceCore.__new__(PcReferenceCore).dump(output)
+            with self.assertRaisesRegex(ValueError, 'original sources'):
+                StateStore(output, library, game, 'trace')
+            with self.assertRaisesRegex(ValueError, 'original sources'):
+                StateStore(self.root/'other', library, game, 'trace', overlay=output)
+            with self.assertRaisesRegex(ValueError, 'original sources'):
+                atomic_write(output, b'protected')
+        self.assertFalse(output.parent.exists())
+
+    @unittest.skipUnless(hasattr(os, 'mkfifo'), 'requires POSIX file types')
+    def test_special_slots_never_block_listing_or_get_replaced(self):
+        current = self.store.path(1)
+        previous = current.with_suffix('.previous.zip')
+        recovery = self.store.path(0)
+        for path in (current, previous, recovery):
+            os.mkfifo(path)
+        # A regression must fail this test rather than block the test runner.
+        with patch.object(Path, 'open', side_effect=AssertionError('opened pipe')), \
+                patch('tools.pc_state_store.open', create=True, side_effect=AssertionError('opened pipe')):
+            rows = self.store.slots()
+            for index in (0, 1):
+                self.assertFalse(rows[index]['valid'])
+                self.assertIn('regular file', rows[index]['message'])
+            with self.assertRaisesRegex(OSError, 'regular file'):
+                self.store.read(1, previous=True)
+        for index in (0, 1):
+            with self.assertRaisesRegex(ValueError, 'non-regular'):
+                self.store.write(index, self.capture)
+        self.assertTrue(all(p.is_fifo() for p in (current, previous, recovery)))
+        # Reach rotation with a valid current archive and only the backup blocked.
+        self.store.write(2, self.capture)
+        latest = self.store.path(2)
+        backup = latest.with_suffix('.previous.zip')
+        os.mkfifo(backup)
+        before = latest.read_bytes()
+        with self.assertRaisesRegex(ValueError, 'non-regular'):
+            self.store.write(2, self.capture)
+        self.assertEqual(latest.read_bytes(), before)
+        self.assertTrue(backup.is_fifo())
+
+    def test_overlay_and_session_lock_preserve_linked_files(self):
+        from tools.pc_bridge_host import lock_saves
+        from tools.pc_reference_core import PcReferenceCore
+        keep = self.root/'other'
+        keep.write_bytes(b'preserve')
+        saves = self.store.disk.parent
+        os.link(keep, self.store.disk)
+        os.link(keep, saves/'.abrams-session.lock')
+        with self.assertRaisesRegex(ValueError, 'linked'):
+            lock_saves(saves).close()
+        with self.assertRaisesRegex(ValueError, 'linked'):
+            PcReferenceCore(self.root/'core', self.root/'game.zip', saves, expected_sha256=sha(b'core'))
+        with self.assertRaisesRegex(ValueError, 'linked'):
+            StateStore(saves, self.root/'core', self.root/'game.zip', 'trace')
+        for data in (b'', self.disk.getvalue()):
+            with self.assertRaisesRegex(ValueError, 'linked'):
+                self.store.install_disk(data)
+            self.assertTrue(self.store.disk.samefile(keep))
+        self.assertEqual(keep.read_bytes(), b'preserve')
+
     def test_recovery_slot_keeps_no_unreachable_archive(self):
         self.store.write(0, self.capture)
         (self.capture/'state.bin').write_bytes(b'changed')
@@ -477,6 +634,35 @@ class SupervisorCheckpointTests(unittest.TestCase):
         for name in ('state.bin', 'resume.json'): _cc_copy(self.capture/name, Path(message['directory'])/name)
         return {'type': 'captured'}
 
+    def test_malformed_current_presentation_cannot_capture_or_replace_previous(self):
+        self.store.write(1, self.capture)
+        path = self.store.path(1)
+        first = path.read_bytes()
+        (self.capture/'state.bin').write_bytes(b'newer')
+        self.store.write(1, self.capture)
+        # A correctly hashed archive can still carry a value the viewer cannot consume.
+        manifest, files = self.store.read(1)
+        resume = json.loads(files['resume.json'])
+        resume['packet']['presentation'] = []
+        raw = files['resume.json'] = json.dumps(resume).encode()
+        manifest['files']['resume.json'] = {'size': len(raw), 'sha256': sha(raw)}
+        with zipfile.ZipFile(path, 'w') as archive:
+            archive.writestr('manifest.json', json.dumps(manifest))
+            for name, data in files.items():
+                archive.writestr(name, data)
+        capture = MagicMock()
+        load = {'op': 'load_state', 'id': 7, 'slot': 1}
+        lines, made, _, raised = self.session(capture, [load, self.QUIT])
+        self.assertIsNone(raised)
+        self.assertFalse(lines[0]['slots'][1]['valid'])
+        self.assertFalse(lines[1]['success'])
+        self.assertIn('checkpoint presentation', lines[1]['message'])
+        capture.assert_not_called()
+        self.assertEqual(len(made), 1)
+        self.store.write(1, self.capture)
+        self.assertEqual(path.with_suffix('.previous.zip').read_bytes(), first)
+        self.assertEqual(self.store.read(1, previous=True)[1]['state.bin'], b'native-state')
+
     def test_refused_capture_from_a_live_worker_leaves_no_workspace(self):
         reply = lambda worker, message: {'type': 'capture_error', 'message': 'The original game is not ready for a checkpoint yet'}
         result, made, _ = self.supervise(reply)
@@ -655,6 +841,17 @@ class SupervisorCheckpointTests(unittest.TestCase):
         self.assertFalse(result['success'])
         self.assertIn('No space left', result['message'])
         self.assertEqual(len(made), 2)  # the resumed worker is the rollback; no second restart
+
+    def test_undo_names_the_restored_session_and_keeps_the_new_undo_point(self):
+        self.store.write(0, self.capture)
+        (self.capture/'state.bin').write_bytes(b'live-session')
+        load = {'op': 'load_state', 'id': 9, 'slot': 0}
+        lines, made, _, raised = self.session(lambda worker, message: self.captured(message), [load, self.QUIT])
+        self.assertIsNone(raised)
+        self.assertTrue(lines[1]['success'], lines[1])
+        self.assertEqual(made[-1].state, b'native-state')
+        self.assertEqual(self.store.read(0)[1]['state.bin'], b'live-session')
+        self.assertEqual(lines[1]['message'], 'Restored previous session')
 
     def test_failed_recovery_slot_load_keeps_that_undo_point(self):
         (self.capture/'state.bin').write_bytes(b'undo-point')

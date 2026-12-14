@@ -8,6 +8,11 @@ import {fileURLToPath} from 'node:url';
 import workerThreads from 'node:worker_threads';
 import {buildClaimCatalog} from './claim_catalog.mjs';
 
+const requestedLoads = process.env.ABRAMS_WEB_LOADS || '4';
+const LOADS = Number(requestedLoads);
+if (!/^\d+$/.test(requestedLoads) || !Number.isSafeInteger(LOADS) || LOADS < 1)
+  throw new Error('ABRAMS_WEB_LOADS must be a positive decimal integer');
+
 const root = new URL('../', import.meta.url);
 const required = ['GAME/SIM.EXE', '.runtime/pc-core/abrams-ref.zip',
   '.runtime/pyodide/node_modules/pyodide/pyodide.mjs', 'web-prototype/.generated/core.js',
@@ -124,7 +129,6 @@ if (saved.packet.type !== 'state_result' || saved.packet.success !== true ||
     saved.packet.slots[1]?.slot !== 1 || saved.packet.slots[1]?.valid !== true)
   throw new Error('Original Web bridge did not save locally');
 let id = 3;
-const LOADS = Number(process.env.ABRAMS_WEB_LOADS || 4);
 const memory = [];
 for (let load = 0; load < LOADS; load++) {
   const loadStarted = Date.now();

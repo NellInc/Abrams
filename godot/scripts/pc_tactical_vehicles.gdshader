@@ -192,6 +192,16 @@ vec3 tactical_vehicle_response(vec2 uv,vec2 dx,vec2 dy,vec3 face,vec3 eye,vec3 p
     // Worn paint on exposed bevels shows bright bare steel that catches the sun.
     float bevel=length(map.xy)*detail;
     float wear=tv_is(family,TV_PAINT) || tv_is(family,TV_WHEEL) ? smoothstep(0.18,0.55,bevel)*smoothstep(0.55,0.9,ao)*(1.0-smoothstep(0.4,0.9,metal))*0.55 : 0.0;
+    // Break up the bevel finish in texture space. At distance converge
+    // to the original mean instead of sparkling as the camera moves.
+    if(wear>0.0 && grain_fade>0.0) {
+        float rubbed=tv_noise(uv*texels/5.0);
+        wear*=1.0+0.72*(rubbed-0.5)*grain_fade;
+    }
+    if(structure) {
+        float recess=(1.0-ao)*detail;
+        srgb*=mix(vec3(1.0),vec3(0.86,0.9,0.94),recess);
+    }
     srgb=mix(srgb,vec3(0.56,0.56,0.54),wear);
     metal=mix(metal,0.9,wear);rough=mix(rough,0.34,wear);
 
@@ -211,6 +221,24 @@ vec3 tactical_vehicle_response(vec2 uv,vec2 dx,vec2 dy,vec3 face,vec3 eye,vec3 p
         srgb=mix(srgb,TV_CAKED_EARTH,caked*0.55);
         rough=mix(rough,1.0,max(dust,caked)*0.8);
         metal*=1.0-max(dust,caked)*0.8;
+    }
+
+    // Close-up finish anchored to the authored atlas. Keep fine grain out of
+    // insignia and glazing; fade the two scales independently before minification.
+    float near_finish=detail*(1.0-combat);
+    if(near_finish>0.001 && !tv_is(family,TV_MARKING) && !tv_is(family,TV_GLASS)) {
+        vec2 texel=uv*texels;
+        float patina=tv_noise(texel/29.0+vec2(3.7,1.5))-0.5;
+        float tooth=(tv_noise(texel/4.7)-0.5)*(1.0-smoothstep(1.0,2.5,tpp));
+        float porous=tv_is(family,TV_WRECK) || tv_is(family,TV_ROOF) || tv_is(family,TV_MASONRY) ? 1.0 : 0.0;
+        // Sun and rain leave pale high spots, while fines lodge in the baked
+        // recesses. Char and masonry break up more strongly than enamel.
+        float exposed=smoothstep(0.35,0.94,baked_ao);
+        float relief=patina*(0.135+0.115*porous)+tooth*(0.074+0.07*porous);
+        srgb*=1.0+near_finish*(relief-0.085*(1.0-exposed));
+        float powder=near_finish*exposed*smoothstep(0.08,0.47,patina+0.25*tooth);
+        srgb=mix(srgb,TV_FIELD_DUST,powder*(0.065+0.055*porous)*(1.0-metal));
+        rough=clamp(rough+near_finish*(0.14*patina+0.08*tooth),0.12,1.0);
     }
 
     // Sun-side lift near the camera (HEAD's zenithal sun-fade): upward decks,
@@ -285,24 +313,127 @@ vec3 tactical_vehicle_response(vec2 uv,vec2 dx,vec2 dy,vec3 face,vec3 eye,vec3 p
     // Glazing reflects the bright cumulus sky drawn behind the scene, not just
     // its blue average; the interior behind stays dark.
     if(tv_is(family,TV_GLASS))env*=2.4;
+    // A soft grazing nap on canvas and uniforms, matte rubber and char.
+    // Modulate by the actual sky exposure so seams and cavities stay dark.
+    if(tv_is(family,TV_CLOTH)) {
+        float rim=1.0-ndv;
+        env+=tv_ambient(normal)*sqrt(albedo)*rim*rim*sky_vis*0.18;
+    }
+    if(tv_is(family,TV_RUBBER) || tv_is(family,TV_WRECK)) {
+        float matte=(1.0-metal)*(1.0-combat);
+        env*=1.0-0.28*matte;
+        diffuse+=tv_ambient(normal)*albedo*sky_vis*shade_side*matte*0.16;
+    }
     env*=1.0-soot;
     // Combat range: a vehicle a few pixels across keeps its HEAD-era dark
     // silhouette. Sub-pixel sheen and glints fade out instead of lifting it
     // toward the meadow (measured on recorded packets, see docs).
     vec3 lit=diffuse+min(spec,vec3(2.5))*(1.0-far)+env*(1.0-far*0.85);
-    // Soft shoulder above 0.9 keeps glints from clipping into flat white.
-    vec3 over=max(lit-0.9,vec3(0.0));
-    lit=min(lit,vec3(0.9))+over/(1.0+over*3.0);
-    vec3 shown=pow(lit,vec3(1.0/2.2));
+    // Keep the hue and gradients of pale paint, slate and sunlit concrete.
+    // The old per-channel shoulder still exceeded white at 1.043 linear.
+    // Roll off the peak with unit slope at the knee, leaving midtones alone.
+    float peak=max(max(lit.r,lit.g),lit.b);
+    float over=max(peak-0.68,0.0);
+    if(over>0.0)lit*=(0.68+over/(1.0+over/0.32))/peak;
+    vec3 shown=pow(max(lit,vec3(0.0)),vec3(1.0/2.2));
     // Linear light with a tinted sky fill pulls painted colours together; keep
     // camouflage colour separation near the camera (no effect at combat range).
     float painted_colour=(tv_is(family,TV_PAINT) || tv_is(family,TV_CLOTH) || tv_is(family,TV_ROOF) || tv_is(family,TV_MARKING) ? 1.0 : 0.0)*(1.0-combat);
     float grey=dot(shown,vec3(0.2126,0.7152,0.0722));
-    shown=max(vec3(grey)+(shown-vec3(grey))*(1.0+0.35*painted_colour),vec3(0.0));
+    // Spend only available headroom on chroma, including warm pale cloth.
+    float headroom=1.0-max(max(shown.r,shown.g),shown.b);
+    // Ease into the ceiling. Clamping the boost to the full budget snapped
+    // the brightest channel of every saturated highlight to exactly white.
+    float target=0.35*painted_colour;
+    float demand=target*max(1.0-headroom-grey,0.0);
+    float boost=target*headroom/max(headroom+demand,0.0001);
+    shown=max(shown+(shown-vec3(grey))*boost,vec3(0.0));
     return OUTPUT_IS_SRGB ? shown : pow(shown,vec3(2.2));
 }
 
+#ifdef TACTICAL_DECK
+// One painter-ordered deck at a time. The only casters are that deck's own
+// verified original spans. No shadow meshes, sampling another actor or scene.
+varying vec2 deck_point;
+uniform int bridge_count=0;
+uniform int bridge_feet=0;
+uniform vec4 bridge_members[25];
+
+vec3 deck_shadow(vec3 p,vec3 dx,vec3 dy) {
+    vec2 slope=TV_SUN_RAW.xy/TV_SUN_RAW.z;
+    vec2 plane=p.xy-p.z*slope;
+    vec2 px=dx.xy-dx.z*slope;
+    vec2 py=dy.xy-dy.z*slope;
+    float shadow=0.0;
+    float foot=10000.0;
+    float bolt=10000.0;
+    for(int i=0;i<25;i++) {
+        if(i>=bridge_count)break;
+        vec4 segment=bridge_members[i];
+        if(i<bridge_feet) {
+            // Chamfered bearing plate. The source bridges have their long
+            // axis along world X or Y; the same plate fits either direction.
+            vec2 offset=abs(plane-segment.xy);
+            foot=min(foot,max(max(offset.x,offset.y),0.565*(offset.x+offset.y)));
+            bolt=min(bolt,length(offset-vec2(22.0)));
+        }
+        vec2 d=segment.zw-segment.xy;
+        float dd=dot(d,d);
+        if(dd<0.01)continue;
+        vec2 r=plane-segment.xy;
+        float dist=length(r-d*clamp(dot(r,d)/dd,0.0,1.0));
+        vec2 normal=vec2(d.y,-d.x)*inversesqrt(dd);
+        float blur=3.0+0.5*(abs(dot(px,normal))+abs(dot(py,normal)));
+        float cover=(1.0-smoothstep(9.0-blur,9.0+blur,dist))*min(1.0,13.0/blur);
+        shadow=max(shadow,cover);
+    }
+    return vec3(shadow,foot,bolt);
+}
+
+vec3 deck_finish(vec3 base,vec2 p,vec2 pixel,vec3 contact) {
+    // Preserve the baked panel seams and original damage cutouts. Wheel
+    // polish, fine aggregate and dust run continuously across atlas islands.
+    vec3 deck=OUTPUT_IS_SRGB ? base : pow(max(base,vec3(0.0)),vec3(1.0/2.2));
+    float x=abs(p.x);
+    float across=max(0.004,pixel.x);
+    float detail=1.0-smoothstep(0.13,0.65,across);
+    float mottling=(tv_noise(p*vec2(4.0,0.008))-0.5)*(1.0-smoothstep(34.0,145.0,pixel.y))*detail;
+    float aggregate=(tv_noise(p*vec2(53.0,0.16))-0.5)*(1.0-smoothstep(0.008,0.035,across))*(1.0-smoothstep(2.5,7.5,pixel.y));
+    float tracks=(1.0-smoothstep(0.045,0.23+across,abs(x-0.46+0.028*mottling)))*detail;
+    deck*=vec3(0.97,0.96,0.94)*(1.0+0.22*mottling+0.16*aggregate-0.17*tracks);
+    deck*=1.0-0.10*smoothstep(0.64,0.99,x);
+    // A recessed rain channel, bright bevel and painted end cap. Filter
+    // across the kerb separately from the long grazing footprint along it.
+    float blur=clamp(0.52*across,0.006,0.25);
+    float outer=max(0.06,blur);
+    float inset=max(0.105,1.8*blur);
+    float edge=1.0-x;
+    float trim=1.0-smoothstep(inset-blur,inset+blur,edge);
+    float rim=1.0-smoothstep(outer-blur,outer+blur,edge);
+    float channel=1.0-smoothstep(inset+0.038-blur,inset+0.038+blur,edge);
+    float fade=1.0-smoothstep(0.38,1.3,across);
+    vec3 cap=vec3(0.225,0.261,0.25)*(0.94+0.52*mottling+0.29*aggregate);
+    vec3 bevel=vec3(0.704,0.667,0.566)*(0.96+0.31*mottling+0.18*aggregate);
+    vec3 trim_colour=deck*(1.0-channel)+vec3(0.15,0.175,0.165)*(channel-trim)+bevel*(trim-rim)+cap*rim;
+    deck=mix(deck,trim_colour,fade);
+    // Dark bearing pads and a sun-catching edge at actual truss contacts.
+    // Unlike an added plinth, this cannot close a gap in a broken bridge.
+    float feather=clamp(0.36*max(pixel.y,240.0*across),1.4,19.0);
+    float pad=1.0-smoothstep(40.0-feather,40.0+feather,contact.y);
+    float shoe=1.0-smoothstep(34.0-feather,34.0+feather,contact.y);
+    vec3 socket=mix(vec3(0.16,0.165,0.155),vec3(0.32,0.39,0.39),smoothstep(7.0,23.0,contact.y));
+    float nut=(1.0-smoothstep(1.5,5.0,contact.z))*(1.0-smoothstep(2.0,6.0,feather));
+    socket+=vec3(0.50,0.44,0.32)*nut;
+    deck=mix(deck,deck*(1.0-pad)+vec3(0.21,0.19,0.155)*(pad-shoe)+socket*shoe,fade);
+    deck*=vec3(1.0)-vec3(0.37,0.32,0.245)*contact.x;
+    return tv_out(deck);
+}
+#endif
+
 void vertex() {
+#ifdef TACTICAL_DECK
+    deck_point=CUSTOM0.xy;
+#endif
     source_owner=instance_owner;
     authored_height=source_round ? 1.0 : UV2.y;
     // UV2.x carries the authored material family above 4096; the low part is
@@ -335,13 +466,22 @@ void fragment() {
     vec3 local=camera_to_local*original_view;
     vec3 relative=vec3(local.x,-local.y,local.z);
     vec3 px=dFdx(relative);vec3 py=dFdy(relative);
+#ifdef TACTICAL_DECK
+    vec2 deck_pixel=fwidth(deck_point);
+#endif
     vec3 face=cross(px,py);
     // Combat range from the unforeshortened screen footprint in game units:
     // about 0.1-0.5 per pixel for a model filling the view, 5-40 for an actor a
     // few dozen pixels across. Texel footprint cannot decide this, because a
     // grazing deck or a dense atlas island minifies its texture up close.
-    float combat=smoothstep(1.5,4.5,min(length(px),length(py)));
+    // The shorter screen-axis derivative still includes foreshortening on
+    // diagonal facets. Use the minor singular value of the position gradient:
+    // area / major axis. Rotating a facet on screen now keeps its light rig.
     float magnitude=length(face);
+    float xx=dot(px,px);
+    float yy=dot(py,py);
+    float major=sqrt(0.5*(xx+yy+length(vec2(xx-yy,2.0*dot(px,py)))));
+    float combat=smoothstep(1.5,4.5,magnitude/max(major,0.000001));
     if(magnitude>0.000001) {
         face=face/magnitude;
         if(dot(face,relative)>0.0)face=-face;
@@ -360,6 +500,11 @@ void fragment() {
     bool earlier_background=!strict_source_coverage && source_id<source_owner-0.25 && coverage==0.0;
     if(!own_surface && !earlier_background)discard;
     ALBEDO=camera_basis_ready ? tactical_vehicle_response(UV,dx,dy,face,eye,px,py,combat) : textureGrad(tactical_vehicle_albedo,UV,dx,dy).rgb;
+#ifdef TACTICAL_DECK
+    if(camera_basis_ready && tv_is(material_family,TV_CONCRETE)) {
+        ALBEDO=deck_finish(ALBEDO,deck_point,deck_pixel,deck_shadow(relative,px,py));
+    }
+#endif
     // Lower-body/footing shade: the meadow hides the lower sky. It also keeps
     // a distant vehicle's mean luminance at the accepted HEAD level. Heights
     // come from whole admitted model bounds, never per-group camera fits.

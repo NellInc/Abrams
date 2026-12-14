@@ -360,6 +360,16 @@
   "animated_menu": {
     "origin": "Approved Blender tank/crew scene and source-driven menu motion, 23 October 2026.",
     "mesh_sha256": "ed87fc8a6c2b3e976a33add5e51100a5eb1abf7bf067e3ca8675fcc3f9cdfd76",
+    "cover_finish": {
+      "origin": "Original OpenAI-generated smoke and weathered material plates with 31 rounded Blender 5.2 panel forms and baked ambient visibility.",
+      "path": "assets/cover_finish_v1.json",
+      "sha256": "b2b289c8ea6172f8b15eb72399ff7cb5bbe86a110092a6765a8fada50cd307f5"
+    },
+    "crew_portraits": {
+      "origin": "Original Blender 5.2 portraits, animated eyelids, four sculpted gloves with animated finger poses and 12 fitted garment and helmet surfaces, with Blender-baked ambient visibility and pose normals. The packed OpenAI-generated crew concept supplies the texture and colour reference.",
+      "path": "assets/crew_portraits_v1.json",
+      "sha256": "6cf4f537b10eba16c9e26571f88c2c5b379888d7a5a5a8e05966e1979e2e63b4"
+    },
     "packaged_in": "dist/play/.generated/godot/index.pck"
   }
 }

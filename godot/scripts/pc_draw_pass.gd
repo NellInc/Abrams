@@ -13,6 +13,7 @@ const TacticalEffects = preload("res://scripts/pc_tactical_effects.gd")
 const TacticalLight = preload("res://scripts/pc_tactical_light.gd")
 const TacticalVehicleAssets = preload("res://scripts/pc_tactical_vehicle_assets.gd")
 const TacticalVehicleView = preload("res://scripts/pc_tactical_vehicle_view.gd")
+const MenuBridge = preload("res://scripts/pc_menu_bridge.gd")
 const TacticalVehicleShader = preload("res://scripts/pc_tactical_vehicles.gdshader")
 var tactical_effects = TacticalEffects.new()
 var tactical_light = TacticalLight.new()
@@ -66,6 +67,7 @@ var tactical_landscape := false:
 		# already rebuilds the mesh), never mid-pass and never in Modern.
 		if value and modern_assets!=null and modern_assets.ready:modern_assets.ensure_tactical_trees()
 		if not value and tactical_vehicle_view!=null:tactical_vehicle_view.clear()
+		if not value and menu_bridge!=null:menu_bridge.hide()
 		# Its source classes enter the ownership mesh, so only a rebuild adds it.
 		if not value and tactical_light!=null:tactical_light.clear()
 		if value and _modern_active:
@@ -101,6 +103,7 @@ var screen_light_enabled := false:
 var modern_assets = ModernAssets.new()
 var tactical_vehicle_assets = TacticalVehicleAssets.new()
 var tactical_vehicle_view = TacticalVehicleView.new()
+var menu_bridge:MenuBridge
 var tactical_material_textures: Dictionary = {}
 var tactical_material_atlas: Texture2D
 var modern_prewarmed := false
@@ -412,13 +415,14 @@ func _mesh_config() -> Array:
 		vehicle_art,vehicle_art.atlas if vehicle_art else null,vehicle_art.regions if vehicle_art else [],
 		vehicle_art.genesis_palette if vehicle_art else []]
 
-func apply_pass(pass_data: Dictionary) -> void:
+func apply_pass(pass_data: Dictionary,frontend_preview:bool=false) -> void:
 	var started: int=Time.get_ticks_usec() if profile_builds else 0
 	render_warnings.assign([REPLAY_INCOMPLETE])
 	last_apply_timings_usec={"reused":false,"ownership":0,"mapping":0,"tree_mapping":0,"upload":0,"foliage":0,"effects":0} if profile_builds else {}
 	var cacheable: bool = pass_data.get("camera") is Dictionary and pass_data.get("objects") is Array and not pass_data.objects.is_empty() and (not solid_enabled or (pass_data.get("materials") is Array and pass_data.get("palette_rgb") is Array))
 	if solid_enabled and modern_enabled and not modern_assets.ready: cacheable=false
 	var config: Array = _mesh_config() if cacheable else []
+	if frontend_preview:config.append(true)
 	var render_input := pass_data.duplicate(false)
 	# Delivery/audit fields do not enter geometry, colour, ownership or motion.
 	# Retain every camera, object, command, palette and world-position value.
@@ -491,6 +495,7 @@ func apply_pass(pass_data: Dictionary) -> void:
 	ownership.clear()
 	tactical_light.clear()
 	tactical_vehicle_view.clear()
+	if menu_bridge!=null:menu_bridge.hide()
 	tactical_foliage.clear()
 	tactical_effects.clear()
 	# Release borrowed snapshots without clearing the caller's dictionary.
@@ -519,7 +524,7 @@ func apply_pass(pass_data: Dictionary) -> void:
 	hill_polygon_count = 0
 	vehicle_polygon_count = 0
 	if solid_enabled:
-		_apply_surfaces(pass_data,effects_input)
+		_apply_surfaces(pass_data,effects_input,frontend_preview)
 		render_warnings.erase(REPLAY_INCOMPLETE)
 		if _modern_active:
 			modern_frame_status="%d refined faces, %d tree planes, %d source fallbacks, %d observed round forms"%[modern_polygon_count,modern_tree_count,modern_fallback_polygon_count,source_round_count]
@@ -563,7 +568,25 @@ func apply_pass(pass_data: Dictionary) -> void:
 	_wireframe_mesh.surface_set_material(0, _wireframe_material)
 	mesh_node.mesh = _wireframe_mesh
 
-func _apply_surfaces(pass_data: Dictionary, effects_input: Dictionary) -> void:
+# Use the widest local projection for the animated preview's existing paint.
+# A fixed diagonal projection streaks on faces close to its grazing angle.
+static func _anim_coordinates(triangles:Array,model:Dictionary) -> Array:
+	var points:=PackedVector3Array()
+	var largest:=0.0
+	var omit:=2
+	for v in triangles:
+		points.append(model.inverse*(ModernAssets.vec(v)-model.origin))
+		if points.size()%3==0:
+			var area:Vector3=(points[-2]-points[-3]).cross(points[-1]-points[-3]).abs()
+			if area.length_squared()>largest:
+				omit=area.max_axis_index()
+				largest=area.length_squared()
+	var result:=[]
+	for p in points:
+		result.append(Vector2(p.y if omit==0 else p.x,p.z if omit!=2 else p.y))
+	return result
+
+func _apply_surfaces(pass_data: Dictionary, effects_input: Dictionary,frontend_preview:bool=false) -> void:
 	tactical_vehicle_view.clear()
 	mesh_node.mesh = null
 	polygon_count = 0
@@ -612,6 +635,15 @@ func _apply_surfaces(pass_data: Dictionary, effects_input: Dictionary) -> void:
 	var levels: int = TerrainStyle.LEVELS if terrain_active else 1
 	var hills: bool = terrain_active and terrain_style.hill_texture!=null
 	var vehicle_basis:Dictionary=mapping if terrain_active else TerrainStyle.camera_basis(frame)
+	# Only the viewer's accepted non-playable START sample can opt in.
+	var preview:bool=(frontend_preview and _modern_active and pass_data.get("frontend_scene")=="START/ANIM"
+		and pass_data.get("frontend_view") in ["menu","scenario"] and pass_data.get("unsupported",[])==[])
+	if preview and not vehicle_basis.is_empty():
+		# START stores camera Y in the same direction as its local delta.
+		# Our world shaders reverse local Y. Reverse the eye once too, on the
+		# new material mapping shared by soil, foliage and light, never on the PC.
+		var eye:Vector3=vehicle_basis.origin
+		vehicle_basis.origin=Vector3(eye.x,-eye.y,eye.z)
 	# Cache the compensated RGB ramps; the original palette/patterns never change.
 	if levels != _pattern_levels or palette != _pattern_palette or pass_data.materials != _pattern_materials:
 		var compatibility := RenderingServer.get_current_rendering_method() == "gl_compatibility"
@@ -669,12 +701,36 @@ func _apply_surfaces(pass_data: Dictionary, effects_input: Dictionary) -> void:
 	var cached_rruns: Dictionary = ownership.last_round_runs if _modern_active else {}
 	var ownership_tex: Texture2D = ownership.get_texture() if _modern_active else null
 	var water_edge_counts: Dictionary = _water_edge_counts(objects, modern_assets) if _modern_active and tactical_landscape else {}
+	var span_shadows:=PackedVector4Array()
+	var scenic:bool=preview and tactical_landscape and tactical_vehicle_assets.ready
+	var span_available:=scenic
 	for index: int in ordered_objects:
 		var object: Dictionary = objects[index]
 		var obj_shape := int(object.get("shape_index",-1))
 		var obj_is_terrain := _modern_active and is_terrain_flags[index] == 1
 		var vehicle_detail:bool=tactical_landscape and tactical_vehicle_assets.ready and obj_shape in tactical_vehicle_assets.models
 		_owner = index+1 if _modern_active and not obj_is_terrain else 0
+		if span_available and obj_shape==46 and vehicle_detail:
+			if menu_bridge==null:
+				menu_bridge=MenuBridge.new()
+				add_child(menu_bridge)
+			if menu_bridge.present(modern_assets,object,_owner,ownership_tex,
+					terrain_style.textures.road if terrain_active else null,mapping.get("origin",Vector3.ZERO)):
+				span_available=false
+				modern_triangle_count+=menu_bridge.mesh.surface_get_array_index_len(0)/3
+				modern_polygon_count+=object.polygons.size()
+				for polygon:Dictionary in object.polygons:
+					polygon_count+=1
+					if record_source_points:source_points.append_array(polygon.camera_vertices)
+				continue
+		# START-only moving artwork has separate IDs, no gameplay counterpart.
+		# Keep its exact polygons and painter strokes. Anchor the finish to each
+		# original local frame, so it follows the animation through the turn.
+		var anim_basis:Dictionary={}
+		if (scenic and obj_shape>=277 and obj_shape<=280 and object.get("source_anim_shape")==obj_shape-256
+				and object.get("dynamic_instance")==true and object.get("static_path")==0
+				and object.get("root")==[1834,3129,3439,4079][obj_shape-277]):
+			anim_basis=TerrainStyle.camera_basis({"matrix_q14_columns":object.get("matrix"),"world_position_raw":object.get("view_origin")})
 		if _modern_active and _owner in tactical_vehicle_view.pose_admitted:
 			modern_triangle_count+=tactical_vehicle_view.submit_pose(tactical_vehicle_assets,_owner,ownership_tex,vehicle_basis)
 			modern_polygon_count+=object.get("polygons",[]).size()
@@ -702,6 +758,11 @@ func _apply_surfaces(pass_data: Dictionary, effects_input: Dictionary) -> void:
 					for point: Vector2 in run.points: points.append(SurfaceGeometry.unproject(point, 1024.0, frame))
 					_add_triangles(SurfaceGeometry.triangle_vertices(points, frame), material_count + int(run.color), material_count + 16)
 		var object_facets: Array = []
+		var first_deck:=-1
+		var contacts:=0
+		if _modern_active and vehicle_detail and obj_shape in ModernAssets.BRIDGE_SHAPES and not vehicle_basis.is_empty():
+			first_deck=tactical_vehicle_view.active_count
+			span_shadows.clear()
 		var source_layer := 0
 		var gear_anchor: float = float(_motion_anchors[index]) if _modern_active and index<_motion_anchors.size() and _motion_anchors[index]!=null else NAN
 		if vehicle_detail and _modern_active:modern_triangle_count+=tactical_vehicle_view.prepare_object(tactical_vehicle_assets,object,frame,_owner,ownership_tex,vehicle_basis)
@@ -739,6 +800,7 @@ func _apply_surfaces(pass_data: Dictionary, effects_input: Dictionary) -> void:
 			if is_dynamic: dynamic_polygon_count += 1
 			if record_source_points: source_points.append_array(points)
 			var fill := int(polygon.get("fill_mode", 0)) != 0 and points.size() >= 3
+			var anim:bool=not anim_basis.is_empty() and polygon.get("fill_mode")==1 and polygon.colors[0]==0 and int(polygon.colors[1]) in [0,2,3,22,30]
 			var mapping_started: int=Time.get_ticks_usec() if profile_builds else 0
 			# The object sort below breaks depth ties by painter_order, so the
 			# per-face presort would be redundant work.
@@ -773,7 +835,7 @@ func _apply_surfaces(pass_data: Dictionary, effects_input: Dictionary) -> void:
 				if _modern_active and not obj_is_terrain: modern_fallback_polygon_count += 1
 				var tkey := base_key | item_idx
 				var triangles: Array = cached_tris[tkey] if tkey in cached_tris else SurfaceGeometry.triangle_vertices(points, frame)
-				var kind: int = TerrainStyle.surface_kind(object,polygon,hills) if terrain_active else 0
+				var kind: float = TerrainStyle.surface_kind(object,polygon,hills) if terrain_active else 0
 				if kind == 0 and terrain_active and _modern_active and tactical_landscape and hills:
 					kind = _tactical_extra_hill_kind(object, polygon)
 				if terrain_active and _modern_active and modern_assets.water_surface(object,polygon): kind=14
@@ -787,24 +849,57 @@ func _apply_surfaces(pass_data: Dictionary, effects_input: Dictionary) -> void:
 					if not panel.uv.is_empty(): triangles=SurfaceGeometry.textured_triangles(points,panel.uv,frame)
 					kind=panel.kind
 					vehicle_polygon_count+=1
-				var road_edges:Array=_road_edge_coordinates(points,triangles) if _modern_active and kind==2 and obj_shape in [50,51] else []
-				if road_edges.is_empty() and _modern_active and tactical_landscape and kind==2:
-					road_edges=_tactical_strip_edges(points,triangles,120.0,760.0,2.0,3.0)
+				var surface_uv:Array=_road_edge_coordinates(points,triangles) if _modern_active and kind==2 and obj_shape in [50,51] else []
+				if surface_uv.is_empty() and _modern_active and tactical_landscape and kind==2:
+					surface_uv=_tactical_strip_edges(points,triangles,120.0,760.0,2.0,3.0)
 				elif _modern_active and tactical_landscape and kind==14 and obj_shape in [34,35,36,37,38,39]:
-					road_edges=_tactical_strip_edges(points,triangles,500.0,1400.0,1.5,3.5)
+					surface_uv=_tactical_strip_edges(points,triangles,500.0,1400.0,1.5,3.5)
 				elif _modern_active and tactical_landscape and kind==14 and TACTICAL_LAKE_SHAPES.has(obj_shape) and not water_edge_counts.is_empty():
 					var lake: Dictionary=_tactical_lake_geometry(points,triangles,frame,water_edge_counts)
 					if not lake.is_empty():
 						triangles=lake.triangles
-						road_edges=lake.edges
-				_add_triangles(triangles, int(polygon.colors[1]), pass_data.materials.size(),kind,road_edges)
-			if (not fill or polygon.colors[0] != polygon.colors[1]) and tree.is_empty() and facets.is_empty() and vehicle_triangles==0:
+						surface_uv=lake.edges
+				if anim:
+					kind=18
+					# Only the two visible outside bands in the original ANIM
+					# artwork. All six faces share the same local Y/Z canvas.
+					if (obj_shape==280 and polygon.colors[1]==0 and SourceCommands._exact_int(polygon.get("primitive"))
+							and int(polygon.primitive) in [4164,4172,4180,4375,4384,4392]):
+						kind=18.25
+					surface_uv=_anim_coordinates(triangles,anim_basis)
+				_add_triangles(triangles, int(polygon.colors[1]), pass_data.materials.size(),kind,surface_uv)
+			if first_deck>=0 and vehicle_triangles>0 and polygon.colors[0]!=polygon.colors[1]:
+				# A two-colour source polygon also owns its one-pixel perimeter.
+				# The replacement face covers the fill only. Keep the original
+				# edge strips behind it, with no new edge across a near-plane cut.
+				for i in points.size():
+					var rim:=SurfaceGeometry.line_vertices(points[i],points[(i+1)%points.size()],frame,Vector2(0,1))
+					_add_triangles(rim,int(polygon.colors[0]),material_count,17)
+			elif (not fill or polygon.colors[0] != polygon.colors[1]) and tree.is_empty() and facets.is_empty() and vehicle_triangles==0:
 				var edges: int = points.size() if points.size() > 2 else 1
 				var bridge_colour:int=modern_assets.bridge_line_colour_index(object,polygon,pass_data.palette_rgb) if _modern_active else -1
+				var span:=Vector2.ZERO
+				if bridge_colour>=0 and tactical_landscape:
+					span=modern_assets.models[obj_shape].faces[int(polygon.primitive)].line_span
+				elif anim:span=Vector2(0,1) if fill else Vector2(2,3)
 				for i in edges:
-					var line_points:=SurfaceGeometry.line_vertices(points[i],points[(i+1)%points.size()],frame)
-					if bridge_colour>=0:_add_triangles(line_points,bridge_colour,modern_assets.colour_indices.size(),15)
+					var line_points:=SurfaceGeometry.line_vertices(points[i],points[(i+1)%points.size()],frame,span)
+					if bridge_colour>=0:
+						_add_triangles(line_points,bridge_colour,modern_assets.colour_indices.size(),15)
+						if first_deck>=0 and not line_points.is_empty():
+							var member:=TacticalVehicleView.project_member(line_points,vehicle_basis.inverse)
+							# Keep only actual unclipped shoes first, with the
+							# ground end at xy regardless of the drawing order.
+							var start_shoe:bool=line_points[0][3] in [0.0,4.0]
+							var end_shoe:bool=line_points[2][3] in [0.0,4.0]
+							if start_shoe or end_shoe:
+								if end_shoe:member=Vector4(member.z,member.w,member.x,member.y)
+								span_shadows.insert(contacts,member)
+								contacts+=1
+							else:span_shadows.append(member)
+					elif anim:_add_triangles(line_points,int(polygon.colors[1]),pass_data.materials.size(),19)
 					else:_add_triangles(line_points,int(polygon.colors[0]),pass_data.materials.size())
+		if first_deck>=0:tactical_vehicle_view.bind_deck_shadows(first_deck,span_shadows,contacts)
 		# Sort the refined geometry across the whole original object rather than
 		# keeping bevels/wheels trapped in separate source primitive slots.
 		# sort_custom is unstable: equal depths keep source face order, then
@@ -815,6 +910,7 @@ func _apply_surfaces(pass_data: Dictionary, effects_input: Dictionary) -> void:
 	ownership.last_triangles.clear()
 	ownership.last_round_runs.clear()
 	if _surface_vcount == 0:
+		if menu_bridge!=null:menu_bridge.hide()
 		tactical_vehicle_view.clear()
 		ownership.clear()
 		return
@@ -890,7 +986,7 @@ func _apply_surfaces(pass_data: Dictionary, effects_input: Dictionary) -> void:
 		material.set_shader_parameter("road_detail",terrain_style.textures.road)
 	# The camera basis is a property of the observed frame, not of terrain art.
 	# Without it every world-anchored normal would be a zero vector (NaN).
-	var basis: Dictionary=mapping if terrain_active else TerrainStyle.camera_basis(frame)
+	var basis:Dictionary=vehicle_basis
 	camera_basis_ready=not basis.is_empty()
 	material.set_shader_parameter("camera_basis_ready",camera_basis_ready)
 	if camera_basis_ready:
@@ -1213,7 +1309,7 @@ func _reserve_surface(needed: int) -> void:
 		_surface_materials.resize(cap)
 		_effect_uvs.resize(cap)
 
-func _add_triangles(points: Array, material: int, count: int, kind: int = 0, road_edges: Array = []) -> void:
+func _add_triangles(points: Array, material: int, count: int, kind: float = 0.0, surface_uv: Array = []) -> void:
 	if material < 0 or material >= count:
 		render_warnings.append("Unsupported original material %d" % material)
 		return
@@ -1223,13 +1319,13 @@ func _add_triangles(points: Array, material: int, count: int, kind: int = 0, roa
 	_surface_vcount = base + n
 	_reserve_surface(_surface_vcount)
 	var mat_uv := Vector2(material, kind + _owner * 32)
-	var use_road := (kind == 2 or kind == 14) and road_edges.size() == n
+	var use_coords := (kind == 2 or kind == 14 or kind == 18 or kind == 18.25) and surface_uv.size() == n
 	var use_uv := kind >= 10
 	for i in n:
 		var point: Array = points[i]
 		_surface_vertices[base + i] = Vector3(float(point[0]) * INV_DISPLAY_SCALE, float(point[2]) * INV_DISPLAY_SCALE, -float(point[1]) * INV_DISPLAY_SCALE)
 		_surface_materials[base + i] = mat_uv
-		_effect_uvs[base + i] = road_edges[i] if use_road else (Vector2(point[3], point[4]) if use_uv and point.size() == 5 else Vector2.ZERO)
+		_effect_uvs[base + i] = surface_uv[i] if use_coords else (Vector2(point[3], point[4]) if use_uv and point.size() == 5 else Vector2.ZERO)
 
 func _add_effect(effect: Dictionary, frame: Dictionary) -> void:
 	var rect: Rect2 = effect.rect

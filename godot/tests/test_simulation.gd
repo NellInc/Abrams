@@ -42,6 +42,20 @@ func _test_cover_motion() -> void:
 	if FileAccess.file_exists(hero.COVER_BLENDER_ASSET):
 		var asset: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(hero.COVER_BLENDER_ASSET))
 		check(hero.authored_cover_batches==asset.batches.size(),"motion retains every authored Blender batch")
+		if FileAccess.file_exists(hero.PORTRAITS):
+			check(hero.sculpted_crew_surfaces==2,"both Blender portraits and gloves bind to the authored pose")
+			check(hero.tailored_crew_surfaces==12,"all fitted uniform, lining, stitching and helmet meshes match their rest geometry")
+			var plate = hero._eyes[0].get_shader_parameter("field_plate")
+			check(plate is ImageTexture and plate == hero._gloves.get_shader_parameter("field_plate"),"portraits and gloves share the crew texture")
+			# A repositioned vertex must never overwrite the portrait-space
+			# landmarks or lose the fourth component of its painted mask.
+			var p := PackedVector3Array([hero.CREW_NECKS[1]])
+			var stream := Marshalls.raw_to_base64(p.to_byte_array())
+			var arrays: Array = hero._studio_surface({"position":stream,"normal":stream,"index":"","uv":Marshalls.raw_to_base64(PackedVector2Array([Vector2.ZERO]).to_byte_array()),"colour":Marshalls.raw_to_base64(PackedByteArray([100,112,23,79]))})
+			var bind: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			hero._fit_cast(arrays,bind,true,false)
+			check(bind==p and arrays[Mesh.ARRAY_VERTEX]!=bind,"posture leaves the bind positions intact")
+			check(arrays[Mesh.ARRAY_COLOR][0].a8==79,"Blender masks retain their alpha channel")
 	check(hero.running_rig.get_bone_count()==119 and hero.crew_rig.get_bone_count()==5,"bounded running gear and crew rigs")
 	var bound: Dictionary = {}
 	for child in hero.get_children():
@@ -59,6 +73,15 @@ func _test_cover_motion() -> void:
 				check(hero.crew_weights(hand+offset,person).x==0.0,"crew grip remains fixed in turret space")
 	cover.set_active(true)
 	cover.pose(hero,camera,Vector2(1152,648))
+	if FileAccess.file_exists(cover.FINISH) and FileAccess.file_exists(hero.COVER_BLENDER_ASSET):
+		check(cover._sky_material.get_shader_parameter("smoke_plate") is ImageTexture,"menu sky binds the clean smoke plate")
+		check(hero.baked_coats==14,"visibility matches all 14 rigid paint batches")
+		var changed := 0
+		for panel in hero._cover_panels:
+			if panel.node.mesh.surface_get_array_len(0) != panel.original.surface_get_array_len(0):
+				changed += 1
+		check(changed==9,"rounded Blender panels replace only the nine matching groups")
+		check(not hero._coats.is_empty() and hero._coats.all(func(m): return m.get_shader_parameter("varnish") is ImageTexture),"menu finishes share the weathering atlas")
 	for rig in [hero.running_rig,hero.crew_rig]:
 		rig.force_update_all_bone_transforms()
 		for bone in rig.get_bone_count():
@@ -81,8 +104,25 @@ func _test_cover_motion() -> void:
 	cover.advance(3.0,false);cover.pose(hero,camera,Vector2(1152,648))
 	check(cover.motion_time==still_time and hero.transform==still and camera.transform==still_camera,"reduced motion freezes body and follow camera exactly")
 	cover.set_active(false);cover.advance(5.0,true)
+	check(hero._coats.all(func(m): return not m.get_shader_parameter("has_finish")),"cover finish disabled outside menu")
+	check(hero._cover_trim.all(func(item): return item.node.material_override==item.original),"menu trim restores original materials")
+	check(hero._cover_panels.all(func(item): return item.node.mesh==item.original),"hidden cover restores unmodified geometry")
 	check(cover.motion_time==still_time,"hidden cover never catches up on wall time")
+	cover.set_active(true);cover.pose(hero,camera,Vector2(1152,648))
+	check(hero.transform==still and camera.transform==still_camera,"return to menu resumes at the held pose")
+	cover.set_active(false)
+	hero.update_cover_motion(1.67,0.0)
+	var braced: Transform3D = hero.crew_rig.get_bone_pose(1)
+	hero.update_cover_motion(8.25,0.0)
+	hero.update_cover_motion(1.67,0.0)
+	check(braced.is_equal_approx(hero.crew_rig.get_bone_pose(1)),"suspension follow-through is independent of frame history")
+	hero.update_cover_motion(3.96,0.0)
+	var effort: Vector2 = hero._eyes[0].get_shader_parameter("tension")
+	check(effort.x>0.9 and effort.y>0.9 and hero._gloves.get_shader_parameter("flex").x>0.9,"brow, jaw and finger channels animate during the hold")
 	hero.update_cover_motion(0.0,0.0)
+	for eye in hero._eyes:
+		check(eye.get_shader_parameter("tension")==Vector2.ZERO and eye.get_shader_parameter("expression")==Vector2.ZERO,"rest clears jaw, brow, gaze and blink")
+	check(hero._gloves.get_shader_parameter("flex")==Vector2.ZERO,"rest clears finger flex")
 	for rig in [hero.running_rig,hero.crew_rig]:
 		rig.force_update_all_bone_transforms()
 		for bone in rig.get_bone_count():

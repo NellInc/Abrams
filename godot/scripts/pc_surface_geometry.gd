@@ -109,7 +109,7 @@ static func triangle_vertices(points: Array, camera: Dictionary) -> Array:
 	for i in indices.size(): output[i] = clipped[indices[i]]
 	return output
 
-static func line_vertices(a: Array, b: Array, camera: Dictionary) -> Array:
+static func line_vertices(a: Array, b: Array, camera: Dictionary, span:=Vector2.ZERO) -> Array:
 	var near_y := float(camera.near_raw)
 	var focal := float(camera.focal_pixels)
 	if not is_finite(near_y) or near_y <= 0.0 or not is_finite(focal) or focal <= 0.0: return []
@@ -121,11 +121,13 @@ static func line_vertices(a: Array, b: Array, camera: Dictionary) -> Array:
 		var denom := float(b[1]) - float(a[1])
 		if absf(denom) <= 0.0: return []
 		var t := (near_y - float(a[1])) / denom
+		span.x = lerpf(span.x, span.y, t)
 		a = [lerpf(a[0], b[0], t), near_y, lerpf(a[2], b[2], t)]
 	elif float(b[1]) < near_y:
 		var denom := float(a[1]) - float(b[1])
 		if absf(denom) <= 0.0: return []
 		var t := (near_y - float(b[1])) / denom
+		span.y = lerpf(span.y, span.x, t)
 		b = [lerpf(b[0], a[0], t), near_y, lerpf(b[2], a[2], t)]
 	var pa := project(a, camera)
 	var pb := project(b, camera)
@@ -133,6 +135,11 @@ static func line_vertices(a: Array, b: Array, camera: Dictionary) -> Array:
 	var perpendicular := (pb - pa).orthogonal().normalized() * 0.5
 	var q := [unproject(pa + perpendicular, a[1], camera), unproject(pa - perpendicular, a[1], camera),
 		unproject(pb - perpendicular, b[1], camera), unproject(pb + perpendicular, b[1], camera)]
+	# The ribbon still covers exactly one source pixel. Clip the finish with
+	# the endpoints so that moving past the near plane never creates a joint.
+	if span != Vector2.ZERO:
+		q[0].append_array([span.x,0.0]);q[1].append_array([span.x,1.0])
+		q[2].append_array([span.y,1.0]);q[3].append_array([span.y,0.0])
 	return [q[0], q[1], q[2], q[0], q[2], q[3]]
 
 static func textured_triangles(points: Array, uv: Array, camera: Dictionary) -> Array:

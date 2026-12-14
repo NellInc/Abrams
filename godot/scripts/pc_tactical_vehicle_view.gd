@@ -9,6 +9,7 @@ var covered:Dictionary={}
 var group_count:=0
 var head_count:=0
 var _flat_shader:Shader
+var _deck_shader:Shader
 var flat_admitted:Dictionary={}
 var pose_admitted:Dictionary={}
 var _cow_submissions:Array[Dictionary]=[]
@@ -420,12 +421,40 @@ func acquire() -> MeshInstance3D:
 	for flag in ["source_round","source_group","source_piecewise"]:material.set_shader_parameter(flag,false)
 	return instance
 
+# Project only the near-clipped centre lines actually admitted by the common
+# renderer. Light space is relative to the camera (same sun as TV_SUN_RAW).
+static func project_member(quad:Array,inverse:Basis) -> Vector4:
+	var a:Vector3=inverse*((Modern.vec(quad[0])+Modern.vec(quad[1]))*0.5)
+	var b:Vector3=inverse*((Modern.vec(quad[2])+Modern.vec(quad[5]))*0.5)
+	var sun:=Vector2(-0.58,0.34)/0.74
+	var p:=Vector2(a.x,-a.y)-a.z*sun
+	var q:=Vector2(b.x,-b.y)-b.z*sun
+	return Vector4(p.x,p.y,q.x,q.y)
+
+func bind_deck_shadows(first:int,members:PackedVector4Array,contacts:int) -> void:
+	# The largest verified span has 25 members. Never truncate a larger set.
+	const LIMIT:=25
+	var count:=members.size() if members.size()<=LIMIT else 0
+	if count:members.resize(LIMIT)
+	for i in range(first,active_count):
+		var material:ShaderMaterial=instances[i].material_override
+		material.set_shader_parameter("bridge_count",count)
+		material.set_shader_parameter("bridge_feet",mini(count,contacts))
+		if count:material.set_shader_parameter("bridge_members",members)
+
 func bind_material(material:ShaderMaterial,assets:RefCounted,shape:int,owner:int,ownership:Texture2D,basis:Dictionary) -> void:
 	if shape in assets.FLAT_SHAPES and _flat_shader==null:
 		_flat_shader=Shader.new()
 		_flat_shader.code=VehicleShader.code.replace("depth_draw_opaque","depth_test_disabled,depth_draw_never").replace("void fragment() {","void fragment() {\n    ALPHA=1.0;")
 	var wanted_shader:Shader=_flat_shader if shape in assets.FLAT_SHAPES else VehicleShader
+	var deck:bool=shape in Modern.BRIDGE_SHAPES
+	if deck:
+		if _deck_shader==null:
+			_deck_shader=Shader.new()
+			_deck_shader.code=_flat_shader.code.replace("shader_type spatial;","shader_type spatial;\n#define TACTICAL_DECK")
+		wanted_shader=_deck_shader
 	if material.shader!=wanted_shader:material.shader=wanted_shader
+	if deck:material.set_shader_parameter("bridge_count",0)
 	material.render_priority=0
 	material.set_shader_parameter("source_round",false)
 	material.set_shader_parameter("strict_source_coverage",shape not in assets.ROSTER_SHAPES)

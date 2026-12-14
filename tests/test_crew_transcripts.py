@@ -70,6 +70,20 @@ class TranscriptTests(unittest.TestCase):
             self.assertIn('HTTP 400: {"error":{"message":"response_format rejected"}}',str(failure))
             self.assertIs(failure.__cause__,error)
             self.assertNotIn('never-logged',str(failure))
+            self.assertTrue(error.closed)
+
+    def test_http_error_closes_partial_and_unreadable_responses(self):
+        import io,urllib.error
+        from tools.generate_crew_voice import http_error
+        class Interrupted(io.BytesIO):
+            def read(self, size=-1):
+                raise OSError('interrupted')
+        for stream,message in [(io.BytesIO(b'quota exceeded'),': quota'),(Interrupted(),'')]:
+            with self.subTest(stream=type(stream).__name__):
+                error=urllib.error.HTTPError('https://example.invalid',429,'Slow down',{},stream)
+                failure=http_error('Voice',error,limit=5)
+                self.assertEqual(str(failure),f'Voice HTTP 429{message}; no automatic retry')
+                self.assertTrue(stream.closed)
 
 
 if __name__=='__main__':unittest.main()

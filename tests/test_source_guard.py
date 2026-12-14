@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from tools.source_guard import ROOT, inside_source, pinned_evidence, recorded
+from tools.source_guard import ROOT, guard_output_files, inside_source, pinned_evidence, recorded
 
 
 class SourceGuardTests(unittest.TestCase):
@@ -27,6 +27,23 @@ class SourceGuardTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertTrue(inside_source(path, r))
                 self.assertTrue(inside_source(os.path.relpath(path), r))
+
+    def test_batch_rejects_even_indirect_file_aliases_without_writes(self):
+        leaf = self.root / 'local-art/leaf'
+        original = self.root / 'GAME/reference'
+        original.write_bytes(b'preserve')
+        other = self.root / 'local-art/other'
+        guard_output_files([leaf, other], self.root)
+        for kind in ('symlink', 'dangling', 'hardlink', 'directory'):
+            if kind == 'hardlink': os.link(original, leaf)
+            elif kind == 'directory': leaf.mkdir()
+            else: leaf.symlink_to(original if kind == 'symlink' else other)
+            with self.subTest(kind=kind), self.assertRaises(ValueError):
+                guard_output_files([other, leaf], self.root)
+            if kind == 'directory': leaf.rmdir()
+            else: leaf.unlink()
+            self.assertFalse(other.exists())
+            self.assertEqual(original.read_bytes(), b'preserve')
 
     def test_neighbours_are_outside(self):
         r = self.root

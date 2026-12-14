@@ -10,6 +10,7 @@ ROOT_FOR_IMPORT = Path(__file__).resolve().parents[1]
 if str(ROOT_FOR_IMPORT) not in sys.path: sys.path.insert(0, str(ROOT_FOR_IMPORT))
 from tools.inspect_scenarios import decode_resource
 from tools.extract_pc_ui import screen_pixels
+from tools.source_guard import inside_source
 
 ROOT = Path(__file__).resolve().parents[1]
 PALETTE = [(0,0,0),(255,255,255),(170,170,170),(85,85,85),(85,85,255),(85,255,255),(170,0,0),(170,85,0),(0,170,0),(85,255,85),(255,255,85),(0,0,0),(255,85,85),(0,0,170),(85,255,255),(255,255,255)]
@@ -24,7 +25,10 @@ EXCLUDE = {
 PLATES = [('GPS.BIN','gunner'),('TC.BIN','commander'),('AA.BIN','cupola'),('DRIVER.BIN','driver'),('STATUS.BIN','systems-status'),('ATBASE.BIN','motor-pool')]
 def sha(path):return hashlib.sha256(path.read_bytes()).hexdigest()
 def build(root=ROOT):
- out=root/'local-art/pc-graphics-native-v1';out.mkdir(parents=True,exist_ok=True)
+ out=root/'local-art/pc-graphics-native-v1'
+ if any(inside_source(out/name,root) for name in ('plates.png','expected.png','graphics.json')):
+  raise ValueError('Graphics output must be outside original sources and pinned evidence')
+ out.mkdir(parents=True,exist_ok=True)
  donors={}
  def donor(name,path,pin):
   path=root/path

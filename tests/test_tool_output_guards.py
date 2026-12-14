@@ -55,6 +55,106 @@ class OutputGuardTests(unittest.TestCase):
             [r / 'local-art/../' / name.lower() / 'x' for name in names] + \
             ([r / 'local-art/link/x'] if 'GAME' in names else [])
 
+    def test_world_rejects_every_output_leaf_before_loading_blender(self):
+        from tools import build_tactical_world_blender as world
+        out = self.root / 'local-art'
+        with mock.patch.object(world, 'ROOT', self.root), mock.patch.dict(sys.modules, {'bpy': None}):
+            for name in ('shrub.json', 'grass.json', 'tactical-world.blend', 'tactical-world.blend1',
+                         'manifest.json', 'export_meshes.gd'):
+                leaf = out / name
+                leaf.symlink_to(self.root / 'GAME/blocked')
+                with self.subTest(name=name), no_writes(), self.assertRaisesRegex(ValueError, 'original sources'):
+                    world.build(out)
+                leaf.unlink()
+        self.assertFalse((self.root / 'GAME/blocked').exists())
+
+    @unittest.skipUnless((ROOT / '.runtime/Godot.app/Contents/MacOS/Godot').is_file(), 'Local Godot required')
+    def test_generated_world_exporter_checks_both_leaves_before_saving(self):
+        import json
+        from tools.build_tactical_world_blender import EXPORT_GD
+        script = self.root / 'export_meshes.gd'; script.write_text(EXPORT_GD)
+        source = self.root / 'local-art'; dest = self.root / 'reference'
+        data = {'revision': 2, 'author_sha256': '1' * 64, 'vertices': [
+            [x, 0, z, 0, 1, 0, x, z, 0, 0] for x, z in ((0, 0), (1, 0), (0, 1))]}
+        for name in ('shrub.json', 'grass.json'): (source / name).write_text(json.dumps(data))
+        keep = self.root / 'GAME/keep'; keep.write_bytes(b'preserve')
+        alias = dest / 'grass.tres'; alias.symlink_to(keep)
+        def export():
+            result = subprocess.run([str(ROOT / 'tools/godot.sh'), '--headless', '--script', str(script), '--',
+                                     str(source), str(dest)], env={**os.environ, 'ABRAMS_PYTHON': sys.executable},
+                                    capture_output=True, text=True, timeout=45)
+            self.assertNotRegex(result.stdout + result.stderr, 'SCRIPT ERROR:|Parse Error:|SHADER ERROR:')
+            return result
+        refused = export()
+        self.assertEqual(refused.returncode, 2, refused.stderr)
+        self.assertIn('Tactical export output check failed', refused.stderr)
+        self.assertEqual(keep.read_bytes(), b'preserve')
+        self.assertFalse((dest / 'shrub.tres').exists())
+        alias.unlink()
+        saved = export()
+        self.assertEqual(saved.returncode, 0, saved.stderr)
+        for name in ('shrub', 'grass'):
+            self.assertIn(f'TACTICAL_WORLD_EXPORTED {name} 3 vertices', saved.stdout.splitlines())
+            self.assertIn(data['author_sha256'], (dest / (name + '.tres')).read_text())
+
+    @unittest.skipUnless(HAS_PIL and importlib.util.find_spec('numpy'), 'Tree authoring requires Pillow and NumPy')
+    def test_trees_check_atlas_and_preview_as_one_batch_before_baking(self):
+        from tools import build_tactical_trees as trees
+        out = self.root / 'local-art'; preview = self.root / 'reference'
+        with mock.patch.object(trees, 'ROOT', self.root), mock.patch.object(trees, 'bake_species') as bake:
+            for folder, names in [(out, ('atlas.png', 'atlas.rgba.zst', 'manifest.json')),
+                                  (preview, ('albedo.png', 'companion.png', 'shaded.png'))]:
+                for name in names:
+                    leaf = folder / name
+                    leaf.symlink_to(self.root / 'GENESIS/blocked')
+                    with self.subTest(name=name), no_writes(), self.assertRaisesRegex(ValueError, 'original sources'):
+                        trees.build(out, preview)
+                    if folder == preview:
+                        with no_writes(), self.assertRaisesRegex(ValueError, 'original sources'):
+                            trees.write_preview(None, preview)
+                    leaf.unlink()
+            bake.assert_not_called()
+        self.assertFalse((self.root / 'GENESIS/blocked').exists())
+
+    def test_request_sounds_reject_redirected_parent_before_staging(self):
+        from tools import build_pc_request_sounds as sounds
+        (self.root / 'godot').symlink_to(self.root / 'GAME', target_is_directory=True)
+        with mock.patch.object(sounds, 'ROOT', self.root), no_writes(), self.assertRaisesRegex(ValueError, 'original sources'):
+            sounds.main()
+        self.assertEqual(list((self.root / 'GAME').iterdir()), [])
+
+    def test_fixed_build_targets_and_app_verification_refuse_linked_sources(self):
+        from tools import build_audio, build_reference_maps
+        from tools.standalone import build
+        link = self.root / 'local-art/link'
+        with mock.patch.object(build_audio, 'OUT', link):
+            self.rejects('build_audio', [], 'outside original sources')
+        with mock.patch.object(build_reference_maps, 'ROOT', self.root), self.assertRaisesRegex(ValueError, 'original sources'):
+            build_reference_maps.stage_commit({self.root/'first':'first', link/'guide':'unsafe'})
+        self.assertFalse((self.root/'first').exists())
+        if HAS_PIL:
+            from tools import build_pc_graphics_catalog
+            (link.parent/'pc-graphics-native-v1').symlink_to(link)
+            with self.assertRaisesRegex(ValueError, 'original sources'):
+                build_pc_graphics_catalog.build(self.root)
+        (self.root/'Test-verification.json').symlink_to(ROOT/'GAME/never-created-sidecar')
+        with self.assertRaisesRegex(ValueError, 'original sources'):
+            build.build(self.root/'Test.app', None, None, self.root/'cache')
+        self.assertEqual(list((self.root/'GAME').iterdir()), [])
+
+    def test_guide_staging_uses_its_own_temporary_files(self):
+        from tools import build_player_reference as guide
+        target = self.root/'guide.html'
+        old = self.root/'unrelated'
+        old.write_text('preserve')
+        (self.root/'.guide.html.tmp').symlink_to(old)
+        guide.stage_commit({target:'new'})
+        self.assertEqual(old.read_text(), 'preserve')
+        self.assertFalse(target.is_symlink())
+        self.assertEqual(target.read_text(), 'new')
+        with mock.patch.object(guide, 'ROOT', self.root), self.assertRaisesRegex(ValueError, 'original sources'):
+            guide.Book(self.root/'local-art/link/guide.pdf', 'guide')
+
     @unittest.skipUnless(HAS_PIL, 'Pillow required')
     def test_intro_catalog(self):
         for out in self.aliases('GAME', 'GENESIS'):
@@ -294,6 +394,8 @@ class ScriptModeImportTests(unittest.TestCase):
             cases.append((portable_build, ['portable_build', '--output', str(ROOT / 'GAME/out'), '--godot', 'g', '--python', 'p'], 'refusing to write inside original sources'))
         if sys.platform == 'darwin':
             cases.append((sign_macos, None, 'Keep the report outside original sources'))
+            cases.append((sign_macos, ['sign_macos', '--app', str(ROOT/'game/app.app'), '--identity', 'id',
+                                       '--team', 'T', '--report', 'unused-signing-test.json'], 'Keep the app outside original sources'))
         with tempfile.TemporaryDirectory() as tmp:
             app = Path(tmp) / 'Abrams.app'
             app.mkdir()

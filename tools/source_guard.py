@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import stat
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -76,6 +77,28 @@ def pinned_evidence(path, root=ROOT):
     return None
 
 
+def guard_output_leaf(path):
+    """Check the file type at an already source-checked destination."""
+    try:
+        info = os.lstat(path)
+    except FileNotFoundError:
+        return
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        raise ValueError(f'Refusing linked or non-regular output: {path}')
+
+
+def guard_output_files(paths, root=ROOT):
+    """Preflight a batch of file leaves before generating any of them.
+
+    Resolving the parent alone misses a linked output or a single pinned
+    child. Hard links can also truncate an original through an unrelated name.
+    """
+    for path in map(Path, paths):
+        if inside_source(path, root):
+            raise ValueError(f'Refusing output inside original sources or pinned evidence: {path}')
+        guard_output_leaf(path)
+
+
 def recorded(path, root=ROOT):
     """A receipt-safe spelling of path: repo-relative, else the bare file name.
 
@@ -84,3 +107,17 @@ def recorded(path, root=ROOT):
     """
     path, root = Path(path).resolve(), Path(root).resolve()
     return path.relative_to(root).as_posix() if path.is_relative_to(root) else path.name
+
+
+if __name__ == '__main__':
+    if sys.argv[1:2] == ['--output-files']:
+        if len(sys.argv) < 3:
+            sys.exit('Missing output files')
+        try:
+            guard_output_files(sys.argv[2:])
+        except (OSError, ValueError) as error:
+            sys.exit(str(error))
+        sys.exit(0)
+    for output in sys.argv[1:]:
+        if inside_source(output):
+            sys.exit(f'Refusing output inside original sources or pinned evidence: {output}')

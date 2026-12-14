@@ -57,6 +57,13 @@ func _run() -> void:
 			# Original Q14 transform truncates before projection; Godot retains
 			# sub-unit detail. Allow less than one native pixel, never a FOV drift.
 			if error >= 1.0: failures.append("%s projection error %.4f: %s versus %s" % [item.name, error, actual, expected])
+	if not cases.is_empty():
+		var invalid: Dictionary = cases[0].camera.duplicate()
+		var before:=camera.transform
+		for clip in [[0,0,320,199],[0,0,319,200],[-1,0,319,199],[0,0.5,319,199],[0,0,999999,999999]]:
+			invalid.clip=clip
+			if PcCamera.apply(camera,invalid,Vector3.ZERO)!=Vector2i.ZERO or camera.transform!=before:
+				failures.append("invalid source clip changed the camera: "+str(clip))
 	if checked < 12: failures.append("insufficient projection cases")
 	viewport.queue_free()
 	await process_frame

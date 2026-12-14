@@ -101,6 +101,14 @@ class GitBoundaryTests(unittest.TestCase):
         for sample in [b'.ghp_' + token, b'9ghp_' + token, b'(sk-' + b'z' * 33 + b')', b'sk-short']:
             self.assertEqual(boundary.secret_match(sample), any(p.search(sample) for p in old), sample)
 
+    def test_hyphen_ending_credential_signatures(self):
+        for prefix, size in [(b'AIza', 35), (b'xoxb-', 10), (b'sk-', 32)]:
+            data = prefix + b'A' * (size - 1) + b'-'
+            self.assertTrue(boundary.secret_match(data))
+            self.assertTrue(boundary.secret_match(b'"' + data + b'"'))
+            self.assertFalse(boundary.secret_match(data[:-1]))
+            self.assertFalse(boundary.secret_match(b'_' + data))
+
     def test_renamed_original_is_detected_by_fingerprint(self):
         data = b'synthetic original content'
         self.add('notes.txt', data)

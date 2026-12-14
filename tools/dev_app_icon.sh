@@ -17,6 +17,7 @@ ENGINE="$ROOT/.runtime/Godot.app"
 APP="$ROOT/.runtime/Godot-Abrams.app"
 ICON="$ROOT/docs/images/abrams-icon.png"
 PYTHON=${ABRAMS_PYTHON:-python3}
+"$PYTHON" "$ROOT/tools/source_guard.py" "$ROOT/.runtime" "$APP"
 
 if [ "${1:-}" = --remove ]; then
   rm -rf "$APP"

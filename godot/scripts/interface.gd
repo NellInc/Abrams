@@ -177,7 +177,9 @@ func button(label: String, area: Rect2, action: Callable, focusable := true, fon
 				style.border_width_left = 5
 				style.shadow_size = 0
 			elif state == "focus":
-				style.bg_color = Color(0.145,0.115,0.050,0.84)
+				# Godot draws focus over the pressed style. Preserve its fill
+				# so dark pressed text never lands on a dark amber panel.
+				style.draw_center = false
 				style.border_color = amber
 				style.set_border_width_all(1)
 				style.border_width_left = 5
@@ -189,9 +191,20 @@ func button(label: String, area: Rect2, action: Callable, focusable := true, fon
 	for state in _button_styles:
 		b.add_theme_stylebox_override(state,_button_styles[state])
 	b.pressed.connect(action)
+	if main.screen in ["menu","extras","manual","record"]:
+		b.focus_entered.connect(_accent_row.bind(b))
+		b.mouse_entered.connect(_accent_row.bind(b))
 	b.mouse_entered.connect(func(): main.sound.play("switch"))
 	add_child(b)
 	buttons.append({"node":b,"rect":area,"font_size":font_size})
+
+func _accent_row(row: Button) -> void:
+	if main.reduced_motion or not row.is_visible_in_tree(): return
+	var prior := row.get_meta("accent_tween") as Tween if row.has_meta("accent_tween") else null
+	if prior != null and prior.is_valid(): prior.kill()
+	var pulse := row.create_tween()
+	row.set_meta("accent_tween",pulse)
+	pulse.tween_property(row,"self_modulate",Color.WHITE,0.18).from(Color(1.25,1.18,1.06)).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
 func _layout_buttons() -> void:
 	var factor := size / Vector2(1600,900)
@@ -201,7 +214,8 @@ func _layout_buttons() -> void:
 		b.position = entry.rect.position*factor
 		b.size = entry.rect.size*factor
 		var base_size: int = int(entry.get("font_size",18))
-		var fs := maxi(10,int(floor(float(base_size)*uniform)))
+		var title_row: bool = main.screen in ["menu","extras"]
+		var fs := maxi(12 if title_row else 10,int(round(float(base_size)*uniform)) if title_row else int(floor(float(base_size)*uniform)))
 		var pad: float = b.get_theme_stylebox("normal").get_minimum_size().x
 		while fs > 10 and mono.get_string_size(b.text,HORIZONTAL_ALIGNMENT_LEFT,-1,fs).x + pad > b.size.x:
 			fs -= 1
@@ -236,8 +250,9 @@ func _menu() -> void:
 	draw_texture_rect(bottom_veil,Rect2(0,760,1600,140),false)
 	rect(Rect2(90,198,8,8),amber)
 	text(Vector2(108,212),"M1A1  /  MAIN BATTLE TANK",18,amber)
-	# Soft drop shadow lifts the title off the bright meadow.
+	# Warm edge light ties the printed title to the fire behind it.
 	text(Vector2(85,355),"ABRAMS",154,Color(0,0,0,0.38),true)
+	text(Vector2(82,352),"ABRAMS",154,Color(amber,0.48),true)
 	text(Vector2(81,350),"ABRAMS",154,cream,true)
 	text(Vector2(92,412),"B A T T L E   T A N K",32,Color(0,0,0,0.35),true)
 	text(Vector2(91,410),"B A T T L E   T A N K",32,cream,true)

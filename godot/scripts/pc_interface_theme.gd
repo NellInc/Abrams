@@ -84,10 +84,13 @@ static func _armor_button(state: String) -> StyleBoxFlat:
 		style.shadow_size=0
 	elif state=="focus":
 		style.bg_color=Color.TRANSPARENT
+		style.draw_center=false
 		style.border_color=ACCENT
 		style.set_border_width_all(2)
-		style.border_width_left=4
-		style.shadow_size=0
+		style.border_width_left=5
+		style.shadow_color=Color(ACCENT,0.16)
+		style.shadow_offset=Vector2.ZERO
+		style.shadow_size=4
 	return style
 
 static func _make_slider_grabber(fill: Color, rim: Color, notch: Color) -> ImageTexture:

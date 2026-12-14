@@ -113,6 +113,77 @@ def tree_digest(path):
 
 @unittest.skipUnless(DARWIN_TOOLS, 'macOS plutil and iconutil')
 class WrapperToolTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which('clang'), 'macOS background launcher needs clang')
+    def test_background_window_is_hidden_and_passes_clicks_before_ordering(self):
+        # Exercise the real launcher against a recording receiver. No NSWindow
+        # or NSApplication is created, even if a future change breaks hiding.
+        with tempfile.TemporaryDirectory() as temp:
+            root = fake_checkout(temp)
+            probe = root/'probe'
+            source = r"""
+#import <AppKit/AppKit.h>
+@interface Recorder : NSObject
+@property CGFloat alphaValue;
+@property BOOL hasShadow, ignoresMouseEvents, safe;
+@end
+@implementation Recorder
+- (void)orderBack:(id)sender {
+    self.safe = self.alphaValue == 0 && !self.hasShadow && self.ignoresMouseEvents;
+}
+@end
+int main(void) {
+    @autoreleasepool {
+        SEL ops[] = {@selector(orderFront:), @selector(makeKeyAndOrderFront:), @selector(orderFrontRegardless)};
+        for (int i=0; i<3; ++i) {
+            Recorder *r = [Recorder new];
+            r.alphaValue = 1; r.hasShadow = YES;
+            IMP fn = [NSWindow instanceMethodForSelector:ops[i]];
+            if (i<2) ((void (*)(id, SEL, id))fn)(r,ops[i],nil);
+            else ((void (*)(id, SEL))fn)(r,ops[i]);
+            if (!r.safe) return 10+i;
+        }
+    }
+    return 0;
+}
+"""
+            subprocess.run(['clang', '-x', 'objective-c', '-fobjc-arc', '-framework', 'AppKit',
+                            '-o', str(probe), '-'], input=source, text=True, check=True)
+            env = dict(os.environ, ABRAMS_PYTHON=sys.executable, ABRAMS_GODOT_BACKGROUND='1',
+                       GODOT_BIN=str(probe))
+            run = subprocess.run([str(root/'tools/godot.sh')], env=env, capture_output=True, text=True)
+            self.assertIn('activation disabled', run.stderr)
+            self.assertEqual(run.returncode, 0, run.stderr)
+
+    def test_background_only_uses_engine_flags_and_private_cache(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = fake_checkout(temp)
+            env = dict(os.environ, ABRAMS_PYTHON=sys.executable, ABRAMS_GODOT_BACKGROUND='1',
+                       GODOT_BIN=str(root/'.runtime/Godot.app/Contents/MacOS/Godot'))
+            cache = root/'.runtime/godot-background'
+            source = root/'GAME'
+            source.mkdir()
+            cache.symlink_to(source)
+            def launch(*args):
+                return subprocess.run([str(root/'tools/godot.sh'), *args], env=env, capture_output=True, text=True)
+            self.assertEqual(launch('--headless').returncode, 0)
+            for args in [('--', '--headless'), ('--output', 'folder --help here')]:
+                refused = launch(*args)
+                self.assertNotEqual(refused.returncode, 0)
+                self.assertIn('original sources', refused.stderr)
+            self.assertEqual(list(source.iterdir()), [])
+            cache.unlink()
+            compiler = root/'clang'
+            compiler.write_text('#!/bin/sh\nwhile [ "$1" != -o ]; do shift; done\necho stub > "$2"\n')
+            compiler.chmod(0o755)
+            env['PATH'] = str(root) + os.pathsep + env['PATH']
+            self.assertEqual(launch().returncode, 0)
+            compiler.write_text('#!/bin/sh\nexit 1\n')
+            self.assertEqual(launch().returncode, 0)
+            library, = cache.iterdir()
+            library.unlink()
+            self.assertNotEqual(launch().returncode, 0)
+            self.assertEqual(list(cache.iterdir()), [])
+
     def test_build_rebuild_and_remove(self):
         with tempfile.TemporaryDirectory() as temp:
             root = fake_checkout(temp)

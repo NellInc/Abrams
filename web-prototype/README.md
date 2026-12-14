@@ -35,8 +35,14 @@ hash drift. The Godot export stages only presentation resources and launches
 `pc_bridge_viewer.gd` as a Web `MainLoop`; the development range is never the
 Web entry point.
 
+The pinned Web compiler writes its own scratch files outside the shared
+generated directory. Run the output preflight and compiler together as
+shown below. Stop on a refusal and inspect the paths before retrying.
+
 ```sh
 source .runtime/emsdk/emsdk_env.sh
+python3 tools/source_guard.py --output-files .runtime/web-core/build.log \
+  .runtime/web-core/core.js .runtime/web-core/core.wasm && \
 python3 web-prototype/build_core.py   # --source <tree>: the receipt's `make -C` tree when it is not .runtime/dosbox-pure-source
 python3 web-prototype/build_observer.py
 python3 web-prototype/build_remaster.py
@@ -55,6 +61,16 @@ Open `http://127.0.0.1:4174/remaster.html` for the build output, or serve
 The Godot export and authored asset archives are prepared in unique private staging. Export status, parse/script diagnostics, six required runtime outputs, audio-patch anchors, asset inventory and archive hashes must pass before replacement. A cooperative generated-output lock prevents the combined builder, assets-only builder and site packager from reading or writing a partial replacement. Concurrent target changes are refused. Handled installation failures restore the prior managed files; if restoration fails, an explicit recovery path retains the journal and old files. Other generated core/Pyodide files are preserved. This is handled-failure recovery, not a claim of multi-file atomic visibility or power-loss durability.
 
 The presentation builder captures `project.godot`, `export_presets.cfg` and files under `scripts`, `assets`, `data` and `scenes`. Selected links are rejected; `.DS_Store`, `__pycache__` and `*.pyc` remain excluded. Raw staged bytes and inventory must match that capture before Web-specific entry-point changes. The root source is checked before export, after export and again after authored-asset staging using the original private source receipt. Edited, added or removed inputs refuse the candidate and leave the prior normal build intact. These are sampled consistency checks, not an atomic filesystem snapshot or an editor lock.
+
+The private `.generated/godot/abrams-export.json` binds the builder, selected
+source bytes and six runtime outputs. It stays outside the site bundle.
+After editing a presentation input, run `python3 web-prototype/build_remaster.py`
+before packaging. Rebuilding only the observer cannot refresh a stale Godot
+pack. After editing observer inputs (including top-level Python files under
+`tools/`), also run `python3 web-prototype/build_observer.py`. The packager
+compares the staged observer with current sources and checks the accepted
+site again before replacement. Unknown entries, including empty directories
+and pipes, prevent replacement.
 
 Working if: mixed or stale presentation candidates cannot reach normal replacement, ignored cache activity remains harmless, and export failure preserves the previously playable outputs.
 
@@ -132,5 +148,15 @@ Working if: the real entry point boots through normal original frames, failed st
 ## Full-experience controls
 
 The optional More controls disclosure exposes the browser's 13-channel mixer (five core groups plus eight combat and cockpit channels), shared default reset, MSAA and anisotropic filtering. Saved graphics mode, HUD, quality and gains are independent. A missing optional import falls back without forgetting the saved graphics choice. The Tactical offline guide wraps at narrow widths, searches displayed text by all query words, reports result counts and handles Escape without sending it to the original game. Restored styling is preserved.
+
+**Save & load** groups each slot with its action, including **Undo last load**
+and **Restore overwritten** where available. The slot dates stay out of the
+collapsed toolbar. Escape closes either panel and returns the keyboard to
+the game. An accepted save or load does the same; a refused request leaves
+the panel available for correction.
+
+Working if: populated slots and undo leave the whole picture visible during
+play, both HUD styles keep their aspect ratio, and closing either panel
+returns focus without passing Escape to the original game.
 
 A running bridge error exposes clean reload and retains its actual cause through engine exit. The packager checks authored-part identities and core build hash, rejects inputs changed during copying and retains the accepted bundle on failure. This programme remains local only.

@@ -3,7 +3,7 @@
 
 Blender --background --factory-startup --python tools/build_tactical_world_blender.py
 The generated export_meshes.gd is run by the project's Godot binary afterwards:
-godot --headless --script <output>/export_meshes.gd -- <output> <repo>/godot/assets/tactical_world_v1
+godot --headless --path <repo>/godot --script <output>/export_meshes.gd -- <output> <destination>
 No original game inputs, placement, ownership logic or materials change here.
 
 Revision 2 (2026-12-08). Each mesh holds three silhouette variants; the shader
@@ -32,7 +32,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools.source_guard import inside_source
+from tools.source_guard import guard_output_files, inside_source
 REVISION = 2
 LIMITS = {'shrub': (16.0, 12.5), 'grass': (6.5, 11.0)}  # footprint half-size, height
 
@@ -46,14 +46,22 @@ def lcg(seed):
     return rnd
 
 
+def _guard_world(output):
+    if inside_source(output, ROOT):
+        raise ValueError('Cannot write original game inputs')
+    names = ('shrub.json', 'grass.json', 'manifest.json', 'export_meshes.gd', 'tactical-world.blend')
+    guard_output_files((output / name for name in names), ROOT)
+    # Blender can rotate numbered backups and use a temporary .blend@ sibling.
+    guard_output_files(output.glob('tactical-world.blend*'), ROOT)
+
+
 def build(output):
+    output = Path(output).resolve()
+    _guard_world(output)
     import bpy
     import bmesh
     from mathutils import Vector
     from mathutils.bvhtree import BVHTree
-    output = Path(output).resolve()
-    if inside_source(output):
-        raise ValueError('Cannot write original game inputs')
     output.mkdir(parents=True, exist_ok=True)
     bpy.ops.object.select_all(action='SELECT')
     bpy.ops.object.delete(use_global=False)
@@ -326,6 +334,7 @@ def build(output):
         for v in stream:
             assert abs(v[0]) <= radius + 1e-4 and abs(v[2]) <= radius + 1e-4 and -1e-4 <= v[1] <= height, (name, v[:3])
         data = {'revision': REVISION, 'author_sha256': author_sha, 'vertices': stream}
+        _guard_world(output)
         (output / (name + '.json')).write_text(json.dumps(data, separators=(',', ':')) + '\n')
         mesh = bpy.data.meshes.new('Tactical ' + name + ' authored mesh')
         mesh.from_pydata([Vector((v[0], v[2], v[1])) for v in stream], [], [tuple(range(i, i + 3)) for i in range(0, vertices, 3)])
@@ -339,6 +348,7 @@ def build(output):
     grass, meshes['grass'] = author('grass')
     grass.location.x = 36
     bpy.context.scene.world.color = (.19, .19, .19)
+    _guard_world(output)
     bpy.ops.wm.save_as_mainfile(filepath=str(output / 'tactical-world.blend'))
     manifest = {'schema': 2, 'author_sha256': author_sha, 'blender_version': bpy.app.version_string,
                 'coordinate_system': 'raw source units, Blender Z up to Godot Y up',
@@ -355,10 +365,27 @@ def build(output):
 EXPORT_GD = '''extends SceneTree
 func _initialize() -> void:
     var args:=OS.get_cmdline_user_args()
+    if args.size()!=2 or args[1].strip_edges().is_empty():
+        printerr("Expected a mesh source and destination")
+        quit(2);return
     var source:String=args[0]
-    var destination:String=args[1]
-    DirAccess.make_dir_recursive_absolute(destination)
-    for name:String in ["shrub","grass"]:
+    var destination:=ProjectSettings.globalize_path(args[1]).simplify_path()
+    var repo:=ProjectSettings.globalize_path("res://").trim_suffix("/").get_base_dir()
+    if destination.is_relative_path():destination=repo.path_join(destination).simplify_path()
+    var guard:=repo.path_join("tools/source_guard.py")
+    var python:=OS.get_environment("ABRAMS_PYTHON")
+    if python.is_empty():python="python3"
+    var names:=["shrub","grass"]
+    var command:=PackedStringArray([guard,"--output-files"])
+    for name:String in names:command.append(destination.path_join(name+".tres"))
+    var diagnostics:=[]
+    if not FileAccess.file_exists(guard) or OS.execute(python,command,diagnostics,true)!=0:
+        printerr("Tactical export output check failed: ",diagnostics)
+        quit(2);return
+    if DirAccess.make_dir_recursive_absolute(destination)!=OK:
+        printerr("Cannot create Tactical export destination")
+        quit(1);return
+    for name:String in names:
         var data:Dictionary=JSON.parse_string(FileAccess.get_file_as_string(source.path_join(name+".json")))
         var st:=SurfaceTool.new()
         st.begin(Mesh.PRIMITIVE_TRIANGLES)

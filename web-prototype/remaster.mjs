@@ -23,6 +23,7 @@ const speedButton = document.querySelector('#web-speed');
 const fullscreenButton = document.querySelector('#web-fullscreen');
 const controlStatus = document.querySelector('#web-control-status');
 const extended = document.querySelector('#web-extended');
+const checkpoints = document.querySelector('#web-checkpoints');
 const settingsStatus = document.querySelector('#web-settings-status');
 const audioNote = document.querySelector('#web-audio-note');
 const qualityControls = {msaa: document.querySelector('#web-msaa'), anisotropy: document.querySelector('#web-anisotropy')};
@@ -77,12 +78,12 @@ const fitCanvas = () => {
   if (canvas.hidden || !document.body?.classList?.contains?.('playing') || !container || !container.clientWidth || typeof window.innerHeight !== 'number') return;
   const aspect = canvas.classList.contains?.('tactical') ? 16 / 9 : 4 / 3;
   const currentTop = canvas.getBoundingClientRect().top + (window.scrollY || 0);
-  if (!extended?.open) collapsedCanvasTop = currentTop;
-  const top = extended?.open && typeof collapsedCanvasTop === 'number' ? collapsedCanvasTop : currentTop;
-  const height = Math.max(120, window.innerHeight - top);
+  // A long slot date or the full mixer should never change the render scale.
+  if (!extended.open && !checkpoints.open) collapsedCanvasTop = currentTop;
+  const height = Math.max(1, window.innerHeight - (collapsedCanvasTop ?? currentTop));
   const width = Math.floor(Math.min(container.clientWidth, height * aspect));
   canvas.style.width = `${width}px`;
-  canvas.style.height = `${Math.floor(width / aspect)}px`;
+  canvas.style.height = `${Math.max(1, Math.floor(width / aspect))}px`;
 };
 window.addEventListener('resize', fitCanvas);
 if (toolbar) new ResizeObserver(fitCanvas).observe(toolbar);
@@ -132,13 +133,21 @@ function selectionChanged() {
     : 'No PC folder selected.';
   document.querySelector('#genesis-selection').textContent = genesisInput.files.length
     ? `Selected: ${genesisInput.files[0].name}` : 'Optional. PC-only play is fully supported.';
+  clearGenesisButton.hidden = !genesisInput.files.length;
   startButton.disabled = started || reloadRequired || !!engine || !isolationReady || !input.files.length;
   clearGenesisButton.disabled = started || reloadRequired || !!engine || !isolationReady || !genesisInput.files.length;
 }
 input.disabled = true;
 genesisInput.disabled = true;
-input.addEventListener('change', selectionChanged);
-genesisInput.addEventListener('change', selectionChanged);
+function updateSelection() {
+  selectionChanged();
+  if (!isolationReady || started || reloadRequired || engine) return;
+  report(input.files.length
+    ? 'Start the remaster to verify your files locally.'
+    : 'Choose your original PC folder to begin. Your optional Genesis ROM enables the Genesis remaster artwork.');
+}
+input.addEventListener('change', updateSelection);
+genesisInput.addEventListener('change', updateSelection);
 clearGenesisButton.addEventListener('click', () => {
   if (clearGenesisButton.disabled) return;
   genesisInput.value = '';
@@ -178,8 +187,7 @@ async function prepareIsolation() {
     isolationReady = true;
     input.disabled = false;
     genesisInput.disabled = false;
-    report('Choose your original PC folder to begin. Your optional Genesis ROM enables the Genesis remaster artwork.');
-    selectionChanged();
+    updateSelection();
     return;
   }
   let attempted = url.searchParams.get('abrams-isolation') === '1';
@@ -276,6 +284,15 @@ function updateExtended(state) {
     : (state.audio?.master === 0 ? 'Master volume is muted. ' : '') +
       'Presentation mix. Original F5 and pause still control sound.';
 }
+// Narrow native selects truncate long dates. Keep the selected time readable
+// beside its action without abbreviating the accessible option labels.
+function updateSlotTimes() {
+  for (const [select, target] of [[saveSlot, '#web-save-time'], [loadSlot, '#web-load-time']]) {
+    const row = lastControls?.slots.find(row => String(row.slot) === select.value);
+    document.querySelector(target).textContent = row?.valid && row.saved_at && Number.isFinite(Date.parse(row.saved_at))
+      ? new Date(row.saved_at).toLocaleString() : '';
+  }
+}
 function updateToolbar(state, announce = true) {
   if (!state || !Array.isArray(state.modes) || !Array.isArray(state.slots)) {
     notice('The game returned unavailable control information.');
@@ -322,6 +339,7 @@ function updateToolbar(state, announce = true) {
     option.textContent = `Slot ${option.value} (${detail})`;
   }
   if (!selectable.has(loadSlot.value)) loadSlot.value = [...available][0] || [...selectable][0] || '1';
+  updateSlotTimes();
   loadButton.disabled = busy || !!storageWarning || !available.has(loadSlot.value);
   loadSlot.disabled = busy || !!storageWarning || !selectable.size;
   if (loadPreviousButton) {
@@ -348,49 +366,53 @@ function updateToolbar(state, announce = true) {
 const refresh = () => { if (lastControls) updateToolbar(lastControls, false); };
 const choose = value => { if (!command(value)) refresh(); };
 // After a toolbar button, keys go back to the game.
-const act = value => { if (command(value)) canvas.focus(); };
+function focusGame() {
+  checkpoints.open = extended.open = false;
+  canvas.focus();
+}
+const act = value => { if (command(value)) focusGame(); };
 for (const [setting, select] of Object.entries(qualityControls))
   select.addEventListener('change', () => choose({op: 'quality', setting, samples: Number(select.value)}));
 for (const [channel, select] of Object.entries(audioControls))
   select.addEventListener('change', () => choose({op: 'audio', channel, percent: Number(select.value)}));
 resetAudioButton.addEventListener('click', () => command({op: 'reset_audio'}));
 resetQualityButton.addEventListener('click', () => command({op: 'reset_quality'}));
-extended?.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && extended.open) {
+for (const panel of [extended, checkpoints]) panel.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && panel.open) {
     event.preventDefault();
     event.stopPropagation();
-    extended.open = false;
-    canvas.focus();
+    focusGame();
   }
 });
 saveButton.addEventListener('click', () => {
   const slot = Number(saveSlot.value);
   if (command({op: 'save_state', slot})) {
     notice(`Saving slot ${slot}…`);
-    canvas.focus();
+    focusGame();
   }
 });
 loadButton.addEventListener('click', () => {
   const slot = Number(loadSlot.value);
   if (command({op: 'load_state', slot})) {
     notice(slot === 0 ? 'Restoring previous session…' : `Loading slot ${slot}…`);
-    canvas.focus();
+    focusGame();
   }
 });
 loadPreviousButton?.addEventListener('click', () => {
   const slot = Number(loadSlot.value);
   if (slot >= 1 && command({op: 'load_previous', slot})) {
     notice(`Restoring overwritten slot ${slot}…`);
-    canvas.focus();
+    focusGame();
   }
 });
+saveSlot.addEventListener('change', updateSlotTimes);
 loadSlot.addEventListener('change', refresh);
 graphics.addEventListener('change', () => choose({op: 'graphics', mode: graphics.value}));
 hudStyle.addEventListener('change', () => choose({op: 'hud_style', style: hudStyle.value}));
 speedButton.addEventListener('click', () => act({op: 'speed'}));
 document.querySelector('#web-help').addEventListener('click', () => act({op: 'help'}));
 document.querySelector('#web-focus').addEventListener('click', () => {
-  canvas.focus();
+  focusGame();
   notice('Game keyboard active. Tab toggles fast forward; press Ctrl+Alt+B (or Cmd+B on macOS) to focus browser controls.');
 });
 canvas.addEventListener('focus', () => {
@@ -408,13 +430,13 @@ fullscreenButton.addEventListener('click', async () => {
     if (document.fullscreenElement) await document.exitFullscreen();
     else await document.documentElement.requestFullscreen();
     syncFullscreen();
-    canvas.focus();
+    focusGame();
   } catch (error) { notice(`Fullscreen unavailable: ${error?.message || error}`); }
 });
 document.addEventListener('fullscreenchange', () => { syncFullscreen(); fitCanvas(); });
 window.addEventListener('keydown', event => {
   if (!started || toolbar.hidden || !['KeyS', 'KeyL', 'KeyG', 'KeyB'].includes(event.code)) return;
-  if (event.target?.closest?.('input, select, textarea, button, [contenteditable="true"]')) return;
+  if (event.target?.closest?.('input, select, textarea, button, summary, [contenteditable="true"]')) return;
   const modifier = (event.metaKey && !event.ctrlKey && !event.altKey) ||
     (event.ctrlKey && event.altKey && !event.metaKey);
   if (!modifier || (event.shiftKey && event.code !== 'KeyL')) return;
@@ -440,6 +462,12 @@ window.addEventListener('keydown', event => {
   else if (event.code === 'KeyS') command({op: 'quick_save'});
   else command({op: 'quick_load', slot: event.shiftKey ? 0 : 1});
 }, true);
+function requestEngineQuit() {
+  // A failed Wasm runtime can throw during teardown. Keep the original
+  // failure visible and let resetPlayer release the worker and offer Reload.
+  try { engine?.requestQuit(); }
+  catch (error) { console.error('Godot shutdown failed:', error); }
+}
 function closeHost() {
   host?.close();
   if (globalThis.AbramsWebHost === host) delete globalThis.AbramsWebHost;
@@ -452,7 +480,9 @@ function resetPlayer() {
   started = false;
   busy = false;
   lastControls = undefined;
-  extended.open = false;
+  checkpoints.open = extended.open = false;
+  collapsedCanvasTop = undefined;
+  updateSlotTimes();
   settingsStatus.textContent = '';
   controlStatus.textContent = '';
   document.querySelector('#graphics-description').textContent = '';
@@ -468,7 +498,7 @@ function resetPlayer() {
   input.disabled = genesisInput.disabled = !isolationReady || reloadRequired;
   selectionChanged();
 }
-window.addEventListener('pagehide', () => { startup?.abort(); closeHost(); engine?.requestQuit(); });
+window.addEventListener('pagehide', () => { startup?.abort(); closeHost(); requestEngineQuit(); });
 // Leaving a running game asks first: progress since the last checkpoint is lost.
 window.addEventListener('beforeunload', event => {
   if (!started || toolbar.hidden || reloadRequired) return;
@@ -479,10 +509,10 @@ startButton.addEventListener('click', async () => {
   if (started || reloadRequired || engine || !isolationReady) return;
   started = true;
   // Ask the browser to keep checkpoints through storage pressure (best effort).
-  navigator.storage?.persist?.().catch(() => {});
+  try { navigator.storage?.persist?.().catch(() => {}); } catch {}
   input.disabled = genesisInput.disabled = startButton.disabled = true;
   clearGenesisButton.disabled = true;
-  document.querySelector('.setup').setAttribute('aria-busy', 'true');
+  document.querySelector('.file-choices').setAttribute('aria-busy', 'true');
   startup = new AbortController();
   runtimeFailure = '';
   let engineStarted = false;
@@ -549,7 +579,7 @@ startButton.addEventListener('click', async () => {
           report(runtimeFailure);
           // Let Godot receive the error before the page closes the bridge.
           clearTimeout(quitTimer);
-          quitTimer = setTimeout(() => { quitTimer = undefined; engine?.requestQuit(); resetPlayer(); reloadButton.focus(); }, 250);
+          quitTimer = setTimeout(() => { quitTimer = undefined; requestEngineQuit(); resetPlayer(); reloadButton.focus(); }, 250);
         }
       }
     }, updateToolbar);
@@ -641,12 +671,12 @@ startButton.addEventListener('click', async () => {
     const failure = runtimeFailure || workerFailure || `The remaster could not start: ${punctuated}${needsReload ? ' Use Reload page to start a clean engine; saved slots are retained.' : ' Correct the selection or connection, then try again.'}`;
     runtimeFailureDetail = '';
     if (needsReload) { runtimeFailure = failure; reloadRequired = true; }
-    engine?.requestQuit();
+    requestEngineQuit();
     resetPlayer();
     if (needsReload) { startButton.disabled = true; reloadButton.hidden = false; input.disabled = genesisInput.disabled = true; }
     report(failure);
     (needsReload ? reloadButton : startButton).focus();
   } finally {
-    document.querySelector('.setup').setAttribute('aria-busy', 'false');
+    document.querySelector('.file-choices').setAttribute('aria-busy', 'false');
   }
 });

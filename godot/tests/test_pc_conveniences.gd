@@ -7,6 +7,27 @@ var last_packet: Dictionary = {}
 var state_results: Array[Dictionary] = []
 var mode_images := {}
 
+func require_shortcut_focus() -> bool:
+	if "--request-profile-focus" not in OS.get_cmdline_user_args():return true
+	# Cold boot may finish before macOS activates the window. Ask once on
+	# the frozen frame and wait for the real menu and keyboard quarantine.
+	if not root.has_focus():root.grab_focus()
+	var deadline:=Time.get_ticks_msec()+60000
+	var stable_since:=0
+	while not closing and bridge.failure.is_empty() and Time.get_ticks_msec()<deadline:
+		if not root.has_focus() or not audio_menu.window_focused or not audio_menu.open_menus.is_empty() or not Keyboard.held().is_empty():
+			stable_since=0
+		elif stable_since==0:stable_since=Time.get_ticks_msec()
+		elif Time.get_ticks_msec()-stable_since>=250:
+			print("PC_SHORTCUT_FOCUS: ready at sample ",samples)
+			root.focus_exited.connect(func():print("PC_SHORTCUT_FOCUS: lost at sample ",samples))
+			return true
+		await process_frame
+	if bridge.failure.is_empty():bridge.failure="Live shortcuts require real keyboard focus"
+	exercising=false
+	_close()
+	return false
+
 func rendered_frame() -> Image:
 	# Bridge replies arrive during _process; let queued CanvasItem redraws finish.
 	await process_frame
@@ -17,6 +38,11 @@ func rendered_frame() -> Image:
 	return tandem_viewport.get_texture().get_image()
 
 func shortcut(code: int, shift: bool=false) -> void:
+	if "--request-profile-focus" in OS.get_cmdline_user_args():
+		print("PC_SHORTCUT_INPUT: ",JSON.stringify({"code":code,"shift":shift,"sample":samples,
+			"focus":root.has_focus(),"menu_focus":audio_menu.window_focused,
+			"open_menus":audio_menu.open_menus.size(),"release_keys":audio_menu.release_keys}))
+		check(root.has_focus() and audio_menu.window_focused,"lost real keyboard focus before shortcut at sample "+str(samples))
 	for pressed in [true,false]:
 		var event:=InputEventKey.new()
 		event.keycode=code;event.pressed=pressed;event.shift_pressed=shift
@@ -82,6 +108,7 @@ func _capture() -> void:
 		printerr("FAIL: production menus missing; run with --trace --play --frame-audit --capture --output DIR")
 		quit(1)
 		return
+	if not await require_shortcut_focus():return
 	check(audio_menu.get_menu_count()==4,"production controls loaded")
 	check(tandem_frame.native_graphics.loaded==not pc_only,"donor loading follows install mode")
 	check(audio_menu.genesis_available==tandem_frame.native_graphics.loaded,"Genesis menu follows the loaded native pack")

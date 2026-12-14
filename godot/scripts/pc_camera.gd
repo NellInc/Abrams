@@ -29,6 +29,12 @@ static func apply(camera: Camera3D, frame: Dictionary, anchor: Vector3) -> Vecto
 		return Vector2i.ZERO
 	var values: Array = raw_values
 	var clip: Array = raw_clip
+	# Enforce the compositor's inclusive source-pixel bounds before this
+	# extent can size any render target or change the live projection.
+	for edge in clip:
+		if float(edge)!=floorf(float(edge)): return Vector2i.ZERO
+	if clip[0]<0 or clip[1]<0 or clip[2]>=320 or clip[3]>=200 or clip[0]>clip[2] or clip[1]>clip[3]:
+		return Vector2i.ZERO
 	var center: Array = raw_center
 	var world_position_raw: Array = raw_world_position
 	var focal: float = float(raw_focal)

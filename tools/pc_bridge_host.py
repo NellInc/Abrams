@@ -23,25 +23,25 @@ import sys
 import struct
 
 try:
-    from tools.pc_reference_core import PcReferenceCore, CORE_SHA256, KEYS, core_suffix
+    from tools.pc_reference_core import PcReferenceCore, ObserverCaptureRefused, CORE_SHA256, KEYS, core_suffix
     from tools.pc_live_state import SimStateReader
     from tools.inspect_scenarios import decode_resource
     from tools.inspect_shapes import inspect_shapes, primitive_vertices
     from tools.pc_render_state import static_faces_for_state
     from tools.pc_session import PresentationSession, slim_sample
     from tools.pc_render_trace import prewarm
-    from tools.source_guard import inside_source
+    from tools.source_guard import guard_output_files, inside_source
     from tools.pc_trace_windows import window_bundle_schemas
 except ModuleNotFoundError as error:
     if error.name != 'tools': raise
-    from pc_reference_core import PcReferenceCore, CORE_SHA256, KEYS, core_suffix
+    from pc_reference_core import PcReferenceCore, ObserverCaptureRefused, CORE_SHA256, KEYS, core_suffix
     from pc_live_state import SimStateReader
     from inspect_scenarios import decode_resource
     from inspect_shapes import inspect_shapes, primitive_vertices
     from pc_render_state import static_faces_for_state
     from pc_session import PresentationSession, slim_sample
     from pc_render_trace import prewarm
-    from source_guard import inside_source
+    from source_guard import guard_output_files, inside_source
     from pc_trace_windows import window_bundle_schemas
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -122,6 +122,7 @@ def lock_saves(directory):
     lock_path = directory/'.abrams-session.lock'
     if _is_link(lock_path):
         raise ValueError('Save session lock cannot be a symlink or junction')
+    guard_output_files([lock_path], ROOT)
     handle=lock_path.open('a+b')
     try:
         if os.name == "nt":
@@ -142,6 +143,16 @@ def lock_saves(directory):
         handle.close()
         raise
     return handle
+
+
+def capture_observer(core, sequence):
+    """Keep the worker on this exact frame if a display update is in flight."""
+    try:
+        return core.observer_checkpoint()
+    except ObserverCaptureRefused as error:
+        # No slot has been replaced. Only the player may advance the original.
+        print(f"Checkpoint at sequence {sequence}: {error}", file=sys.stderr, flush=True)
+        raise ValueError("Checkpoint unavailable this frame. Saves unchanged. Play briefly, then try again.") from error
 
 
 def frame_audit(core):
@@ -216,12 +227,12 @@ def main():
     if args.loop_diagnostics and args.backend != 'trace': p.error('loop diagnostics require the trace backend')
     if args.slim_samples and args.backend != 'trace': p.error('slim samples require the trace backend')
     if args.raw_video and args.backend != 'trace': p.error('raw video requires the trace backend')
+    try:
+        from tools.pc_state_host import encode_reply, supervise
+    except ModuleNotFoundError as error:
+        if error.name != 'tools': raise
+        from pc_state_host import encode_reply, supervise
     if not args.state_worker:
-        try:
-            from tools.pc_state_host import supervise
-        except ModuleNotFoundError as error:
-            if error.name != 'tools': raise
-            from pc_state_host import supervise
         return supervise(args, sys.argv[1:], lock_saves, validate_command)
     # Core printf/log output must never corrupt the IPC channel.
     output_fd = os.dup(sys.stdout.fileno())
@@ -235,7 +246,7 @@ def main():
         if args.slim_samples: message = slim_sample(message)
         try:
             if args.raw_video:
-                payload = json.dumps(message, separators=(",", ":")).encode("utf-8")
+                payload = encode_reply(message).encode("utf-8")
                 if rgb is not None:
                     header = struct.pack("<4sII", RAW_MAGIC, len(payload), len(rgb))
                     output.write(header)
@@ -246,7 +257,7 @@ def main():
                     output.write(b"\n")
                 output.flush()
             else:
-                output.write(json.dumps(message, separators=(",", ":")) + "\n")
+                output.write(encode_reply(message) + "\n")
         except OSError as error:
             if _closed_pipe(error): raise _ParentGone from error
             raise
@@ -415,7 +426,7 @@ def main():
                     raw = core.serialize_local()
                     atomic_write(destination / 'state.bin', raw)
                     if session:
-                        atomic_write(destination / 'observer.bin', core.observer_checkpoint())
+                        atomic_write(destination / 'observer.bin', capture_observer(core, sequence))
                     inverse_keys = {value: key for key, value in KEYS.items()}
                     saved_packet = last_packet
                     # Preserve any audio/guided events queued during a held first post-resume frame.

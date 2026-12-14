@@ -15,6 +15,60 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class PcBridgeTests(unittest.TestCase):
+    def test_observer_refusal_reports_the_frame_without_stepping_or_retrying(self):
+        import io
+        from contextlib import redirect_stderr
+        from unittest.mock import Mock
+        from tools.pc_bridge_host import capture_observer
+        from tools.pc_reference_core import ObserverCaptureRefused
+
+        core = PcReferenceCore.__new__(PcReferenceCore)
+        core.pause_at_frame_end = Mock()
+        native = core.core = SimpleNamespace(
+            abrams_observer_checkpoint_abi=Mock(return_value=1),
+            abrams_observer_checkpoint_size=Mock(return_value=24),
+            abrams_observer_checkpoint_save=Mock(return_value=False),
+            abrams_observer_checkpoint_load=Mock(return_value=False))
+        log = io.StringIO()
+        with redirect_stderr(log), self.assertRaisesRegex(ValueError, 'Saves unchanged.*try again') as caught:
+            capture_observer(core, 3888)
+        self.assertIsInstance(caught.exception.__cause__, ObserverCaptureRefused)
+        self.assertIn('sequence 3888: Observer checkpoint capture refused', log.getvalue())
+        native.abrams_observer_checkpoint_save.assert_called_once()
+        native.abrams_observer_checkpoint_load.assert_not_called()
+        core.pause_at_frame_end.assert_called_once()
+        # An incompatible ABI or rejected restore is a different error.
+        with self.assertRaisesRegex(ValueError, 'does not match'):
+            core.observer_checkpoint(bytes(24))
+        native.abrams_observer_checkpoint_abi.return_value = 2
+        with self.assertRaisesRegex(ValueError, 'unsupported'):
+            capture_observer(core, 3889)
+        native.abrams_observer_checkpoint_save.assert_called_once()
+
+    def test_worker_json_boundary_is_identical_for_line_and_binary(self):
+        import io
+        from unittest.mock import patch
+        from tools import pc_state_host as host
+        with patch.object(host, 'MAX_FRAME_JSON', 8):
+            text = host.encode_reply({'x': 12})
+            self.assertEqual(len(text), 8)
+            for ending in ('\n', '\r\n'):
+                line = text + ending
+                self.assertEqual(host._read_line(io.StringIO(line)), line)
+                self.assertEqual(host._read_binary_frame(io.BytesIO(line.encode())), line.encode())
+            for bad in [text, text+'X\n', text+'X\r\n']:
+                with self.assertRaises(RuntimeError): host._read_line(io.StringIO(bad))
+                with self.assertRaises(RuntimeError): host._read_binary_frame(io.BytesIO(bad.encode()))
+            for size, rgb in [(0, 0), (9, 0), (8, 1)]:
+                with self.assertRaisesRegex(RuntimeError, 'frame length'):
+                    host._read_binary_frame(io.BytesIO(struct.pack('<4sII', host.RAW_MAGIC, size, rgb)))
+            wire = struct.pack('<4sII', host.RAW_MAGIC, 8, 0) + text.encode()
+            self.assertEqual(host._read_binary_frame(io.BytesIO(wire)), wire)
+            with self.assertRaisesRegex(RuntimeError, 'mid-frame'):
+                host._read_binary_frame(io.BytesIO(wire[:-1]))
+            for value in [123, float('nan')]:
+                with self.assertRaises(ValueError): host.encode_reply({'x': value})
+
     def test_original_exit_needs_no_program_and_the_dos_display(self):
         # pc-menu-text-trace-04: the first sample after EXIT is still the
         # 320x200 game frame; the DOS prompt that follows is 640x350 text.

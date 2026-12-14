@@ -250,6 +250,17 @@ func grounding_encoding(vehicles:RefCounted) -> void:
 			var meshes:Dictionary=vehicles.gpu_faces[shape][primitive]
 			var affine:PackedVector2Array=meshes.affine.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV2]
 			var piecewise:PackedVector2Array=meshes.piecewise.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV2]
+			if shape in Modern.BRIDGE_SHAPES:
+				var deck:PackedFloat32Array=meshes.affine.surface_get_arrays(0)[Mesh.ARRAY_CUSTOM0]
+				check(deck==meshes.piecewise.surface_get_arrays(0)[Mesh.ARRAY_CUSTOM0] and deck.size()==2*face.corners.size(),"both deck fits share the complete source frame")
+				var drift:=0.0
+				for j in face.corners.size():
+					var raw:=Modern.vec(face.corners[j].raw)
+					var width:=170.0 if shape in [0,1] else 300.0
+					var expected:=Vector2(raw.x/width,raw.y) if shape in [0,46] else Vector2(raw.y/width,raw.x)
+					drift=maxf(drift,expected.distance_to(Vector2(deck[j*2],deck[j*2+1])))
+				check(drift<0.0001,"all deck islands share original lateral and longitudinal axes")
+			elif shape==47:check(meshes.affine.surface_get_arrays(0)[Mesh.ARRAY_CUSTOM0]==null,"hangar has no deck attributes")
 			var error:=0.0
 			for i in face.corners.size():
 				var expected:float=vehicles.grounding_height(shape,Modern.vec(face.corners[i].raw))
@@ -332,13 +343,18 @@ func grounding_pixels(catalog:Dictionary) -> void:
 			material.shader=neutral
 		var plain:=await capture()
 		var changed:=0;var exterior:=0;var coverage:=0
+		var clipped:=0;var visible:=0
 		for y in shaded.get_height():
 			for x in shaded.get_width():
 				var a:Color=shaded.get_pixel(x,y);var b:Color=plain.get_pixel(x,y)
+				if a!=Color.BLACK:visible+=1
+				if maxf(a.r,maxf(a.g,a.b))>=1.0:clipped+=1
 				if (a==Color.BLACK)!=(b==Color.BLACK):coverage+=1
 				if a!=b:
 					changed+=1
 					if b==Color.BLACK:exterior+=1
+		if shape in [147,163]:
+			check(visible>1000 and clipped*100<visible,"sunlit model %d preserves highlight detail (under one percent clipped)"%shape)
 		check(coverage==0 and exterior==0,"grounding shade preserves all coverage and exterior pixels")
 		check(changed==0 if shape in [163,161] else changed>0,"grounding visible on footings and vehicles; absent for aircraft and flat crews")
 		for pair:Array in originals:pair[0].shader=pair[1]
@@ -363,7 +379,8 @@ func reject_incomplete_roster(case_name:String="all",scene_kind:String="") -> vo
 	if case_name in ["scene","compat"]:
 		await_scene_format(temporary,folder,manifest,case_name,scene_kind)
 		return
-	var original:String="" if case_name=="maps" else FileAccess.get_file_as_string(folder.path_join("catalog.json"))
+	var original:String="" if case_name=="maps" or manifest.schema==3 else FileAccess.get_file_as_string(folder.path_join("catalog.json"))
+	var rejection:={"missing":"model count","duplicate":"unique approved shape","unexpected":"unique approved shape","bank":"model texture bank"}
 	var reload_assets=VehicleAssets.new()
 	check(reload_assets.load_detail(directory) and reload_assets.models.size()==manifest.shapes.size(),"full roster admitted before failed reload")
 	var old_revision:int=reload_assets.revision
@@ -372,17 +389,21 @@ func reject_incomplete_roster(case_name:String="all",scene_kind:String="") -> vo
 	if case_name=="maps":reload_assets=null
 	for kind:String in ["missing","duplicate","unexpected","bank"]:
 		if case_name!="all" and case_name!=kind:continue
-		var broken:Dictionary=JSON.parse_string(original)
-		if kind=="missing":broken.models.remove_at(0)
-		elif kind=="duplicate":broken.models[-1]=broken.models[0].duplicate(true)
-		elif kind=="unexpected":broken.models[-1].shape_index=165
-		else:broken.models[-1].texture_bank="unknown"
-		FileAccess.open(folder.path_join("catalog.json"),FileAccess.WRITE).store_string(JSON.stringify(broken))
+		if manifest.schema==3:
+			if not write_scene_fixture_catalogue(folder.path_join("catalog.json"),manifest,kind):return
+		else:
+			var broken:Dictionary=JSON.parse_string(original)
+			if kind=="missing":broken.models.remove_at(0)
+			elif kind=="duplicate":broken.models[-1]=broken.models[0].duplicate(true)
+			elif kind=="unexpected":broken.models[-1].shape_index=165
+			else:broken.models[-1].texture_bank="unknown"
+			FileAccess.open(folder.path_join("catalog.json"),FileAccess.WRITE).store_string(JSON.stringify(broken))
 		manifest.files["catalog.json"]=FileAccess.get_sha256(folder.path_join("catalog.json"))
 		FileAccess.open(folder.path_join("manifest.json"),FileAccess.WRITE).store_string(JSON.stringify(manifest))
 		check(reload_assets.load_detail(temporary) and reload_assets.models.size()==2 and reload_assets.texture_banks.size()==1 and reload_assets.shape_banks.size()==2 and 163 not in reload_assets.gpu_groups and 163 not in reload_assets.protected_lines and reload_assets.revision>old_revision,"invalid "+kind+" roster reload atomically selects independently valid pair")
+		check(reload_assets.last_reason==rejection[kind],"invalid "+kind+" reaches its own guard: "+reload_assets.last_reason)
 	if case_name not in ["all","maps"]:return
-	if case_name=="all":FileAccess.open(folder.path_join("catalog.json"),FileAccess.WRITE).store_string(original)
+	if case_name=="all":check(DirAccess.copy_absolute(source.path_join("catalog.json"),folder.path_join("catalog.json"))==OK,"restore original catalogue before map tests")
 	manifest.files["catalog.json"]=FileAccess.get_sha256(folder.path_join("catalog.json"))
 	# Missing and corrupt maps both reject before any candidate is installed.
 	for missing:bool in [false,true]:
@@ -453,18 +474,52 @@ func write_scene_fixture_catalogue(target:String,manifest:Dictionary,kind:String
 	check(layout_ok,"compact scene fixture model boundaries are unambiguous")
 	if not layout_ok:return false
 	var file:=FileAccess.open(target,FileAccess.WRITE)
-	if kind=="compat":
+	if kind in ["missing","duplicate","unexpected","bank"]:
+		# Stringifying the full scene changes number formatting and pushes
+		# even the missing-model fixture over the production size limit.
+		var second:=raw.find("},"+marker,begin)+2
+		var last:=raw.rfind("},"+marker,end)+2
+		var valid:=second>begin and last>second and last<end
+		check(valid,"first and last scene records are delimited")
+		if not valid:return false
+		if kind=="missing":
+			file.store_string(raw.substr(0,begin));file.store_string(raw.substr(second))
+		elif kind=="duplicate":
+			file.store_string(raw.substr(0,last));file.store_string(raw.substr(begin,second-begin-1));file.store_string(raw.substr(end))
+		else:
+			var key:=marker if kind=="unexpected" else "\"texture_bank\":\""
+			var start:=raw.find(key,last)
+			var stop:=raw.find("," if kind=="unexpected" else "\"",start+key.length())
+			valid=start>=last and stop>start+key.length() and stop<end
+			check(valid,"last scene record contains "+kind+" mutation target")
+			if not valid:return false
+			file.store_string(raw.substr(0,start+key.length()))
+			file.store_string("165" if kind=="unexpected" else "unknown")
+			file.store_string(raw.substr(stop))
+	elif kind=="compat":
+		# Index complete slices once. Counting and finding each requested
+		# shape from the beginning scanned several GiB for a 96 MiB file.
+		var spans:Dictionary={}
+		var cursor:=begin
+		while cursor<end:
+			var comma:=raw.find(",",cursor+marker.length())
+			var following:=raw.find("},"+marker,cursor)
+			var limit:=following+1 if following>=0 else end
+			if comma<cursor or comma>=limit or limit>end:break
+			var key:=raw.substr(cursor,comma-cursor)
+			if spans.has(key):break
+			spans[key]=Vector2i(cursor,limit)
+			cursor=limit+1
+		check(spans.size()==manifest.shapes.size(),"unique legacy fixture model boundaries")
+		if spans.size()!=manifest.shapes.size():return false
 		file.store_string(raw.substr(0,begin))
 		for i in VehicleAssets.ROSTER_SHAPES.size():
-			var model_marker:=marker+str(VehicleAssets.ROSTER_SHAPES[i])+","
-			var at:=raw.find(model_marker,begin)
-			var next:=raw.find("},"+marker,at)
-			var stop:=next+1 if next>=0 else end
-			var found:=at>=begin and at<end and stop>at and stop<=end and raw.count(model_marker)==1
+			var span:Vector2i=spans.get(marker+str(VehicleAssets.ROSTER_SHAPES[i]),Vector2i.ZERO)
+			var found:=span.x>=begin and span.x<end and span.y>span.x and span.y<=end
 			check(found,"legacy fixture copies one complete approved model")
 			if not found:return false
 			if i>0:file.store_string(",")
-			file.store_string(raw.substr(at,stop-at))
+			file.store_string(raw.substr(span.x,span.y-span.x))
 		file.store_string(raw.substr(end))
 	else:
 		var shape:=153 if kind=="passthrough" else 161
@@ -727,6 +782,76 @@ func reject_incomplete_pair() -> void:
 		var rejected=VehicleAssets.new()
 		check(not rejected.load_detail(temporary) and not rejected.ready and rejected.models.is_empty(),"rehash cannot admit "+kind+" half-pair")
 
+func pixel_words(image:Image) -> PackedInt32Array:
+	if image.get_format()!=Image.FORMAT_RGBA8:
+		image=image.duplicate()
+		image.convert(Image.FORMAT_RGBA8)
+	return image.get_data().to_int32_array()
+
+func truss_pixels(modern:Image,painted:Image) -> void:
+	var outside:=0;var changed:=0;var values:={}
+	var before:=pixel_words(modern);var after:=pixel_words(painted)
+	var width:=painted.get_width()
+	for i in after.size():
+		if before[i]==after[i]:continue
+		var x:=i%width;var y:=floori(float(i)/width)
+		var a:=modern.get_pixel(x,y);var b:=painted.get_pixel(x,y)
+		if a==Color.BLACK or b==Color.BLACK:outside+=1
+		values[b.r8]=true;changed+=1
+	check(changed>100 and values.size()>12,"verified truss has resolved steel highlights and recesses")
+	check(outside==0,"no new, erased or unowned truss pixels")
+
+func deck_pixels(lit:Image,shape:int) -> void:
+	var view:Node3D=draw.tactical_vehicle_view
+	var mask:Image=draw.ownership.get_texture().get_image()
+	var counts:Array=[]
+	for i in view.active_count:
+		var material:ShaderMaterial=view.instances[i].material_override
+		counts.append(material.get_shader_parameter("bridge_count"))
+		if shape in [45,46]:
+			check(counts[-1]==12 and material.get_shader_parameter("bridge_feet")==8,"intact span has four portal and four interior shoes")
+		material.set_shader_parameter("bridge_count",0)
+	var clear:=await capture()
+	var shaded:=0;var outside:=0
+	var before:=pixel_words(clear);var after:=pixel_words(lit)
+	var width:=lit.get_width()
+	for i in after.size():
+		if before[i]==after[i]:continue
+		var owner:=mask.get_pixel(i%width,floori(float(i)/width))
+		if owner_id(owner)!=1 or owner.b8!=8:outside+=1
+		shaded+=1
+	check(shaded>25 and outside==0,"sun shade confined to deck owner; protected lines untouched")
+	for i in view.active_count:
+		view.instances[i].material_override.set_shader_parameter("bridge_count",counts[i])
+	check(lit.get_data()==(await capture()).get_data(),"deck lighting restores exactly")
+	check(lit.save_png(output.path_join("truss-%d.png"%shape))==OK,"bridge assembly receipt")
+
+func deck_outline(data:Dictionary,painted:Image) -> void:
+	var mask:Image=draw.ownership.get_texture().get_image()
+	var arrays:Array=draw.mesh_node.mesh.surface_get_arrays(0)
+	var actual:=PackedVector3Array()
+	for i in arrays[Mesh.ARRAY_VERTEX].size():
+		if arrays[Mesh.ARRAY_TEX_UV][i].y==32.0+17.0:actual.append(arrays[Mesh.ARRAY_VERTEX][i])
+	var expected:=PackedVector3Array()
+	var mono:=data.duplicate(true)
+	for polygon:Dictionary in mono.objects[0].polygons:
+		var points:Array=polygon.camera_vertices
+		if points.size()<3 or polygon.colors[0]==polygon.colors[1]:continue
+		for i in points.size():
+			for v:Array in Geometry.line_vertices(points[i],points[(i+1)%points.size()],data.camera):
+				expected.append(Vector3(v[0],v[2],-v[1])/64.0)
+		polygon.colors[0]=polygon.colors[1]
+	check(not expected.is_empty() and expected==actual,"only observed perimeter strips, no near-plane closure")
+	var before:=pixel_words(await render(mono,true))
+	var after:=pixel_words(painted)
+	var count:=0;var outside:=0
+	var width:=painted.get_width()
+	for i in after.size():
+		if before[i]==after[i]:continue
+		count+=1
+		if not coverage_allowed(mask.get_pixel(i%width,floori(float(i)/width)),1,true):outside+=1
+	check(count>20 and outside==0,"two-colour bridge outline visible only within the original deck owner")
+
 func scene_contracts(catalog:Dictionary) -> void:
 	var evidence:Array=[]
 	for shape in [0,1,45,46,47,108,114]:
@@ -751,15 +876,43 @@ func scene_contracts(catalog:Dictionary) -> void:
 		var lines:=data.duplicate(true)
 		lines.objects[0].polygons=lines.objects[0].polygons.filter(func(p):return p.fill_mode==0)
 		if not lines.objects[0].polygons.is_empty():
-			await render(lines,true)
+			var old_lines:=await render(lines,true)
 			var before:PackedVector3Array=draw.mesh_node.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 			draw.tactical_landscape=true
-			await render(lines,true)
+			var new_lines:=await render(lines,true)
 			check(before==draw.mesh_node.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX],"bridge original line geometry and width remain exact")
+			if shape in Modern.BRIDGE_SHAPES:
+				truss_pixels(old_lines,new_lines)
+				draw.tactical_landscape=false
+				check(old_lines.get_data()==(await render(lines,true)).get_data(),"Modern truss restored exactly")
 		draw.tactical_landscape=true
-		await render(data,true)
+		var assembled:=await render(data,true)
 		check(draw.tactical_vehicle_view.group_count==0,"coplanar bridge decks retain source primitive ordering")
 		check(not original_geometry.is_empty(),"bridge source geometry exercised")
+		if shape in Modern.BRIDGE_SHAPES:
+			await deck_pixels(assembled,shape)
+			await deck_outline(data,assembled)
+			var deck:=data.duplicate(true)
+			deck.objects[0].polygons=deck.objects[0].polygons.filter(func(p):return p.fill_mode!=0)
+			await render(deck,true)
+			for i in draw.tactical_vehicle_view.active_count:
+				var material:ShaderMaterial=draw.tactical_vehicle_view.instances[i].material_override
+				check(material.get_shader_parameter("bridge_count")==0,"pooled deck clears stale member shade")
+			if shape==46:
+				var clipped:=deck.duplicate(true)
+				clipped.camera.near_raw=depth
+				var occluder:Array=[]
+				for p:Vector2 in [Vector2.ZERO,Vector2(160,0),Vector2(160,200),Vector2(0,200)]:
+					occluder.append(Geometry.unproject(p,depth*1.8,clipped.camera))
+				clipped.objects.append({"shape_index":-1,"polygons":[{"primitive":0,"fill_mode":1,"colors":[7,7],"camera_vertices":occluder}]})
+				var crossing:=await render(clipped,true)
+				check(owner_id(draw.ownership.get_texture().get_image().get_pixel(550,400))==2,"later painter owns the left half")
+				await deck_outline(clipped,crossing)
+		elif shape==47:
+			check(draw.tactical_vehicle_view.active_count>0,"hangar reuses the bridge pool")
+			for i in draw.tactical_vehicle_view.active_count:
+				var material:ShaderMaterial=draw.tactical_vehicle_view.instances[i].material_override
+				check(not material.shader.code.contains("#define TACTICAL_DECK"),"hangar never inherits bridge shading")
 	for shape in [153,156]:
 		for focal in [96.0,336.0]:
 			var data:=model_packet(catalog,shape,-.6,.65,.30);data.camera.focal_pixels=focal

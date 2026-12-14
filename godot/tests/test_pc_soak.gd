@@ -12,6 +12,8 @@ var latest_reply := 0
 var last_interval := 0
 var result_count := 0
 var result_ok := false
+var result_note := ""
+var latest_sequence := -1
 var reset_count := 0
 var station_counts := {}
 var fingerprints := {}
@@ -87,11 +89,16 @@ func _process(delta: float) -> bool:
 
 func _state_result(message: Dictionary) -> void:
 	result_count+=1
-	result_ok=bool(message.get("success",false))
+	var restored = message.get("restored")
+	result_ok=message.get("success") is bool and message.success and restored is Dictionary and restored.get("timeline_reset",false)==true
+	result_note=str(message.get("message","missing checkpoint status"))
+	if message.get("success") is bool and message.success and not result_ok:
+		result_note="missing restored timeline"
 	super._state_result(message)
 
 func _apply_sample(message: Dictionary) -> void:
 	super._apply_sample(message)
+	latest_sequence=int(message.get("sequence",-1))
 	if not active:return
 	var now := Time.get_ticks_usec()
 	latest_reply=now
@@ -139,11 +146,17 @@ func wait_reply() -> bool:
 func checkpoint(operation: String) -> void:
 	if not disk_ok():return
 	var before := result_count
+	var sequence := latest_sequence
 	_request_state(operation,1)
 	_send_state_command()
 	await wait_reply()
-	check(result_count==before+1 and result_ok,"checkpoint "+operation)
-	if operation=="load_state":reset_count+=1
+	_finish_checkpoint(operation,sequence,result_count-before)
+
+func _finish_checkpoint(operation: String, sequence: int, replies: int) -> void:
+	var confirmed := replies==1 and result_ok
+	var detail := result_note if replies==1 else "expected one reply, got %d"%replies
+	check(confirmed,"checkpoint %s at sequence %d: %s"%[operation,sequence,detail])
+	if confirmed and operation=="load_state":reset_count+=1
 
 func disk_ok() -> bool:
 	var directory := DirAccess.open(output)
@@ -214,9 +227,17 @@ func _capture() -> void:
 	active=true
 	# Capture cold boot can finish while another app is foreground. Require an
 	# actual OS focus event before injecting test keys, never fake focus flags.
+	if "--request-profile-focus" in OS.get_cmdline_user_args() and not root.has_focus():root.grab_focus()
 	var focus_deadline := Time.get_ticks_msec()+60000
-	while not root.has_focus() and Time.get_ticks_msec()<focus_deadline: await process_frame
-	check(root.has_focus(),"real native focus acquired before measured input route")
+	while not closing and bridge.failure.is_empty() and Time.get_ticks_msec()<focus_deadline:
+		if root.has_focus() and audio_menu.window_focused and Keyboard.held().is_empty():break
+		await process_frame
+	check(root.has_focus() and audio_menu.window_focused and Keyboard.held().is_empty(),"real native focus acquired before measured input route")
+	if closing or not bridge.failure.is_empty() or not errors.is_empty():
+		if bridge.failure.is_empty():bridge.failure="Soak stopped before the focused input route"
+		active=false
+		_close()
+		return
 	begun=Time.get_ticks_usec()
 	memory_baseline=OS.get_static_memory_usage()
 	memory_sample()

@@ -124,7 +124,9 @@ def http_error(prefix, error, limit=2000):
     HTTPError bodies and reprs carry no request headers, so the x-goog-api-key never appears.
     """
     try:
-        body = error.read(limit).decode("utf-8", "replace").strip()
+        # Even a truncated or unreadable error owns the response stream.
+        with error:
+            body = error.read(limit).decode("utf-8", "replace").strip()
     except OSError:
         body = ""
     return RuntimeError(f"{prefix} HTTP {error.code}" + (f": {body}" if body else "") + "; no automatic retry")

@@ -73,6 +73,7 @@ func paced_segment(index: int) -> void:
 
 func _capture() -> void:
 	exercising=true
+	if not await require_shortcut_focus():return
 	check(play_mode and pc_audio!=null,"native Play with production audio required")
 	check(previous_program.get("name")=="SIM","cold boot reaches original SIM")
 	for cycle in 3:

@@ -9,6 +9,7 @@ import hashlib,json,math,os,random,sys,tempfile
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 from tools.build_audio import RATE,pcm
+from tools.source_guard import guard_output_files
 REQUESTS={7:(0.9,'descending rough pulse'),9:(0.5,'short percussive report'),10:(1.25,'low percussive report'),15:(0.7,'alternating attention pulse'),16:(0.16,'double control click')}
 
 def samples(request):
@@ -33,7 +34,9 @@ def main():
     output=ROOT/'godot/assets/audio';receipt={'scope':__doc__,'builder_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),'samples':{}}
     paths={request:output/f'pc_request_{request:02}.wav' for request in REQUESTS}
     # Refuse the whole batch up front: never leave new samples without their provenance receipt.
-    if existing:=[str(p.relative_to(ROOT)) for p in [*paths.values(),output/'pc_request_provenance.json'] if p.exists() or p.is_symlink()]:
+    targets=[*paths.values(),output/'pc_request_provenance.json']
+    guard_output_files(targets,ROOT)
+    if existing:=[str(p.relative_to(ROOT)) for p in targets if p.exists() or p.is_symlink()]:
         raise FileExistsError(f'Refusing to overwrite existing request outputs: {existing}')
     output.mkdir(parents=True,exist_ok=True)
     staged=[]

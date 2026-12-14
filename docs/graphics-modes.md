@@ -3265,6 +3265,12 @@ above.
   the Tactical reticle is drawn in the original ink.
 * **Checks without focus.** `ABRAMS_GODOT_BACKGROUND=1` makes `tools/godot.sh`
   start a windowed run without activating it; `tools/validate.sh` sets it.
+  On macOS, use `VALIDATE_LIVE=1 VALIDATE_LIVE_FOCUS=1 ./tools/validate.sh`
+  only when the shortcut, mixer replay, endurance and soak checks can take
+  real keyboard focus on an isolated display. Background checks set the Mac
+  window to zero opacity, disable its shadow and ignore mouse events before
+  ordering it behind other apps. The viewport still renders. Without focus
+  the viewer deliberately suppresses game shortcuts.
   `ABRAMS_GODOT_PROJECT` overrides the project folder. Play never sets either.
 
 Measured cost against the previous commit: terrain shaders within noise;
@@ -3273,3 +3279,48 @@ placement 1.4 to 1.6 times per uncached frame (about half a millisecond).
 
 Working if: the second-pass sheets under `artifacts/nuts-20261208/` show
 each item above, and the gate logs there pass on the final tree.
+
+### Tactical model surfaces (12 December 2026)
+
+All 57 admitted scene states share the same daylight shader. The transition
+between close and distant lighting now uses the shorter principal axis of
+the projected surface footprint. This keeps a diagonal grazing face in the
+same light as that face turned upright on screen. Texel footprint still
+controls mip detail. The upper light curve rolls off the brightest channel
+and scales all three channels together, preserving hue on pale paint and
+sunlit tile. Fabric catches a soft grazing light. Rubber and char have a
+quieter reflection and slightly more fill on the shaded side.
+
+These are material changes only. The five texture banks, geometry, source
+ownership, draw order, original light states and Modern catalogue stay in
+place. The optional conifer loader also requires exact numeric metadata and
+bounded input reads before it accepts the pinned atlas.
+
+Road and shore shading, HUD reflections, radial effects and the cover sky
+use a squared offset on either side of each highlight. This keeps negative
+distances out of shader `pow`. The shared angle helper defines the vertical
+axis and centre explicitly. Foliage clamps the grazing term before squaring
+it so a rounded dot product just above one cannot spoil a highlight.
+
+Working if: every native view shard reports zero forbidden pixels, Modern
+restores exactly, and fewer than one in a hundred visible pixels clip in the
+two bright material fixtures (147 and 163). The native surface check samples
+the shared shader at five offsets, including both axes and the centre.
+
+### Tactical crossings
+
+The daylight finish places the truss highlights, fittings, foot contacts
+and shade from the observed span. A two-colour deck retains its original
+perimeter strokes, including the outside half of the lip. Missing or broken
+members do not cast an invented shadow. In play, the source outlines,
+visible openings, painter order and ownership limits stay in force.
+
+Only the [non-playable START preview](pc-frontend-scene.md#tactical-preview-finishes)
+gives those same truss axes a built-up profile and seats the steel on masonry.
+At each entrance the deck lies flush with the original road. Modern and
+Tactical use the START camera's own coordinate convention to keep the
+ground fixed as the preview moves. This does not affect gameplay cameras.
+
+Working if: all six source states preserve gaps and occlusion in play,
+the close preview leaves the approach lane intact, and the selector and
+other graphics modes keep their original pixels.

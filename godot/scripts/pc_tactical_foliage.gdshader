@@ -274,7 +274,8 @@ void fragment() {
         float leaf_f=1.0-smoothstep(0.30,1.05,clump_px);
         // The 27-cell search runs only where single leaves can be resolved.
         vec2 cell=leaf_f>0.0 ? fol_cells(local_point*0.85+vec3(plant.z*31.0,1.3,sp*23.0)) : vec2(0.0,0.5);
-        float edge=smoothstep(0.50,0.92,1.0-abs(dot(n,eye)))*leaf_f;
+        float grazing=max(1.0-abs(dot(n,eye)),0.0);
+        float edge=smoothstep(0.50,0.92,grazing)*leaf_f;
         if (cell.x>mix(1.3,0.62,edge)) discard;
         float gap=smoothstep(0.58,0.98,cell.x)*leaf_f;
         float ndl=dot(n,sun);
@@ -287,12 +288,17 @@ void fragment() {
         vec3 fill=mix(vec3(0.36,0.40,0.30),vec3(0.62,0.70,0.78),sky);
         vec3 lit=albedo*(fill*mix(0.78,1.0,occ)+vec3(0.80,0.74,0.50)*lit_side*clamp(occ+0.15,0.0,1.0)*(1.0+relief*0.55*clump_f));
         // Sun through the thin outer leaves when the bush is back-lit.
-        float rim=pow(1.0-abs(dot(n,eye)),2.0);
+        float rim=grazing*grazing;
         float back=pow(max(dot(-eye,sun),0.0),2.4);
         lit+=albedo*vec3(0.60,0.62,0.16)*back*(0.35+0.65*rim)*occ*detail;
         vec3 half_sum=sun+eye;
         vec3 half_light=half_sum/max(length(half_sum),0.001);
         float sheen=pow(max(dot(n,half_light),0.0),18.0);
+        // Let backlit tips pick up yellow while the shaded interior catches
+        // a cooler sky. Fade both with the existing crown detail.
+        float tips=back*rim*occ*detail;
+        lit+=albedo*vec3(0.22,0.13,0.015)*tips;
+        lit*=mix(vec3(0.92,0.98,1.055),vec3(1.0),1.0-detail*(1.0-lit_side));
         lit+=vec3(0.07,0.08,0.045)*sheen*lit_side*highlight_detail*detail*clumps;
         // Occasional elder or dog-rose blossom on a few sunlit crowns.
         float flowering=step(0.86,fract(plant.z*29.17+0.61));

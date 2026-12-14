@@ -152,9 +152,65 @@ class BrowserPackageTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, 'changed browser site file'): package.install_bundle({'remaster.mjs': self.source}, self.target)
         self.assertEqual((self.target / 'remaster.mjs').read_text(), 'unrelated edit')
     def test_unsafe_destination_refused(self):
-        for path in ('../secret', '/absolute', 'bad//path', 'BUNDLE.json'):
+        for path in ('../secret', '/absolute', 'bad//path', 'BUNDLE.json', 'bundle.json',
+                     package.LOCAL_RECEIPT, package.LOCAL_LOCK.upper()):
             with self.subTest(path=path), self.assertRaisesRegex(SystemExit, 'Unsafe'): package.install_bundle({path: self.source}, self.target)
         self.unchanged()
+    def test_portable_case_collision_refused(self):
+        with self.assertRaisesRegex(SystemExit, 'Unsafe'):
+            package.install_bundle({'app.js': self.source, 'APP.JS': self.source}, self.target)
+        self.unchanged()
+    def test_existing_pin_below_owned_site_preserved(self):
+        (self.root / 'tests').mkdir()
+        (self.root / 'tests/gate_fixtures.json').write_text(json.dumps({'live': {'play/remaster.mjs': {}}}))
+        self.source.write_text('candidate')
+        with patch.object(package, 'ROOT', self.root), self.assertRaisesRegex(SystemExit, 'pinned evidence'):
+            package.install_bundle({'remaster.mjs': self.source}, self.target)
+        self.unchanged()
+    def test_late_edit_of_previously_copied_input_preserves_site(self):
+        last = self.root / 'later'; last.write_text('last file')
+        copy = package._cc_copy2
+        def edit(src, dst):
+            if src == last: self.source.write_text('edited after copy')
+            return copy(src, dst)
+        with patch.object(package, '_cc_copy2', edit), self.assertRaisesRegex(SystemExit, 'changed during packaging'):
+            package.install_bundle({'a': self.source, 'b': last}, self.target)
+        self.unchanged()
+    def test_local_site_edit_during_final_input_hash_is_retained(self):
+        owned = self.target / 'remaster.mjs'
+        sha = package.sha
+        def late_edit(path):
+            result = sha(path)
+            if path == self.source:
+                owned.write_text('other local work')
+            return result
+        with patch.object(package, 'sha', late_edit), self.assertRaisesRegex(SystemExit, 'changed browser site file'):
+            package.install_bundle({'remaster.mjs': self.source}, self.target)
+        self.assertEqual(owned.read_text(), 'other local work')
+        self.assertEqual((self.target / 'BUNDLE.json').read_bytes(), self.before['BUNDLE.json'])
+    def test_staged_observer_drift_is_refused_before_replacement(self):
+        with patch.object(package, 'observer_drift', return_value=['tools/changed.py']) as drift:
+            with self.assertRaisesRegex(SystemExit, 'Observer changed during packaging'):
+                package.install_bundle({'.generated/python-source.zip': self.source}, self.target)
+        self.assertEqual(drift.call_args.args[0].name, 'python-source.zip')
+        self.unchanged()
+    def test_redirected_site_parent_refused_before_mkdir(self):
+        original = self.root / 'GAME'; original.mkdir()
+        parent = self.root / 'website'; parent.symlink_to(original, target_is_directory=True)
+        with patch.object(package, 'ROOT', self.root), self.assertRaisesRegex(SystemExit, 'original sources'):
+            package.install_bundle({'entry': self.source}, parent / 'dist/play')
+        self.assertEqual(list(original.iterdir()), [])
+    def test_foreign_empty_directory_or_pipe_survives(self):
+        for kind in ('directory', '.generated', 'pipe'):
+            path = self.target / kind
+            if kind == 'pipe': os.mkfifo(path)
+            else: path.mkdir()
+            with self.subTest(kind=kind), self.assertRaisesRegex(SystemExit, 'changed browser site files'):
+                package.install_bundle({'remaster.mjs': self.source}, self.target)
+            self.assertTrue(path.exists())
+            if path.is_dir(): path.rmdir()
+            else: path.unlink()
+            self.unchanged()
     def test_wrong_manifest_identity_preserves_previous(self):
         for wanted in ({'sha256': '0'*64}, {'bytes': self.source.stat().st_size+1}):
             with self.subTest(wanted=wanted), self.assertRaisesRegex(SystemExit, 'differs from its build manifest'):
@@ -194,6 +250,22 @@ class BrowserPackageTests(unittest.TestCase):
         stream = io.BytesIO(); write_source_archive(stream)
         packaged = self.root / 'python-source.zip'; packaged.write_bytes(stream.getvalue())
         self.assertEqual(package.observer_drift(packaged), [])
+    def test_duplicate_link_and_corrupt_observer_refused(self):
+        import zipfile
+        from build_observer import write_source_archive
+        path = self.root / 'observer.zip'
+        with path.open('wb') as stream: write_source_archive(stream)
+        with zipfile.ZipFile(path, 'a') as z:
+            body = z.read('browser_observer.py')
+            with self.assertWarns(UserWarning):
+                z.writestr('browser_observer.py', body)
+        with self.assertRaisesRegex(SystemExit, 'Duplicate'): package.observer_drift(path)
+        with zipfile.ZipFile(path, 'w') as z:
+            entry = zipfile.ZipInfo('browser_observer.py'); entry.external_attr = 0o120777 << 16
+            z.writestr(entry, body)
+        self.assertIn('browser_observer.py', package.observer_drift(path))
+        path.write_bytes(b'PK truncated')
+        with self.assertRaisesRegex(SystemExit, 'Unreadable'): package.observer_drift(path)
     def test_complete_replacement_is_verified(self):
         self.source.write_text('new')
         rows = package.install_bundle({'remaster.mjs': self.source}, self.target)

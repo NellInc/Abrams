@@ -1,8 +1,10 @@
 """Bounded, fingerprinted local checkpoints. No pickle or archive extraction."""
 from __future__ import annotations
+from contextlib import contextmanager
 import hashlib
 import io
 import json
+import math
 import os
 from pathlib import Path
 import platform
@@ -14,6 +16,52 @@ import tempfile
 import time
 import zipfile
 import zlib
+
+try:
+    from tools.source_guard import guard_output_leaf, inside_source
+except ModuleNotFoundError as error:
+    if error.name != 'tools': raise
+    from source_guard import guard_output_leaf, inside_source
+
+
+def _guard(path, *, directory=False):
+    if inside_source(path):
+        raise ValueError('checkpoint must be outside original sources and pinned inputs')
+    if not directory:
+        guard_output_leaf(path)
+
+
+def _finite_number(token):
+    value = float(token)
+    if not math.isfinite(value):
+        raise ValueError('non-finite checkpoint number')
+    return value
+
+
+def _metadata(raw):
+    try:
+        return json.loads(raw, parse_float=_finite_number, parse_constant=_finite_number)
+    except RecursionError as error:
+        raise ValueError('checkpoint metadata nested too deeply') from error
+
+
+def _check_presentation(packet, sequence):
+    # A saved native packet may be the startup or held frame. The supervisor
+    # still owns the slot listing, and the stored image is never a pipe delta.
+    reserved = ('slots', 'storage_warning', 'restored', 'rgb_raw', 'rgb_same',
+                'rgb_bytes', 'static_wire_geometry')
+    program = packet.get('program')
+    rate = packet.get('fps', 1)
+    if (any(key in packet for key in reserved)
+            or any(key in packet and not isinstance(packet[key], dict) for key in ('presentation', 'audio'))
+            or (packet.get('state') is not None and not isinstance(packet['state'], dict))
+            or (program is not None and (not isinstance(program, dict) or not isinstance(program.get('name', ''), str)))
+            or any(key in packet and not isinstance(packet[key], bool)
+                   for key in ('held_frame', 'timeline_reset', 'original_exited'))
+            or ('sequence' in packet and (type(packet['sequence']) is not int or packet['sequence'] != sequence))
+            or type(rate) not in (float, int) or not 0 < rate <= sys.float_info.max or not math.isfinite(1.0 / rate)):
+        raise ValueError('invalid checkpoint presentation')
+
 
 MAX_STATE = 128 * 1024 * 1024
 MAX_DISK = 64 * 1024 * 1024
@@ -52,33 +100,54 @@ def sync_parent(path):
     try: os.fsync(directory)
     finally: os.close(directory)
 
-def atomic_write(path, raw, before_replace=None):
+def _stage(path, raw, *, rollback=False):
     path = Path(path)
-    fd, name = tempfile.mkstemp(prefix='.' + path.name + '-', dir=path.parent)
+    _guard(path)
+    fd, name = tempfile.mkstemp(prefix='.' + path.name + '-', dir=path.parent, suffix='.rollback' if rollback else '')
     try:
         with os.fdopen(fd, 'wb') as stream:
             stream.write(raw)
             stream.flush()
             os.fsync(stream.fileno())
-        # Runs only once the new bytes are durable, so a full disk or failed
-        # write leaves everything it would touch unchanged.
-        if before_replace: before_replace()
-        for attempt in range(10 if sys.platform == 'win32' else 1):
-            try:
-                os.replace(name, path)
-                break
-            except PermissionError:
-                if sys.platform != 'win32' or attempt == 9:
-                    raise
-                time.sleep(0.02 * (attempt + 1))
-        sync_parent(path.parent)
+        if rollback:
+            sync_parent(path.parent)
+        return name
+    except BaseException:
+        try: os.unlink(name)
+        except OSError: pass
+        raise
+
+
+@contextmanager
+def _staged(path, raw):
+    name = _stage(path, raw)
+    try:
+        yield name
     finally:
         if os.path.exists(name):
             try: os.unlink(name)
             except OSError: pass
 
 
+def _replace(src, dst):
+    for attempt in range(10 if sys.platform == 'win32' else 1):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if sys.platform != 'win32' or attempt == 9:
+                raise
+            time.sleep(0.02 * (attempt + 1))
+
+
+def atomic_write(path, raw):
+    with _staged(path, raw) as name:
+        _replace(name, path)
+        sync_parent(Path(path).parent)
+
+
 def unlink_retry(path):
+    _guard(path)
     path = Path(path)
     for attempt in range(10 if sys.platform == 'win32' else 1):
         try:
@@ -93,7 +162,15 @@ def unlink_retry(path):
 
 
 def read_bounded(path, limit):
-    with Path(path).open('rb') as stream:
+    # A FIFO blocks on open before the byte limit can help. Also check the
+    # descriptor in case a normal file was exchanged after the first check.
+    def open_input(name, flags):
+        return os.open(name, flags | getattr(os, 'O_NONBLOCK', 0) | getattr(os, 'O_NOFOLLOW', 0))
+    if not stat.S_ISREG(os.lstat(path).st_mode):
+        raise OSError('checkpoint input must be a regular file')
+    with open(path, 'rb', opener=open_input) as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise OSError('checkpoint input must be a regular file')
         raw = stream.read(limit + 1)
     if len(raw) > limit: raise ValueError('checkpoint file exceeds size limit')
     return raw
@@ -164,6 +241,8 @@ class StateStore:
             raise ValueError('state directory must not be a symlink or junction')
         self.root = Path(saves).resolve() / 'states'
         if is_link(self.root): raise ValueError('state directory must not be a symlink or junction')
+        _guard(self.root, directory=True)
+        _guard(Path(overlay or saves) / (Path(content).stem + '.pure.zip'))
         self.root.mkdir(parents=True, exist_ok=True)
         identity, actual = core_identity(core)
         self.compatibility = {'schema': 1, 'backend': backend,
@@ -198,7 +277,7 @@ class StateStore:
                 for item in infos:
                     if item.file_size > member_limits.get(item.filename, 65536) or item.flag_bits & 1:
                         raise ValueError('checkpoint member exceeds limit or is encrypted')
-                manifest = json.loads(_read_member(archive, 'manifest.json', 65536))
+                manifest = _metadata(_read_member(archive, 'manifest.json', 65536))
                 if (not isinstance(manifest, dict) or not isinstance(manifest.get('saved_at'), str)
                         or not isinstance(manifest.get('program'), str)):
                     raise ValueError('invalid checkpoint manifest')
@@ -215,7 +294,7 @@ class StateStore:
                 or not all(isinstance(entry, dict) and type(entry.get('size')) is int for entry in manifest_files.values())
                 or manifest_files != expected_files):
             raise ValueError('Checkpoint integrity check failed')
-        resume = json.loads(files['resume.json'])
+        resume = _metadata(files['resume.json'])
         if (not isinstance(resume, dict) or type(resume.get('frame')) is not int or resume['frame'] < 0
                 or type(resume.get('sequence')) is not int or resume['sequence'] < 0
                 or not isinstance(resume.get('keys'), list) or len(resume['keys']) > 16
@@ -226,6 +305,7 @@ class StateStore:
                 or any(not isinstance(k, str) for k in resume['keys'])
                 or len(set(resume['keys'])) != len(resume['keys'])):
             raise ValueError('invalid checkpoint resume metadata')
+        _check_presentation(resume['packet'], resume['sequence'])
         validate_disk(files['campaign.zip'])
         return manifest, files
 
@@ -246,14 +326,12 @@ class StateStore:
         files.update({name: read_bounded(Path(capture) / name, limit)
                       for name, limit in OPTIONAL_LIMITS.items() if (Path(capture) / name).exists()})
         validate_disk(files['campaign.zip'])
-        resume = json.loads(files['resume.json'])
+        resume = _metadata(files['resume.json'])
         if not isinstance(resume, dict) or not isinstance(resume.get('packet'), dict):
             raise ValueError('invalid checkpoint resume metadata')
         packet = resume['packet']
-        program = packet.get('program')
-        if program is not None and not isinstance(program, dict):
-            raise ValueError('invalid checkpoint resume metadata')
-        program = program or {}
+        _check_presentation(packet, resume.get('sequence'))
+        program = packet.get('program') or {}
         manifest = {'compatibility': self.compatibility, 'saved_at': time.strftime('%Y-%m-%d %H:%M:%S', time.localtime()),
                     'program': program.get('name', 'Original game'), 'sequence': resume.get('sequence'),
                     'files': {name: {'size': len(data), 'sha256': sha(data)} for name, data in files.items()}}
@@ -265,19 +343,51 @@ class StateStore:
         self._parse_archive(payload)
         # Only numbered slots offer their overwritten archive. Recovery slot 0 is
         # replaced on every load and its predecessor is never listed or read.
-        def keep_overwritten():
-            if not slot or not target.exists(): return
-            # A damaged or incompatible slot could never be loaded back, so it
-            # must not replace an overwritten archive that still can.
-            try: self.read(slot)
-            except (ValueError, OSError): return
-            previous_path = target.with_suffix('.previous.zip')
-            if is_link(previous_path): raise ValueError('slot must not be a symlink or junction')
-            atomic_write(previous_path, read_bounded(target, sum(LIMITS.values()) + sum(OPTIONAL_LIMITS.values()) + 65536))
-        atomic_write(target, payload, keep_overwritten)
+        with _staged(target, payload) as staged:
+            overwritten = None
+            if slot and target.exists():
+                try:
+                    candidate = read_bounded(target, sum(LIMITS.values()) + sum(OPTIONAL_LIMITS.values()) + 65536)
+                    self._parse_archive(candidate)
+                    overwritten = candidate
+                except ValueError:
+                    pass  # Never rotate a damaged slot over a usable previous archive.
+            if overwritten is None:
+                _replace(staged, target)
+                sync_parent(target.parent)
+            else:
+                self._rotate(target, staged, overwritten)
         self._slot_cache.pop(target, None)
         self._slot_cache.pop(target.with_suffix('.previous.zip'), None)
         self.read(slot)
+
+    def _rotate(self, target, staged, overwritten):
+        previous = target.with_suffix('.previous.zip')
+        if is_link(previous): raise ValueError('slot must not be a symlink or junction')
+        _guard(previous)
+        # Keep both old names readable while staging. If rollback itself fails,
+        # leave the durable copy in states/ for recovery, even on interruption.
+        backup = None
+        if previous.exists():
+            old = read_bounded(previous, sum(LIMITS.values()) + sum(OPTIONAL_LIMITS.values()) + 65536)
+            backup = _stage(previous, old, rollback=True)
+            del old
+        try:
+            atomic_write(previous, overwritten)
+            _replace(staged, target)
+        except OSError:
+            if backup:
+                _replace(backup, previous)
+            else:
+                unlink_retry(previous)
+            sync_parent(self.root)
+            raise
+        # After commit the new pair must stay together, even if fsync fails.
+        sync_parent(self.root)
+        if backup:
+            try: unlink_retry(backup)
+            except OSError as error:
+                print(f'Slot saved; rollback copy retained at {backup}: {error}', file=sys.stderr)
 
     def _slot_metadata(self, slot, previous=False):
         path = self.root / (f'slot-{slot}.previous.zip' if previous else f'slot-{slot}.zip')

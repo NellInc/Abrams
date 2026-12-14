@@ -8,6 +8,9 @@
 #                      Tactical shader includes, startup cover, frontend scenes
 #                      and every harness's --native pixel comparison.
 #   VALIDATE_LIVE=1    checks that drive the original PC host (minutes to hours).
+#   VALIDATE_LIVE_FOCUS=1  allow only the four live input checks to activate
+#                      their windows. Required on macOS with the background
+#                      launcher; leave their keyboard focus undisturbed.
 # Every Godot check must print its exact completion receipt; a bounded run that
 # exits 0 without one fails. `tools/validate.sh --list` prints
 # "tier<TAB>name<TAB>receipt<TAB>command" for every check and runs nothing.
@@ -38,16 +41,20 @@ case "${1:-}" in
   *) echo "usage: tools/validate.sh [--list]" >&2; exit 2 ;;
 esac
 GODOT_VERSION=4.7.2
-# Windowed (native and live) checks open behind every other window and never
-# take keyboard focus (tools/godot.sh); ABRAMS_GODOT_BACKGROUND=0 restores
-# ordinary activation.
+# Windowed checks default to running behind other windows on macOS.
+# The live focus opt-in is scoped per command in run_check.
 export ABRAMS_GODOT_BACKGROUND="${ABRAMS_GODOT_BACKGROUND:-1}"
+case "${VALIDATE_LIVE_FOCUS:-0}" in
+  0|1) ;;
+  *) echo 'FAIL: VALIDATE_LIVE_FOCUS must be 0 or 1' >&2; exit 2 ;;
+esac
 TIER=default
 # A mistyped limit must fail, not silently disable itself in a [ -gt ] test.
 for limit in VALIDATE_CHECK_TIMEOUT VALIDATE_MAX_SKIPS VALIDATE_SOAK_SECONDS; do
   eval "value=\${$limit:-}"
   case $value in
     ''|*[!0-9]*) [ -z "$value" ] || { echo "FAIL: $limit must be a whole number, not '$value'" >&2; exit 2; } ;;
+    ??????????*) echo "FAIL: $limit exceeds the nine-digit limit" >&2; exit 2 ;;
   esac
 done
 if [ -n "${VALIDATE_CHECK_TIMEOUT:-}" ] && [ "$VALIDATE_CHECK_TIMEOUT" -lt 1 ]; then
@@ -57,7 +64,12 @@ if [ -n "${VALIDATE_SOAK_SECONDS:-}" ] && [ "$VALIDATE_SOAK_SECONDS" -lt 1 ]; th
   echo "FAIL: VALIDATE_SOAK_SECONDS must be >= 1, not '$VALIDATE_SOAK_SECONDS'" >&2; exit 2
 fi
 OUT="artifacts/validation-$(date -u +%Y%m%dT%H%M%SZ)"
-if [ "$LIST" = 0 ]; then mkdir -p "$OUT"; fi
+if [ "$LIST" = 0 ]; then
+  "$PYTHON" tools/source_guard.py "$OUT"
+  mkdir -p artifacts
+  # Never append to another run's receipts or follow existing log symlinks.
+  mkdir "$OUT"
+fi
 # A GDScript runtime error before quit() leaves Godot running forever; bound every check.
 CHECK_TIMEOUT=${VALIDATE_CHECK_TIMEOUT:-1200}
 # A skip whose reason says unicorn itself is missing, in either unittest quote
@@ -81,10 +93,13 @@ receipt_for() {
     live_fixtures) echo '^GATE_FIXTURES: [1-9][0-9]* live inputs, 0 problems$' ;;
     preservation) echo '^Reference inventory verified unchanged$' ;;
     pc_audio_assets) echo '^PC_AUDIO_AUDIT: [0-9]+ WAVs, [0-9]+ source captions, 0 errors' ;;
-    web_prototype_unit) echo '^OK( \(skipped=[0-9]+\))?$' ;;
-    web_service_worker) echo '^# pass [1-9][0-9]*$' ;;
+    web_package_site|web_build_remaster|web_browser_observer) echo '^OK( \(skipped=[0-9]+\))?$' ;;
+    web_prototype_unit|web_service_worker) echo '^# pass [1-9][0-9]*$' ;;
     web_derived_art) echo '^(PASS: visitor-derived Genesis effects match the desktop decode|SKIP: (no local desktop Genesis effects decode|Genesis derivation integration requires the local ROM))$' ;;
-    web_prototype_local) echo '^(\{"stage":"step-save-load-step",|SKIP: local inputs absent )' ;;
+    web_prototype_local) echo '^(\{"stage":"step-save-load-step","loads":[1-9][0-9]*,|SKIP: local inputs absent )' ;;
+    web_claim_catalog) echo '^PASS: [1-9][0-9]* visitor-derived claim catalog bytes match desktop$' ;;
+    web_core) echo '^(\{"stage":"desktop-frontend-replay",|SKIP: local inputs absent )' ;;
+    web_mission) echo '^(\{"stage":"desktop-replay",|SKIP: local inputs absent )' ;;
     # --check-only exits 0 and prints only the banner even on a parse error; the
     # SCRIPT ERROR grep in run_check is the real gate, the banner proves launch.
     promo_modern_batch_parse|promo_replay_parse|promo_colonel_stills_parse) echo '^Godot Engine v[0-9]' ;;
@@ -177,6 +192,7 @@ receipt_for() {
     pc_conveniences) echo '^PC_CONVENIENCES: [1-9][0-9]* checks, 0 errors$' ;;
     pc_endurance) echo '^PC_ENDURANCE_NATIVE: [1-9][0-9]* checks, 0 errors, [1-9][0-9]* segments$' ;;
     pc_play_resize) echo '^PC_PLAY_RESIZE: [1-9][0-9]* samples, 0 errors$' ;;
+    pc_play_resize_inline) echo '^PC_PLAY_RESIZE_INLINE: 6 samples, 0 errors$' ;;
     pc_soak) echo '^PC_SOAK: [1-9][0-9]* checks, 0 errors, ' ;;
     pc_mix_bridge) echo '^PC_MIX_BRIDGE: \{("[A-Za-z0-9_]+":true,?)+\}$' ;;
     pc_startup_viewer_early_close) echo '^PC_STARTUP_VIEWER: early-close, [1-9][0-9]* checks, 0 errors$' ;;
@@ -203,6 +219,14 @@ run_check() {
     echo "FAIL: $name (no completion receipt registered in tools/validate.sh)" >&2
     exit 1
   fi
+  # Real keyboard focus is part of these checks. Never simulate it, or
+  # change activation for the whole gate (including native GPU checks).
+  if [ "$TIER" = live ] && [ "${VALIDATE_LIVE_FOCUS:-0}" = 1 ]; then
+    case "$name" in
+      pc_conveniences|pc_mix_bridge|pc_endurance|pc_soak)
+        set -- env ABRAMS_GODOT_BACKGROUND=0 "$@" --request-profile-focus ;;
+    esac
+  fi
   if [ "$LIST" = 1 ]; then
     printf '%s\t%s\t%s\t%s\n' "$TIER" "$name" "$receipt" "$*"
     return 0
@@ -212,13 +236,20 @@ run_check() {
   # Run each check in its own process group so timeout ends any spawned children too.
   if perl -MPOSIX=WIFEXITED,WEXITSTATUS,WIFSIGNALED,WTERMSIG -e '
     my $t = shift;
+    my ($started, $expired) = (time, 0);
     my $pid = fork // exit 127;
     if ($pid == 0) { setpgrp(0, 0); exec @ARGV or POSIX::_exit(127); }
-    $SIG{ALRM} = sub { kill "TERM", -$pid; select undef, undef, undef, 1; kill "KILL", -$pid; };
+    $SIG{ALRM} = sub { $expired = 1; kill "TERM", -$pid; select undef, undef, undef, 1; kill "KILL", -$pid; };
     alarm $t;
     waitpid($pid, 0);
     my $s = $?;
-    exit(WIFEXITED($s) ? WEXITSTATUS($s) : WIFSIGNALED($s) ? 128 + WTERMSIG($s) : 1);
+    alarm 0;
+    # A normal exit 143 and a signal 15 have the same shell status.
+    my $exit = WIFEXITED($s) ? WEXITSTATUS($s) : -1;
+    my $signal = WIFSIGNALED($s) ? WTERMSIG($s) : 0;
+    warn "CHECK_PROCESS: exit=$exit signal=$signal alarm=$expired elapsed=" . (time - $started) . "s\n"
+      if $exit != 0 || $expired;
+    exit($expired ? 124 : $exit >= 0 ? $exit : $signal ? 128 + $signal : 1);
   ' "$CHECK_TIMEOUT" "$@" > "$OUT/$name.log" 2>&1; then
     if grep -Eq 'SCRIPT ERROR:|Parse Error:|SHADER ERROR:|^ERROR:' "$OUT/$name.log"; then
       cat "$OUT/$name.log"
@@ -321,14 +352,50 @@ python_skips
 run_check gate_fixtures "$PYTHON" -m tests.gate_fixtures --verify
 run_check preservation "$PYTHON" tools/reference_inventory.py --verify
 run_check pc_audio_assets "$PYTHON" tools/audit_pc_audio.py --output "$OUT/pc-audio-assets.json"
+# Own each Web process directly. An interrupted npm parent can exit before
+# its child prints a final receipt. Keep each suite's original total budget.
+run_web_stage() {
+  if [ "$LIST" = 1 ]; then run_check "$@"; return; fi
+  remaining=$((web_deadline - $(date +%s)))
+  if [ "$remaining" -le 0 ]; then
+    echo "FAIL: $1 (Web suite exhausted its ${CHECK_TIMEOUT}s deadline)" >&2
+    printf 'FAIL %s web-suite-timeout=%ss\n' "$1" "$CHECK_TIMEOUT" >> "$OUT/results.txt"
+    exit 124
+  fi
+  CHECK_TIMEOUT=$remaining run_check "$@"
+}
+
+web_unit_checks() {
+  if [ "$LIST" != 1 ]; then web_deadline=$(expr "$(date +%s)" + "$CHECK_TIMEOUT"); fi
+  run_web_stage web_prototype_unit node --test --test-reporter=tap \
+    web-prototype/test_checkpoint_lifecycle.mjs web-prototype/test_observer_checkpoint.mjs \
+    web-prototype/test_asset_contracts.mjs web-prototype/test_remaster_shell.mjs \
+    web-prototype/test_audio_shutdown.mjs web-prototype/test_service_worker.mjs
+  run_web_stage web_package_site "$PYTHON" web-prototype/test_package_site.py -q
+  run_web_stage web_build_remaster "$PYTHON" web-prototype/test_build_remaster.py -q
+  run_web_stage web_browser_observer "$PYTHON" web-prototype/test_browser_observer.py -q
+}
+
+local_web_checks() {
+  if [ "$LIST" != 1 ]; then web_deadline=$(expr "$(date +%s)" + "$CHECK_TIMEOUT"); fi
+  run_web_stage web_derived_art node web-prototype/test_derived_art.mjs
+  if [ "$LIST" = 1 ] || [ -e GAME ]; then
+    run_web_stage web_claim_catalog node web-prototype/test_claim_catalog.mjs
+  else
+    echo 'NOT RUN in web_claim_catalog: SKIP: test_claim_catalog (GAME/ absent)' >> "$OUT/results.txt"
+  fi
+  run_web_stage web_core node web-prototype/test_core.mjs
+  run_web_stage web_mission node web-prototype/test_mission.mjs
+  run_web_stage web_prototype_local node --expose-gc web-prototype/test_bridge.mjs
+}
+
 # The source kit ships only part of web-prototype/ and none of tools/promo/;
 # there these checks are recorded as NOT RUN instead of failing on absent files.
 # test:local and the derived-art check print SKIP lines without local inputs.
 if [ "$LIST" = 1 ] || [ -f web-prototype/package.json ]; then
-  run_check web_prototype_unit env ABRAMS_PYTHON="$PYTHON" npm --prefix web-prototype test
+  ABRAMS_PYTHON="$PYTHON" web_unit_checks
   run_check web_service_worker node --test --test-reporter=tap web-prototype/test_service_worker.mjs
-  run_check web_derived_art node web-prototype/test_derived_art.mjs
-  run_check web_prototype_local npm --prefix web-prototype run test:local
+  local_web_checks
 else
   echo 'NOT RUN web-prototype checks: web-prototype/package.json absent (source kit)' >> "$OUT/results.txt"
 fi
@@ -560,6 +627,9 @@ fi
 
 TIER=live
 if [ "${VALIDATE_LIVE:-0}" = 1 ] || [ "$LIST" = 1 ]; then
+  if [ "$LIST" = 0 ] && [ "$ABRAMS_GODOT_BACKGROUND" = 1 ] && [ "${VALIDATE_LIVE_FOCUS:-0}" = 0 ] && [ "$(uname -s)" = Darwin ]; then
+    echo 'NOTE: background windows cannot receive live shortcuts. Set VALIDATE_LIVE_FOCUS=1 to allow the four focus-dependent checks to activate.' >&2
+  fi
   # The retained traces these checks replay are pinned like the default inputs.
   run_check live_fixtures "$PYTHON" -m tests.gate_fixtures --verify --live
   run_check pc_live_bridge ./tools/godot.sh --headless --script res://tests/test_pc_live_bridge.gd -- --trace
@@ -583,7 +653,13 @@ if [ "${VALIDATE_LIVE:-0}" = 1 ] || [ "$LIST" = 1 ]; then
     run_check "pc_startup_viewer_$(printf '%s' "$mode" | tr - _)" ./tools/godot.sh --script res://tests/test_pc_startup_viewer.gd -- --play --boot --no-audio --output "$(fresh "live/startup-$mode")" --startup-test "$mode"
   done
   run_check pc_endurance ./tools/godot.sh --script res://tests/test_pc_endurance.gd -- --boot --play --capture --frame-audit --output "$(fresh live/endurance)"
-  run_check pc_play_resize ./tools/godot.sh --script res://tests/test_pc_play_resize.gd -- --boot --play --capture --frame-audit --output "$(fresh live/resize)"
+  if [ "$(uname -s)" = Darwin ]; then
+    run_check pc_play_resize ./tools/godot.sh --script res://tests/test_pc_play_resize.gd -- --boot --play --capture --frame-audit --output "$(fresh live/resize)"
+    not_run pc_play_resize_inline 'macOS uses the native menu, so the game occupies the full window'
+  else
+    run_check pc_play_resize_inline ./tools/godot.sh --script res://tests/test_pc_play_resize_inline.gd -- --boot --play --capture --frame-audit --output "$(fresh live/resize)"
+    not_run pc_play_resize 'native macOS menu only; inline resize checks the area below the menu instead'
+  fi
   # A bounded paced soak (cycles every mode, station, checkpoint and 8x); release runs use --seconds 7200 --modern-soak.
   run_check pc_soak ./tools/godot.sh --script res://tests/test_pc_soak.gd -- --boot --play --capture --frame-audit --output "$(fresh live/soak)" --seconds "${VALIDATE_SOAK_SECONDS:-60}"
 else

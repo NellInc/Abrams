@@ -92,6 +92,23 @@ test('bytes from another build are served but never cached', async () => {
   assert.equal(w.store.size, 0);
 });
 
+test('a skewed shell or generated runtime cannot execute, even on a cold load', async () => {
+  for (const path of ['bridge_worker.mjs', '.generated/core.wasm', '.generated/godot/index.pck',
+                      '.generated/python-source.zip', '.generated/remaster-assets.json']) {
+    for (const served of ['old', 'short', '']) {
+      const w = worker({[path]: {published: 'new', served, length: 3}});
+      const failed = await w.request(path);
+      assert.equal(failed.status, 503, path);
+      assert.equal(failed.headers.get('Cache-Control'), 'no-store');
+      assert.equal(failed.headers.get('Cross-Origin-Embedder-Policy'), 'require-corp');
+      assert.equal(w.store.size, 0);
+      w.site[path] = 'new';
+      assert.equal(await (await w.request(path)).text(), 'new');
+      assert.equal(w.store.size, 1);
+    }
+  }
+});
+
 test('unlisted, queried and failed requests revalidate and stay isolated', async () => {
   const w = worker({'remaster.mjs': 'shell'});
   const unlisted = await w.request('notes.txt');

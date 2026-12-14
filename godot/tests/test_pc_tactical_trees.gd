@@ -20,6 +20,18 @@ func _initialize() -> void:
 	check(Modern.tactical_tree_image(PackedByteArray())==null,"empty chain rejected")
 	var short := PackedByteArray(); short.resize(4096*1536*4)
 	check(Modern.tactical_tree_image(short)==null,"chain without mips rejected")
+	var spec := {"schema":2.0,"shape_index":103.0,"file":"atlas.rgba.zst","sha256":Modern.TACTICAL_TREE_HASH,
+		"atlas_size":[4096.0,1536.0],"alpha_cutoff":0.5,"bytes":33554428.0}
+	check(Modern.valid_tree_manifest(spec),"exact atlas contract accepted")
+	for field in ["schema","shape_index","bytes","alpha_cutoff"]:
+		for wrong in [null,str(spec[field]),spec[field]+0.25]:
+			var malformed:=spec.duplicate()
+			malformed[field]=wrong
+			check(not Modern.valid_tree_manifest(malformed),"malformed "+field+" field falls back")
+	for field in ["file","sha256","atlas_size"]:
+		var malformed:=spec.duplicate()
+		malformed[field]=42
+		check(not Modern.valid_tree_manifest(malformed),"wrong type for "+field+" falls back")
 	var art := Modern.new()
 	check(art.ensure_tactical_trees()==null,"no load before load_assets names a root")
 	var present := FileAccess.file_exists(root.path_join(Modern.TACTICAL_TREE_DIR).path_join("manifest.json"))

@@ -45,6 +45,15 @@ class RemainingAudioTests(unittest.TestCase):
    self.assertEqual(CrewBarks().advance({'messages':[]},{'active':True,'enabled':True,'backend':0}),[])
    wrong=message|{'parts':parts[:-1]}
    self.assertEqual(CrewBarks().advance({'messages':[wrong]},{'active':True,'enabled':True,'backend':0}),[])
+ def test_request_rebuild_reproduces_installed_samples_and_provenance(self):
+  from tools import build_pc_request_sounds as builder
+  with tempfile.TemporaryDirectory() as tmp, patch.object(builder,'ROOT',Path(tmp)):
+   builder.main()
+   audio=Path(tmp)/'godot/assets/audio'
+   self.assertEqual({p.name for p in audio.iterdir()},
+                    {'pc_request_provenance.json'}|{f'pc_request_{key:02}.wav' for key in builder.REQUESTS})
+   for path in audio.iterdir():
+    self.assertEqual(path.read_bytes(),(ROOT/'godot/assets/audio'/path.name).read_bytes(),path.name)
  def test_request_samples_are_original_bounded_pcm(self):
   receipt=json.loads((ROOT/'godot/assets/audio/pc_request_provenance.json').read_text())
   self.assertEqual(receipt['builder_sha256'],hashlib.sha256((ROOT/'tools/build_pc_request_sounds.py').read_bytes()).hexdigest())
