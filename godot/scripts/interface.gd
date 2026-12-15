@@ -305,10 +305,10 @@ static func _print_jacket() -> ImageTexture:
 	<g fill-rule="evenodd">
 	<path fill="#ffb800" d="M220 77H855L836 119H239Z M251 145H825L818 158H257Z M261 165H815L808 180H268Z"/>
 	<circle cx="536" cy="162.5" r="20.5"/><path fill="#fffefa" d="M536 145L540 157H553L542 165L546 178L536 170L526 178L530 165L519 157H532Z"/>
-	<g transform="translate(6 0)">%s</g><g transform="translate(3 1)">%s</g>
+	<g fill="#140b09" transform="translate(5 0)">%s</g><g fill="#130b09" transform="translate(3 2)">%s</g>
 	<g fill="url(#ivory)">%s%s%s</g><g fill="#ffc10a" stroke="#ffc10a" stroke-width="1.8">%s</g></g></svg>""" % [title,fan,title,middle,fan,credit]
 	var ink := Image.new()
-	if ink.load_svg_from_string(svg,1.5) != OK: return null
+	if ink.load_svg_from_string(svg,3.0) != OK: return null
 	ink.generate_mipmaps()
 	return ImageTexture.create_from_image(ink)
 

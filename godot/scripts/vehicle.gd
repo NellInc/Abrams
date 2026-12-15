@@ -83,6 +83,7 @@ const FLARE := 0.3
 # rain streaks. Weathering lives in the hull (or turret) frame through to_local, so it rides
 # with the vehicle instead of swimming across it as the tank moves.
 const PAINT_SHADER := """shader_type spatial;
+uniform sampler2D relief_tile : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform mat4 to_local;
 // Dedicated batches already carry rigid, frame-local vertices.
 uniform bool rigid_local = false;
@@ -140,6 +141,10 @@ void fragment(){
  float fleck=(noise(lp.zy*90.0)*w.x+noise(lp.xy*90.0+7.0)*w.z+noise(lp.xz*90.0+1.0)*w.y)/wsum;
  float speck=(noise(lp.zy*70.0+3.0)*w.x+noise(lp.xy*70.0+9.0)*w.z+noise(lp.xz*70.0+5.0)*w.y)/wsum;
  float pixel=length(fwidth(lp));
+ // A small radius can turn through most of a highlight in one pixel.
+ // Measure the geometric normal before any paint or grain perturbation.
+ float spread=length(fwidth(ln));
+ float unresolved=has_finish ? smoothstep(0.035,0.23,spread) : 0.0;
  float resolve=1.0-smoothstep(0.004,0.018,pixel);
  float wet_splat=smoothstep(0.85,0.98,fleck)*resolve;
  colour=mix(colour,mud*0.58,wet_splat*0.52);
@@ -233,6 +238,7 @@ void fragment(){
  // same physical scale over foreshortened and horizontal surfaces.
  float exposure=1.0;
  float chip=0.0; // worn through to metal
+ float tooth=0.0;
  if(has_finish){
   vec3 axis=w*w*w*w;
   axis/=max(dot(axis,vec3(1.0)),0.001);
@@ -242,6 +248,17 @@ void fragment(){
   float crust=1.0-smoothstep(0.36,0.99,height+0.57*(mott-0.5)+0.18*(speck-0.5)*resolve);
   vec3 clay=finish_sample(panel*vec2(0.5,-1.0)+vec2(0.42,0.27),0.5);
   vec3 patina=mix(coat*vec3(0.88,0.865,0.87),clay*0.80,crust*0.88);
+  // Fine cast texture follows the metal, including the return under
+  // the prow. Fade to the coarser patina where the surface recedes.
+  vec3 fine_uv=lp*1.25;
+  float pits=dot(axis,vec3(texture(relief_tile,fine_uv.zy).r,
+      texture(relief_tile,fine_uv.xz).r,texture(relief_tile,fine_uv.xy).r));
+  float prow=smoothstep(1.32,1.94,-lp.z)*(1.0-smoothstep(0.28,0.69,abs(lp.x)));
+  // Resolve relief on broad faces only. A tight curve can turn through
+  // several normals inside one pixel, amplifying the fine height slope.
+  float flatness=1.0-smoothstep(0.022,0.14,spread);
+  tooth=(pits-0.5)*(0.55+0.91*prow+(swept ? 0.56 : 0.0))*(1.0-0.62*crust);
+  tooth*=flatness*(1.0-smoothstep(0.012,0.035,pixel));
   float pigment=smoothstep(0.035,0.26,base_color.g);
   // Softer colour breaks beneath the rain streaks on the long panels.
   float faded=smoothstep(0.34,0.64,mott*0.49+wash*0.22+noise(lp.xz*1.84+lp.y*0.84)*0.29);
@@ -299,11 +316,13 @@ void fragment(){
   vec3 tx=cross(dy,NORMAL), ty=cross(NORMAL,dx);
   float area=dot(dx,tx);
   vec3 slope=sign(area)*(ridge.x*tx+ridge.y*ty)/max(abs(area),0.000001);
-  NORMAL=normalize(NORMAL-clamp(slope*0.006,vec3(-0.23),vec3(0.23))*resolve);
+  vec2 pit=vec2(dFdx(tooth),dFdy(tooth));
+  vec3 relief=sign(area)*(pit.x*tx+pit.y*ty)/max(abs(area),0.000001);
+  NORMAL=normalize(NORMAL-clamp(slope*0.006+relief*0.0037,vec3(-0.24),vec3(0.24))*resolve*(1.0-unresolved));
  }
  // Fine sand-cast steel and rolled armour, with broad satin reflections across the plates.
  vec3 bump=vec3(noise(lp.zy*125.0)-0.5,noise(lp.xz*125.0+2.0)-0.5,noise(lp.xy*125.0+4.0)-0.5);
- NORMAL=normalize(NORMAL+local_view*bump*(0.067*resolve));
+ NORMAL=normalize(NORMAL+local_view*bump*(0.067*resolve*(1.0-unresolved)));
  float ndotv=clamp(dot(NORMAL,VIEW),0.0,1.0);
  float fres=pow(1.0-ndotv,3.2);
  // Restrained fiery-battlefield grazing bounce keeps dark lower glacis & turret cheeks
@@ -335,7 +354,10 @@ void fragment(){
    // The cover paints the roof hardware as ink shapes with a fine silver
    // edge. A broad reflected sky band survives reduction to menu scale.
    float rub=clamp(chip+0.34*fres*grit,0.0,1.0);
-   float band=pow(max(dot(ln,vec3(0.866,0.46,-0.196)),0.0),12.0);
+   // Broaden the painted sky reflection with the same footprint as
+   // the specular lobe. Reduce the peak as the band widens.
+   float width=1.0+3.0*unresolved;
+   float band=pow(max(dot(ln,vec3(0.866,0.46,-0.196)),0.0),12.0/width)*inversesqrt(width);
    float edge_light=smoothstep(0.14,0.74,ln.x-ln.z*0.38)*fres;
    float sky=0.28+0.72*smoothstep(-0.38,0.65,ln.y);
    ALBEDO=mix(ALBEDO*vec3(0.46,0.58,0.84),vec3(0.19,0.18,0.17),rub);
@@ -465,6 +487,10 @@ void fragment(){
   }
  }
  SPECULAR=0.46;
+ if(has_finish){
+  ROUGHNESS=max(ROUGHNESS,0.69*unresolved);
+  SPECULAR*=1.0-0.62*unresolved;
+ }
  if(has_finish && lower_plate){
   float under_lip=smoothstep(1.198,1.251,lp.y);
   float line=lp.y+0.017*(grit-0.5)+0.033*(wash-0.5);
@@ -741,6 +767,11 @@ void fragment(){
   ALBEDO*=1.0-0.42*dirt;
   ROUGHNESS=0.81-0.23*edge;
  }
+ if(has_finish){
+  ALBEDO*=1.0+0.36*tooth;
+  EMISSION*=1.0+0.23*tooth;
+  ROUGHNESS=clamp(ROUGHNESS-0.24*tooth,0.23,1.0);
+ }
  RIM=lower_plate && has_finish ? 0.0 : 0.055;
  RIM_TINT=0.78;
 }"""
@@ -779,6 +810,8 @@ uniform float surface_roughness = 0.94;
 uniform bool canvas_cover = false;
 uniform bool leather = false;
 uniform bool bedroll = false;
+uniform sampler2D relief_tile : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float flutter = 0.0;
 uniform bool stowed = false;
 uniform bool rolled_lining = false;
 uniform bool satchel = false;
@@ -816,6 +849,11 @@ void vertex(){
  wn=normalize(NORMAL);
  obj_to_view=mat3(MODELVIEW_MATRIX);
  access_light=mix(1.0,CUSTOM0.w,use_bind_pos);
+ if(bedroll){
+  // Only the unsupported fabric moves; both straps stay seated.
+  float free_cloth=smoothstep(0.04,0.21,abs(abs(wp.z-0.835)-0.415));
+  VERTEX+=NORMAL*flutter*free_cloth*smoothstep(0.85,1.02,wp.y);
+ }
  if(has_plate && !leather && !canvas_cover && use_bind_pos>0.5){
   // Ease the cloth over the ribs, tapering to zero at collar and wrists.
   float lift=wp.x>0.0 ? inhale.x : inhale.y;
@@ -829,12 +867,12 @@ void vertex(){
  if(leather && has_plate){
   vec2 hands=wp.x>0.0 ? flex : support;
   float effort=mix(hands.x,hands.y,COLOR.b);
-  float lag=0.22*(1.0-COLOR.a);
+  float lag=0.29*(1.0-COLOR.a);
   float grip=smoothstep(lag,0.76+lag,effort);
   // Rotate the curl with the planted wrists. Use the baked creases;
   // normal extrusion turns the inside of a clenched finger inside out.
   mat3 wrist=wp.x>0.0 ? glove_turn : (COLOR.b<0.5 ? near_wrist : far_wrist);
-  VERTEX+=(wrist*CUSTOM1.xyz)*(1.15*grip);
+  VERTEX+=(wrist*CUSTOM1.xyz)*(grip*(1.21-0.13*grip));
   if(wp.x<0.0 && COLOR.b<0.5){
    // Free the thumb, fan the fingertips and tuck the little finger
    // under. The planted hand and the sewn wrist never pick up this curl.
@@ -864,6 +902,11 @@ void vertex(){
 void fragment(){
  vec3 colour=base_color*COLOR.r;
  float knuckles=1.0;
+ if(has_plate){
+  vec2 fibre_uv=vec2(wp.x+0.62*wp.z,wp.y-0.31*wp.z);
+  float thread=texture(relief_tile,fibre_uv*(leather ? vec2(3.6) : vec2(1.95,4.1))).r-0.5;
+  colour*=1.0+thread*(leather ? 0.31 : 0.19);
+ }
  // Large soft camouflage blotches.
  float blot=noise(wp*11.0)*0.65+noise(wp*24.0+3.1)*0.35;
  colour=mix(colour,camo_a,camo*0.8*smoothstep(0.44,0.52,blot));
@@ -964,7 +1007,8 @@ void fragment(){
   float stitch=1.0-smoothstep(0.002,0.006,abs(0.023-strap));
   float pleats=sin(52.0*wp.z+5.0*fold+3.0*wp.y);
   colour*=0.88+0.19*pleats+0.27*weave-0.23*valley;
-  colour+=vec3(0.14,0.106,0.065)*stitch*(0.61+0.39*sin(480.0*wp.y));
+  float thread=1.0-smoothstep(0.003,0.008,fwidth(wp.y));
+  colour+=vec3(0.14,0.106,0.065)*stitch*(0.61+0.39*thread*sin(480.0*wp.y));
   colour*=1.0-0.28*band;
  }
  // Worn leather catches at the tips; keep the finger valleys dark.
@@ -1287,7 +1331,12 @@ void fragment(){
   }
  }
  ROUGHNESS=clamp(surface_roughness+0.045*(weave-0.5),0.0,1.0);
- if(leather && has_plate){ROUGHNESS-=0.21*smoothstep(0.47,0.9,COLOR.r)*weave;}
+ if(leather && has_plate){
+  float knap=smoothstep(0.38,0.88,COLOR.r)*access_light;
+  ROUGHNESS=mix(ROUGHNESS,0.48+0.12*weave,knap);
+  ALBEDO*=0.84+0.16*access_light;
+  EMISSION+=vec3(0.048,0.026,0.012)*knap*smoothstep(-0.15,0.72,wn.y);
+ }
  SPECULAR=mix(0.24,0.14,light_shirt);
  RIM=mix(0.035,0.022,light_shirt);
  RIM_TINT=0.82;
@@ -1544,7 +1593,7 @@ void fragment(){
   // The lids follow a vertical glance partway. Both still meet on the
   // sculpted lash line, even if he blinks while looking down.
   float track=gaze_height*arch*(1.0-expression.x);
-  float squint=0.51*tension.y+reaction.z*(p.x<0.0 ? 0.73 : 0.21);
+  float squint=(p.x<0.0 ? 0.73 : 0.52)*tension.y+reaction.z*(p.x<0.0 ? 0.73 : 0.21);
   float low=-3.55*arch+0.11*uv.x+0.12*track+squint*arch*(1.0-expression.x);
   float aperture=8.05+0.65*reaction.x-1.19*tension.y-0.34*abs(expression.y)-squint;
   float high=low+aperture*arch*(1.0-expression.x)+0.46*track;
@@ -1846,6 +1895,9 @@ class CoverSleeve:
 			skin.set_bind_pose(first+i,Transform3D(basis,at-basis*centres[i]))
 
 var _sleeves: Array[CoverSleeve] = []
+var _chief_wrist := -1
+var _adjusting := false
+const ARM_STEPS := 32
 
 func _near_palm(p: Vector3) -> bool:
 	return p.distance_squared_to(CREW_HANDS[1][0]) < p.distance_squared_to(CREW_HANDS[1][1])
@@ -1862,6 +1914,10 @@ func _braced_skin() -> Skin:
 	skin.set_bind_pose(0,Transform3D(Basis.IDENTITY,BRACE))
 	for offset in CREW_LEAN: skin.add_bind(0,Transform3D(Basis.IDENTITY,offset))
 	skin.add_bind(0,_hand_contact())
+	_chief_wrist = skin.get_bind_count()
+	skin.add_bind(0,_hand_contact())
+	for row in ARM_STEPS+1:
+		skin.add_bind(0,Transform3D(Basis.IDENTITY,CREW_LEAN[0]))
 	_sleeves.resize(2)
 	for panel in _tailor_panels:
 		if not panel.yoke and panel.rows[0][0].x<0.0:
@@ -2124,6 +2180,13 @@ func _commit() -> void:
 					elif throat:
 						blend.y = crew_weights(point,person).y
 					var anchor := grip if cuffs.is_empty() else first_cuff+person
+					if _portrait_skin and person==0:
+						if entry.mat==_gloves and point.distance_squared_to(CREW_HANDS[0][0])<point.distance_squared_to(CREW_HANDS[0][1]):
+							anchor = _chief_wrist
+						elif not cuffs.is_empty() and cuffs[idx]>0.0:
+							var row: float = _sleeve_rows.get(pattern[idx],0.0)
+							if row==0.0 and pattern[idx].distance_to(CREW_HANDS[0][0])<0.086: row = 1.0
+							if row>0.0: anchor = _chief_wrist+1+roundi(row*ARM_STEPS)
 					var wrist := 1.0-blend.x if _portrait_skin and (person==0 or not cuffs.is_empty()) else 0.0
 					var fixed := 0
 					if _portrait_skin and person==1:
@@ -2627,7 +2690,9 @@ static func crew_weights(point: Vector3, person: int) -> Vector2:
 # shoulders respond to the same terrain at slightly different delays.
 func road_impulse(time: float) -> float:
 	var t := fposmod(time,9.35)
-	return _gesture(t,1.34,1.63,1.68,2.05)-0.43*_gesture(t,1.86,2.12,2.18,2.59) \
+	var rut := fposmod(time,37.4)
+	var drop := -1.12*_gesture(rut,17.93,18.26,18.31,18.65)+0.46*_gesture(rut,18.54,18.79,18.86,19.31)
+	return drop+_gesture(t,1.34,1.63,1.68,2.05)-0.43*_gesture(t,1.86,2.12,2.18,2.59) \
 		-0.63*_gesture(t,5.41,5.64,5.72,6.07)+0.38*_gesture(t,5.89,6.18,6.24,6.63) \
 		+0.52*_gesture(t,7.92,8.16,8.22,8.65)
 
@@ -2665,6 +2730,9 @@ func update_cover_motion(time: float, distance: float, ground := Transform3D.IDE
 	if not _cover_motion_dirty and time == _last_cover_time and distance == _last_cover_distance and ground == _last_ground:
 		return
 	_last_cover_time = time
+	if _blanket != null:
+		var flap := 0.003*sin(5.4*time+0.7*sin(time*2.1))+0.008*(road_impulse(time-0.14)-road_impulse(time))
+		_blanket.material_override.set_shader_parameter("flutter",flap)
 	for pane in _panes: pane.set_shader_parameter("drift",time)
 	_last_cover_distance = distance
 	_last_ground = ground
@@ -2700,6 +2768,9 @@ func _pose_crew(time: float) -> void:
 	var later := pair>=PASS_TIME
 	var look := pair-PASS_TIME if later else pair
 	var mark := look-(0.41 if later else 0.0)
+	# Vary the pauses between glances, keeping the clock continuous at wrap.
+	var drift := 0.14*sin(0.31*time)*_gesture(look,2.1,3.25,4.2,5.1)
+	mark += drift
 	var second_lift := _gesture(look,7.84,8.73,10.28,11.30)
 	var lift := _gesture(look,1.0,1.92,5.76,6.79)+second_lift
 	var first_chin := _gesture(look,0.98,1.75,5.54 if later else 5.85,6.60)
@@ -2716,9 +2787,13 @@ func _pose_crew(time: float) -> void:
 	rest += 0.92*_gesture(look,5.38,5.95,6.29,7.16)
 	var catch := _grip_load(time+0.08)
 	var brace := _grip_load(time-0.11)
+	var adjust := _gesture(pair,10.03,10.91,11.66,12.49) if _portrait_skin else 0.0
 	var first := _gesture(watch,3.57,3.88,4.02,4.49)+0.58*_gesture(watch,10.44,10.82,10.95,11.52)+0.16*_gesture(watch,4.47,4.64,4.67,4.96)
 	var second := _gesture(watch,7.49,7.91,8.13,8.56)+0.63*_gesture(watch,3.71,4.06,4.27,4.80)
-	_gloves.set_shader_parameter("flex",Vector2(first,second) + Vector2((1.0-first)*0.82*catch,(1.0-second)*0.64*brace))
+	var grip := Vector2(first,second) + Vector2((1.0-first)*0.82*catch,(1.0-second)*0.64*brace)
+	grip.x = lerpf(grip.x,0.26+0.41*_gesture(pair,10.93,11.13,11.22,11.49),adjust)
+	grip.y += (1.0-grip.y)*0.58*adjust
+	_gloves.set_shader_parameter("flex",grip)
 	var listen := 0.0 if later or not _portrait_skin else _gesture(look,2.27,3.08,4.09,4.91)
 	var shrug := 0.0 if later or not _portrait_skin else _gesture(look,2.13,2.62,2.72,3.36)+0.53*_gesture(look,3.88,4.17,4.23,4.86)
 	var ear := listen*_gesture(look,2.82,3.27,3.71,4.18)
@@ -2751,9 +2826,10 @@ func _pose_crew(time: float) -> void:
 	across += 0.88*_gesture(pair,15.62,16.45,17.33,18.28)
 	var chief_lift := _gesture(pair,0.19,1.03,8.97,10.21)
 	chief_lift += 0.79*_gesture(pair,11.93,12.67,14.42,15.19)+_gesture(pair,15.58,16.22,20.81,21.84)
-	var seek := _gesture(pair,3.57,4.34,5.84,6.66)
+	var timing := 0.19*sin(0.143*time)
+	var seek := _gesture(pair,3.57+timing,4.34,5.84,6.66+timing)
 	var cue := _gesture(pair,4.36,4.59,4.63,4.98)-0.17*_gesture(pair,4.85,5.06,5.1,5.39)
-	var reply := _gesture(pair,4.77,5.48,5.91,6.65)
+	var reply := _gesture(pair,4.77-0.77*timing,5.48,5.91,6.65-timing)
 	var acknowledge := _gesture(pair,5.55,5.77,5.8,6.09)
 	var meet := _gesture(pair,4.54,4.67,5.79,5.94)
 	# The independent idle looks mustn't pull either face off the other.
@@ -2781,7 +2857,8 @@ func _pose_crew(time: float) -> void:
 	# sightline through the nod, then look down before folding forward.
 	gaze = lerpf(gaze,-4.21+0.33*reply,meet)
 	height = lerpf(height,2.24-1.64*reply+0.82*acknowledge,meet)
-	_crew_expression(look,mark,watch,gaze,height,ear,meet,seek)
+	var grit := _gesture(fposmod(time,28.05),8.26,8.45,8.66,9.17)*chin
+	_crew_expression(look,mark,watch,gaze,height,ear,meet,seek,grit)
 
 	var breathing := Vector2.ZERO
 	var jolt := road_impulse(time)
@@ -2802,7 +2879,7 @@ func _pose_crew(time: float) -> void:
 			answer *= chin
 			ease_back *= lift
 		var cycle := time*(1.42 if commander else 1.76)+phase
-		cycle += 0.18*sin(time*0.84)-0.41*(scan if commander else lift)
+		cycle += 0.18*sin(time*0.84)-0.41*(scan if commander else lift)+0.26*sin(time*(0.41 if commander else 0.57))
 		var breath := sin(cycle)-sin(phase)+0.17*(sin(2.0*cycle)-sin(2.0*phase))
 		breathing[person] = breath
 		var follow := _gesture(pair,1.88,2.23,2.31,2.85) if commander else settle
@@ -2850,12 +2927,16 @@ func _pose_crew(time: float) -> void:
 			glance -= 0.29*tuck
 			glance -= 0.54*reply
 			pitch += 0.253*reply-0.086*acknowledge
+			pitch -= 0.044*grit
+			tilt -= 0.028*grit
 		else:
 			var brace_in := smoothstep(0.0,1.02,time)*(1.0-0.58*scan)
 			offset += Vector3(0.014,0.024,-0.026)*brace_in
 			pitch -= (0.048 if sculpted_crew_surfaces else 0.20)*brace_in
 			tilt = 0.033*chief_lift-0.029*follow+0.013*cue
 			nod -= 0.068*cue
+			tilt -= 0.038*adjust
+			offset += Vector3(0.006,0.014,-0.014)*adjust
 		# Turn about the upper spine. Blending a little of the hip pivot
 		# back in lets the shoulder follow without swinging the head sideways.
 		offset.x -= (0.021 if commander else 0.014)*sway
@@ -2873,6 +2954,7 @@ func _pose_crew(time: float) -> void:
 		# Stabilise the gaze as the shoulder catches up beneath it.
 		var roll := -0.11*glance-0.024*shift+0.015*follow-0.61*counter-0.015*bank-0.62*tilt
 		roll -= 0.082*chief_lift if commander else 0.104*chin
+		if commander: roll -= 0.107*adjust
 		if not commander:
 			glance += 0.025*turn-0.084*carry
 			pitch += 0.026*turn-0.074*(turn-carry)+0.092*high-0.046*fold
@@ -2888,12 +2970,41 @@ func _pose_crew(time: float) -> void:
 		# rotation on the joint-texture and built-in skinning paths.
 		if _portrait_skin:
 			var pose := crew_rig.get_bone_global_pose(body+1)*_portrait_skin.get_bind_pose(body+1)
-			if not commander: _pose_sleeves(pose,lift,listen,release,pressure)
+			if commander: _adjust_headset(pose,adjust,pair)
+			else: _pose_sleeves(pose,lift,listen,release,pressure)
 			for eye in _eyes:
 				eye.set_shader_parameter("left_turn" if commander else "right_turn",pose.basis)
 
 	for cloth in _uniforms:
 		cloth.set_shader_parameter("inhale",breathing)
+
+# Carry the near glove on the fitted ear cup. The cuff shares its transform;
+# the elbow leads out and falls back towards the ribs on the return.
+func _adjust_headset(head: Transform3D, reach: float, pair: float) -> void:
+	if reach==0.0 and not _adjusting: return
+	_adjusting = reach>0.0
+	var rest := _hand_contact()
+	var frame := _cast_turn[0]*_commander_portrait.basis
+	var centre: Vector3 = CREW_NECKS[0]+CAST_RAISE[0]+_cast_turn[0]*(_commander_portrait.origin-CREW_NECKS[0])*CAST_SCALE
+	var cap := head*Transform3D(frame,centre)
+	var press := _gesture(pair,10.93,11.13,11.22,11.49)
+	var target := cap*Vector3(-0.181+0.006*press,-0.046+0.011*press,0.002)
+	var start: Vector3 = rest*CREW_HANDS[0][0]
+	var arc := reach*(1.0-reach)
+	var peel := smoothstep(11.4,11.92,pair)
+	var palm := start.lerp(target,reach)+Vector3(0.30,0.08-0.18*peel,-0.29)*arc
+	var raise := Basis(Vector3.RIGHT,1.18)*Basis(Vector3.UP,-0.19)
+	var turn := Basis.IDENTITY.slerp(raise,reach)
+	var delta := Transform3D(turn,palm-turn*start)
+	_portrait_skin.set_bind_pose(_chief_wrist,delta*rest)
+	var elbow := Vector3(0.11*reach+0.18*arc,0.11*reach,-0.053*reach-0.20*arc)
+	for i in ARM_STEPS+1:
+		var t := float(i)/ARM_STEPS
+		var hinge := smoothstep(0.36,0.73,t)
+		var swivel := Basis.IDENTITY.slerp(turn,hinge)
+		var shift := elbow*smoothstep(0.0,0.42,t)*(1.0-hinge)
+		var at: Vector3 = swivel*CREW_LEAN[0]+start-swivel*start+(palm-start)*hinge+shift
+		_portrait_skin.set_bind_pose(_chief_wrist+1+i,Transform3D(swivel,at))
 
 # The loader bears weight against the rim, frees his nearer hand and
 # listens. Pin the palm to the fitted ear cup during the hold, so even the
@@ -2936,11 +3047,13 @@ func _pose_sleeves(head: Transform3D, lift: float, listen: float, release: float
 		_sleeves[i].pose(_portrait_skin,torso,hand,pole,roll,heel,lift)
 		_gloves.set_shader_parameter("near_wrist" if near else "far_wrist",turn)
 
-func _crew_expression(look: float, mark: float, watch: float, gaze: float, height: float, ear: float, meet: float, seek: float) -> void:
+func _crew_expression(look: float, mark: float, watch: float, gaze: float, height: float, ear: float, meet: float, seek: float, grit: float) -> void:
 	var blink := _gesture(look,0.82,0.89,0.92,1.04)+_gesture(mark,4.14,4.21,4.24,4.38)+_gesture(look,9.46,9.53,9.56,9.70)
 	blink += 0.78*_gesture(look,1.38,1.46,1.48,1.62)
 	var focus := _gesture(look,1.48,1.84,2.04,2.64)*0.31+_gesture(mark,2.82,3.39,4.05,4.38)
 	focus += 0.74*_gesture(look,8.49,8.99,9.29,9.71)
+	blink = maxf(blink,0.79*grit*_gesture(look,8.33,8.41,8.47,8.63))
+	focus += (1.0-focus)*grit
 	var release := _gesture(look,3.28,3.93,4.12,4.66)+0.48*_gesture(look,8.96,9.26,9.35,9.81)
 	# Brows open as the light reaches his eyes, then draw together.
 	# Let the jaw go a beat after the push and again after listening.
@@ -3309,6 +3422,7 @@ void fragment(){
   ROUGHNESS=mix(ROUGHNESS,0.31,polished);
   SPECULAR*=1.0-occlusion;
   ROUGHNESS=mix(mix(ROUGHNESS,0.36,gloss),1.0,occlusion);
+  if(rubber) ROUGHNESS=max(ROUGHNESS,0.79-0.22*packed_mud);
   EMISSION=vec3(0.069,0.04,0.037)*gloss*(1.0-lip)*(1.0-occlusion);
   ALBEDO*=vec3(0.57,0.60,0.76);
   if(crown){
@@ -3596,7 +3710,8 @@ void fragment(){
  mineral*=1.0-0.72*smoothstep(0.47,0.69,r);
  vec2 glint=(disc-vec2(-0.145,-0.33)+view*0.42);
  glint.x+=0.54*glint.y;
- mineral+=vec3(0.99,0.84,0.60)*exp(-dot(glint,glint*vec2(96.0,580.0)));
+ float spread=1.0+48.0*f*f;
+ mineral+=vec3(0.99,0.84,0.60)*exp(-dot(glint,glint*vec2(96.0,580.0))/spread)/spread;
  mineral+=vec3(0.31,0.185,0.068)*exp(-abs(r-0.623)*66.0)*(1.0-sweep);
  vec3 coat=mix(glass,frame,surround);
  coat=mix(coat,mineral,lens);
@@ -4027,8 +4142,11 @@ func set_cover_finish(art: Dictionary) -> void:
 		if item.original.has_meta("stowed_pack"):
 			item.node.visible = art.is_empty()
 	for mat in _coats:
+		if mat.shader==_shared_paint_shader: mat.set_shader_parameter("relief_tile",art.get("detail"))
 		mat.set_shader_parameter("has_finish",not art.is_empty())
 		mat.set_shader_parameter("varnish",art.get("surface"))
+	for cloth in _uniforms:
+		cloth.set_shader_parameter("relief_tile",art.get("detail"))
 	_bind_rows(not art.is_empty())
 
 func _tread_material(is_pad: bool) -> Material:
@@ -4837,6 +4955,33 @@ func _cover_grip_stand(f: Node3D, band: Material, recess: Material, oxide: Mater
 	for y in [-0.036,0.036]:
 		_limb(f,grip*Vector3(0.056,y,0),grip*Vector3(0.06,y,0),0.0055,band)
 
+# This cover detail is only a few pixels across. Paint the recessed
+# centre and rolled edge together so their coverage changes continuously
+# without a second, overlapping disc or a moving specular hotspot.
+const COVER_INK_RING := """shader_type spatial;
+render_mode unshaded;
+uniform vec3 centre;
+varying vec3 offset;
+varying vec3 facing;
+void vertex(){
+ offset=VERTEX-centre;
+ facing=NORMAL;
+}
+void fragment(){
+ float r=length(offset.xy);
+ float aa=max(0.0001,0.85*fwidth(r));
+ float top=smoothstep(-0.056,0.064,offset.y);
+ float warm=smoothstep(0.0,0.052,offset.x);
+ vec3 wall=mix(vec3(0.074,0.049,0.044),vec3(0.194,0.154,0.132),top);
+ wall+=vec3(0.048,0.019,0.006)*warm;
+ vec3 rim=mix(vec3(0.063,0.077,0.092),vec3(0.102,0.131,0.159),top);
+ float face=1.0-smoothstep(-0.105,-0.084,offset.z);
+ vec3 ink=mix(wall,rim,face);
+ float lip=smoothstep(0.037-aa,0.037+aa,r);
+ ink=mix(ink,mix(vec3(0.026,0.021,0.021),rim,lip),face*max(-facing.z,0.0));
+ ALBEDO=ink;
+}"""
+
 func _dress_roof() -> void:
 	_rolled_aprons()
 	_cover_fittings = Node3D.new()
@@ -4918,8 +5063,12 @@ func _dress_roof() -> void:
 		for y in [0.559,0.608,0.654]:
 			cylinder(f,0.007,0.007,Vector3(x,y,-2.268+0.153*(y-0.535)),oxide,Vector3(PI/2,0,0),8)
 	var motif := Vector3(0.243,0.752,-2.131)
-	cylinder(f,0.068,0.16,motif,oxide,Vector3(PI/2,0,0),32)
-	cylinder(f,0.052,0.058,motif+Vector3.FORWARD*0.10,band,Vector3(PI/2,0,0),32)
+	var ink_ring := ShaderMaterial.new()
+	ink_ring.shader = Shader.new()
+	ink_ring.shader.code = COVER_INK_RING
+	ink_ring.set_shader_parameter("centre",motif)
+	cylinder(f,0.068,0.16,motif,ink_ring,Vector3(PI/2,0,0),32)
+	cylinder(f,0.052,0.058,motif+Vector3.FORWARD*0.10,ink_ring,Vector3(PI/2,0,0),32)
 	# A rolled dark collar meets the prow above the shadowed step.
 	var collar := material(Color("141211"),0.91,0.086)
 	collar.metallic_specular = 0.13
@@ -4927,9 +5076,6 @@ func _dress_roof() -> void:
 	var collar_centre := Vector3(-0.012,0.687,-2.302)
 	cylinder(f,0.163,0.124,collar_centre,collar,angle,48,0.172)
 	cylinder(f,0.151,0.081,collar_centre+Vector3(0,0.027,-0.085),collar,angle,48,0.128)
-	var black := material(Color("080707"),1.0)
-	black.metallic_specular = 0.0
-	cylinder(f,0.037,0.006,motif+Vector3.FORWARD*0.13,black,Vector3(PI/2,0,0),32)
 	# Shadowed stepped return under the broad overhang, clear of the deck.
 	loft(f,[Vector3(-0.54,-0.056,-1.768),Vector3(0.54,-0.056,-1.86),
 		Vector3(1.49,-0.056,-1.24),Vector3(1.47,-0.056,0.51),

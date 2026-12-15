@@ -32,6 +32,7 @@ static func frame(camera: Camera3D, size: Vector2, push := 0.0) -> void:
 # Render layer for the ground, which the rim light skips.
 const GROUND_LAYER := 2
 var _track_dust: Array[CPUParticles3D] = []
+var _stones: Array[CPUParticles3D] = []
 
 var environment: Environment
 var _particles: Array[CPUParticles3D] = []
@@ -70,6 +71,16 @@ func _load_finish() -> Dictionary:
 		if img.load_png_from_buffer(Marshalls.base64_to_raw(art[key])) != OK: return {}
 		img.generate_mipmaps()
 		art[key] = ImageTexture.create_from_image(img)
+	# A single-channel relief tile, independent of the photographic colour
+	# plates. Repeat at material scale and prefilter before minification.
+	var grain := FastNoiseLite.new()
+	grain.seed = 1988
+	grain.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	grain.frequency = 0.061
+	grain.fractal_octaves = 4
+	var relief := grain.get_seamless_image(1024,1024)
+	relief.generate_mipmaps()
+	art.detail = ImageTexture.create_from_image(relief)
 	return art
 
 # Anchor a fine, stationary paper grain to the cover frame. Diffuse
@@ -120,7 +131,8 @@ void fragment(){
  vec2 ud=vec2(dot(up,luma),dot(down,luma));
  float cross_pair=max(lr.x,lr.y)+max(ud.x,ud.y);
  float axial=max(cross_pair,max(lr.x+lr.y,ud.x+ud.y));
- float support=0.5*max(axial,max(dot(diag_a,luma),dot(diag_b,luma)));
+ vec2 diagonal=vec2(dot(diag_a,luma),dot(diag_b,luma))*0.5;
+ float support=max(0.5*axial,max(diagonal.x,diagonal.y));
  float excess=max(0.0,lum-support-0.023);
  float limit=0.028+0.08*support;
  c*=1.0-excess*excess/((excess+limit)*max(lum,0.001));
@@ -128,15 +140,41 @@ void fragment(){
  // Otherwise the hot centre leaks back through each diagonal sample.
  vec3 axis=(left+right+up+down)*0.25;
  vec3 nearby=mix(mix(c,axis,k),mix(axis,(diag_a+diag_b)*0.25,k),k);
- vec3 wash=mix(c,nearby,0.439+0.113*dirt);
- wash+=0.049*(wash-lit);
+ // Keep midtone surface relief crisp. Restrain the wider stroke on
+ // textured areas without sharpening high-contrast silhouette edges.
+ // A thin rim can have the same mean as its backdrop. Check the
+ // contrast across it and along both diagonals before adding detail.
+ float hi=max(max(lr.x,lr.y),max(ud.x,ud.y));
+ float lo=min(min(lr.x,lr.y),min(ud.x,ud.y));
+ float span=max(max(hi,lum)-min(lo,lum),abs(diagonal.x-diagonal.y));
+ float edge=smoothstep(0.075,0.235,span);
+ float relief=smoothstep(0.043,0.15,lum)*(1.0-edge);
+ relief*=1.0-smoothstep(0.07,0.19,abs(lum-dot(lit,luma)));
+ vec3 wash=mix(c,nearby,0.439+0.113*dirt-0.106*relief);
+ wash+=(0.049+0.116*relief)*clamp(wash-lit,vec3(-0.24),vec3(0.24));
+ // Cover subpixel strokes with a compact tent even at small sizes.
+ // Keep this spatial: no trail on a moving silhouette or a paused frame.
+ vec3 tent=0.25*c+0.5*axis+0.0625*(diag_a+diag_b);
+ // Integrate narrow glints over two pixels. Bilinear half-texel
+ // samples cover both sides of a moving line even when the centre
+ // lands between pixels. Leave low-contrast paint at native scale.
+ vec2 u=vec2(1.5,0.5)*px;
+ vec2 v=vec2(-0.5,1.5)*px;
+ vec3 ring=(texture(scene,at+u).rgb+texture(scene,at-u).rgb+
+            texture(scene,at+v).rgb+texture(scene,at-v).rgb)*0.25;
+ float glint=smoothstep(0.032,0.145,max(span,abs(lum-dot(ring,luma))));
+ wash=mix(wash,mix(tent,ring,0.46),glint);
  wash+=vec3(0.129,0.081,0.057)*max(lit-wash,vec3(0.0));
  // The printed blacks carry a warm, faintly mottled base. Round off
  // the very bottom of the curve without lifting the painted midtones.
  float toe=1.0-smoothstep(0.0,0.073,dot(wash,vec3(0.31,0.60,0.09)));
  wash+=vec3(0.031,0.019,0.021)*toe*(0.73+0.54*brush);
  wash+=vec3(0.002,0.002,0.003)*(1.0-smoothstep(0.14,0.54,lum));
- wash*=1.0-0.047*smoothstep(0.65,1.0,lum);
+ // Dense lower midtones, warm paper through the lightest marks.
+ float density=smoothstep(0.033,0.18,lum)*(1.0-smoothstep(0.18,0.48,lum));
+ wash*=1.0-0.052*density;
+ wash+=vec3(0.025,0.019,0.015)*smoothstep(0.27,0.58,lum);
+ wash*=1.0-0.074*smoothstep(0.65,1.0,lum);
  wash+=vec3(0.011,0.009,0.006)*(hash(FRAGCOORD.xy)-0.5)*smoothstep(0.0,0.3,lum);
  COLOR=vec4(wash,1.0);
 }"""
@@ -331,6 +369,15 @@ void sky(){
   plume*=vec3(1.0)-vec3(0.73,0.497,0.451)*foldover;
   plume+=vec3(0.129,0.016,0.024)*pc_gaussian((q.x-0.915)/0.087)*pc_gaussian((q.y-0.354)/0.048);
   plume+=vec3(0.073,0.029,0.012)*pc_gaussian((q.x-0.439)/0.114)*pc_gaussian((q.y-0.269)/0.079);
+  // The translucent lip catches firelight ahead of the denser soot.
+  float curl=0.55*wisp+0.28*twist+0.17*detail+0.064*sin(11.0*q.x-8.0*q.y+0.53*t);
+  float core=smoothstep(0.49,0.72,curl);
+  float lip=smoothstep(0.32,0.51,curl)*(1.0-core);
+  float gap=pc_gaussian((wind.x-0.155)/0.254)*pc_gaussian((wind.y-0.222)/0.203);
+  float soot=core*smoothstep(0.29,0.73,wind.x)*(1.0-smoothstep(0.25,0.5,wind.y));
+  plume*=1.0-0.27*soot;
+  plume+=vec3(0.19,0.082,0.011)*gap*(0.46+0.81*lip-0.35*core);
+  plume+=vec3(0.066,0.023,0.009)*lip*billow;
   c=mix(c,plume,smoothstep(-0.25,-0.055,wind.x)*0.969);
  }
  // Subtle airborne hot embers drifting up from the burning horizon (3 depth scales).
@@ -365,6 +412,7 @@ void sky(){
 }"""
 
 const DIRT_SHADER := """shader_type spatial;
+uniform sampler2D relief_tile : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D varnish : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform bool has_finish = false;
 uniform vec2 view_xz;
@@ -379,6 +427,8 @@ void vertex(){
  local_z=VERTEX.z;
  float pressed=(1.0-smoothstep(0.35,0.95,abs(abs(world.x)-1.45)))*(1.0-smoothstep(3.3,4.1,abs(local_z)));
  VERTEX.y+=(noise(world.xz*3.0)-0.5)*mix(0.058,0.010,pressed);
+ float berm=1.0-smoothstep(0.04,0.24,abs(abs(world.x)-1.81));
+ VERTEX.y+=smoothstep(-4.28,-3.47,local_z)*(0.044*berm-0.018*pressed);
 }
 void fragment(){
  vec2 p=world.xz;
@@ -388,7 +438,8 @@ void fragment(){
  float clod=noise(p*8.0)*0.48+noise((r1*p)*22.0)*0.32+noise((r2*p)*68.0)*0.20;
  // Keep detail near the tracks, letting the very near field fall soft.
  float focus=smoothstep(-8.4,-5.5,local_z);
- float grit=mix(0.5,noise((r1*p)*165.0),focus);
+ float grain_filter=1.0-smoothstep(0.42,1.25,length(fwidth(p))*165.0);
+ float grit=mix(0.5,noise((r1*p)*165.0),focus*grain_filter);
  clod=mix(broad,clod,0.49+0.51*focus);
  float wet=smoothstep(0.46,0.74,broad);
  // Shallow torn ridges, pressed track ruts, and glossy rainwater puddles inside ruts.
@@ -412,7 +463,8 @@ void fragment(){
  if(has_finish){
   vec2 tile=1.0-abs(2.0*fract(p*vec2(0.105,0.21)+0.18)-1.0);
   vec3 clay=texture(varnish,vec2(0.015,0.515)+tile*vec2(0.97,0.47)).rgb;
-  relief=clod*0.42+clay.r*1.55;
+  float chips=texture(relief_tile,p*0.69).r-0.5;
+  relief=clod*0.42+clay.r*1.55+0.38*chips*focus;
   ALBEDO=mix(ALBEDO,clay*0.83*(1.0-0.89*shade),0.76);
   // Break each reflection across wet facets along the camera-to-lamp ray.
   float path=clamp((-local_z-3.93)/(-view_xz.y-3.93),0.0,0.96);
@@ -434,8 +486,11 @@ void fragment(){
   EMISSION+=vec3(1.65,0.76,0.20)*sheen+vec3(0.18,0.052,0.01)*wet*relief*(1.0-shade);
   ROUGHNESS=mix(ROUGHNESS,0.24,sheen);
   float skirt=(1.0-smoothstep(0.24,0.60,abs(abs(p.x)-1.45)))*(1.0-smoothstep(2.91,3.84,abs(local_z)));
-  AO=1.0-0.74*skirt;
-  EMISSION*=1.0-0.87*skirt;
+  float footprint=lane*(1.0-smoothstep(3.32,4.23,abs(local_z)));
+  float shelter=max(skirt,0.83*footprint);
+  AO=1.0-0.83*shelter;
+  EMISSION*=1.0-0.94*shelter;
+  ALBEDO*=1.0-0.27*footprint;
   ALBEDO*=1.0-0.25*skirt;
  }
  vec3 ray=normalize(world-CAMERA_POSITION_WORLD);
@@ -501,8 +556,8 @@ func _ready() -> void:
 	key.light_energy = 1.05
 	key.light_specular = 0.36
 	key.shadow_enabled = true
-	key.shadow_opacity = 0.81
-	key.shadow_blur = 1.8
+	key.shadow_opacity = 0.88
+	key.shadow_blur = 1.58
 	# The entire moving set fits in one short, high-resolution shadow map.
 	key.shadow_normal_bias = 0.71
 	key.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
@@ -523,7 +578,7 @@ func _ready() -> void:
 	var bounce := DirectionalLight3D.new()
 	bounce.rotation_degrees = Vector3(-22,-123,0)
 	bounce.light_color = Color("a2c7ff")
-	bounce.light_energy = 0.52
+	bounce.light_energy = 0.46
 	bounce.light_specular = 0.72
 	bounce.light_cull_mask = 1
 	add_child(bounce)
@@ -656,8 +711,9 @@ func set_active(active: bool) -> void:
 
 func _firelight() -> void:
 	var glow := 0.3*sin(atmosphere_time*1.31)+0.2*sin(atmosphere_time*2.7)+0.14*sin(atmosphere_time*0.57)
-	_rim.light_energy = 1.88+0.49*glow
-	_fire.light_energy = 3.0+0.65*glow+0.07*sin(atmosphere_time*5.7)
+	var veil := smoothstep(0.08,0.89,0.61*sin(atmosphere_time*0.53)+0.39*sin(atmosphere_time*0.87))
+	_rim.light_energy = (2.06+0.52*glow)*(1.0-0.22*veil)
+	_fire.light_energy = (3.22+0.71*glow+0.07*sin(atmosphere_time*5.7))*(1.0-0.29*veil)
 
 func advance(delta: float, motion_enabled := true) -> void:
 	if _motion_enabled != motion_enabled:
@@ -680,9 +736,6 @@ func advance(delta: float, motion_enabled := true) -> void:
 		var particles := _particles[i]
 		if String(particles.name).begins_with("RisingSmoke"):
 			particles.direction = Vector3(0.32+0.065*sin(motion_time*0.45+i),0.94,0.16+0.06*cos(motion_time*0.38+i))
-		elif String(particles.name).begins_with("Clods") and particles.position.z > -5.0:
-			var burst := smoothstep(0.12,0.95,absf(sin(motion_time*2.35+0.51*i)*sin(motion_time*0.89)))
-			particles.initial_velocity_max = 3.25+burst*1.35
 
 func pose(vehicle: Node3D, camera: Camera3D, size: Vector2) -> void:
 	var t := motion_time
@@ -694,11 +747,19 @@ func pose(vehicle: Node3D, camera: Camera3D, size: Vector2) -> void:
 	var trail: float = vehicle.road_bank(t-0.24)
 	if visible and _motion_enabled:
 		var wake := absf(0.55*jolt+0.45*recovery)
+		var impact := absf(vehicle.road_impulse(t-0.07))
+		for stone in _stones:
+			var kick := clampf(impact+0.48*maxf(0.0,signf(stone.position.x)*bank),0.0,1.0)
+			stone.initial_velocity_max = 3.12+0.35*sin(2.35*t+stone.position.x)+1.63*kick
 		for puff in _track_dust:
 			var side := signf(puff.position.x)
 			var churn := clampf(wake+0.56*maxf(0.0,side*trail),0.0,1.0)
-			puff.initial_velocity_max = 0.29+0.83*churn
-			puff.direction = Vector3(side*(0.46+0.22*churn),0.17+0.63*churn,0.71)
+			var eddy := sin(1.49*t+puff.position.z+side*1.38)
+			puff.initial_velocity_max = 0.32+0.94*churn
+			puff.direction = Vector3(side*(0.46+0.22*churn)+0.15*eddy,0.19+0.72*churn,0.71)
+			puff.angular_velocity_max = 15.0+21.0*churn
+			puff.angular_velocity_min = -16.0-15.0*churn
+			puff.color = Color(1.0,0.977,0.948,0.9+0.24*churn+0.065*eddy)
 	# A fine, uneven shudder under the slower suspension travel. Beat the
 	# two rates against each other and let the rebound excite the body.
 	var rumble := sin(27.5*t+0.76*sin(t*2.2))
@@ -751,6 +812,7 @@ func _ground() -> void:
 	_dirt_material.set_shader_parameter("view_xz",Vector2(CAMERA_POS.x,CAMERA_POS.z))
 	if not _finish.is_empty():
 		_dirt_material.set_shader_parameter("varnish",_finish.surface)
+		_dirt_material.set_shader_parameter("relief_tile",_finish.detail)
 		_dirt_material.set_shader_parameter("has_finish",true)
 	var ground := MeshInstance3D.new()
 	ground.mesh = plane
@@ -1100,7 +1162,7 @@ func _grains() -> void:
 	var ash := CPUParticles3D.new()
 	ash.mesh = grain
 	ash.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	ash.amount = 68
+	ash.amount = 56
 	ash.lifetime = 5.0
 	ash.preprocess = 5.0
 	ash.position = Vector3(0,3.95,1.8)
@@ -1116,6 +1178,29 @@ func _grains() -> void:
 	ash.scale_amount_max = 1.85
 	ash.color = Color(0.82,0.64,0.48,0.54)
 	_add_particles(ash)
+	# Spend twelve of the ash particles on soft foreground cinders.
+	var sparks := CPUParticles3D.new()
+	sparks.mesh = grain
+	sparks.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	sparks.amount = 12
+	sparks.local_coords = true
+	sparks.lifetime = 3.7
+	sparks.preprocess = 3.7
+	sparks.position = Vector3(0.46,0.49,-6.9)
+	sparks.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	sparks.emission_box_extents = Vector3(2.43,0.48,1.46)
+	sparks.direction = Vector3(-0.79,1.0,0.04)
+	sparks.spread = 22.0
+	sparks.gravity = Vector3(0.09,-0.13,0.0)
+	sparks.initial_velocity_min = 0.65
+	sparks.initial_velocity_max = 1.29
+	sparks.scale_amount_min = 1.1
+	sparks.scale_amount_max = 2.45
+	var glimmer := Gradient.new()
+	glimmer.colors = PackedColorArray([Color(1,0.32,0.09,0),Color(1,0.58,0.22,0.57),Color(0.99,0.36,0.11,0.32),Color(0.57,0.15,0.05,0)])
+	glimmer.offsets = PackedFloat32Array([0.0,0.28,0.52,1.0])
+	sparks.color_ramp = glimmer
+	_add_particles(sparks)
 
 func _mud_spray() -> void:
 	var crumbled := puff_material.duplicate() as StandardMaterial3D
@@ -1249,6 +1334,7 @@ func _debris() -> void:
 		debris.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
 		debris.emission_box_extents = spec[1]
 		debris.position = spec[0]
+		if debris.position.z > -5.0: _stones.append(debris)
 		debris.direction = spec[2]
 		debris.spread = 41.0
 		debris.gravity = Vector3(0,-9.8,0)
