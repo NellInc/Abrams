@@ -13,6 +13,7 @@ var panel := Color(0.055,0.076,0.062,0.94)
 var buttons: Array[Dictionary] = []
 var _button_styles: Dictionary = {}
 var gradient_texture: GradientTexture2D
+var menu_well: GradientTexture2D
 var top_veil: GradientTexture2D
 var bottom_veil: GradientTexture2D
 var vignette: GradientTexture2D
@@ -37,11 +38,16 @@ const MISSIONS := [
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var shade := Color(0.014,0.024,0.017)
-	gradient_texture = veil([Color(shade,0.92),Color(shade,0.84),Color(shade,0)],[0.0,0.75,1.0],Vector2(0,0),Vector2(1,0))
+	var claret := Color(0.28,0.021,0.028)
+	gradient_texture = veil([Color(claret,0.46),Color(claret,0.51),Color(shade,0)],[0.0,0.69,1.0],Vector2(0,0),Vector2(1,0))
+	var umber := Color(0.04,0.018,0.016)
+	menu_well = veil([Color(umber,0.91),Color(umber,0.85),Color(umber,0.0)],[0.0,0.49,1.0],Vector2(0.14,0.87),Vector2(0.99,0.87))
+	menu_well.fill = GradientTexture2D.FILL_RADIAL
 	top_veil = veil([Color(shade,0.3),Color(shade,0)],[0.0,1.0],Vector2(0,0),Vector2(0,1))
 	bottom_veil = veil([Color(shade,0),Color(shade,0.35)],[0.0,1.0],Vector2(0,0),Vector2(0,1))
 	vignette = veil([Color(shade,0),Color(shade,0),Color(shade,0.3)],[0.0,0.6,1.0],Vector2(0.5,0.5),Vector2(1.08,1.08))
 	vignette.fill = GradientTexture2D.FILL_RADIAL
+	if _jacket == null: _jacket = _print_jacket()
 	resized.connect(_layout_buttons)
 
 func veil(colors: Array, offsets: Array, from: Vector2, to: Vector2) -> GradientTexture2D:
@@ -68,6 +74,7 @@ func rect(r: Rect2, color: Color, outline := false) -> void:
 		draw_rect(r,color)
 
 func rebuild_buttons(focus_index: int = 0) -> void:
+	texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS if main.screen in ["menu","extras"] else TEXTURE_FILTER_PARENT_NODE
 	for entry in buttons:
 		remove_child(entry.node)
 		entry.node.queue_free()
@@ -241,24 +248,115 @@ func _page_header(kicker: String, title: String, description: String) -> void:
 	text(Vector2(86,173),title,68,cream,true)
 	text(Vector2(90,213),description,16,muted)
 
+# Letter the menu at the proportions of the restored jacket. The tall, split
+# stencil in the middle and the short, solid slab in the two mastheads are
+# separate cuts. These are outlines, so the live sky shows through the type.
+const _SLAB := {
+	"A":"M0 100V82Q5 82 6 76L26 0H70L92 76Q94 82 100 82V100H56V82Q65 82 61 72H34Q30 82 38 82V100Z M36 57H56L46 24Z",
+	"B":"M0 0H49Q98 0 98 24Q98 42 77 48Q100 51 100 74Q100 100 50 100H0V82Q6 82 6 76V24Q6 18 0 18Z M37 19V39H45Q63 39 63 29Q63 19 45 19Z M37 57V81H46Q63 81 63 69Q63 57 45 57Z",
+	"R":"M0 0H51Q97 0 97 26Q97 45 80 51Q95 54 95 66V76Q95 82 100 82V100H66Q61 99 61 90V71Q61 61 48 61H40V76Q40 82 47 82V100H0V82Q7 82 7 76V24Q7 18 0 18Z M40 19V43H48Q63 43 63 31Q63 19 47 19Z",
+	"M":"M0 0H38L50 49L64 0H100V18Q94 18 94 24V76Q94 82 100 82V100H62V82Q70 82 70 76V35L53 100H43L25 35V76Q25 82 31 82V100H0V82Q6 82 6 76V24Q6 18 0 18Z",
+	"S":"M93 31H60V26Q60 18 48 18Q36 18 36 27C36 42 100 31 100 69C100 107 37 108 1 90V65H36V72Q36 82 50 82Q64 82 64 73C64 55 0 66 0 29C0 -3 52 -8 93 9Z",
+	"F":"M0 0H50V82H58V100H0V82Q7 82 7 76V24Q7 18 0 18Z M55 0H100V32H75Q75 18 55 18Z M55 40H82V57H55Z",
+	"E":"M0 0H49V100H0V82Q8 82 8 76V24Q8 18 0 18Z M54 0H100V31H76Q76 18 54 18Z M54 40H80V57H54Z M54 82Q76 82 76 69H100V100H54Z",
+	"N":"M0 0H38L94 81V100H65L14 21Q12 17 0 17Z M9 24L34 64V76Q34 82 40 82V100H0V82Q9 82 9 76Z M62 0H100V18Q94 18 94 24V69L69 34V24Q69 18 62 18Z",
+	"T":"M31 0H69V77Q69 82 77 82V100H23V82Q31 82 31 77Z M0 0H26V18Q23 18 23 24V37H0Z M74 0H100V37H77V24Q77 18 74 18Z",
+}
+
+const _STENCIL := {
+	"E":"M0 0H41V100H0V84Q8 84 8 77V23Q8 16 0 16Z M47 0H100V30H70Q70 18 47 18Z M47 40H81V58H47Z M47 82Q70 82 70 70H100V100H47Z",
+	"T":"M35 0H65V76Q65 82 72 82V100H28V82Q35 82 35 76Z M0 0H30V20Q24 20 24 27V40H0Z M70 0H100V40H76V27Q76 20 70 20Z",
+	"B":"M0 0H38V100H0V84Q7 84 7 77V23Q7 16 0 16Z M44 0H61Q98 0 98 25Q98 45 76 48Q100 51 100 74Q100 100 60 100H44V81H51Q70 81 70 68Q70 56 51 56H44V40H50Q68 40 68 29Q68 18 50 18H44Z",
+	"A":"M0 100V84Q5 84 8 77L27 0H71L93 77Q95 84 100 84V100H56V84Q64 84 61 77L60 72H41L44 58H57L46 25L32 76Q30 84 40 84V100Z",
+	"L":"M0 0H49V16Q42 16 42 23V100H0V84Q8 84 8 77V23Q8 16 0 16Z M49 82Q71 82 71 72V57H100V100H49Z",
+	"K":"M0 0H46V17Q39 17 39 24V76Q39 83 46 83V100H0V83Q7 83 7 76V24Q7 17 0 17Z M61 0H96V18Q93 18 90 22L70 45L93 79Q96 83 100 83V100H59V83Q59 78 55 72L46 59V37L58 24Q61 21 61 17Z",
+	"N":"M0 0H32L94 94V100H66L15 20Q12 16 0 16Z M6 20L33 57V77Q33 83 40 83V100H0V83Q6 83 6 77Z M60 0H100V16Q94 16 94 23V83L67 45V23Q67 16 60 16Z",
+}
+
+const _SANS := {
+	"B":"M0 0H72Q96 0 96 25Q96 41 84 47Q100 50 100 72Q100 100 74 100H0Z M19 18V40H65Q77 40 77 29Q77 18 65 18Z M19 57V82H66Q80 82 80 69Q80 57 66 57Z",
+	"Y":"M0 0H24L50 42L76 0H100L59 60V100H41V60Z",
+	"D":"M0 0H51C116 0 116 100 51 100H0Z M19 18V82H49C90 82 90 18 49 18Z",
+	"N":"M0 100V0H15L82 66V0H100V100H85L18 34V100Z",
+	"A":"M0 100L41 0H59L100 100H80L71 78H29L20 100Z M36 60H64L50 23Z",
+	"M":"M0 100V0H16L50 57L84 0H100V100H83V36L51 86H49L17 36V100Z",
+	"I":"M0 0H100V100H0Z",
+	"X":"M0 0H24L50 36L76 0H100L62 49L100 100H76L50 63L24 100H0L38 49Z",
+}
+
+static var _jacket: ImageTexture
+
+static func _type_line(letters: String, cuts: Dictionary, spans: Array, y: int, height: int) -> String:
+	var paths := ""
+	for i in letters.length():
+		paths += '<path transform="translate(%d %d) scale(%.3f %.3f)" d="%s"/>' % [
+			spans[2*i],y,spans[2*i+1]*0.01,height*0.01,cuts[letters[i]]]
+	return paths
+
+# One transparent print, shared across resizes and menu re-entry.
+static func _print_jacket() -> ImageTexture:
+	var title := _type_line("ABRAMS",_SLAB,[274,54,364,53,457,53,549,53,640,70,751,48],61,74)
+	var middle := _type_line("BATTLE",_STENCIL,[274,92,369,94,454,95,522,95,623,84,712,86],193,91)
+	middle += _type_line("TANK",_STENCIL,[274,134,397,131,533,132,675,128],294,113)
+	var credit := _type_line("BYDYNAMIX",_SANS,[434,16,452,18,481,18,500,18,520,17,539,20,561,19,584,4,590,20],423,16)
+	var fan := _type_line("FANREMASTER",_SLAB,[266,44,306,50,359,48,430,46,480,40,524,59,586,48,637,35,675,42,720,40,764,46],473,56)
+	var svg := """<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480" viewBox="218 57 640 480">
+	<defs><linearGradient id="ivory" x2="0" y2="1"><stop stop-color="#fff0dc"/><stop offset="1" stop-color="#ffe9d2"/></linearGradient></defs>
+	<g fill-rule="evenodd">
+	<path fill="#ffb800" d="M220 77H855L836 119H239Z M251 145H825L818 158H257Z M261 165H815L808 180H268Z"/>
+	<circle cx="536" cy="162.5" r="20.5"/><path fill="#fffefa" d="M536 145L540 157H553L542 165L546 178L536 170L526 178L530 165L519 157H532Z"/>
+	<g transform="translate(6 0)">%s</g><g transform="translate(3 1)">%s</g>
+	<g fill="url(#ivory)">%s%s%s</g><g fill="#ffc10a" stroke="#ffc10a" stroke-width="1.8">%s</g></g></svg>""" % [title,fan,title,middle,fan,credit]
+	var ink := Image.new()
+	if ink.load_svg_from_string(svg,1.5) != OK: return null
+	ink.generate_mipmaps()
+	return ImageTexture.create_from_image(ink)
+
 func _menu() -> void:
 	# Graduated legibility veils darken the title column only and leave the tank, smoke and
 	# dust to the right as the cover photograph has them; no hard bands.
 	draw_texture_rect(vignette,Rect2(0,0,1600,900),false)
-	draw_texture_rect(gradient_texture,Rect2(0,0,610,900),false)
+	var aspect := (size.x/1600.0)/(size.y/900.0)
+	# The photograph is anchored right. Lift the imprint off the pack
+	# at 4:3, and preserve circular type details on ultrawide displays.
+	var narrow := smoothstep(0.0,0.25,1.0-aspect)
+	# Once the crew sits under the imprint, keep the claret wash off their faces.
+	var wash := smoothstep(0.56,0.75,aspect)
+	draw_texture_rect(gradient_texture,Rect2(0,0,680-214*narrow,900),false,Color(1,1,1,wash))
+	draw_texture_rect(menu_well,Rect2(0,280,710,650),false)
 	draw_texture_rect(top_veil,Rect2(0,0,1600,120),false)
 	draw_texture_rect(bottom_veil,Rect2(0,760,1600,140),false)
-	rect(Rect2(90,198,8,8),amber)
-	text(Vector2(108,212),"M1A1  /  MAIN BATTLE TANK",18,amber)
-	# Warm edge light ties the printed title to the fire behind it.
-	text(Vector2(85,355),"ABRAMS",154,Color(0,0,0,0.38),true)
-	text(Vector2(82,352),"ABRAMS",154,Color(amber,0.48),true)
-	text(Vector2(81,350),"ABRAMS",154,cream,true)
-	text(Vector2(92,412),"B A T T L E   T A N K",32,Color(0,0,0,0.35),true)
-	text(Vector2(91,410),"B A T T L E   T A N K",32,cream,true)
-	text(Vector2(91,452),"F A N   R E M A S T E R",22,Color(0,0,0,0.35),true)
-	text(Vector2(90,450),"F A N   R E M A S T E R",22,amber,true)
-	line(Vector2(356,443),Vector2(510,443),Color(amber,0.35),1)
+	# On a taller display the lettering clears the entire moving pack,
+	# including the part of the stroke that swings towards the menu.
+	var tall := clampf((0.75-aspect)*2.79,0.0,0.303)
+	var rise := 18.0*smoothstep(0.0,0.05,1.0-aspect)*(1.0-narrow)
+	var centre := Vector2(300,268-rise)-Vector2(56,74)*narrow-Vector2(225,240)*tall
+	var dims := Vector2(504.0/maxf(1.0,aspect),378.0*minf(1.0,aspect))*(1.0-0.128*narrow-tall)
+	var label := "M1A1  /  MAIN BATTLE TANK"
+	var label_size := clampi(ceili(18000.0/size.x),18,24)
+	var half_width := mono.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,label_size).x*0.5
+	centre.x = maxf(centre.x,half_width+26.0)
+	var print_box := Rect2(centre-0.5*dims,dims)
+	text(Vector2(centre.x-half_width,print_box.position.y-21),label,label_size,Color("ffca65"))
+	if _jacket:
+		var scale_px := dims.x*size.x/(1600.0*640.0)
+		if 16.0*scale_px >= 10.0:
+			draw_texture_rect(_jacket,print_box,false)
+		else:
+			# Retain the byline in the open strip between the display
+			# lines. At VGA scale it would otherwise be four pixels tall.
+			var unit := dims/Vector2(640,480)
+			var tex := _jacket.get_size()/Vector2(640,480)
+			for crop: Rect2 in [Rect2(0,0,640,356),Rect2(0,399,640,81)]:
+				draw_texture_rect_region(_jacket,Rect2(print_box.position+crop.position*unit,crop.size*unit),Rect2(crop.position*tex,crop.size*tex))
+			var by := Rect2(211,362,187,24)
+			var extent := by.size*unit*minf(2.1,10.0/(16.0*scale_px))
+			draw_texture_rect_region(_jacket,Rect2(centre+Vector2(-13,137)*unit-0.5*extent,extent),Rect2(by.position*tex,by.size*tex))
+	else:
+		# Readable on builds without the SVG module.
+		text(Vector2(81,350),"ABRAMS",154,cream,true)
+		text(Vector2(91,410),"B A T T L E   T A N K",32,cream,true)
+		text(Vector2(90,450),"F A N   R E M A S T E R",22,amber,true)
 
 	if main.screen == "extras" or not main.embedded:
 		text(Vector2(90,488),"EXTRAS",22,amber,true)

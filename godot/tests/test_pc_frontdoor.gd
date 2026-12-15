@@ -65,6 +65,33 @@ func check_practice_and_mission_guide()->void:
 	cover.menu=menu
 	root.add_child(cover)
 	cover.set_active(true)
+	# Exercise the real Play viewport. The isolated model test supplies its own
+	# pose and materials, which would miss a disconnected menu or a static preview.
+	var scene=cover.main.cover_scene
+	var hero=cover.main.vehicle
+	cover.main.reduced_motion=true
+	await process_frame
+	await process_frame
+	check(cover.main.embedded and not cover.main._range_world_ready and hero.cover_detail,
+		"Play loads the detailed cover without the practice world")
+	check(cover.main.world_environment.environment==scene.environment and hero.crew.visible and hero.crew_rig!=null,
+		"Play opens on the lit, rigged crew")
+	check(scene.motion_time==0.0,"reduced motion holds the opening pose")
+	var paint=scene._finish.get("surface")
+	if FileAccess.file_exists(scene.FINISH):
+		check(scene._dressed==hero and scene._sky_material.get_shader_parameter("smoke_plate") is ImageTexture,
+			"Play binds the painted sky and dresses the live vehicle")
+		check(paint is ImageTexture and not hero._coats.is_empty() and hero._coats.all(
+			func(m):return m.get_shader_parameter("varnish")==paint and m.get_shader_parameter("has_finish")),
+			"Play enables the weathering atlas on every coat")
+	if FileAccess.file_exists(hero.COVER_BLENDER_ASSET) and FileAccess.file_exists(hero.PORTRAITS):
+		var portrait=hero._gloves.get_shader_parameter("field_plate") if hero._gloves else null
+		check(portrait is ImageTexture and not hero._eyes.is_empty() and hero._eyes[0].get_shader_parameter("field_plate")==portrait,
+			"live hands and faces share the portrait texture")
+		check(not hero._uniforms.is_empty() and hero._uniforms.all(
+			func(m):return m.get_shader_parameter("field_plate")==portrait and m.get_shader_parameter("has_plate")),
+			"live uniforms retain their fabric detail")
+	cover.main.reduced_motion=false
 	# Extras exposes only Compare Artwork, Mission Guide and Main Menu in embedded Play.
 	cover.main.set_screen("extras")
 	check(cover.main.ui.buttons.map(func(entry):return entry.node.text)==["COMPARE ARTWORK","MISSION GUIDE","MAIN MENU"],"Extras omits Practice Range and Practice Controls")
@@ -84,6 +111,9 @@ func check_practice_and_mission_guide()->void:
 	check(settings_sliders.size()==menu.audio_channels().size(),"Settings retains all audio channel sliders")
 	var visible_sliders:=settings_sliders.filter(func(s):return s.is_visible_in_tree())
 	check(visible_sliders.size()==5,"Settings initially shows only the five core audio sliders")
+	var paused_at:float=scene.motion_time
+	await process_frame
+	check(scene.motion_time==paused_at,"Settings pauses cover motion")
 	cover.close_settings()
 	# The range screen (reachable only from the standalone calibration range)
 	# keeps a clickable MENU [ESC] and clean pause buttons; exercised here
@@ -94,6 +124,9 @@ func check_practice_and_mission_guide()->void:
 	await process_frame
 	await process_frame
 	check(Engine.get_process_frames()>layout_frame and cover.is_inside_tree(),"embedded menu completes a frame before practice")
+	check(cover.main.screen=="menu" and scene.motion_time>paused_at,"closing Settings resumes the animated menu")
+	if paint!=null:
+		check(scene._dressed==hero and scene._finish.get("surface")==paint,"closing Settings keeps the same textured model")
 	cover.main.start_range()
 	var voice:AudioStreamPlayer=cover.main.sound.voice
 	var ready_playback:WeakRef=weakref(voice.get_stream_playback()) if voice.has_stream_playback() else null

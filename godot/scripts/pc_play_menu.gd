@@ -166,8 +166,12 @@ static func _altgr_is_ctrl_alt() -> bool:
 	# browser's Ctrl+Option composes text (Option+S is ß) on a real chord, and
 	# X11 reports AltGr as its own level shift, so neither is filtered.
 	if OS.has_feature("web"):
-		var agent = JavaScriptBridge.eval("(navigator.userAgentData&&navigator.userAgentData.platform)||navigator.platform||''",true)
-		return str(agent).to_lower().begins_with("win")
+		var browser = JavaScriptBridge.get_interface("navigator")
+		if browser == null: return false
+		var data = browser.userAgentData
+		var platform = data.platform if data != null else null
+		if not platform: platform = browser.platform
+		return str(platform).to_lower().begins_with("win")
 	return OS.get_name()=="Windows"
 
 func _ready() -> void:

@@ -1380,7 +1380,10 @@ static func ending_motion_allowed(args: Array, reduced_motion: bool) -> bool:
 ## The OS or browser reduced-motion preference. Read once at Play start.
 static func system_reduced_motion() -> bool:
 	if OS.has_feature("web"):
-		return bool(JavaScriptBridge.eval("window.matchMedia('(prefers-reduced-motion: reduce)').matches"))
+		var browser = JavaScriptBridge.get_interface("window")
+		if browser == null: return false
+		var media = browser.matchMedia("(prefers-reduced-motion: reduce)")
+		return media != null and bool(media.matches)
 	var os_name := OS.get_name()
 	if os_name=="macOS":
 		var preference: Array=[]

@@ -37,8 +37,8 @@
       "sha256": "4e41cbea9bfa2e800dad9532c1bf2318c6955d4b62bee5495d4bcac8aece31da"
     },
     ".generated/godot/index.pck": {
-      "bytes": 39991372,
-      "sha256": "e4bb7ef4565e5e775faeb0a6e261dfebb3ba6dd65d6654f64b47073defc64c24"
+      "bytes": 40080908,
+      "sha256": "8e265a7755369bc68ee066c9b4702873609103deb6aba1845e341b1ff07cb89e"
     },
     ".generated/godot/index.wasm": {
       "bytes": 39514754,

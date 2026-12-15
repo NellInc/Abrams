@@ -20,8 +20,12 @@ var recoil := 0.0
 var authored_cover_batches := 0
 const COVER_BLENDER_ASSET := "res://assets/cover_blender_v1.json"
 var _batches: Dictionary = {}
+var _sleeve_rows: Dictionary = {}
+var _tailor_panels: Array = []
+var _collar_pattern: Dictionary = {}
 var running_rig: Skeleton3D
 var crew_rig: Skeleton3D
+var _portrait_skin: Skin
 var _running_bone := 0
 var _anatomy_active := false
 var _fitting_head := false
@@ -42,6 +46,7 @@ var _shoe_length := 0.0
 var _shoe_rebind: Dictionary = {}
 static var _shared_paint_shader: Shader
 static var _shared_cloth_shader: Shader
+static var _shared_crew_cloth_shader: Shader
 static var _shared_skin_shader: Shader
 var _last_hull_transform := Transform3D()
 var _last_turret_transform := Transform3D()
@@ -52,6 +57,13 @@ var _cover_motion_dirty := true
 var _transforms_initialized := false
 const CREW_HIPS := [Vector3(0.7,0.98,0.48),Vector3(-0.72,0.96,0.56)]
 const CREW_NECKS := [Vector3(0.77,1.49,0.39),Vector3(-0.68,1.26,-0.04)]
+const WINDOW_CENTRE := Vector3(0.64,1.62,-0.66)
+const BRACE := Vector3(-0.071,-0.066,-0.022)
+const LOW_SEAT := Vector3(-0.161,0.005,0.004)
+static var _cast_turn: Array[Basis] = [Basis.from_euler(Vector3(0.105,0.15,-0.035)),Basis.from_euler(Vector3(0.15,-0.048,-0.09))]
+const CAST_RAISE := [Vector3(0.01,0.026,-0.006),Vector3(-0.025,0.059,-0.034)]
+const CAST_SCALE := 1.085
+const CREW_LEAN := [Vector3(0.033,-0.037,0.02),Vector3(0.082,-0.32,0.034)]
 const CREW_HANDS := [[Vector3(0.98,1.34,0.3),Vector3(0.74,1.36,0.02)],
 	[Vector3(-0.58,0.858,-0.12),Vector3(-0.96,0.858,-0.13)]]
 
@@ -78,6 +90,10 @@ uniform bool trim = false;
 uniform bool blued = false;
 uniform bool casing = false;
 uniform bool smoked_enamel = false;
+uniform bool rail_steel = false;
+uniform bool outer_skirt = false;
+uniform bool charcoal = false;
+uniform bool apron = false;
 uniform mat4 casing_space;
 uniform bool lower_plate = false;
 uniform bool has_finish = false;
@@ -95,7 +111,7 @@ uniform vec3 mud : source_color = vec3(0.17,0.13,0.1);
 uniform float dust_reach = 1.4;
 uniform float dust_amount = 1.0;
 varying vec3 lp;
-varying vec3 ln;
+varying vec3 paint_normal;
 varying mat3 local_view;
 float hash(vec2 p){vec3 p3=fract(vec3(p.xyx)*0.1031);p3+=dot(p3,p3.yzx+33.33);return fract((p3.x+p3.y)*p3.z);}
 float noise(vec2 p){vec2 i=floor(p);vec2 f=fract(p);vec2 u=f*f*f*(f*(f*6.0-15.0)+10.0);return mix(mix(hash(i),hash(i+vec2(1,0)),u.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),u.x),u.y);}
@@ -103,9 +119,14 @@ float fbm(vec2 p){mat2 r=mat2(vec2(0.8,0.6),vec2(-0.6,0.8));return noise(p)*0.56
 void vertex(){
  local_view=rigid_local ? mat3(MODELVIEW_MATRIX) : mat3(VIEW_MATRIX)*transpose(mat3(to_local));
  lp=rigid_local ? VERTEX : (to_local*(MODEL_MATRIX*vec4(VERTEX,1.0))).xyz;
- ln=rigid_local ? NORMAL : normalize((to_local*(MODEL_MATRIX*vec4(NORMAL,0.0))).xyz);
+ paint_normal=rigid_local ? NORMAL : normalize((to_local*(MODEL_MATRIX*vec4(NORMAL,0.0))).xyz);
 }
 void fragment(){
+ // MSAA can shade just outside a thin triangle. Extrapolated normals
+ // longer than one turn the powered highlights into white pinpricks.
+ // Keep the authored interpolation everywhere inside the unit sphere.
+ vec3 ln=paint_normal;
+ if(has_finish) ln*=inversesqrt(max(1.0,dot(ln,ln)));
  vec3 colour=base_color;
  // Sun-faded and touched-up panels mottled with grime, projected onto each face's own
  // plane, then fine rolled-armour steel micro-pitting on every face orientation.
@@ -161,7 +182,7 @@ void fragment(){
   // Follow the outline of the original casting, including the diagonal return.
   float top=0.75+0.013*(lp.z+2.36)-lp.y;
   float foot=lp.y-max(0.15-0.012*(lp.z+1.92),0.15-0.458*(lp.z+1.92));
-  float end=lp.z+1.43-0.30*(lp.y-0.11);
+  float end=lp.x>0.0 ? lp.z+2.077-0.135*(lp.y-0.182) : lp.z+1.43-0.30*(lp.y-0.11);
   float border=min(min(foot,top),min(end,0.3-lp.z-(lp.y-0.3)*0.667));
   edge=1.0-smoothstep(0.002,0.021,abs(border));
   float lip=1.0-smoothstep(0.0,0.010,abs(end));
@@ -180,9 +201,11 @@ void fragment(){
  }
  bool swept=side_plate && lp.z < -1.206 && w.z>0.42 && ln.y>0.075 && abs(lp.x)>0.32;
  if(swept) {
-  float throat=lp.x>0.0 ? 0.483+0.206*(lp.y-0.096) : 0.32;
-  float width=min(1.70+0.4125*(0.75-lp.y)-abs(lp.x),abs(lp.x)-throat);
-  float depth=min(0.75-lp.y,lp.y-0.096);
+  float throat=lp.x>0.0 ? 0.401+0.272*(lp.y-0.124) : 0.32;
+  float top=lp.x>0.0 ? 0.706+lp.x*0.01 : 0.75;
+  float foot=lp.x>0.0 ? 0.109+lp.x*0.038 : 0.096;
+  float width=min(1.70+0.435*(top-lp.y)-abs(lp.x),abs(lp.x)-throat);
+  float depth=min(top-lp.y,lp.y-foot);
   float bevel=1.0-smoothstep(0.0,0.018,width);
   float roll=1.0-smoothstep(0.0,0.019,depth);
   NORMAL=normalize(NORMAL+local_view[0]*(sign(lp.x)*sign(abs(lp.x)-1.125)*bevel*0.83)
@@ -229,7 +252,7 @@ void fragment(){
   if(swept){
    // A broken bead under the rolled edge, with runoff collecting below it.
    float x=abs(lp.x);
-   float d=lp.y-0.712+0.003*(grit-0.5);
+   float d=lp.y-(lp.x>0.0 ? 0.675+lp.x*0.01 : 0.712)+0.003*(grit-0.5);
    float fade=smoothstep(0.32,0.38,x)*(1.0-smoothstep(1.65,1.71,x));
    float bead=(1.0-smoothstep(0.003,0.008+pixel*0.36,abs(d)))*fade*resolve;
    float scallop=0.5+0.5*sin(342.0*x+3.0*mott);
@@ -334,33 +357,240 @@ void fragment(){
     // The projecting brow screens this plane from the orange sky.
     float splash=1.0-smoothstep(0.65,0.93,lp.y-0.18*(wash-0.5));
     ALBEDO*=mix(vec3(0.39,0.40,0.47),vec3(0.63,0.53,0.45),splash);
-    EMISSION*=0.38;
-    ROUGHNESS=max(ROUGHNESS,0.78);
+    float loam=fbm(panel*12.0+0.76*wash);
+    float earth=smoothstep(0.517,0.777,loam*0.715+0.125*grit+0.16*runs);
+    float outboard=smoothstep(0.57,0.99,abs(lp.x)+0.44*(loam-0.5))*splash;
+    ALBEDO*=0.64+0.51*loam;
+    EMISSION=EMISSION*0.29+vec3(0.023,0.034,0.051)*(0.61+0.45*loam);
+    // Clumps catch a little of the orange reflected sky. Retain the
+    // long dark band directly beneath the bright folded strip.
+    EMISSION+=vec3(0.218,0.108,0.045)*earth*(0.245+0.224*outboard+splash*0.417);
+    // A low broken reflection on the lip beneath the overhang.
+    float deck=smoothstep(1.198,1.251,lp.y);
+    ALBEDO*=mix(vec3(1.0),vec3(0.084,0.094,0.108),deck);
+    EMISSION=mix(EMISSION,vec3(0.052,0.037,0.033)*(0.176+0.58*loam+0.812*wash),deck);
+    METALLIC*=1.0-deck;
+    ROUGHNESS=max(ROUGHNESS,0.78+0.19*deck);
+   }
+   if(side_plate && !swept && lp.y<0.79){
+    // The continuous weld turns down under the folded cheek. Close
+    // the warm reflected band where the overhang blocks the sky.
+    float gap=1.0-smoothstep(0.162,0.204,lp.y+0.044*(lp.z+1.9));
+    float side=smoothstep(0.54,0.85,ln.x);
+    ALBEDO*=mix(vec3(1.0),vec3(0.63,0.65,0.86),side)*(1.0-0.94*gap);
+    EMISSION*=1.0-0.93*gap;
+    EMISSION+=vec3(0.037,0.034,0.038)*gap;
+    // The brighter return between the face and the projecting rack.
+    float fold=side*smoothstep(1.43,1.66,lp.x)*(1.0-smoothstep(-1.35,-0.53,lp.z));
+    float scale=fbm(lp.zy*vec2(22.0,33.0)+1.72*mott);
+    float scuff_edge=smoothstep(0.45,0.77,scale+0.21*grit);
+    EMISSION+=vec3(0.109,0.111,0.099)*fold*(0.49+wash)*(1.0-gap);
+    ALBEDO+=vec3(0.051,0.047,0.045)*fold*(0.57+0.84*mott)*(1.0-gap);
+    ALBEDO*=1.0-fold*(0.187+0.344*scale);
+    EMISSION+=vec3(0.084,0.079,0.065)*fold*scuff_edge*(1.0-gap)*(0.41+0.69*wash);
+   }
+   if(side_plate && lp.x>0.2 && lp.x<1.035 && lp.z< -1.827){
+    // The face ends in a sharp diagonal above a deep, cold undercut.
+    float turn=smoothstep(0.004,0.039,lp.z+2.46-0.1774*lp.x-0.2143*lp.y);
+    ALBEDO*=1.0-0.82*turn;
+    EMISSION=mix(EMISSION,vec3(0.064,0.043,0.049),turn*0.88);
+   }
+   if(side_plate && lp.x< -0.2 && lp.z< -0.94){
+    // A narrow, raking highlight on the far plane. Leave a cold
+    // wedge below the fold, visible through the moving dust.
+    float reach=smoothstep(0.01,0.19,ln.y);
+    float glaze=0.71+0.287*mott+0.179*wash;
+    EMISSION+=vec3(0.113,0.102,0.091)*reach*glaze;
+    EMISSION+=vec3(0.018,0.022,0.034)*(1.0-reach)*glaze;
    }
    if(swept){
     // A dark lower return, a dusty upper edge and the warm reflected
     // earth on the side facing the viewer, as in the painted cover.
     float crown=smoothstep(0.20,0.74,lp.y);
-    ALBEDO*=mix(vec3(0.62,0.45,0.39),vec3(0.89,0.63,0.54),crown);
+    ALBEDO*=mix(vec3(0.62,0.45,0.39),vec3(0.841,0.604,0.507),crown);
     if(lp.x<0.0){
      float falloff=smoothstep(0.38,1.64,-lp.x);
      ALBEDO*=mix(vec3(0.52,0.40,0.36),vec3(0.15,0.14,0.14),falloff);
      EMISSION*=0.47;
     }
-    ALBEDO+=vec3(0.068,0.055,0.045)*smoothstep(0.72,0.75,lp.y)*grit;
+    float dust_edge=smoothstep(0.693,0.722,lp.y);
+    ALBEDO+=vec3(0.168,0.138,0.125)*dust_edge*grit;
+    float pock=fbm(lp.xy*14.0+fbm(lp.xy*4.0)*2.0);
+    // Small dry-brush marks cross the rain streaks; break up the
+    // uniform weathering, especially along the exposed bevels.
+    vec2 slant=mat2(vec2(0.85,0.52),vec2(-0.52,0.85))*lp.xy;
+    slant+=vec2(0.044,0.027)*(vec2(pock,wash)-0.5);
+    float clay=fbm(slant*vec2(11.0,38.0)+1.76*pock);
+    float broken=noise((slant*vec2(47.0,79.0))+2.34*clay);
+    float fleck=smoothstep(0.652,0.793,0.55*broken+0.45*clay);
+    ALBEDO*=0.752+0.305*clay+0.127*broken;
+    float return_light=smoothstep(1.314,1.762,lp.x+0.088*clay);
+    EMISSION+=vec3(0.099,0.081,0.059)*return_light*(0.52+0.65*clay);
+    EMISSION+=vec3(0.072,0.064,0.059)*fleck*resolve;
+    EMISSION+=vec3(0.059,0.039,0.015)*(0.57+0.455*pock);
+    ALBEDO*=vec3(1.04,1.045,0.932);
+    ALBEDO*=0.79+0.30*pock+0.096*grit;
+    EMISSION+=vec3(0.124,0.106,0.088)*smoothstep(0.73,0.933,grit)*smoothstep(0.39,0.72,pock)*resolve;
+    // Fine, crossing dragged marks are anchored to the sloping
+    // sheet. A film of dried clay gathers on the lee side of each.
+    float scrape=noise(vec2(slant.y-0.12*slant.x,slant.x)*vec2(18.0,115.0)+0.511*clay);
+    float stroke=smoothstep(0.702,0.871,scrape)*(1.0-smoothstep(0.36,0.65,broken));
+    float nick=1.0-smoothstep(0.025,0.097,abs(broken-0.67));
+    EMISSION+=vec3(0.069,0.064,0.051)*(stroke+nick*0.221)*resolve;
+    ALBEDO*=0.94+0.099*scrape;
+    EMISSION+=vec3(0.078,0.077,0.079)*dust_edge*clay;
+    float skyline=smoothstep(0.684,0.728,lp.y)*smoothstep(0.41,0.61,lp.x);
+    EMISSION+=vec3(0.137,0.113,0.106)*skyline*(0.41+0.98*pock);
+    // Cooler rubbed metal at the join, above the sharply shaded bend.
+    float rub=smoothstep(1.21,1.62,lp.x)*(1.0-smoothstep(1.7,1.961,lp.x));
+    ALBEDO+=vec3(0.035,0.04,0.046)*rub*clay;
+    EMISSION+=vec3(0.021,0.027,0.031)*rub*grit;
+    // Dragged, crossing grain breaks up the larger rain marks.
+    vec2 drag=slant*vec2(14.0,18.0)+vec2(mott,clay)*0.77;
+    float mark=noise(drag*vec2(3.0,1.0));
+    float cross_mark=noise(vec2(drag.x-0.34*drag.y,3.41*drag.y+0.62*drag.x)+runs*0.73);
+    float cut=abs(mix(mark,cross_mark,smoothstep(0.41,0.58,pock))-0.561);
+    float exposed=smoothstep(0.306,0.723,0.69*grit+0.31*clay);
+    float dash=(1.0-smoothstep(0.013,0.102,cut))*resolve*exposed;
+    // Short, overlapping strokes in the paint, a little cooler
+    // at the folded return and warmer low on the sloping face.
+    float return_stain=smoothstep(1.41,1.714,lp.x+0.249*(pock-0.5));
+    float lowlight=smoothstep(0.12,0.176,lp.y)*(1.0-smoothstep(0.281,0.69,lp.y));
+    float body=lowlight*(1.0-return_stain)*smoothstep(0.227,0.471,lp.x);
+    EMISSION+=vec3(0.106,0.093,0.075)*dash;
+    EMISSION+=vec3(0.042,0.023,0.009)*body*(0.57+clay);
+    EMISSION*=vec3(1.022,0.996,0.982)*(1.0-0.16*return_stain);
+    ALBEDO*=vec3(0.925,0.904,0.857)*(1.0-0.149*dash-0.12*return_stain);
    }
   }
  }
  SPECULAR=0.46;
+ if(has_finish && lower_plate){
+  float under_lip=smoothstep(1.198,1.251,lp.y);
+  float line=lp.y+0.017*(grit-0.5)+0.033*(wash-0.5);
+  float bottom=1.0-smoothstep(0.647,0.702,line);
+  SPECULAR=0.11;
+  ALBEDO=ALBEDO*vec3(0.813,0.91,1.06)+vec3(0.028,0.019,0.015);
+  EMISSION+=mix(vec3(0.062,0.036,0.025),vec3(0.052,0.046,0.042),under_lip);
+  // Broken reflected earth catches the outside corners but fades
+  // quickly under the centre of the overhang.
+  float outer=smoothstep(0.49,1.085,abs(lp.x)+0.167*(grit-0.5))*(1.0-smoothstep(0.625,0.962,lp.y));
+  EMISSION+=vec3(0.118,0.068,0.041)*outer*(0.29+0.735*wash+0.29*grit);
+  EMISSION+=vec3(0.039,0.021,0.014)*under_lip*max(ln.y,0.0)*(wash-0.512);
+  // Below this crease the reflected light is cut off by the ground.
+  ALBEDO*=1.0-0.62*bottom;
+  EMISSION=(EMISSION+vec3(0.015,0.013,0.006)*(1.0-under_lip)*grit)*(1.0-0.448*bottom);
+ }
+ if(has_finish && apron){
+  // The bent lip catches a long pale reflection. A second, much
+  // narrower highlight glances off the returned metal at the fold.
+  float centre=1.0-smoothstep(0.642,0.761,abs(lp.x));
+  float top=lp.y-0.014*(wash-0.5)-0.008*(grit-0.5);
+  float slope=smoothstep(1.1,1.76,abs(lp.x));
+  float rise=top+0.017*slope;
+  float roll=smoothstep(1.191,1.321,rise)*(1.0-smoothstep(1.341,1.402,rise));
+  float hem=1.0-smoothstep(1.118,1.144,top);
+  float strip=smoothstep(1.278,1.327,rise)*(1.0-smoothstep(1.326,1.37,rise));
+  float flow=fbm(panel*vec2(11.0,17.0)+0.48*wash);
+  float drift=0.027+0.348*grit+0.49*wash+0.348*mott+0.726*flow;
+  vec2 skew=mat2(vec2(0.82,0.572),vec2(-0.572,0.82))*panel;
+  float crust=fbm(skew*vec2(28.0,39.0)+vec2(wash,runs)*1.41);
+  float spot=noise(skew*vec2(66.0,83.0)+vec2(crust,wash)*2.051);
+  float iron=smoothstep(0.662,0.843,0.52*crust+0.376*spot+0.104*grit)*resolve;
+  float runnel=smoothstep(0.63,0.89,runs)*smoothstep(0.37,0.61,wash);
+  float bright=mix(roll*0.523+0.394*strip,0.543+0.27*roll,centre);
+  // The shadow of the overhang thins towards the far lamp.
+  // Break the reflection at its upper lip with scuffed bare spots.
+  float sky_wrap=1.0-smoothstep(-0.642,0.314,lp.x+0.096*(wash-0.5));
+  float skyline=1.0-smoothstep(1.246,1.316,top-0.029*wash);
+  float sky_edge=0.186+0.589*sky_wrap;
+  float shade=mix(1.0,mix(sky_edge,1.0,skyline),centre);
+  float wrapped=smoothstep(0.065,0.467,-ln.z);
+  bright*=wrapped*drift;
+  ALBEDO=mix(ALBEDO*vec3(1.05,0.85,0.76),vec3(0.42,0.365,0.341)*drift,0.28*bright);
+  EMISSION*=0.68;
+  EMISSION+=vec3(0.32,0.304,0.284)*bright;
+  EMISSION+=vec3(0.034,0.036,0.042)*smoothstep(0.60,1.13,lp.x)*wrapped;
+  EMISSION*=1.0+0.34*(crust-0.55);
+  EMISSION+=vec3(0.076,0.106,0.148)*smoothstep(0.32,0.91,lp.x)*roll*wrapped*drift;
+  float hood=1.0-smoothstep(0.156,0.23,abs(abs(lp.x)-0.92));
+  float paint_light=hood*smoothstep(1.309,1.373,lp.y);
+  EMISSION+=vec3(0.299,0.218,0.153)*paint_light*(0.41+0.64*crust+0.33*flow);
+  float corner=smoothstep(1.352,1.758,lp.x)*roll;
+  EMISSION*=1.0-0.112*corner;
+  float face=smoothstep(1.18,1.36,abs(lp.x))*wrapped;
+  EMISSION+=vec3(0.024,0.021,0.019)*face*(0.44+crust)*(0.53+hem);
+  float lamp_tip=smoothstep(0.63,0.96,-lp.x);
+  EMISSION*=1.0-0.51*lamp_tip*paint_light;
+  float underside=smoothstep(0.43,0.77,flow)*(1.0-0.796*roll);
+  EMISSION+=vec3(0.053,0.029,0.012)*underside*wrapped;
+  // Dried rivulets break the long, pale fold at the lamp ends.
+  float dirt_line=smoothstep(0.48,0.72,runs)*(1.0-smoothstep(0.28,0.68,crust));
+  EMISSION*=1.0-0.183*dirt_line*wrapped;
+  EMISSION+=vec3(0.032,0.034,0.043)*centre*wrapped*shade*(0.41+flow);
+  EMISSION+=vec3(0.098,0.075,0.053)*smoothstep(0.41,0.78,flow)*hem;
+  EMISSION+=vec3(0.129,0.108,0.107)*drift*(0.49+0.71*hem)*wrapped;
+  float cove=1.0-smoothstep(0.015,0.068,abs(rise-1.15));
+  float lip_tint=1.0-smoothstep(0.0,0.696,abs(lp.x));
+  EMISSION+=vec3(0.081,0.049,0.024)*wrapped*flow*(cove+0.57*hem);
+  EMISSION*=1.0-0.33*centre*smoothstep(0.038,0.62,-lp.x);
+  EMISSION+=vec3(0.102,0.064,0.037)*lip_tint*smoothstep(1.211,1.32,top)*(wash+0.34);
+  EMISSION+=vec3(0.04,0.068,0.075)*strip*wrapped*flow;
+  float cool=smoothstep(1.081,1.28,lp.x)*roll;
+  EMISSION*=mix(vec3(1.0),vec3(0.79,0.783,0.704),cool);
+  EMISSION+=vec3(0.064,0.052,0.058)*smoothstep(1.06,1.32,lp.x)*hem*(0.4+wash);
+  EMISSION+=vec3(0.062,0.043,0.031)*centre*wrapped*smoothstep(0.1,0.54,lp.x);
+  float corner_rust=smoothstep(0.742,0.94,slope)*smoothstep(0.59,0.88,spot);
+  EMISSION*=1.0-0.41*corner_rust;
+  EMISSION*=1.0-0.205*hem*smoothstep(0.39,0.66,flow);
+  // A ragged line of damp earth clings to the bottom hem.
+  float wet=1.0-smoothstep(0.967,1.012,top+0.063*(flow-0.43)+0.042*(spot-0.46));
+  EMISSION=mix(EMISSION,vec3(0.143,0.077,0.061)*(0.37+0.63*crust),wet);
+  ALBEDO*=1.0-0.37*wet;
+  float oxide=smoothstep(0.704,0.82,spot)*smoothstep(0.4,0.68,crust);
+  float dark=clamp(0.66*iron+0.168*runnel+0.176*smoothstep(0.56,0.79,mott)+0.446*oxide,0.0,1.0);
+  dark*=1.0-0.246*centre;
+  float drag=1.0-smoothstep(0.014,0.068,min(abs(crust-0.486),abs(flow-0.632)));
+  float crack=drag*resolve*smoothstep(0.32,0.702,spot)*(0.493+0.51*centre);
+  EMISSION+=vec3(0.117,0.106,0.105)*crack*wrapped;
+  float patina=1.0-centre*(0.052+0.093*skyline+0.084*(spot-0.56));
+  EMISSION*=patina;
+  ALBEDO*=shade*patina;
+  EMISSION*=shade;
+  EMISSION*=mix(vec3(1.0),vec3(0.967,0.919,0.805),hem);
+  EMISSION*=vec3(1.0)-vec3(0.347,0.284,0.124)*smoothstep(0.861,1.5,-lp.x)*(1.0-0.59*strip);
+  ALBEDO=mix(ALBEDO,vec3(0.168,0.077,0.042),dark);
+  EMISSION=EMISSION*(1.0-0.78*dark)+vec3(0.087,0.023,0.01)*max(iron,oxide);
+  ROUGHNESS=clamp(0.67+0.32*dark-0.126*bright,0.4,0.9);
+  float folded_edge=1.0-smoothstep(0.004,0.013,abs(top-1.202));
+  EMISSION+=vec3(0.159,0.134,0.107)*centre*folded_edge*wrapped*(0.42+0.73*crust+0.33*spot);
+  SPECULAR=0.33;
+ }
+ if(charcoal && has_finish){
+  // A near-black silhouette with a narrow, continuous edge of sky.
+  float rim=pow(1.0-ndotv,1.53)*smoothstep(-0.08,0.82,ln.y);
+  ALBEDO*=vec3(0.29,0.32,0.36);
+  EMISSION=vec3(0.099,0.092,0.105)*(0.56+0.39*mott+0.28*ln.y);
+  EMISSION+=vec3(0.423,0.364,0.272)*rim*(0.56+0.65*wash);
+  // Reflected amber on the turned edge; the recess stays in shadow.
+  float band=1.0-smoothstep(0.016,0.062,abs(lp.z+1.851));
+  float worn=1.0-smoothstep(0.006,0.028,abs(lp.z+1.797));
+  EMISSION*=1.0-0.82*band;
+  float arc=1.0-smoothstep(0.007,0.022,abs(lp.z+1.929));
+  EMISSION+=vec3(0.266,0.142,0.061)*arc*smoothstep(-0.16,0.531,ln.y)*(0.56+wash);
+  EMISSION+=vec3(0.563,0.427,0.277)*worn*smoothstep(-0.19,0.651,ln.y)*(0.51+0.65*wash);
+  SPECULAR=0.24;
+  ROUGHNESS=0.66;
+ }
  if(smoked_enamel && has_finish){
   // Keep the recesses matte even when the backlight grazes the panel.
-  float patina=0.51+0.56*mott+0.32*wash+0.10*grit;
+  float patina=0.44+0.56*mott+0.38*wash+0.18*grit;
   float front=1.0-smoothstep(0.57,0.92,abs(lp.x));
   float shelf=smoothstep(0.49,0.54,lp.y);
   float bounce=front*(0.225+0.26*shelf);
   float bevel_light=smoothstep(0.18,0.42,ln.y);
   float recess=front*(1.0-smoothstep(0.0,0.095,abs(lp.y-0.514)));
-  float lip=(1.0-smoothstep(0.12,0.22,lp.y))*smoothstep(1.75,1.88,lp.x)
+  float lip=(1.0-smoothstep(0.13,0.23,lp.y))*smoothstep(1.75,1.88,lp.x)
             *smoothstep(0.012,0.062,lp.y);
   float edge_dust=lip*(0.35+0.65*bevel_light)*(0.64+0.36*runs);
   ALBEDO=((0.32+0.46*bounce)*ALBEDO+vec3(0.033,0.024,0.019))*patina;
@@ -372,14 +602,14 @@ void fragment(){
   // Water streaks under the three stays, warm dust along the folded rim.
   float rack=smoothstep(1.73,1.80,lp.x);
   // The rear panel catches the sky beyond the second stay.
-  float skylight=rack*smoothstep(1.35,1.41,lp.z)*smoothstep(0.12,0.19,lp.y);
+  float skylight=rack*smoothstep(1.713,1.78,lp.z)*smoothstep(0.12,0.19,lp.y);
   ALBEDO+=vec3(0.18,0.14,0.105)*skylight*patina*(0.70+0.45*wash);
   EMISSION+=vec3(0.11,0.083,0.057)*skylight*patina;
-  float rib=min(abs(lp.z-0.365),min(abs(lp.z-1.377),abs(lp.z-1.94)));
+  float rib=min(abs(lp.z-0.331),min(abs(lp.z-1.734),abs(lp.z-2.524)));
   shadow*=1.0-rack*0.38*(1.0-smoothstep(0.02,0.09,rib))*wash;
-  float return_light=rack*(1.0-smoothstep(0.11,0.20,lp.y))*smoothstep(-0.04,0.03,lp.y);
-  EMISSION+=vec3(0.084,0.052,0.026)*return_light*(0.35+wash);
-  EMISSION+=vec3(0.025,0.024,0.021)*rack*(0.65+0.35*grit);
+  float return_light=rack*(1.0-smoothstep(0.11,0.22,lp.y))*smoothstep(-0.04,0.03,lp.y);
+  EMISSION+=vec3(0.124,0.094,0.068)*return_light*(0.31+wash);
+  EMISSION+=vec3(0.025,0.043,0.067)*rack*(0.65+0.35*grit);
   // Amber bounce tapers away from the dusty rear corner. Leave the
   // forward stay silhouetted against the dark centre of the bin.
   float amber=smoothstep(0.43,1.93,lp.z+0.15*(wash-0.5))*rack;
@@ -394,27 +624,72 @@ void fragment(){
   // around the rim, with a cool reflected half-tone under the step.
   if(lp.z < -1.70 && abs(lp.x)<0.56){
    float top_light=smoothstep(0.71,0.749,lp.y)*smoothstep(0.12,0.85,ln.y);
-   float ridge=1.0-smoothstep(0.001,0.012,abs(lp.y-0.73));
-   EMISSION+=vec3(0.147,0.091,0.052)*(top_light+ridge*0.38)*patina*(0.42+grit);
+   float ridge=1.0-smoothstep(0.001,0.012,abs(lp.y-0.68-0.026*lp.x));
+   EMISSION+=vec3(0.135,0.083,0.049)*(top_light+ridge*0.395)*patina*(0.42+grit);
    float step_light=smoothstep(0.451,0.485,lp.y)*(1.0-smoothstep(0.53,0.56,lp.y));
    EMISSION+=vec3(0.071,0.057,0.061)*step_light*patina;
    float plane=smoothstep(0.12,0.35,lp.x);
    float cheek=smoothstep(0.55,0.59,lp.y)*(1.0-smoothstep(0.69,0.74,lp.y));
-   shadow*=0.89+0.11*plane-0.19*cheek*plane;
+   shadow*=0.91+0.12*plane-0.188*cheek*plane;
    // Keep the broad lower face quiet against the chipped cheeks.
    float low=1.0-smoothstep(0.39,0.47,lp.y);
-   ALBEDO=mix(ALBEDO,vec3(0.034,0.028,0.027),low*0.43);
-   EMISSION=mix(EMISSION,vec3(0.051,0.042,0.043),low*0.46);
+   ALBEDO=mix(ALBEDO,vec3(0.028,0.021,0.02),low*0.48);
+   EMISSION=mix(EMISSION,vec3(0.057,0.036,0.041),low*0.52);
    float reflected=(1.0-smoothstep(0.053,0.145,lp.y))*smoothstep(0.022,0.048,lp.y);
    EMISSION+=vec3(0.029,0.021,0.019)*reflected*(0.31+wash);
    // Soft contact along the lower edge, following the offset of the step.
    float sill=0.46+0.054*smoothstep(0.147,0.194,lp.x);
    shadow*=1.0-0.33*(1.0-smoothstep(0.0,0.051,abs(lp.y-sill+0.016)));
   }
+  // Scattered warm scratches along the outer fold. Lighting along
+  // the seam is continuous even where the lower edge changes angle.
+  vec2 grain_uv=mat2(vec2(0.76,0.65),vec2(-0.65,0.76))*lp.zy;
+  float flake=noise(grain_uv*vec2(23.0,69.0)+2.6*wash);
+  float grit_mask=smoothstep(0.58,0.79,0.48*flake+0.52*grit)*rack;
+  EMISSION+=vec3(0.058,0.042,0.033)*grit_mask*resolve*(0.52+skirt);
+  float flare=skirt*rack*smoothstep(1.73,2.67,lp.z);
+  EMISSION+=vec3(0.197,0.109,0.059)*flare*(0.43+0.54*wash);
+  // Worn edges of the projecting latch plates below the crew.
+  float latch=smoothstep(0.871,0.974,lp.x)*(1.0-smoothstep(1.38,1.476,lp.x))*smoothstep(0.796,0.869,lp.y);
+  EMISSION+=vec3(0.136,0.092,0.067)*latch*patina*(0.39+0.85*wash+0.81*bevel_light);
   shadow*=1.0-0.31*recess;
   shadow*=1.0-0.115*front*(1.0-shelf);
   ALBEDO*=shadow;
   EMISSION*=shadow;
+  EMISSION+=vec3(0.036,0.031,0.029)*front*(1.0-shelf)*patina;
+  float raking=rack*smoothstep(0.11,0.194,lp.y)*(1.0-smoothstep(0.205,0.286,lp.y));
+  EMISSION+=vec3(0.102,0.064,0.037)*raking*patina;
+  // Drier paint along the folded box edges; little silvery strokes
+  // catch the sky above the muted umber of the flat panel.
+  float bar=smoothstep(0.369,0.707,lp.z)*rack;
+  float lower_rim=exp(-abs(lp.y-0.187-0.015*lp.z)*93.0);
+  float abrasion=noise(grain_uv*vec2(73.0,23.0)+1.22*runs);
+  float rub=smoothstep(0.5,0.94,abrasion+0.16*wash);
+  float body=smoothstep(0.222,0.293,lp.y);
+  float low_gloss=bar*(1.0-skylight)*body;
+  EMISSION+=vec3(0.08,0.06,0.043)*bar*patina*(0.35+0.38*rub+1.28*lower_rim);
+  ALBEDO*=1.0-0.409*low_gloss-0.294*skylight;
+  EMISSION*=1.0-0.217*low_gloss;
+  EMISSION+=vec3(0.058,0.039,0.012)*skylight*(0.88+wash-0.31*runs);
+  EMISSION+=vec3(0.023,0.019,0.017)*low_gloss*(0.26+0.83*mott);
+  EMISSION+=vec3(0.104,0.083,0.071)*front*(1.0-smoothstep(0.08,0.521,abs(lp.x)))*smoothstep(0.643,0.69,lp.y)*patina;
+  // Reflected sky at the join is cooler than the lamp-warmed edge.
+  float far_edge=smoothstep(0.318,0.578,-lp.x)*smoothstep(0.068,0.244,lp.y);
+  EMISSION+=vec3(0.023,0.022,0.033)*far_edge*(0.73+0.43*wash);
+  float rail_shadow=exp(-abs(lp.y-0.268+0.01*lp.z)*21.0);
+  EMISSION*=1.0-0.324*rack*rail_shadow;
+  float bend=rack*(1.0-smoothstep(-1.48,-0.68,lp.z))*smoothstep(0.07,0.153,lp.y);
+  EMISSION+=vec3(0.152,0.109,0.073)*bend*(0.45+0.73*wash);
+  ALBEDO+=vec3(0.083,0.064,0.052)*bend*(0.33+grit);
+  // Cast shadow of the marked bin on the bevel below it. Let
+  // reflected fire wrap around the rear corner beyond the stay.
+  float edge_shadow=rack*(1.0-smoothstep(0.165,0.228,lp.y))*(1.0-smoothstep(1.43,1.87,lp.z));
+  edge_shadow*=smoothstep(-0.48,0.72,lp.z+0.25*(grit-0.5));
+  EMISSION*=1.0-0.72*edge_shadow;
+  ALBEDO*=1.0-0.57*edge_shadow;
+  float rail=smoothstep(0.57,0.663,lp.x)*smoothstep(0.688,0.735,lp.y)*(1.0-smoothstep(0.745,0.826,lp.y));
+  rail*=smoothstep(1.66,1.963,-lp.z)*(1.0-smoothstep(1.22,1.616,lp.x));
+  EMISSION+=vec3(0.378,0.298,0.249)*rail*(0.48+grit)*(0.57+bevel_light);
   METALLIC=0.07;
   ROUGHNESS=0.85;
   SPECULAR=0.12;
@@ -422,22 +697,80 @@ void fragment(){
  // Paint directly on the bin. Let the chipped silhouette soften as the
  // marks recede, with the same runs and shadows as the surrounding enamel.
  if(smoked_enamel && lp.x>1.80 && ln.x>0.97){
-  vec2 uv=vec2((lp.z-1.039)*0.56,lp.y-0.559+0.086*(lp.z-1.039));
-  float disks=length(vec2(abs(uv.x)-0.048,uv.y))-0.036;
-  float tri=max(0.533-lp.y,lp.y-0.599+0.87*abs(lp.z-0.792));
+  vec2 uv=vec2((lp.z-1.267)*0.479,lp.y-0.632+0.027*(lp.z-1.267));
+  float disks=length(vec2(abs(uv.x)-0.062,uv.y))-0.034;
+  float tri=max(0.593-lp.y,lp.y-0.662+0.648*abs(lp.z-0.892));
   float ink=min(disks,tri)+0.005*(grit-0.5);
   float aa=clamp(pixel*0.55,0.002,0.014);
   float stamp=(1.0-smoothstep(-aa,aa,ink))*(1.0-0.22*smoothstep(0.81,0.96,fleck)*resolve);
-  ALBEDO=mix(ALBEDO,vec3(0.355,0.176,0.061)*(0.78+0.32*grit),stamp);
-  EMISSION+=vec3(0.08,0.037,0.009)*stamp;
+  ALBEDO=mix(ALBEDO,vec3(0.4,0.231,0.094)*(0.76+0.34*grit),stamp);
+  EMISSION+=vec3(0.154,0.073,0.023)*stamp;
  }
- RIM=0.055;
+ if(has_finish && rail_steel){
+  // Satin edges worn clean on the sky side. The thin interruptions
+  // are in metal space so the glints slide with a change of angle.
+  float dusted=0.49*wash+0.31*mott+0.2*grit;
+  float high=smoothstep(0.1,0.83,ln.y);
+  float rub=noise(lp.zy*vec2(21.0,49.0)+1.7*runs);
+  float glint=high*smoothstep(0.18,0.8,ln.x+0.34*ln.z)*(0.19+0.81*rub);
+  float pit=smoothstep(0.48,0.79,rub)*grit;
+  ALBEDO=vec3(0.074,0.054,0.045)*(0.69+0.6*dusted+0.55*high);
+  EMISSION=vec3(0.037,0.028,0.021)*(0.55+dusted)+vec3(0.094,0.053,0.021)*high;
+  EMISSION+=vec3(0.46,0.392,0.284)*glint+vec3(0.214,0.155,0.092)*pit*resolve;
+  ROUGHNESS=0.75-0.33*glint;
+  METALLIC=0.25+0.25*high;
+  SPECULAR=0.19;
+ }
+ if(has_finish && outer_skirt){
+  // Light grazes the bent top edge, fading into the dust shadow
+  // below the hinge. The grain runs diagonally across the return.
+  float edge=smoothstep(0.25,0.78,ln.y);
+  float stain=fbm(vec2(37.0*lp.z+7.0*lp.y,15.0*lp.y)+wash*2.1);
+  float graze=smoothstep(-0.574,-0.027,lp.y+0.109*(wash-0.5));
+  float outboard=smoothstep(0.05,0.57,lp.z);
+  float scratch=smoothstep(0.35,0.77,stain)*(0.49+0.68*grit);
+  float dirt=smoothstep(0.5,0.85,runs+0.23*grit);
+  EMISSION+=vec3(0.169,0.113,0.076)*(0.37+0.42*outboard+0.25*graze)*scratch;
+  EMISSION+=vec3(0.079,0.072,0.064)*(0.66+0.57*edge)*(0.43+0.97*wash)*(0.71+0.29*graze);
+  EMISSION+=vec3(0.172,0.131,0.135)*edge*(0.39+0.38*scratch)*graze;
+  float cheek=smoothstep(0.032,0.06,lp.x);
+  float fold=1.0-smoothstep(0.0,0.081,abs(lp.y+0.026+0.32*abs(lp.z-0.343)));
+  float shade=smoothstep(-0.016,0.052,lp.y);
+  EMISSION+=vec3(0.1,0.076,0.062)*cheek*(0.35+0.63*wash+0.451*fold+0.45*scratch);
+  EMISSION*=1.0-0.46*shade-0.21*edge;
+  ALBEDO*=1.0-0.42*dirt;
+  ROUGHNESS=0.81-0.23*edge;
+ }
+ RIM=lower_plate && has_finish ? 0.0 : 0.055;
  RIM_TINT=0.78;
 }"""
 
+# In Compatibility, skinning each of the small costume and track meshes
+# separately stalls the render thread. Share the same evaluated 3x4 rows
+# across the visible passes. Keep the original weights, Skin and Skeleton3D
+# for other renderers, the range and the unadorned fallback.
+const MENU_POSE := """
+uniform highp sampler2D joint_rows : filter_nearest, repeat_disable;
+uniform int first_joint = -1;
+mat4 joint_matrix(uint joint){
+ int i=first_joint+int(joint);
+ return transpose(mat4(texelFetch(joint_rows,ivec2(0,i),0),
+  texelFetch(joint_rows,ivec2(1,i),0),texelFetch(joint_rows,ivec2(2,i),0),vec4(0.,0.,0.,1.)));
+}
+void menu_pose(inout vec3 p,inout vec3 n,uvec4 ids,vec4 weights){
+ if(first_joint<0){return;}
+ mat4 m=joint_matrix(ids.x);
+ if(weights.x<1.0){
+  m=m*weights.x+joint_matrix(ids.y)*weights.y+joint_matrix(ids.z)*weights.z+joint_matrix(ids.w)*weights.w;
+ }
+ p=(m*vec4(p,1.)).xyz;
+ n=normalize(mat3(m)*n);
+}
+"""
+
 # Crew cloth: creased fabric with soft fold shadows, and an optional three-colour desert
 # camouflage. Bind-space coordinates keep the weave attached while the crew move.
-const CLOTH_SHADER := """shader_type spatial;
+const CLOTH_SURFACE := """
 uniform vec3 base_color : source_color = vec3(0.9);
 uniform vec3 camo_a : source_color = vec3(0.6,0.5,0.36);
 uniform vec3 camo_b : source_color = vec3(0.46,0.36,0.25);
@@ -446,13 +779,26 @@ uniform float surface_roughness = 0.94;
 uniform bool canvas_cover = false;
 uniform bool leather = false;
 uniform bool bedroll = false;
+uniform bool stowed = false;
+uniform bool rolled_lining = false;
+uniform bool satchel = false;
+uniform vec3 tab_anchor = vec3(0.0);
+uniform bool vest_panel = false;
+uniform bool harness = false;
+uniform bool sleeve_cap = false;
+uniform bool headset = false;
 uniform bool has_plate = false;
 uniform sampler2D field_plate : source_color, filter_linear_mipmap, repeat_disable;
 uniform mat4 cover_frame;
+uniform mat3 glove_turn = mat3(1.0);
+uniform mat3 near_wrist = mat3(1.0);
+uniform mat3 far_wrist = mat3(1.0);
 uniform vec2 flex = vec2(0.0);
 uniform vec2 support = vec2(0.0);
+uniform vec2 spread = vec2(0.0);
 uniform vec2 inhale = vec2(0.0);
 varying float access_light;
+varying float cloth_height;
 uniform float use_bind_pos = 0.0;
 varying vec3 wp;
 varying vec3 wn;
@@ -462,6 +808,10 @@ float noise(vec3 p){vec3 i=floor(p);vec3 f=fract(p);f=f*f*f*(f*(f*6.0-15.0)+10.0
  return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),
   mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);}
 void vertex(){
+#ifdef CREW_CLOTH
+ menu_pose(VERTEX,NORMAL,BONE_INDICES,BONE_WEIGHTS);
+#endif
+ cloth_height=VERTEX.y;
  wp=mix(VERTEX,CUSTOM0.xyz,use_bind_pos);
  wn=normalize(NORMAL);
  obj_to_view=mat3(MODELVIEW_MATRIX);
@@ -481,16 +831,39 @@ void vertex(){
   float effort=mix(hands.x,hands.y,COLOR.b);
   float lag=0.22*(1.0-COLOR.a);
   float grip=smoothstep(lag,0.76+lag,effort);
-  VERTEX+=CUSTOM1.xyz*(1.15*grip);
-  // Leather bunches behind the knuckles as the fingers close.
-  float joint=1.0-abs(2.0*COLOR.g-1.0);
-  VERTEX+=NORMAL*0.0017*grip*joint*joint;
-  NORMAL=normalize(NORMAL+CUSTOM2.xyz*grip);
+  // Rotate the curl with the planted wrists. Use the baked creases;
+  // normal extrusion turns the inside of a clenched finger inside out.
+  mat3 wrist=wp.x>0.0 ? glove_turn : (COLOR.b<0.5 ? near_wrist : far_wrist);
+  VERTEX+=(wrist*CUSTOM1.xyz)*(1.15*grip);
+  if(wp.x<0.0 && COLOR.b<0.5){
+   // Free the thumb, fan the fingertips and tuck the little finger
+   // under. The planted hand and the sewn wrist never pick up this curl.
+   vec2 side=vec2(0.775,-0.632);
+   vec2 back=vec2(0.632,0.775);
+   vec2 q=wp.xz-vec2(-0.58,-0.12);
+   float x=dot(q,side), z=dot(q,back);
+   float end=smoothstep(0.012,0.057,-z);
+   float pinky=end*smoothstep(0.012,0.031,x);
+   float middle=end*(1.0-smoothstep(0.0,0.012,abs(x+0.009)));
+   float web=smoothstep(0.026,0.050,-x);
+   float thumb=web*(1.0-smoothstep(0.008,0.041,z))*(1.0-smoothstep(0.010,0.036,-z));
+   float outside=end*smoothstep(-0.006,0.019,x);
+   vec3 open=vec3(0.105*x*end-0.005*pinky,-0.007*pinky-0.004*middle,0.008*pinky+0.002*middle);
+   open.yz+=vec2(-0.005,0.006)*outside;
+   open-=vec3(0.013,0.008,0.009)*thumb;
+   vec3 hold=vec3(-0.003,-0.005,0.002)*pinky-vec3(0.010,0.010,0.007)*thumb;
+   hold.y-=0.0016*(middle+end*smoothstep(0.018,0.033,x));
+   vec3 flexed=open*spread.x+hold*spread.y+vec3(0.003,-0.003,0.0)*web*smoothstep(0.007,0.036,z);
+   vec2 offset=side*flexed.x+back*flexed.z;
+   VERTEX+=wrist*vec3(offset.x,flexed.y,offset.y);
+  }
+  NORMAL=normalize(NORMAL+(wrist*CUSTOM2.xyz)*grip);
   wn=NORMAL;
  }
 }
 void fragment(){
  vec3 colour=base_color*COLOR.r;
+ float knuckles=1.0;
  // Large soft camouflage blotches.
  float blot=noise(wp*11.0)*0.65+noise(wp*24.0+3.1)*0.35;
  colour=mix(colour,camo_a,camo*0.8*smoothstep(0.44,0.52,blot));
@@ -526,6 +899,7 @@ void fragment(){
                     : (left ? vec3(-0.36,1.04,0.15) : vec3(-1.02,1.035,0.19));
  vec3 local=wp-elbow;
  float gather=(1.0-smoothstep(0.12,0.26,length(local)))*fabric;
+ if(wp.x<0.0 && has_plate){gather*=0.57;}
  float pleat=local.y+0.28*local.z+0.19*local.x+0.051*fold;
  float roll=sin(148.0*pleat+sin(63.0*local.x)+0.65*sin(79.0*pleat));
  float valley=smoothstep(0.22,0.94,-roll);
@@ -534,6 +908,56 @@ void fragment(){
  float welt=smoothstep(0.27,0.74,crimp);
  colour*=1.0-0.15*crease+fabric*(0.092*welt+0.18*ridge-0.17);
  colour*=0.935+0.13*weave;
+ if(stowed){
+  // Canvas threads run through the folds. Fade them before the first
+  // aliasing octave; the broad changes in value come from the pleats.
+  float h=UV.y;
+  float side=UV.x;
+  float belt=1.0-smoothstep(0.0158,0.0176,abs(h));
+  float slub=mix(0.5,noise(wp*vec3(397.,103.,422.)),resolved);
+  float grid=sin(dot(wp,vec3(1680.,520.,114.)))*sin(dot(wp,vec3(165.,1730.,-210.)));
+  float tooth=resolved*(0.195*(weave-0.5)+0.145*(slub-0.5)+0.048*grid);
+  float turn=smoothstep(0.63,0.91,side)*(1.0-smoothstep(-0.172,-0.035,h));
+  float pinch=sin(17.0*side+6.8*h+1.2*sin(11.5*h+side));
+  float tuck=smoothstep(0.23,0.88,pinch)*smoothstep(0.008,0.081,abs(h));
+  float salt=0.094*(blot-0.5)+0.042*(fold-0.5);
+  vec3 dye=base_color*vec3(1.00,0.91,0.82)*(1.0+tooth+salt);
+  dye*=1.0+0.165*COLOR.b*(ridge-0.5)-0.27*tuck;
+  dye*=mix(vec3(1.),vec3(1.16,1.12,1.09),turn);
+  vec3 tape=vec3(0.225,0.161,0.11)*(0.81+0.23*ridge+tooth);
+  tape*=1.0+0.085*cos(1940.0*h)*resolved;
+  // Felled side seam with two rows of stitches; softer and dirtier at
+  // the bottom than the narrow embroidered line around the webbing.
+  float seam=abs(side+0.52+0.062*sin(11.0*h)-0.56*h)*0.169;
+  seam=min(seam,abs(side-0.774-0.091*sin(18.0*h))*0.201);
+  float hem=min(seam,abs(h-0.132));
+  float channel=1.0-smoothstep(0.0005,0.0031,hem);
+  float cord=1.0-smoothstep(0.0005,0.0023,abs(hem-0.004));
+  float step_y=0.5+0.5*cos(955.0*h);
+  dye*=1.0-0.405*channel+0.295*cord;
+  // A flattened dart fans across the loose end. Its toe dies away into
+  // the bag rather than continuing in a straight line down the shell.
+  float fan=h+(0.21+0.06*sin(8.7*side))*side+0.016*fold;
+  float pleat=exp(-abs(fan+0.041)*83.0)-0.82*exp(-abs(fan+0.027)*91.0);
+  dye*=1.0+0.49*pleat*turn*COLOR.g;
+  float stress=sin(103.0*h-4.03*side+0.911*sin(17.0*side));
+  float wrinkle=0.5+0.5*sin(79.0*h+8.0*side+2.62*ridge);
+  dye*=1.0+0.098*resolved*(slub-0.5)+0.126*stress*wrinkle*COLOR.b;
+  float thread=(1.0-smoothstep(0.0002,0.0014,abs(hem-0.006)))*smoothstep(0.25,0.57,step_y);
+  dye+=vec3(0.097,0.076,0.041)*thread*resolved;
+  // The two cloth tapes stitched over the pocket take the strain.
+  float tape_edge=abs(abs((side-0.202+0.073*sin(h*10.0))*0.143)-(h+0.226)*0.611);
+  float run=smoothstep(0.011,0.048,-h)*(1.0-smoothstep(0.226,0.259,-h))*COLOR.g;
+  float sewn=(1.0-smoothstep(0.012,0.017,tape_edge))*run;
+  float hem_shadow=(1.0-smoothstep(0.001,0.005,abs(tape_edge-0.017)))*run;
+  float pick=1.0-smoothstep(0.00031,0.0016,abs(tape_edge-0.009));
+  float tacks=smoothstep(0.37,0.61,0.5+0.5*cos(144.0*side));
+  dye=mix(dye,vec3(0.37,0.268,0.17)*(0.87+salt+tooth),sewn*0.74);
+  dye*=1.0-0.38*hem_shadow+0.38*pick*sewn*resolved*step_y;
+  tape+=vec3(0.174,0.134,0.081)*(1.0-smoothstep(0.0002,0.0015,abs(abs(h)-0.011)))*resolved*tacks;
+  colour=mix(dye,tape,belt)*COLOR.r;
+  NORMAL=normalize(NORMAL-obj_to_view*(grain*(0.14*resolved)+vec3(0.0,0.04*(crimp-0.5),0.0)));
+ }
  if(bedroll){
   float strap=abs(abs(wp.z-0.835)-0.415);
   float band=1.0-smoothstep(0.029,0.038,strap);
@@ -628,6 +1052,20 @@ void fragment(){
    colour*=vec3(0.81,0.87,0.86)*(0.92+0.14*scuff-0.38*border*back*resolved);
    colour+=vec3(0.157,0.125,0.087)*thread*back*resolved;
    colour+=vec3(0.084,0.061,0.039)*wear*(0.32+0.40*scuff);
+   if(wp.x<0.0){
+    // The leather gathers just behind each knuckle. Stagger the
+    // creases with the length of the fingers rather than striping them.
+    float channel=palm.y/(0.019+0.091*max(0.0,palm.x));
+    float crown=0.5-0.5*cos(6.283*channel);
+    float joint=palm.x+11.8*palm.y*palm.y+0.003*fold-0.003*crown;
+    float pinch=min(abs(joint-0.018),abs(joint-0.045));
+    float high=min(abs(joint-0.022),abs(joint-0.049));
+    float pad=back*crown*(1.0-smoothstep(0.036,0.047,abs(palm.y)));
+    float crease_light=-0.27*(1.0-smoothstep(0.0,0.0035,pinch))+0.25*(1.0-smoothstep(0.0,0.006,high));
+    knuckles+=pad*crease_light*resolved;
+    knuckles+=0.13*pad-0.21*(1.0-crown)*smoothstep(-0.005,0.023,palm.x)*back;
+    knuckles-=border*back*resolved*0.32;
+   }
    NORMAL=normalize(NORMAL-obj_to_view*grain*(0.31*resolved));
   }
  }
@@ -637,19 +1075,215 @@ void fragment(){
  float fres=pow(1.0-clamp(dot(NORMAL,VIEW),0.0,1.0),2.8);
  float fire_side=smoothstep(-0.45,0.65,wn.x+wn.z*0.4);
  EMISSION=vec3(1.04,0.386,0.106)*(0.36+0.64*fire_side)*fres*smoothstep(-0.6,0.23,wn.y);
+ if(satchel){
+  // The bedroll sits in the shadow of the seat. Thin broken light
+  // picks up the canvas where the bindings draw the ends together.
+  float crown=smoothstep(0.25,0.89,wn.y);
+  ALBEDO*=0.55+0.32*crown;
+  EMISSION=EMISSION*0.093+vec3(0.034,0.021,0.019)*(0.47+0.71*fold+0.8*crown);
+ }
+ if(rolled_lining){
+  // The seam follows the cut edge through the sag and the two crests.
+  // UV.x is signed distance along the fold, UV.y distance to a binding.
+  float binding=1.0-smoothstep(0.015,0.018,UV.y);
+  float edge=1.0-smoothstep(0.0005,0.003,abs(UV.y-0.014));
+  float valley=smoothstep(0.004,0.021,abs(UV.x));
+  float hem=1.0-smoothstep(0.002,0.006,abs(UV.x-0.023));
+  float seam=1.0-smoothstep(0.0003,0.0019,abs(UV.x-0.031));
+  float thread=seam*smoothstep(-0.45,0.26,cos(823.0*wp.x))*resolved;
+  float sun=smoothstep(-0.5,0.75,wn.y-0.38*wn.z);
+  float wear=0.72+0.32*fold+0.16*(weave-0.5);
+  float shade=(0.34+0.66*valley)*(0.76+0.24*smoothstep(-0.01,0.02,UV.x));
+  float facing=0.49+0.51*smoothstep(-0.47,-0.12,wp.x);
+  float selvage=smoothstep(-0.31,-0.14,wp.x)*(1.0-smoothstep(0.19,0.33,wp.x));
+  ALBEDO*=wear*shade*facing*(1.0+0.23*hem-0.19*seam);
+  ALBEDO=mix(ALBEDO,vec3(0.071,0.062,0.041)*wear,binding);
+  EMISSION*=0.27*shade;
+  vec3 bounce=vec3(0.193,0.175,0.138)*sun+vec3(0.168,0.148,0.146)*selvage*(0.42+0.58*sun);
+  EMISSION+=bounce*wear*shade*facing*(1.0-0.83*binding);
+  EMISSION+=vec3(0.143,0.121,0.085)*(0.37+0.63*sun)*((hem+thread)*(1.0-binding)+0.88*edge);
+ }
+ if(stowed){
+  float wing=smoothstep(0.635,0.92,UV.x)*smoothstep(0.041,0.195,-UV.y);
+  float light=smoothstep(-0.38,0.78,wn.y-0.39*wn.z+0.11*wn.x);
+  float valley=clamp(0.37+0.83*light,0.,1.);
+  EMISSION=EMISSION*0.22*COLOR.r+vec3(0.064,0.042,0.026)*light*light*COLOR.r;
+  EMISSION+=vec3(0.102,0.071,0.046)*wing*valley*(0.49+0.56*ridge)*COLOR.r;
+  // Reflected light reaches the deep folds as well as the lit crests.
+  // Tint it with the stitched surface, preserving the dark edge of the seam.
+  EMISSION+=colour*vec3(0.409,0.327,0.24)+vec3(0.025,0.014,0.009)*COLOR.r;
+  EMISSION+=vec3(0.045,0.036,0.037)*COLOR.r*(1.0-smoothstep(0.0,0.082,UV.y));
+  ALBEDO*=0.73+0.37*light;
+ }
+ if(tab_anchor.y>0.0){
+  // Follow the curved pull tab from the buckle to the doubled-over tip.
+  vec3 d=wp-tab_anchor;
+  float v=(-d.y-0.014)/0.188;
+  float u=dot(d.xz,vec2(-0.90,-0.43589))-0.011+0.043*v*v;
+  if(stowed){
+   float contact=smoothstep(-0.08,0.14,v)*(1.0-smoothstep(0.97,1.12,v))*COLOR.g;
+   float shade=1.0-0.38*contact*(1.0-smoothstep(0.012,0.031,abs(u-0.006)));
+   EMISSION*=shade;
+   ALBEDO*=shade;
+  }else{
+   float rail=min(abs(abs(u)-0.0115),abs(d.y+0.193));
+   float dash=smoothstep(0.24,0.65,0.5+0.5*cos(978.0*d.y));
+   float stitch=1.0-smoothstep(0.00035,0.0014,rail);
+   float piping=smoothstep(0.012,0.016,abs(u));
+   ALBEDO*=1.0-0.27*piping+resolved*0.086*sin(1935.0*d.y);
+   EMISSION=colour*vec3(0.38,0.32,0.27)+vec3(0.15,0.113,0.071)*stitch*dash*resolved;
+  }
+ }
  if(has_plate){
-  float fuzz=pow(1.0-clamp(dot(NORMAL,VIEW),0.0,1.0),1.8);
+  float fuzz=pow(1.0-clamp(dot(NORMAL,VIEW),0.0,1.0),2.12);
   EMISSION+=vec3(0.69,0.33,0.095)*fuzz*smoothstep(-0.12,0.58,wn.y+0.24*fire_side);
   // Warm bounce on the port jacket, keeping seams and elbow folds dark.
   if(camo>0.5 && wp.x<0.0 && !canvas_cover && !leather){
    float shoulder_light=smoothstep(-0.52,0.75,wn.y-0.46*wn.z+0.19*wn.x);
-   ALBEDO*=1.11+0.24*shoulder_light;
+   float fall=1.0-smoothstep(0.0,0.31,distance(wp,vec3(-0.42,1.215,0.12)));
+   float shaded=1.0-smoothstep(0.092,0.28,distance(wp,vec3(-0.904,1.197,0.041)));
+   float under=smoothstep(0.893,1.078,max(wp.y,cloth_height-0.061));
+   EMISSION*=0.26+0.74*under;
+   ALBEDO*=0.29+0.71*under;
+   EMISSION+=vec3(0.132,0.116,0.099)*fall*access_light;
+   ALBEDO*=1.11+0.287*shoulder_light;
    EMISSION+=colour*vec3(0.27,0.21,0.16)*shoulder_light*access_light;
+   ALBEDO*=1.0-0.45*shaded;
+   EMISSION*=1.0-0.59*shaded;
+   float shadow=(1.0-smoothstep(0.905,1.091,cloth_height))*(1.0-smoothstep(0.122,0.292,abs(wp.x+0.663)));
+   ALBEDO*=1.0-0.62*shadow;
+   EMISSION*=1.0-0.744*shadow;
+   // The inside of the sleeve sees the torso, even at grazing angles.
+   float armhole=smoothstep(0.085,0.1525,abs(wp.x+0.69));
+   float overlap=armhole*smoothstep(0.02,0.51,sign(wp.x+0.69)*(-wn.x));
+   overlap*=1.0-smoothstep(1.145,1.274,wp.y);
+   EMISSION*=1.0-0.82*overlap;
+   ALBEDO*=1.0-0.19*overlap;
+  }
+  if(vest_panel){
+   ALBEDO*=vec3(0.48,0.545,0.62);
+   EMISSION*=0.252;
+   // Russet light bounces off the rim into the vest below the wrists.
+   float bounce=1.0-smoothstep(1.127,1.264,wp.y);
+   float lay=0.49+0.51*fold;
+   EMISSION+=vec3(0.086,0.059,0.055)*lay*(0.46+0.54*access_light);
+   EMISSION+=vec3(0.139,0.084,0.068)*bounce*(0.44+0.71*ridge)*access_light;
+  }
+  if(harness){
+   float shoulder=smoothstep(1.307,1.415,wp.y);
+   if(wp.x<0.71) shoulder=smoothstep(1.342,1.405,wp.y);
+   ALBEDO=mix(ALBEDO,vec3(0.52,0.424,0.336)*(0.66+0.28*fold+0.13*weave),shoulder);
+   EMISSION=EMISSION*0.28+vec3(0.326,0.301,0.277)*shoulder*(wp.x<0.71?1.5:1.03);
+  }
+  if(headset){
+   ALBEDO*=0.44;
+   EMISSION=EMISSION*0.177+vec3(0.023,0.021,0.027);
+  }
+  if(canvas_cover){
+   // One soft strip of warm sky along the upper silhouette. The
+   // band and ear cups fall into the same shadow as the goggles.
+   vec3 cap=(cover_frame*vec4(wp,1.0)).xyz;
+   float dome=smoothstep(0.027,0.137,cap.y);
+   float nap=smoothstep(0.12,0.89,wn.y);
+   ALBEDO*=wp.x>0.0 ? (0.55+0.16*dome) : 0.55;
+   EMISSION*=0.095+0.096*dome;
+   EMISSION+=vec3(0.049,0.04,0.045)*smoothstep(0.26,0.86,access_light);
+   EMISSION+=vec3(0.092,0.083,0.067)*dome*(0.35+0.65*nap);
+   if(wp.x<0.0) EMISSION+=vec3(0.046,0.043,0.036)*smoothstep(-0.015,0.091,cap.y);
+  }else if(light_shirt>0.0 && !leather && wp.x>0.0){
+   float collar=smoothstep(1.296,1.413,wp.y)*(1.0-smoothstep(0.047,0.095,abs(wp.x-0.768)));
+   float neck_shadow=(1.0-smoothstep(0.051,0.104,abs(wp.x-0.768)+0.46*(1.412-wp.y)))
+                      *smoothstep(1.287,1.387,wp.y)*smoothstep(0.14,0.3,wp.z);
+   float cuff=(1.0-smoothstep(0.083,0.231,length(local)))*(1.0-smoothstep(0.56,0.73,wp.x));
+   EMISSION+=(vec3(0.517,0.454,0.448)+vec3(0.252,0.226,0.207)*cuff)*light_shirt*(0.48+0.52*access_light);
+   EMISSION*=1.0-0.49*collar;
+   ALBEDO*=1.0-0.53*collar;
+   ALBEDO*=vec3(0.917,0.92,0.949);
+   float yoke=smoothstep(1.307,1.448,wp.y);
+   float chest=1.0-smoothstep(0.092,0.178,abs(wp.x-0.731));
+   EMISSION+=vec3(0.326,0.268,0.256)*yoke*chest*light_shirt;
+   EMISSION*=1.0-0.739*neck_shadow;
+   ALBEDO*=1.0-0.815*neck_shadow;
+   // A white outer fold catches the sky along the near elbow.
+   float seam=smoothstep(0.961,1.014,wp.x)*smoothstep(0.365,0.52,wp.z);
+   EMISSION+=vec3(0.33,0.277,0.271)*seam;
+   float underarm=(1.0-smoothstep(0.911,0.985,wp.x))*smoothstep(0.37,0.49,wp.z);
+   ALBEDO*=1.0-0.23*underarm;
+   EMISSION*=1.0-0.23*underarm;
+   float tuck=smoothstep(0.16,0.80,-wn.y)*smoothstep(0.81,0.964,wp.x);
+   EMISSION*=1.0-0.37*tuck;
+   // The near shoulder faces open sky; the opposite cuff is
+   // shadowed below the hands. Leave the fold ridges lit.
+   float bicep=smoothstep(0.813,0.923,wp.x)*smoothstep(0.455,0.542,wp.z);
+   EMISSION+=vec3(0.133,0.096,0.079)*bicep*(0.51+0.58*fold);
+   float inner=smoothstep(0.48,0.611,wp.x)*(1.0-smoothstep(0.60,0.691,wp.x));
+   float shadow=inner*(1.0-smoothstep(1.325,1.427,wp.y))*smoothstep(0.064,0.174,wp.z);
+   EMISSION*=1.0-0.27*shadow;
+   ALBEDO*=1.0-0.31*shadow;
+   float turn=smoothstep(1.34,1.39,wp.y)*(1.0-smoothstep(1.41,1.46,wp.y));
+   turn*=1.0-smoothstep(0.032,0.091,abs(wp.x-0.657));
+   EMISSION+=vec3(0.48,0.431,0.402)*turn*smoothstep(0.135,0.241,wp.z);
+   float puff=smoothstep(0.94,1.014,wp.x)*smoothstep(0.489,0.55,wp.z);
+   EMISSION+=vec3(0.21,0.207,0.19)*puff*(1.0-smoothstep(1.294,1.366,wp.y));
+   // The hem is in the shadow of the wrist. Carry the falloff in
+   // cloth space so it stays on the inside as the elbow flexes.
+   float shade=smoothstep(0.886,0.967,wp.x)*(1.0-smoothstep(0.408,0.538,wp.z));
+   float forearm=shade*(1.0-smoothstep(1.225,1.38,wp.y));
+   // The folded cotton darkens under the hand. Break the broad
+   // highlight with a pair of diagonal wrinkles tightening into the cuff.
+   float tuck_line=wp.x+0.36*wp.y-0.52*wp.z+0.013*(fold-0.5)-1.283;
+   float pinch=min(abs(tuck_line),abs(tuck_line+0.036+0.17*(wp.y-1.27)));
+   float crook_shadow=1.0-smoothstep(0.0,0.011,pinch);
+   float gather_light=1.0-forearm*(0.216+0.223*crook_shadow);
+   EMISSION*=gather_light;
+   ALBEDO*=gather_light;
+   float inside=shade*smoothstep(0.123,0.54,-wn.y);
+   ALBEDO*=1.0-0.43*inside;
+   EMISSION*=1.0-0.433*inside;
+   float far_cuff=smoothstep(0.52,0.679,wp.x)*(1.0-smoothstep(0.028,0.106,wp.z));
+   float foldback=smoothstep(1.301,1.36,wp.y)*far_cuff;
+   float crook=far_cuff*(1.0-smoothstep(1.215,1.302,wp.y));
+   ALBEDO*=1.0-0.48*foldback;
+   EMISSION*=1.0-0.53*foldback;
+   EMISSION+=vec3(0.615,0.508,0.475)*far_cuff*(1.0-smoothstep(1.301,1.349,wp.y));
+   EMISSION*=1.0-0.86*crook;
+   ALBEDO*=1.0-0.66*crook;
+   if(sleeve_cap && wp.x>0.76){
+    float dart=wp.y-1.42-0.88*(wp.x-0.89)+0.23*(wp.z-0.52)+0.0019*(fold-0.5);
+    float edge=max(0.0009,0.63*fwidth(dart));
+    float thread=1.0-smoothstep(edge,2.9*edge,abs(dart));
+    float ridge_light=1.0-smoothstep(edge,3.2*edge,abs(dart-0.005));
+    float press=1.0+resolved*(0.135*ridge_light-0.323*thread);
+    EMISSION*=press;
+    ALBEDO*=press;
+   }
+   // Short curved compression folds die out toward the open shoulder.
+   float drape=wp.y-1.369+0.19*(wp.z-0.532)-2.13*pow(abs(wp.x-0.899),2.0)+0.008*(fold-0.5);
+   float front=smoothstep(0.869,0.936,wp.x)*(1.0-smoothstep(1.445,1.478,wp.y));
+   float fold_line=min(abs(drape),abs(drape-0.029+0.27*(wp.x-0.932)));
+   float groove=1.0-smoothstep(0.0,0.009,fold_line);
+   float upper=smoothstep(1.274,1.355,wp.y)*smoothstep(0.486,0.527,wp.z)*front;
+   EMISSION+=vec3(0.213,0.18,0.173)*upper;
+   float cap=smoothstep(0.881,0.967,wp.x)*smoothstep(0.44,0.516,wp.z);
+   EMISSION+=vec3(0.244,0.185,0.165)*cap*(1.0-smoothstep(0.01,0.055,abs(wp.y-1.33)));
+   ALBEDO*=1.0-0.36*upper*groove;
+   EMISSION*=1.0-0.42*upper*groove;
   }
   if(leather){
-   ALBEDO*=0.81+0.32*COLOR.r;
-   EMISSION*=0.48+0.32*COLOR.r;
-   EMISSION+=vec3(0.09,0.038,0.012)*COLOR.r*smoothstep(0.12,0.9,wn.y);
+   ALBEDO*=0.307+0.17*COLOR.r;
+   EMISSION*=0.119+0.142*COLOR.r;
+   EMISSION+=vec3(0.017,0.019,0.024)*access_light;
+   EMISSION+=vec3(0.064,0.028,0.012)*COLOR.r*smoothstep(0.12,0.9,wn.y);
+   if(wp.x<0.0){
+    // Raking light follows the knuckles out of the shade of the rim.
+    float clear=smoothstep(0.916,1.122,cloth_height);
+    float sky=smoothstep(-0.56,0.73,dot(wn,vec3(0.63,0.57,-0.49)));
+    float wear=COLOR.r*(0.72+0.43*weave+0.25*ridge);
+    EMISSION+=clear*wear*(vec3(0.047,0.043,0.041)+vec3(0.173,0.121,0.075)*sky);
+    EMISSION+=vec3(0.23,0.102,0.035)*fuzz*sky*clear;
+    EMISSION*=knuckles;
+    ALBEDO*=knuckles;
+   }
   }
  }
  ROUGHNESS=clamp(surface_roughness+0.045*(weave-0.5),0.0,1.0);
@@ -662,6 +1296,11 @@ void fragment(){
  ALBEDO*=0.72+0.28*access_light;
  EMISSION*=mix(0.25,1.0,access_light);
 }"""
+
+# WebGL checks the integer bone input before running vertex(). A uniform
+# branch alone cannot make this input optional on unskinned canvas.
+const CLOTH_SHADER := "shader_type spatial;\n" + CLOTH_SURFACE
+const CREW_CLOTH_SHADER := "shader_type spatial;\n#define CREW_CLOTH\n" + MENU_POSE + CLOTH_SURFACE
 
 func cloth_material(base: Color, camouflage := false, roughness := 0.94) -> ShaderMaterial:
 	if _shared_cloth_shader == null:
@@ -676,17 +1315,23 @@ func cloth_material(base: Color, camouflage := false, roughness := 0.94) -> Shad
 
 # Skin carries low-contrast colour variation and a broad, broken-up highlight.
 # Pores fade below pixel size; the face's authored vertex colours supply lips and stubble.
-const SKIN_SHADER := """shader_type spatial;
+const SKIN_SHADER := """shader_type spatial;""" + MENU_POSE + """
 uniform vec3 base_color : source_color = vec3(0.64,0.49,0.39);
 uniform mat4 left_head;
 uniform mat4 right_head;
+uniform mat3 left_turn = mat3(1.0);
+uniform mat3 right_turn = mat3(1.0);
 uniform bool eye_surface = false;
 uniform bool studio_face = false;
 varying float skin_light;
+varying float under_cover;
 uniform bool has_plate = false;
 uniform sampler2D field_plate : source_color, filter_linear_mipmap, repeat_disable;
 uniform vec2 tension = vec2(0.0);
+uniform vec3 reaction = vec3(0.0); // brow lift, parted lips, pressure against the ear
 uniform vec2 expression = vec2(0.0); // blink and horizontal gaze in millimetres
+uniform float gaze_height = 0.0; // vertical gaze in the same portrait coordinates
+uniform float chief_release = 0.0;
 uniform float use_bind_pos = 0.0;
 varying vec3 wp;
 varying vec3 wn;
@@ -696,15 +1341,18 @@ float noise(vec3 p){vec3 i=floor(p);vec3 f=fract(p);f=f*f*f*(f*(f*6.0-15.0)+10.0
  return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),
   mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);}
 void vertex(){
+ menu_pose(VERTEX,NORMAL,BONE_INDICES,BONE_WEIGHTS);
  wp=mix(VERTEX,CUSTOM0.xyz,use_bind_pos);
  wn=normalize(NORMAL);
  obj_to_view=mat3(MODELVIEW_MATRIX);
  skin_light=mix(1.0,CUSTOM0.w,use_bind_pos);
+ under_cover=1.0-smoothstep(0.976,1.175,VERTEX.y);
  if(studio_face){
   bool chief=wp.x>0.0;
+  mat3 head_turn=chief ? left_turn : right_turn;
   if(!chief && !eye_surface){
-   VERTEX+=CUSTOM1.xyz*expression.x;
-   NORMAL=normalize(NORMAL+CUSTOM2.xyz*expression.x);
+   VERTEX+=(head_turn*CUSTOM1.xyz)*expression.x;
+   NORMAL=normalize(NORMAL+(head_turn*CUSTOM2.xyz)*expression.x);
    wn=NORMAL;
   }
   // Jaw release on exhale and a quick brow pinch before refocusing.
@@ -714,13 +1362,21 @@ void vertex(){
   float front=smoothstep(0.042,0.069,face.z);
   float lower=smoothstep(0.071,0.082,-face.y)*(1.0-smoothstep(0.105,0.14,-face.y));
   float brow=exp(-pow(abs(face.y-0.006)*85.0,2.0))*(1.0-smoothstep(0.018,0.052,abs(face.x)));
-  vec3 delta=vec3(0.0,-0.0019*lower*tension.x,-0.0011*lower*tension.x);
+  float jaw=lower*(chief ? chief_release : tension.x);
+  vec3 delta=jaw*(chief ? vec3(-0.0008,-0.0031,-0.0016) : vec3(0.0,-0.0019,-0.0011));
   if(!chief && !eye_surface){
-   delta.y-=0.0024*brow*tension.y*(1.0+0.21*sign(face.x));
+   float side=smoothstep(-0.013,0.013,face.x);
+   float cheek=exp(-pow(abs(face.y+0.026)*69.0,2.0))*smoothstep(0.015,0.044,abs(face.x));
+   delta.y+=brow*(reaction.x*(0.0041-0.0013*side)-tension.y*(0.0019+0.001*side));
+   delta.y+=0.0018*reaction.z*cheek*(1.0-side);
    delta.x-=face.x*0.044*brow*tension.y;
    delta.y+=0.0012*lower*tension.y*smoothstep(0.006,0.025,face.x);
+   float part=lower*reaction.y*(1.0-smoothstep(0.016,0.05,abs(face.x)));
+   delta.y-=0.0034*part;
+   delta.z-=0.0012*part;
+   delta.x-=0.0011*lower*reaction.z;
   }
-  VERTEX+=transpose(mat3(frame))*delta*front;
+  VERTEX+=head_turn*transpose(mat3(frame))*delta*front;
  }
 }
 void fragment(){
@@ -840,6 +1496,14 @@ void fragment(){
   skin=mix(skin,dye,registration*0.93);
   skin*=vec3(0.935,0.974,0.97);
   bounce=dye*registration*0.034;
+  if(!commander){
+   // The jaw opens the painted lip seam. Keep both corners closed.
+   float seam=mm.y+76.9-0.0018*mm.x*mm.x;
+   float gap=reaction.y*(1.0-smoothstep(7.0,24.0,mm.x));
+   float inner=(1.0-smoothstep(0.15,1.25,abs(seam)))*gap*front;
+   skin*=1.0-0.86*inner;
+   bounce*=1.0-inner;
+  }
  }
  ALBEDO=skin;
  float fres=pow(1.0-clamp(dot(NORMAL,VIEW),0.0,1.0),3.0);
@@ -856,7 +1520,15 @@ void fragment(){
   ROUGHNESS-=0.19*cheekbone*tissue;
   float sheen=cheekbone*tissue*smoothstep(0.43,0.77,pore);
   ROUGHNESS-=0.08*sheen;
-  ALBEDO*=1.0+0.045*(variation-0.5)*tissue;
+  // The cover catches only the cheek and nose below the visor;
+  // preserve warm reflected light rather than erasing the features.
+  ALBEDO*=(commander ? 0.472 : 0.674)*(1.0+0.045*(variation-0.5)*tissue);
+  if(commander){
+   float visor=smoothstep(-0.082,0.005,p.y);
+   ALBEDO*=1.0-0.43*visor;
+   EMISSION*=0.55-0.29*visor;
+   EMISSION+=vec3(0.087,0.028,0.021)*(0.46+0.54*cheekbone)*(1.0-0.55*visor);
+  }
   EMISSION+=vec3(0.46,0.147,0.046)*fres*(0.31+0.69*fire_side)*tissue;
  }
  AO=mix(0.43,1.0,skin_light);
@@ -869,12 +1541,17 @@ void fragment(){
   // lid sweeps over the iris, leaving a curved lash line at full closure.
   vec2 uv=mm-vec2(32.0,eye_y*1000.0);
   float arch=max(0.0,1.0-uv.x*uv.x/196.0);
-  float low=-3.55*arch+0.11*uv.x;
-  float high=low+(8.05-1.46*tension.y-0.34*abs(expression.y))*arch*(1.0-expression.x);
+  // The lids follow a vertical glance partway. Both still meet on the
+  // sculpted lash line, even if he blinks while looking down.
+  float track=gaze_height*arch*(1.0-expression.x);
+  float squint=0.51*tension.y+reaction.z*(p.x<0.0 ? 0.73 : 0.21);
+  float low=-3.55*arch+0.11*uv.x+0.12*track+squint*arch*(1.0-expression.x);
+  float aperture=8.05+0.65*reaction.x-1.19*tension.y-0.34*abs(expression.y)-squint;
+  float high=low+aperture*arch*(1.0-expression.x)+0.46*track;
   float aa=eye_filter;
   float opening=smoothstep(-aa,aa,min(high-uv.y,uv.y-low))*(1.0-expression.x)*smoothstep(0.0,0.2,arch);
   if(eye_surface && opening<0.45){discard;}
-  vec2 pupil=uv-vec2(sign(p.x)*expression.y,0.95+0.42*tension.y);
+  vec2 pupil=uv-vec2(sign(p.x)*expression.y,0.95+0.42*tension.y+gaze_height);
   float r=length(pupil);
   float iris=1.0-smoothstep(5.25-aa,5.25+aa,r);
   float centre=1.0-smoothstep(1.8-aa,1.8+aa,r);
@@ -886,13 +1563,24 @@ void fragment(){
   eye*=0.43+0.57*smoothstep(0.0,3.7,high-uv.y);
   eye+=vec3(0.16,0.086,0.042)*exp(-abs(uv.y-low-0.5)*2.5);
   float lash=(1.0-smoothstep(0.3,0.9+aa,abs(uv.y-high)))*smoothstep(0.0,0.39,arch);
-  ALBEDO=mix(skin,eye,opening)*(1.0-lash*0.52);
-  vec2 sparkle=pupil-vec2(-1.3*sign(p.x),1.2);
-  EMISSION=(vec3(0.59,0.52,0.39)*exp(-dot(sparkle,sparkle)/0.85)+eye*0.13)*opening;
+  // Keep the lit cheek and socket right up to the lid. Switching to
+  // unshaded skin over the whole eye rectangle leaves a visible box.
+  ALBEDO=mix(ALBEDO,eye,opening)*(1.0-lash*0.52);
+  // The corneal highlight travels less than the iris underneath it.
+  vec2 sparkle=pupil-vec2(sign(p.x)*(-1.3-0.54*expression.y),1.2-0.54*gaze_height);
+  vec3 reflection=vec3(0.59,0.52,0.39)*exp(-dot(sparkle,sparkle)/0.85)+eye*0.13;
+  EMISSION=mix(EMISSION,reflection,opening);
   float meniscus=opening*(1.0-smoothstep(0.12,0.75+aa,abs(uv.y-low-0.52)));
   EMISSION+=vec3(0.16,0.105,0.064)*meniscus*arch;
-  SPECULAR=0.08+0.16*opening;
-  ROUGHNESS=0.74-0.38*opening-0.10*meniscus;
+  SPECULAR=mix(SPECULAR,0.24,opening);
+  ROUGHNESS=mix(ROUGHNESS,0.36,opening)-0.10*meniscus;
+ }
+ // The bowed face falls into the same shade as the jacket. Release
+ // the shadow as the man lifts his head, including on the wet eyes.
+ if(!commander && studio_face && has_plate){
+  ALBEDO*=1.0-0.432*under_cover;
+  EMISSION*=1.0-0.612*under_cover;
+  SPECULAR*=1.0-0.56*under_cover;
  }
 }"""
 
@@ -945,23 +1633,42 @@ func material(color: Color, roughness := 0.85, metallic := 0.0) -> StandardMater
 
 # ---- Batched geometry -------------------------------------------------------------------
 
-func _batch(frame: Node3D, mat: Material, tag := "") -> SurfaceTool:
+func _add(frame: Node3D, mesh: Mesh, xform: Transform3D, mat: Material, tag := "") -> void:
 	# Faceted custom geometry carries no UVs, so it batches apart from primitive meshes.
 	var key := "%d:%d:%s" % [frame.get_instance_id(), mat.get_instance_id(), tag]
 	if not _batches.has(key):
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
 		_batches[key] = {"st":st,"frame":frame,"mat":mat,"moving":{},"anatomy":false,"head":_fitting_head,"portrait":tag=="anatomy"}
-	if _anatomy_active: _batches[key].anatomy = true
-	return _batches[key].st
-
-func _add(frame: Node3D, mesh: Mesh, xform: Transform3D, mat: Material, tag := "") -> void:
-	_batch(frame,mat,tag).append_from(mesh,0,xform)
-
+	var batch: Dictionary = _batches[key]
+	if _anatomy_active: batch.anatomy = true
+	if cover_detail and not has_meta("cover_export_source") and (mesh is SphereMesh or mesh is CapsuleMesh):
+		batch.poles = true
+	batch.st.append_from(mesh,0,xform)
 	if _running_bone > 0:
-		var key := "%d:%d:%s" % [frame.get_instance_id(),mat.get_instance_id(),tag]
 		for vertex in mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
-			_batches[key].moving[(xform*vertex).snapped(Vector3.ONE*0.00001)] = _running_bone
+			batch.moving[(xform*vertex).snapped(Vector3.ONE*0.00001)] = _running_bone
+
+# The UV poles of Godot's rounded primitives collapse a half-quad at
+# each longitude. Drop only these invisible faces, keeping the split
+# vertices, normals, weights and UVs. Run after all Blender lookups.
+func _trim_poles(arrays: Array) -> void:
+	if arrays[Mesh.ARRAY_INDEX] == null: return
+	var p: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var ids: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var at := 0
+	for i in range(0,ids.size(),3):
+		var a := p[ids[i]]
+		var b := p[ids[i+1]]
+		var c := p[ids[i+2]]
+		if a==b or b==c or c==a: continue
+		if at!=i:
+			ids[at] = ids[i]
+			ids[at+1] = ids[i+1]
+			ids[at+2] = ids[i+2]
+		at += 3
+	ids.resize(at)
+	arrays[Mesh.ARRAY_INDEX] = ids
 
 func _cover_authored_batches(path := COVER_BLENDER_ASSET) -> Dictionary:
 	if not cover_detail or has_meta("cover_export_source") or not FileAccess.file_exists(path):
@@ -1048,6 +1755,217 @@ func _crew_relief(arrays: Array, bank: Dictionary) -> PackedByteArray:
 	baked_crew_surfaces += 1
 	return access
 
+# Both gloves and the object in their grasp share one pivot. Rotate the
+# pair together rather than sliding the palms across the finger contacts.
+const GRIP_CENTRE := Vector3(0.86,1.35,0.16)
+const GRIP_TURN := 0.85
+
+func _hand_contact() -> Transform3D:
+	var turn := Basis(Vector3.RIGHT,0.033)*Basis(Vector3.BACK,-0.044)*Basis(Vector3.UP,-0.18)
+	return Transform3D(turn,GRIP_CENTRE+Vector3(0.036,-0.033,-0.218)-turn*GRIP_CENTRE)
+
+func _rest_glance() -> Basis:
+	return Basis.from_euler(Vector3(-0.346,-0.777,-0.125))
+
+# A sleeve is one continuous sewn surface. Use the actual rows of the
+# Blender pattern as a bendy arm, so its lining, band and stitching follow
+# the same wrist. Row zero belongs to the torso; its slot holds the glove.
+class CoverSleeve:
+	var first: int
+	var centres := PackedVector3Array()
+	var grain := PackedVector3Array()
+	var unwind: Array[Basis] = []
+
+	func _init(skin: Skin, count: int):
+		first = skin.get_bind_count()
+		for i in count:
+			skin.add_bind(0,Transform3D(Basis.IDENTITY,BRACE if i==0 else CREW_LEAN[1]))
+
+	func fit(rows: Array, lookup: Dictionary, points: PackedVector3Array) -> void:
+		for row in rows:
+			var centre := Vector3.ZERO
+			for p in row: centre += points[lookup[p]]
+			centres.append(centre/row.size())
+			var a: Vector3 = points[lookup[row[0]]]-points[lookup[row[16]]]
+			var b: Vector3 = points[lookup[row[8]]]-points[lookup[row[24]]]
+			var axis := a.cross(b).normalized()
+			var rotation := Basis.IDENTITY
+			if not grain.is_empty():
+				rotation = unwind[-1]*Basis(Quaternion(axis,grain[-1]))
+			grain.append(axis)
+			unwind.append(rotation)
+
+	# With the shoulder and cuff fixed, bend a constant length of cloth
+	# around a rounded elbow. A small radius lets the arm fold back on
+	# itself at the ear without shearing the inside of the elbow flat.
+	func pose(skin: Skin, body: Transform3D, hand: Transform3D, pole: Vector3, roll: Vector3, heel: Vector3, lift: float) -> void:
+		skin.set_bind_pose(first,hand)
+		var shoulder := body*centres[0]
+		var cuff := hand*(centres[-1]+CREW_LEAN[1]-BRACE+heel)
+		var palm := hand.basis*(-heel.normalized())
+		var chord := cuff-shoulder
+		var span := chord.length()
+		var axis := chord/span
+		var side := pole.slide(axis).normalized()
+		# Ease into the tighter bend at the ear. A hard minimum here
+		# snaps the shoulder forward as the hand comes away.
+		const RADIUS := 0.106
+		const BLEND := 0.018
+		var allowed := span*0.46
+		var knee := maxf(0.0,1.0-absf(allowed-RADIUS)/BLEND)
+		var radius := minf(RADIUS,allowed)-0.25*BLEND*knee*knee
+		const HALF := 0.263
+		# Solve the half-span of the arc and its two tangent segments.
+		var lo := 0.0
+		var hi := PI*0.5
+		for iteration in 17:
+			var mid := (lo+hi)*0.5
+			if radius*sin(mid)+(HALF-radius*mid)*cos(mid)>span*0.5: lo = mid
+			else: hi = mid
+		var angle := (lo+hi)*0.5
+		var height := (HALF-radius*angle)*sin(angle)-radius*cos(angle)
+		var turn := body.basis
+		var root := turn*grain[0]
+		var prev := root
+		for i in range(1,centres.size()):
+			var t := float(i)/(centres.size()-1)
+			var length := HALF*(2.0*t-1.0)
+			var bend := clampf(-length/radius,-angle,angle)
+			var tangent := axis*cos(bend)+side*sin(bend)
+			var at := (shoulder+cuff)*0.5+side*(height+radius*cos(bend))-axis*(radius*sin(bend))
+			at += tangent*(length+radius*bend)
+			var cap := minf(1.0,t*2.6)
+			at += roll*(4.0*cap*pow(1.0-cap,1.6))
+			# Parallel transport keeps the seam from flipping even when
+			# the forearm and the original pattern point opposite ways.
+			var next := root.lerp(tangent,smoothstep(0.0,0.333+0.155*lift,t)).normalized()
+			next = next.lerp(palm,0.46*smoothstep(0.718,1.0,t)).normalized()
+			turn = Basis(Quaternion(prev,next))*turn
+			prev = next
+			var basis := turn*unwind[i]
+			skin.set_bind_pose(first+i,Transform3D(basis,at-basis*centres[i]))
+
+var _sleeves: Array[CoverSleeve] = []
+
+func _near_palm(p: Vector3) -> bool:
+	return p.distance_squared_to(CREW_HANDS[1][0]) < p.distance_squared_to(CREW_HANDS[1][1])
+
+# Keep the sculpt, packed relief and portrait UVs in Blender bind space.
+# One shared skin retargets the crew into the painted crouch. Both head
+# joints follow their collars, so a glance still pivots about the neck.
+func _braced_skin() -> Skin:
+	var turn := [Basis.from_euler(Vector3(-0.463,0.202,-0.061)),
+		_rest_glance()]
+	var skin := crew_rig.create_skin_from_rest_transforms()
+	# The original anchors stay on the stationary parent. The loader's
+	# two additional chains run from the moving shoulders to the palms.
+	skin.set_bind_pose(0,Transform3D(Basis.IDENTITY,BRACE))
+	for offset in CREW_LEAN: skin.add_bind(0,Transform3D(Basis.IDENTITY,offset))
+	skin.add_bind(0,_hand_contact())
+	_sleeves.resize(2)
+	for panel in _tailor_panels:
+		if not panel.yoke and panel.rows[0][0].x<0.0:
+			_sleeves[0 if panel.left else 1] = CoverSleeve.new(skin,panel.rows.size())
+	for person in 2:
+		var torso := 1+person*2
+		var neck := torso+1
+		var bind := skin.get_bind_pose(torso)
+		var pivot := crew_rig.get_bone_rest(neck)
+		# Bind the resting posture here so a zero pose restores the crouch.
+		var posture: Vector3 = CREW_LEAN[person]
+		if person==1: posture += LOW_SEAT
+		pivot.origin += posture
+		pivot.origin += Vector3(0.006,-0.009,-0.021) if person==0 else Vector3(0.011,-0.02,0.007)
+		crew_rig.set_bone_rest(neck,pivot)
+		crew_rig.reset_bone_pose(neck)
+		skin.set_bind_pose(torso,bind*Transform3D(Basis.IDENTITY,posture))
+		skin.set_bind_pose(neck,Transform3D(turn[person],Vector3.ZERO)*skin.get_bind_pose(neck))
+	return skin
+
+var _joint_texture: ImageTexture
+var _joint_rows: Image
+var _pose_sources: Dictionary = {}
+var _pose_batches: Array[Dictionary] = []
+var _using_rows := false
+
+# Small rigid details use the same opaque surface as their standard material.
+const BOUND_TRIM := """shader_type spatial;""" + MENU_POSE + """
+uniform vec3 pigment : source_color;
+uniform float scuff;
+uniform float exposed;
+uniform bool brushed;
+void vertex(){
+ menu_pose(VERTEX,NORMAL,BONE_INDICES,BONE_WEIGHTS);
+}
+void fragment(){
+ ALBEDO=pigment*(brushed ? COLOR.rgb : vec3(1.0));
+ ROUGHNESS=scuff;
+ METALLIC=exposed;
+}"""
+
+func _prepare_rows() -> void:
+	var trim := Shader.new()
+	trim.code = BOUND_TRIM
+	var rows := 0
+	for node: MeshInstance3D in find_children("*","MeshInstance3D",true,false):
+		if node.skin == null: continue
+		var rig := node.get_node(node.skeleton) as Skeleton3D
+		if rig != crew_rig and rig != running_rig: continue
+		for i in node.mesh.get_surface_count():
+			var surface := node.get_active_material(i)
+			var mat := surface as ShaderMaterial
+			if surface is StandardMaterial3D:
+				mat = ShaderMaterial.new()
+				mat.shader = trim
+				mat.set_shader_parameter("pigment",surface.albedo_color)
+				mat.set_shader_parameter("scuff",surface.roughness)
+				mat.set_shader_parameter("exposed",surface.metallic)
+				mat.set_shader_parameter("brushed",surface.vertex_color_use_as_albedo)
+			elif mat and mat.shader == _shared_cloth_shader:
+				if _shared_crew_cloth_shader == null:
+					_shared_crew_cloth_shader = Shader.new()
+					_shared_crew_cloth_shader.code = CREW_CLOTH_SHADER
+				mat.shader = _shared_crew_cloth_shader
+			elif not mat or (mat.shader not in [_shared_crew_cloth_shader,_shared_skin_shader,_shared_tread_shader] and not mat.has_meta("eyewear")):
+				# Shared body paint also appears on stationary meshes.
+				continue
+			if not _pose_sources.has(rig):
+				_pose_sources[rig] = {"skin":node.skin,"first":rows}
+				rows += node.skin.get_bind_count()
+			_pose_batches.append({"node":node,"path":node.skeleton,"index":i,"original":node.material_override,
+				"mat":mat,"first":_pose_sources[rig].first})
+	if rows>0:
+		_joint_rows = Image.create(3,rows,false,Image.FORMAT_RGBAF)
+		_joint_texture = ImageTexture.create_from_image(_joint_rows)
+
+func _bind_rows(active: bool) -> void:
+	if _using_rows==active or RenderingServer.get_current_rendering_method()!="gl_compatibility": return
+	if not _joint_texture: _prepare_rows()
+	if not _joint_texture: return
+	_using_rows = active
+	if active: _upload_rows()
+	for batch in _pose_batches:
+		var node: MeshInstance3D = batch.node
+		node.skeleton = NodePath("") if active else batch.path
+		batch.mat.set_shader_parameter("first_joint",batch.first if active else -1)
+		batch.mat.set_shader_parameter("joint_rows",_joint_texture if active else null)
+		if batch.original:
+			node.material_override = batch.mat if active else batch.original
+		else:
+			node.set_surface_override_material(batch.index,batch.mat if active else null)
+
+func _upload_rows() -> void:
+	for rig: Skeleton3D in _pose_sources:
+		var source: Dictionary = _pose_sources[rig]
+		var skin: Skin = source.skin
+		for i in skin.get_bind_count():
+			var t := rig.get_bone_global_pose(skin.get_bind_bone(i))*skin.get_bind_pose(i)
+			var j: int = source.first+i
+			_joint_rows.set_pixel(0,j,Color(t.basis.x.x,t.basis.y.x,t.basis.z.x,t.origin.x))
+			_joint_rows.set_pixel(1,j,Color(t.basis.x.y,t.basis.y.y,t.basis.z.y,t.origin.y))
+			_joint_rows.set_pixel(2,j,Color(t.basis.x.z,t.basis.y.z,t.basis.z.z,t.origin.z))
+	_joint_texture.update(_joint_rows)
+
 func _commit() -> void:
 	var authored := _cover_authored_batches()
 	var studio := {}
@@ -1065,24 +1983,36 @@ func _commit() -> void:
 			if image.load_png_from_buffer(Marshalls.base64_to_raw(studio.reference)) == OK:
 				image.generate_mipmaps()
 				plate = ImageTexture.create_from_image(image)
+				_portrait_skin = _braced_skin()
+				_gloves.set_shader_parameter("glove_turn",_hand_contact().basis)
+	# Fixed cuff and hand anchors precede the articulated sleeve rows.
+	# The regular skeleton stays unchanged.
+	var first_cuff := crew_rig.get_bone_count() if _portrait_skin else 0
+	var grip := first_cuff+CREW_LEAN.size() if _portrait_skin else 0
+	var shirts := {}
 	for entry in _batches.values():
 		var node := MeshInstance3D.new()
 		var original: Mesh = entry.st.commit()
 		node.mesh = original
 		if not authored.is_empty():
-			var role := "hull" if entry.frame == self else ("turret" if entry.frame == turret_root else ("barrel" if entry.frame == barrel else "crew"))
+			var role := "hull" if entry.frame == self else ("turret" if entry.frame == turret_root or entry.frame == _far_portrait else ("barrel" if entry.frame == barrel else "crew"))
 			node.mesh = _authored_cover_mesh(original,role,authored)
 			if node.mesh != original:
 				node.set_meta("blender_source_batch",_cover_batch_selector(original.surface_get_arrays(0)))
 				authored_cover_batches += 1
 		node.material_override = entry.mat
+		if entry.frame==crew and entry.mat==dark and not entry.anatomy:
+			_chest_guard = node
+		if _portrait_skin and entry.mat.has_meta("hand_contact"):
+			node.transform = _hand_contact()
 		entry.frame.add_child(node)
 		# Add runtime skin weights after matching the unchanged Blender buffers.
 		# Working if all authored batches still match and the rest pose is exact.
 		var rig: Skeleton3D = crew_rig if entry.anatomy else running_rig
 		if rig != null and (entry.anatomy or not entry.moving.is_empty()):
 			var arrays: Array = node.mesh.surface_get_arrays(0)
-			var source: PackedVector3Array = original.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+			var pattern: PackedVector3Array = original.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+			var source := pattern
 			if entry.head:
 				_fit_headwear(arrays,entry.mat.has_meta("chin_webbing"),entry.mat.has_meta("eyewear"))
 			if entry.anatomy and not studio.is_empty():
@@ -1099,6 +2029,7 @@ func _commit() -> void:
 					arrays[Mesh.ARRAY_NORMAL] = _studio_vectors(fit.normal)
 					source = arrays[Mesh.ARRAY_VERTEX]
 					tailored_crew_surfaces += 1
+			var lid_fit := []
 			var pose_delta := PackedFloat32Array()
 			if entry.mat == _gloves or entry.portrait:
 				var key := "face" if entry.portrait else "glove"
@@ -1118,30 +2049,92 @@ func _commit() -> void:
 				source = eyes
 				arrays[Mesh.ARRAY_VERTEX] = eyes
 			elif entry.anatomy and not entry.head and entry.mat is ShaderMaterial and entry.mat.shader == _shared_skin_shader:
-				# Seat the lid folds in the face, rather than outlining a blink.
+				# The bake used a spherical fit that also caught part of the
+				# neck. Preserve its lookup positions but recess only the lids.
 				var lids: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+				var seated := lids.duplicate()
+				var frame := _loader_portrait.affine_inverse()
 				for i in lids.size():
 					if lids[i].x < 0.0 and lids[i].distance_to(_loader_portrait.origin) < 0.10:
 						lids[i] -= _loader_portrait.basis.z*0.019
+						if (frame*seated[i]).z>0.044: seated[i] = lids[i]
 				arrays[Mesh.ARRAY_VERTEX] = lids
+				if plate:
+					lid_fit = arrays.duplicate()
+					lid_fit[Mesh.ARRAY_VERTEX] = seated
+					lid_fit[Mesh.ARRAY_NORMAL] = arrays[Mesh.ARRAY_NORMAL].duplicate()
 			if entry.anatomy and plate != null:
 				_fit_cast(arrays,source,entry.head,entry.mat==_gloves)
 			var bones := PackedInt32Array()
 			var weights := PackedFloat32Array()
 			var bind_pos := PackedFloat32Array()
 			var access := PackedByteArray()
+			var cuffs := PackedFloat32Array()
 			if entry.anatomy:
 				bind_pos.resize(source.size()*4)
 				if studio.has("relief"): access = _crew_relief(arrays,studio.relief)
+				if not lid_fit.is_empty():
+					_fit_cast(lid_fit,source,false,false)
+					arrays[Mesh.ARRAY_VERTEX] = lid_fit[Mesh.ARRAY_VERTEX]
+				if not pose_delta.is_empty():
+					_ease_sculpt(arrays,entry.portrait,source)
+				if _portrait_skin and entry.mat.has_meta("sleeves"):
+					var seams := _tailor_shirt(arrays,pattern,source,entry.mat,shirts)
+					source = seams.bind
+					cuffs = seams.cuffs
+				if _portrait_skin and (entry.mat.has_meta("outer_layer") or entry.mat.has_meta("yoke")):
+					# Keep the vest, seams and shoulder patches on the same
+					# sloped shoulder, with clearance for the shirt beneath.
+					var outer: bool = entry.mat.has_meta("outer_layer")
+					var cloth: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX].duplicate()
+					for j in cloth.size():
+						var p := source[j]
+						cloth[j] += _shoulder_fit(p)
+						if entry.mat.has_meta("cap") and p.x>0.76:
+							# The upper sleeve rolls over the armhole from
+							# shoulder to bicep, with a soft underarm tuck.
+							var ease := clampf((1.453-p.y)/0.128,0.0,1.0)
+							var round_top := smoothstep(1.395,1.459,p.y)
+							cloth[j] += Vector3(0.027-0.014*ease,-0.108*ease-0.008*round_top,-0.03-0.145*ease)
+							cloth[j].x += (p.x-0.875)*(0.12+0.43*ease-0.37*round_top)
+						if outer:
+							var axis: Vector3 = p-CREW_HIPS[0]
+							axis -= axis.project(Vector3(0.025,0.445,-0.05))
+							# Allow for the thickness of the folded shirt at the
+							# armhole and keep the webbing seated over the vest.
+							cloth[j] += axis*(0.046+0.13*smoothstep(1.096,1.324,p.y))*(1.0-0.75*smoothstep(0.795,0.909,p.x))
+					_carry_normals(arrays,arrays[Mesh.ARRAY_VERTEX],cloth)
+			var throat: bool = entry.mat is ShaderMaterial and entry.mat.shader==_shared_skin_shader
 			var idx := 0
 			for point in source:
 				if entry.anatomy:
 					var person := 0 if point.x > 0.0 else 1
-					# Faces, goggles and headsets turn as one rigid piece. Only the
-					# soft neck and shoulders blend between the two poses.
-					var blend := Vector2.ONE if entry.head else crew_weights(point,person)
-					bones.append_array(PackedInt32Array([0,1+person*2,2+person*2,0]))
-					weights.append_array(PackedFloat32Array([1.0-blend.x,blend.x*(1.0-blend.y),blend.x*blend.y,0.0]))
+					# Keep both entire torsos on their own hips. In the deep
+					# crouch, blending the waist to a fixed root folds the shirt
+					# inside out. Only sleeves can inherit a wrist contact.
+					var blend := Vector2(1.0,0.0)
+					if entry.head:
+						blend.y = 1.0
+					elif not _portrait_skin:
+						blend = crew_weights(point,person)
+					elif entry.mat == _gloves:
+						blend.x = 0.0
+					elif person==0 and not cuffs.is_empty():
+						blend.x = 1.0-cuffs[idx]
+					elif throat:
+						blend.y = crew_weights(point,person).y
+					var anchor := grip if cuffs.is_empty() else first_cuff+person
+					var wrist := 1.0-blend.x if _portrait_skin and (person==0 or not cuffs.is_empty()) else 0.0
+					var fixed := 0
+					if _portrait_skin and person==1:
+						if entry.mat==_gloves:
+							fixed = _sleeves[0 if _near_palm(point) else 1].first
+						elif not cuffs.is_empty() and cuffs[idx]!=0.0:
+							var arm := _sleeves[0 if cuffs[idx]>0.0 else 1]
+							fixed = arm.first+roundi(absf(cuffs[idx])*(arm.centres.size()-1))
+							blend.x = 0.0
+					bones.append_array(PackedInt32Array([fixed,1+person*2,2+person*2,anchor]))
+					weights.append_array(PackedFloat32Array([1.0-blend.x-wrist,blend.x*(1.0-blend.y),blend.x*blend.y,wrist]))
 					bind_pos[idx*4] = point.x
 					bind_pos[idx*4+1] = point.y
 					bind_pos[idx*4+2] = point.z
@@ -1182,6 +2175,7 @@ func _commit() -> void:
 					offsets[i] = bones[i*4]*1.731
 				arrays[Mesh.ARRAY_CUSTOM0] = offsets
 				surface_flags = Mesh.ARRAY_CUSTOM_R_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
+			if entry.has("poles"): _trim_poles(arrays)
 			var skinned := ArrayMesh.new()
 			skinned.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays,[],{},surface_flags)
 			node.mesh = skinned
@@ -1191,10 +2185,21 @@ func _commit() -> void:
 				moving.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays,[],{},surface_flags)
 				_cover_panels.append({"node":node,"original":skinned,"rounded":moving})
 				node.mesh = moving
-			node.skin = rig.create_skin_from_rest_transforms()
+			node.skin = _portrait_skin if entry.anatomy and _portrait_skin != null else rig.create_skin_from_rest_transforms()
 			node.skeleton = node.get_path_to(rig)
-			node.extra_cull_margin = 0.08 if entry.anatomy else 8.0
+			# Joint-texture poses bypass the skeleton bounds. Include the
+			# full duck and lean so a tight crop cannot cull a visible cap.
+			node.extra_cull_margin = 0.64 if entry.anatomy else 8.0
+		elif entry.has("poles") and not node.has_meta("blender_source_batch"):
+			var arrays := original.surface_get_arrays(0)
+			_trim_poles(arrays)
+			var trimmed := ArrayMesh.new()
+			trimmed.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+			node.mesh = trimmed
 	_batches.clear()
+	_sleeve_rows.clear()
+	_tailor_panels.clear()
+	_collar_pattern.clear()
 	_shoe_rebind.clear()
 
 # The Blender batches are keyed to the original sample points. Move each
@@ -1226,20 +2231,21 @@ func _studio_vectors(encoded: String) -> PackedVector3Array:
 
 # Sculpt in rest space. Keep the original landmark positions for the cloth
 # and portrait shaders so that colour, lids and seam lines follow the mesh.
+# The relief bake matches this exact rest pose; direct glances through
+# the neck joints in _braced_skin() so that all 30 surfaces still bind.
 func _fit_cast(arrays: Array, bind: PackedVector3Array, rigid_head: bool, glove: bool) -> void:
 	# Packed arrays alias the bind stream on the Blender batches.
 	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX].duplicate()
 	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
-	var turns := [Basis.from_euler(Vector3(0.105,0.15,-0.035)), Basis.from_euler(Vector3(0.15,-0.048,-0.09))]
 	for i in vertices.size():
 		var p := bind[i]
 		var person := 0 if p.x>0.0 else 1
 		var neck: Vector3 = CREW_NECKS[person]
 		var head := 1.0 if rigid_head else crew_weights(p,person).y
-		var tilt: Basis = turns[person]
+		var tilt: Basis = _cast_turn[person]
 		var reach := vertices[i]-neck
-		var high := Vector3(0.01,0.026,-0.006) if person==0 else Vector3(-0.025,0.059,-0.034)
-		var crown: Vector3 = neck+high+tilt*reach*1.085
+		var high: Vector3 = CAST_RAISE[person]
+		var crown: Vector3 = neck+high+tilt*reach*CAST_SCALE
 		var hands: Array = CREW_HANDS[person]
 		var near_hand: Vector3 = hands[0] if p.distance_squared_to(hands[0]) < p.distance_squared_to(hands[1]) else hands[1]
 		var wrist := 1.0 if glove else 1.0-smoothstep(0.065,0.19,p.distance_to(near_hand))
@@ -1255,6 +2261,52 @@ func _fit_cast(arrays: Array, bind: PackedVector3Array, rigid_head: bool, glove:
 		normals[i] = normals[i].lerp(tilt*normals[i],head).normalized()
 	arrays[Mesh.ARRAY_VERTEX] = vertices
 	arrays[Mesh.ARRAY_NORMAL] = normals
+
+# Two pinches in the SHA-bound portrait sculpt, under the jaw and in
+# the glove fold. Relax just their one-rings after the relief lookup.
+# PORTRAIT_SHA pins these triangle ordinals and the closed index stream.
+func _ease_sculpt(arrays: Array, face: bool, pattern: PackedVector3Array) -> void:
+	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var ids: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var start := (11217 if face else 6281)*3
+	var fitted := points.duplicate()
+	for i in ids.slice(start,start+3):
+		var at := ids.find(i)
+		var total := Vector3.ZERO
+		var count := 0
+		while at>=0:
+			# One outgoing edge per neighbour on a closed manifold.
+			var next := at-2 if at%3==2 else at+1
+			total += points[ids[next]]
+			count += 1
+			at = ids.find(i,at+1)
+		fitted[i] = points[i].lerp(total/count,0.38 if face else 0.45)
+	if not face:
+		# The old crouch hid the web of the thumb and little finger. Ease
+		# those two folds once in bind space, clear of the contact pads.
+		var seams := {}
+		var weights := {}
+		for i in points.size():
+			var p: Vector3 = pattern[i]-CREW_HANDS[1][0]
+			if p.length_squared()>0.01: continue
+			var side := 0.775*p.x-0.632*p.z
+			var back := 0.632*p.x+0.775*p.z
+			var weight := smoothstep(0.01,0.03,absf(side))*(1.0-smoothstep(0.009,0.028,absf(back)))
+			if weight>0.0:
+				seams[i] = []
+				weights[i] = 0.44*weight
+		for i in ids.size():
+			if seams.has(ids[i]):
+				seams[ids[i]].append(ids[i-2 if i%3==2 else i+1])
+		var before := fitted.duplicate()
+		for pass_idx in 6:
+			var source := fitted.duplicate()
+			for i: int in seams:
+				var centre := Vector3.ZERO
+				for j: int in seams[i]: centre += source[j]
+				fitted[i] = source[i].lerp(centre/seams[i].size(),weights[i])
+		_carry_normals(arrays,before,fitted)
+	arrays[Mesh.ARRAY_VERTEX] = fitted
 
 func _studio_surface(data: Dictionary) -> Array:
 	var arrays := []
@@ -1337,6 +2389,230 @@ func _wheel_bone(at: Vector3, radius: float) -> void:
 	_running_bone = _motion_bone(running_rig,Transform3D(Basis(),at),"Wheel%d" % _running_parts.size())
 	_running_parts.append({"bone":_running_bone,"radius":radius})
 
+# A raised yoke slopes down towards the elbow. Anchor it at the
+# neckline and fade it out before the glove and the lower chest.
+static func _shoulder_fit(p: Vector3) -> Vector3:
+	var height := smoothstep(1.341,1.47,p.y)
+	var across := 1.0-smoothstep(0.159,0.31,absf(p.x-0.74))
+	var shoulder := smoothstep(0.027,0.098,absf(p.x-0.744))
+	shoulder *= 1.0-smoothstep(0.116,0.239,absf(p.z-0.414))
+	# The shirt falls from the collar rather than standing up at
+	# the shoulders. The vest and the stitched yoke share this arc.
+	var edge := smoothstep(0.061,0.217,absf(p.x-0.742))
+	var far := 1.0-smoothstep(0.50,0.688,p.x)
+	var lift := smoothstep(0.789,0.84,p.x)*(1.0-smoothstep(0.865,0.956,p.x))
+	return Vector3(-0.004+0.059*far,0.012+shoulder*(0.045-0.063*edge)-0.038*far+0.024*lift,-0.013)*height*across
+
+# The two sides were tailored independently in Blender. Keep their own
+# dye and occlusion, but share the sewn surface, weights and breathing
+# coordinates. Even 1 mm of drift lets the lining glint through a fold.
+func _tailor_shirt(arrays: Array, pattern: PackedVector3Array, source: PackedVector3Array, mat: Material, shirts: Dictionary) -> Dictionary:
+	if mat.has_meta("lining_for"):
+		var shell: Dictionary = shirts.get(mat.get_meta("lining_for"),{})
+		if not shell.is_empty():
+			var start: int = shell.pattern.find(pattern[0])
+			var end := start+pattern.size()
+			if start>=0 and shell.pattern.slice(start,end)==pattern:
+				arrays[Mesh.ARRAY_VERTEX] = shell.vertices.slice(start,end)
+				var back: PackedVector3Array = shell.normals.slice(start,end)
+				for i in back.size(): back[i] = -back[i]
+				arrays[Mesh.ARRAY_NORMAL] = back
+				return {"bind":shell.bind.slice(start,end),"cuffs":shell.cuffs.slice(start,end)}
+	var cuffs := _fit_sleeves(arrays,pattern,mat is ShaderMaterial)
+	if mat.has_meta("folded_collar"):
+		_turn_collar(arrays,pattern)
+		shirts[mat] = {"pattern":pattern,"bind":source,"cuffs":cuffs,
+			"vertices":arrays[Mesh.ARRAY_VERTEX],"normals":arrays[Mesh.ARRAY_NORMAL]}
+	return {"bind":source,"cuffs":cuffs}
+
+# Follow the stitched rows, not distance from the palm. At the closest
+# point the cloth of the chest sits almost against the near cuff. Fitting
+# them together pulls a deep crease through both layers of the shirt.
+func _fit_sleeves(arrays: Array, pattern: PackedVector3Array, fabric: bool) -> PackedFloat32Array:
+	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX].duplicate()
+	var contact := _hand_contact()
+	var cuffs := PackedFloat32Array()
+	cuffs.resize(points.size())
+	for i in points.size():
+		var p := pattern[i]
+		var person := 0 if p.x > 0.0 else 1
+		if person==0: points[i] += _shoulder_fit(p)
+		var row: float = _sleeve_rows.get(p,0.0)
+		var phase := absf(row)
+		if phase == 0.0:
+			# Only the separate folded band and its stitching lie
+			# inside the cuff radius outside the sewn surface.
+			if minf(p.distance_to(CREW_HANDS[person][0]),p.distance_to(CREW_HANDS[person][1])) > 0.086: continue
+			phase = 1.0
+		var weight := smoothstep(0.54,0.94,phase)
+		var end: Vector3 = contact*points[i] if person==0 else points[i]+BRACE
+		var elbow := smoothstep(0.09,0.51,phase)
+		if person==0:
+			var bend := Vector3(0.035,-0.044,-0.173) if row>0.0 else Vector3(-0.029,-0.081,-0.161)
+			points[i] += bend*elbow
+			if row>0.0:
+				# Taper into the elbow and shorten the light side of the
+				# forearm. Keep the wrist itself on its contact.
+				var pinch := smoothstep(0.23,0.48,phase)
+				points[i].x -= (p.x-0.96)*0.18*pinch
+				points[i].y += 0.031*pinch*smoothstep(0.525,0.69,phase)
+		points[i] = points[i].lerp(end-CREW_LEAN[person],weight)
+		if person==0:
+			# Spread the turn over the upper arm and forearm, leaving the
+			# elbow fold intact. The far arm takes up the pull earlier.
+			# Keep this separate from the rest fit and the fixed wrist.
+			var near := row>0.0
+			var upper := smoothstep(0.23,0.48,phase) if near else smoothstep(0.06,0.42,phase)
+			cuffs[i] = lerpf(weight,upper,0.62 if near else 0.74)
+		else:
+			# Signed row of the moving sleeve, with the band on the last row.
+			cuffs[i] = row if row!=0.0 else (1.0 if _near_palm(p) else -1.0)
+	if fabric: _drape_panels(pattern,points)
+	_carry_normals(arrays,arrays[Mesh.ARRAY_VERTEX],points,fabric)
+	if fabric and pattern[0].x<0.0:
+		var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+		for i in cuffs.size():
+			var t := absf(cuffs[i])
+			var ease := smoothstep(0.10,0.33,t)*(1.0-smoothstep(0.82,1.0,t))
+			if ease==0.0: continue
+			var arm := _sleeves[0 if cuffs[i]>0.0 else 1]
+			var k := roundi(t*(arm.centres.size()-1))
+			# Ease out the old elbow's baked pinch before bending it again.
+			var radial := (points[i]-arm.centres[k]).slide(arm.grain[k]).normalized()
+			normals[i] = normals[i].lerp(radial,0.75*ease).normalized()
+		arrays[Mesh.ARRAY_NORMAL] = normals
+	return cuffs
+
+# Fair the cloth along the sewn grain in the new pose, leaving the
+# armhole, wrist, darts and the radial folds of each cross-section intact.
+# Use the original pattern to pair the shell and its independently indexed lining.
+func _drape_panels(pattern: PackedVector3Array, points: PackedVector3Array) -> void:
+	var lookup := {}
+	# The folded collar duplicates one neck-hem point later in the batch.
+	# Keep the first index here, which belongs to the continuous yoke.
+	for i in pattern.size():
+		if not lookup.has(pattern[i]): lookup[pattern[i]] = i
+	for panel in _tailor_panels:
+		var rows: Array = panel.rows
+		if not lookup.has(rows[0][0]): continue
+		var end := rows.size()-1
+		for col in rows[0].size():
+			var strand := PackedVector3Array()
+			for r in range(end+1):
+				var p := points[lookup[rows[r][col]]]
+				var t := float(r)/end
+				if not panel.yoke:
+					var flex := smoothstep(0.27,0.49,t)*(1.0-smoothstep(0.52,0.83,t))
+					var gather := smoothstep(0.0,0.23,t)*(1.0-smoothstep(0.23,0.56,t))
+					if p.x>0.0:
+						p.y -= (0.064 if panel.near else 0.048)*flex
+						if panel.near:
+							p += Vector3(0.048,0.0,0.054)*gather*(1.0-smoothstep(0.875,1.032,p.x))
+							p.z -= 0.039*gather*smoothstep(0.995,1.068,p.x)
+							p.x += 0.026*flex*smoothstep(0.43,0.62,t)
+							p.y += 0.023*flex*smoothstep(0.53,0.7,t)
+							p.y += 0.015*gather
+						else:
+							# Let the far forearm fall into the crook of the
+							# elbow. Keep its cuff seated on the same wrist.
+							p.y -= 0.032*flex*smoothstep(0.4,0.6,t)
+							var crook := smoothstep(0.32,0.599,t)*(1.0-smoothstep(0.636,0.937,t))
+							p += Vector3(0.075,-0.039,0.047)*crook
+							p.x += 0.016*flex
+					else:
+						var side := 1.0 if panel.left else -1.0
+						p += Vector3(0.031*side,0,-0.035)*gather
+						p += Vector3(0.027*side,-0.041,0.028)*flex
+				strand.append(p)
+			if not panel.yoke:
+				var slope := strand[5]
+				for r in range(1,10):
+					var u := r/10.0
+					strand[r] = strand[0].lerp(slope,u).lerp(slope.lerp(strand[10],u),u)
+			var arc := strand.duplicate()
+			for r in range(1,end):
+				var t := float(r)/end
+				var p := strand[r]
+				if panel.yoke:
+					# Roll the turned neckline under the collar.
+					p = p.lerp(strand[0].lerp(strand[end],t),0.96)
+					p += Vector3(0,0.005,-0.003)*sin(PI*t)
+				else:
+					var bend := smoothstep(0.21,0.46,t)*(1.0-smoothstep(0.70,0.94,t))
+					var close_pair := strand[maxi(0,r-3)]+strand[mini(end,r+3)]
+					var wide_pair := strand[maxi(0,r-7)]+strand[mini(end,r+7)]
+					p += (0.24*close_pair+0.125*wide_pair-0.73*p)*bend
+					if p.x<0.0:
+						close_pair = strand[maxi(0,r-4)]+strand[mini(end,r+4)]
+						wide_pair = strand[maxi(0,r-8)]+strand[mini(end,r+8)]
+						var ease := smoothstep(0.07,0.236,t)*(1.0-smoothstep(0.72,0.95,t))
+						p += (0.191*close_pair+0.134*wide_pair-0.65*p)*ease
+				arc[r] = p
+			for r in range(1,end):
+				var p := arc[r]
+				if not panel.yoke and panel.near:
+					# Flat fold against the vest when the commander turns.
+					# Leave the armhole, outer silhouette and cuff alone.
+					var t := float(r)/end
+					var fold := smoothstep(0.20,0.32,t)*(1.0-smoothstep(0.35,0.56,t))
+					p.x += 0.018*fold*(1.0-smoothstep(0.945,1.05,p.x))
+				elif not panel.yoke and p.x<0.0 and r>10 and r<29:
+					# The crouching man's forearm turns back towards the
+					# shoulder. Ease the inside of this tighter elbow.
+					var compress := pow(sin(PI*(r-10)/19.0),2)
+					p += 0.24*compress*(arc[r-6]+arc[r+6]-2.0*p)
+				points[lookup[rows[r][col]]] = p
+		if not panel.yoke and rows[0][0].x<0.0:
+			_sleeves[0 if panel.left else 1].fit(rows,lookup,points)
+
+# The Blender tailoring and AO are bound to the unmodified pattern. Turn
+# the panels once after fitting, so both faces of the fold light correctly.
+func _turn_collar(arrays: Array, pattern: PackedVector3Array) -> void:
+	var ids: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var v: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var n: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var shell := {}
+	var outer := {}
+	var faces := PackedInt32Array()
+	for i in range(0,ids.size(),3):
+		var a := ids[i]
+		if not _collar_pattern.has(pattern[a]): continue
+		var b := ids[i+1]
+		var c := ids[i+2]
+		# The hem and yoke meet at the nape.
+		if not _collar_pattern.has(pattern[b]) or not _collar_pattern.has(pattern[c]): continue
+		var pa: Vector3 = _collar_pattern[pattern[a]]
+		var pb: Vector3 = _collar_pattern[pattern[b]]
+		var pc: Vector3 = _collar_pattern[pattern[c]]
+		if pa.dot(pb.cross(pc))<0.0:
+			ids[i+1] = c
+			ids[i+2] = b
+		faces.append(i)
+		if pa.z+pb.z+pc.z == -3.0:
+			var outward := (v[ids[i+2]]-v[a]).cross(v[ids[i+1]]-v[a]).normalized()
+			for j in [a,b,c]:
+				outer[j] = outer.get(j,Vector3.ZERO)+outward
+				shell[_collar_pattern[pattern[j]]] = j
+	# Offset the lining from the final fold, also at the return where
+	# the radial direction reverses. Equal face weights keep its thin hem.
+	for i in pattern.size():
+		if not _collar_pattern.has(pattern[i]): continue
+		var uv: Vector3 = _collar_pattern[pattern[i]]
+		if uv.z>0.0 and shell.has(Vector3(uv.x,uv.y,-1)):
+			var front: int = shell[Vector3(uv.x,uv.y,-1)]
+			v[i] = v[front]-outer[front].normalized()*0.0014
+	var sums := {}
+	for i in faces:
+		var a := ids[i]
+		var b := ids[i+1]
+		var c := ids[i+2]
+		var face := (v[c]-v[a]).cross(v[b]-v[a]).normalized()
+		for j in [a,b,c]: sums[j] = sums.get(j,Vector3.ZERO)+face
+	for j in sums: n[j] = sums[j].normalized()
+	arrays[Mesh.ARRAY_VERTEX] = v
+	arrays[Mesh.ARRAY_INDEX] = ids
+	arrays[Mesh.ARRAY_NORMAL] = n
+
 static func crew_weights(point: Vector3, person: int) -> Vector2:
 	var hip: Vector3 = CREW_HIPS[person]
 	var neck: Vector3 = CREW_NECKS[person]
@@ -1403,109 +2679,283 @@ func update_cover_motion(time: float, distance: float, ground := Transform3D.IDE
 		frame = ground*frame
 		running_rig.set_bone_pose_position(part.bone,frame.origin)
 		running_rig.set_bone_pose_rotation(part.bone,frame.basis.get_rotation_quaternion())
-	# Offset intentions, with a short eye lead and slower transfer of weight.
-	# Every channel derives from the cover clock, including blink and recovery.
+	_pose_crew(time)
+	if _using_rows: _upload_rows()
+
+# The cover clock is seekable. Give each action its own lead and follow-through
+# without springs, random timers or frame history that could drift on pause.
+func _grip_load(time: float) -> float:
+	# Keep the shoulder velocity continuous where a bump reverses.
+	var force := absf(road_impulse(time))
+	return force*force*(2.0-force)
+
+func _pose_crew(time: float) -> void:
 	var watch := fposmod(time,13.7)
-	var look := fposmod(time,11.4)
-	# Catch the rise in the leading hand, transfer the weight across the
-	# shoulders, then ease off. Each man changes his grip on his own clock.
-	var catch := absf(road_impulse(time+0.08))
-	var brace := absf(road_impulse(time-0.11))
+	var beat := fposmod(time,17.8)
+	var check_time := fposmod(time,23.6)
+	# The men share one clock. On the second pass the loader waits a
+	# little longer to look across and keeps both hands down.
+	const PASS_TIME := 11.4
+	var pair := fposmod(time,2.0*PASS_TIME)
+	var later := pair>=PASS_TIME
+	var look := pair-PASS_TIME if later else pair
+	var mark := look-(0.41 if later else 0.0)
+	var second_lift := _gesture(look,7.84,8.73,10.28,11.30)
+	var lift := _gesture(look,1.0,1.92,5.76,6.79)+second_lift
+	var first_chin := _gesture(look,0.98,1.75,5.54 if later else 5.85,6.60)
+	var chin := first_chin+_gesture(look,7.76,8.62,10.13,11.13)
+	var plant := _gesture(look,0.68,0.97,1.02,1.40)+0.72*_gesture(look,7.51,7.81,7.88,8.24)
+	var reach := _gesture(look,0.76,1.22,1.31,1.93)-0.74*_gesture(look,7.54,8.04,8.16,8.68)
+	var fold := _gesture(look,5.41,5.92,6.12,6.82)+0.76*_gesture(look,9.98,10.46,10.69,11.33)
+	var settle := _gesture(look,1.73,1.96,1.99,2.43)+0.71*_gesture(look,8.58,8.78,8.82,9.23)
+	# Press through one palm, then let the other take the weight as he
+	# settles. He pushes off the opposite side the second time.
+	var push := _gesture(look,0.71,1.16,1.60,2.48)+0.53*_gesture(look,8.05,8.53,8.79,9.42)
+	var rest := _gesture(look,7.54,8.09,8.45,9.29)+0.49*_gesture(look,1.24,1.71,2.04,2.80)
+	push += 0.79*_gesture(look,9.96,10.39,10.84,11.36)
+	rest += 0.92*_gesture(look,5.38,5.95,6.29,7.16)
+	var catch := _grip_load(time+0.08)
+	var brace := _grip_load(time-0.11)
 	var first := _gesture(watch,3.57,3.88,4.02,4.49)+0.58*_gesture(watch,10.44,10.82,10.95,11.52)+0.16*_gesture(watch,4.47,4.64,4.67,4.96)
 	var second := _gesture(watch,7.49,7.91,8.13,8.56)+0.63*_gesture(watch,3.71,4.06,4.27,4.80)
 	_gloves.set_shader_parameter("flex",Vector2(first,second) + Vector2((1.0-first)*0.82*catch,(1.0-second)*0.64*brace))
-	var push := _gesture(look,2.19,2.69,3.18,4.26)+0.61*_gesture(look,8.02,8.47,8.91,9.58)
-	var rest := _gesture(look,5.48,5.94,6.22,7.17)+0.44*_gesture(look,2.67,3.19,3.62,4.63)
-	_gloves.set_shader_parameter("support",Vector2(push,rest) + Vector2((1.0-push)*0.67*brace,(1.0-rest)*0.72*catch))
-	var scan := _gesture(watch,0.69,1.29,3.19,4.17)
-	var across := _gesture(watch,6.31,6.98,8.31,9.49)
-	var return_look := _gesture(look,8.16,8.52,9.18,9.97)
-	var lift := _gesture(look,2.31,3.23,5.76,6.79)+0.37*return_look
-	var turn := _gesture(look,2.22,2.91,5.61,6.32)-0.36*return_look
-	var settle := _gesture(look,3.08,3.27,3.30,3.71)
-	var blink := _gesture(look,2.16,2.23,2.26,2.38)+_gesture(look,4.52,4.58,4.61,4.75)+_gesture(look,9.65,9.73,9.75,9.88)
-	# Eyes acquire the new point first. The brow tightens only after the
-	# head arrives, then releases as he shifts his weight back.
-	var focus := _gesture(look,2.86,3.39,4.09,4.57)+0.61*_gesture(look,4.76,4.98,5.35,6.08)
-	# Counter-rotate as the neck takes over, with a shorter lead on the
-	# smaller return. The fixation remains steady through the weight shift.
-	var gaze := -2.55*(_gesture(look,2.02,2.14,5.48,5.58)-turn)
-	gaze += 1.34*_gesture(look,4.04,4.12,5.42,5.56)+1.48*_gesture(look,8.03,8.11,9.08,9.21)
-	gaze += 0.62*_gesture(look,3.28,3.34,3.53,3.72)-0.46*_gesture(look,6.22,6.31,6.39,6.72)
-	# A brief check down and back breaks the regular scan without moving
-	# the hands off their contacts. The eyes lead, then hold through the nod.
-	var check_time := fposmod(time,23.6)
-	var down := _gesture(check_time,10.79,11.32,11.93,12.74)
-	var glance_back := _gesture(check_time,14.53,14.97,15.66,16.39)
-	gaze += 0.86*_gesture(check_time,10.65,10.76,11.78,11.92)-0.52*down
-	blink = maxf(blink,_gesture(check_time,11.81,11.87,11.90,12.03))
-	var release := _gesture(look,3.28,3.93,4.12,4.66)+0.56*_gesture(watch,7.96,8.41,8.62,9.53)
-	for eye in _eyes:
-		eye.set_shader_parameter("expression",Vector2(blink,gaze))
-		eye.set_shader_parameter("tension",Vector2(release,focus))
+	var listen := 0.0 if later or not _portrait_skin else _gesture(look,2.27,3.08,4.09,4.91)
+	var shrug := 0.0 if later or not _portrait_skin else _gesture(look,2.13,2.62,2.72,3.36)+0.53*_gesture(look,3.88,4.17,4.23,4.86)
+	var ear := listen*_gesture(look,2.82,3.27,3.71,4.18)
+	var release := _gesture(look,4.09,4.31,4.97,5.26) if not later else 0.0
+	var pressure := Vector2(push,rest)+Vector2((1.0-push)*0.67*brace,(1.0-rest)*0.72*catch)
+	if listen>0.0:
+		pressure.x = lerpf(pressure.x,0.31+0.16*_gesture(look,2.94,3.21,3.46,3.94),listen)
+		# Uncurl as the hand peels off and reclose on the earpiece.
+		pressure.x += (0.52-0.26*release)*4.0*listen*(1.0-listen)
+		pressure.y += (1.0-pressure.y)*0.79*listen
+	if not later:
+		pressure.x += (1.0-pressure.x)*0.76*_gesture(look,4.71,4.98,5.07,5.48)
+		pressure.y += (1.0-pressure.y)*0.42*_gesture(look,2.09,2.51,2.77,3.07)
+	_gloves.set_shader_parameter("support",pressure)
+	_gloves.set_shader_parameter("spread",Vector2(4.0*listen*(1.0-listen),smoothstep(0.64,1.0,listen)))
+
+	# A point of interest, then a second, shorter look on the way back up.
+	# The eye travels first, the head catches up, the chest follows last.
+	var high := _gesture(look,8.44,9.07,9.43,10.14)
+	var turn := _gesture(mark,2.43,3.06,4.37,4.97)+_gesture(look,8.04,8.84,9.69,10.50)
+	var carry := _gesture(mark,2.65,3.46,4.56,5.32)+_gesture(look,8.26,9.15,9.90,10.66)
+	var dip := _gesture(look,9.99,10.33,10.62,11.07)
+	dip += _gesture(look,5.32,5.72,6.0,6.57) if later else _gesture(look,5.82,6.09,6.12,6.57)
+
+	# Follow the horizon in steps. When the loader lowers his hand,
+	# the commander turns in, gives a small nod and waits for a reply.
+	var scan := _gesture(pair,1.21,2.17,6.42,7.46)
+	scan += 0.81*_gesture(pair,12.14,13.07,14.02,15.06)+_gesture(pair,18.13,19.15,20.61,21.67)
+	var across := 0.65*_gesture(pair,0.24,0.93,1.21,2.08)+_gesture(pair,7.04,7.86,8.89,9.98)
+	across += 0.88*_gesture(pair,15.62,16.45,17.33,18.28)
+	var chief_lift := _gesture(pair,0.19,1.03,8.97,10.21)
+	chief_lift += 0.79*_gesture(pair,11.93,12.67,14.42,15.19)+_gesture(pair,15.58,16.22,20.81,21.84)
+	var seek := _gesture(pair,3.57,4.34,5.84,6.66)
+	var cue := _gesture(pair,4.36,4.59,4.63,4.98)-0.17*_gesture(pair,4.85,5.06,5.1,5.39)
+	var reply := _gesture(pair,4.77,5.48,5.91,6.65)
+	var acknowledge := _gesture(pair,5.55,5.77,5.8,6.09)
+	var meet := _gesture(pair,4.54,4.67,5.79,5.94)
+	# The independent idle looks mustn't pull either face off the other.
+	var idle := 1.0-_gesture(pair,3.11,3.81,6.38,7.34)
+	var down := _gesture(check_time,10.79,11.32,11.93,12.74)*chin*idle
+	var glance_back := _gesture(check_time,14.53,14.97,15.66,16.39)*idle
+
+	# A quick eye shift is taken up by the neck. The eyes lead down as
+	# well as across; the lids follow without a second blink on landing.
+	var find := _gesture(mark,2.29,2.38,4.18,4.27)+_gesture(look,7.96,8.04,9.53,9.64)
+	var above := _gesture(look,8.28,8.37,9.34,9.43)
+	var gaze := 3.18*(find-turn)+0.47*turn+0.82*(above-high)
+	gaze += 1.81*(_gesture(look,0.93,1.05,5.42,5.54)-first_chin)
+	gaze += 0.44*_gesture(look,1.94,2.02,2.18,2.26)-0.53*_gesture(mark,3.67,3.75,3.98,4.07)
+	var up := _gesture(look,0.96,1.09,5.21,5.33)+_gesture(look,7.70,7.83,9.86,9.97)
+	var height := 1.64*(up-chin)+0.37*chin-0.63*down+0.46*dip
+	height += 1.28*(above-high)+0.42*high
+	height -= ear*0.64
+	gaze += ear*0.57
+	# A quick refixation as the chest settles; don't sweep through the
+	# second look at the speed of the head.
+	gaze -= 0.62*_gesture(look,8.72,8.79,9.01,9.12)
+	height += 0.38*_gesture(look,1.83,1.94,2.07,2.19)-0.31*_gesture(mark,3.65,3.74,4.00,4.12)
+	# He catches the commander's eye as the free hand lands. Hold the
+	# sightline through the nod, then look down before folding forward.
+	gaze = lerpf(gaze,-4.21+0.33*reply,meet)
+	height = lerpf(height,2.24-1.64*reply+0.82*acknowledge,meet)
+	_crew_expression(look,mark,watch,gaze,height,ear,meet,seek)
+
 	var breathing := Vector2.ZERO
+	var jolt := road_impulse(time)
+	var bank := road_bank(time)
 	for person in 2:
 		var commander := person == 0
 		var phase := 0.0 if commander else 1.7
 		var settle_lag := road_impulse(time-(0.14 if commander else 0.09))
-		var shoulder := settle_lag-road_impulse(time)
-		var bank := road_bank(time)
+		var shoulder := settle_lag-jolt
 		var weight := road_bank(time-(0.19 if commander else 0.11))
 		var sway := weight-bank
-		# An elbow yields on the loaded side, followed by a smaller counter-lean.
 		var lean := first-second if commander else rest-push
-		# The commander dips his chin, then the other man acknowledges him.
-		# A separate clock lets this exchange move through the longer holds.
-		var beat := fposmod(time,17.8)
+		# A small acknowledgement, staggered so the men never nod in unison.
 		var nod_at := beat if commander else beat-0.79
-		var answer := _gesture(nod_at,6.82,7.07,7.10,7.47)-0.21*_gesture(nod_at,7.32,7.52,7.55,7.88)
-		var ease_back := _gesture(nod_at,6.93,7.34,7.48,8.25)
+		var answer := (_gesture(nod_at,6.82,7.07,7.10,7.47)-0.21*_gesture(nod_at,7.32,7.52,7.55,7.88))*idle
+		var ease_back := _gesture(nod_at,6.93,7.34,7.48,8.25)*idle
+		if not commander:
+			answer *= chin
+			ease_back *= lift
 		var cycle := time*(1.42 if commander else 1.76)+phase
 		cycle += 0.18*sin(time*0.84)-0.41*(scan if commander else lift)
 		var breath := sin(cycle)-sin(phase)+0.17*(sin(2.0*cycle)-sin(2.0*phase))
 		breathing[person] = breath
-		var follow := _gesture(watch,1.12,1.46,1.58,2.18) if commander else _gesture(look,2.78,3.15,3.28,3.85)
-		var shift := _gesture(watch,0.89,1.87,3.50,4.64)-0.65*_gesture(watch,6.60,7.53,8.52,10.02) if commander else -_gesture(look,2.58,3.62,5.98,7.04)
-		var glance := 0.30*scan-0.19*across+0.033*follow-0.027*shift if commander else -0.37*turn-0.025*follow+0.04*focus
-		var pitch := -0.078*scan+0.055*across+0.036*release if commander else 0.232*lift+0.026*settle-0.034*focus
+		var follow := _gesture(pair,1.88,2.23,2.31,2.85) if commander else settle
+		var shift := scan-0.86*across if commander else -0.91*lift+1.25*carry+0.21*high
+		var glance: float
+		var pitch: float
+		if commander:
+			glance = 0.61*scan-0.58*across+0.034*follow+0.315*seek
+			pitch = 0.41*chief_lift-0.051*scan+0.034*across+0.044*seek
+		else:
+			glance = -0.428*chin+(0.44 if later else 0.535)*turn+0.208*high
+			pitch = 0.408*chin+0.024*settle-0.087*dip
 		pitch += 0.032*(road_impulse(time-0.24)-settle_lag)
 		var nod := 0.012*(sin(time*1.09+phase)-sin(phase))-0.012*breath
 		nod -= answer*(0.088 if commander else 0.064)
 		nod -= 0.034*glance_back if commander else 0.093*down
 		glance += -0.14*glance_back if commander else 0.084*down
-		glance += (0.076 if commander else -0.095)*_gesture(beat,6.42,6.76,7.95,8.56)
-		# A short, delayed recovery lets the chin settle independently of the chest.
+		glance += (0.076 if commander else -0.095*chin)*_gesture(beat,6.42,6.76,7.95,8.56)*idle
 		nod += 0.019*(road_impulse(time-0.33)-road_impulse(time-0.22))
 		var body := 1+person*2
 		var offset := Vector3(0.017*shift+0.004*shoulder,breath*0.006-0.007*shift-0.009*follow+0.016*shoulder,0.014*shift+0.004*breath)
 		offset += Vector3(0.007*lean,-0.006*lean*lean,-0.004*lean)
 		offset += Vector3(0.0,-0.008,0.011)*ease_back
 		offset += Vector3(-0.009,0.004,0.006)*glance_back if commander else Vector3(0.006,-0.014,-0.009)*down
+		var bow := 0.0
+		var tilt := 0.0
 		if not commander:
-			# Settle over planted wrists between glances, easing from rest.
-			var tuck := smoothstep(0.12,1.19,time)*(1.0-0.79*lift)
-			offset += Vector3(-0.008,0.024,-0.012)*lift
-			offset += Vector3(0.082,-0.103,-0.055)*tuck
+			var posed := sculpted_crew_surfaces>0
+			var tuck := smoothstep(0.12,1.19,time)*(1.0-0.79*lift)*(0.11 if posed else 1.0)
+			offset += (Vector3(-0.183,0.217,-0.062)-LOW_SEAT if posed else Vector3(-0.008,0.024,-0.012))*lift
+			offset += (Vector3(0.088,0.037,-0.047) if posed else Vector3(0.082,-0.103,-0.055))*tuck
+			# Compress, arc over the loaded wrist, then let the back straighten.
+			# The return folds forward instead of retracing the same diagonal.
+			offset += Vector3(0.020*reach-0.013*fold,-0.006*plant+0.014*settle,-0.021*absf(reach)-0.027*fold)
+			bow = -0.011*smoothstep(0.0,1.22,time)*(1.0-0.85*lift)-0.015*plant-0.018*fold+0.023*settle
+			tilt = -0.054*reach+0.038*fold+0.054*listen+0.064*shrug
+			# Transfer the weight before the near palm leaves the rim.
+			offset += Vector3(-0.025,0.003,0.017)*maxf(0.0,reach)+Vector3(-0.011,0.014,0.016)*fold
+			offset += Vector3(-0.018,-0.006,-0.012)*listen
+			# Raise and protract the shoulder just before the elbow comes up.
+			offset += Vector3(-0.006,0.009,-0.014)*shrug
+			offset.y += 0.012*(smoothstep(0.04,0.65,time)+plant)*(1.0-lift)+0.014*second_lift
+			bow -= 0.024*ear
 			pitch -= 0.31*tuck
 			glance -= 0.29*tuck
+			glance -= 0.54*reply
+			pitch += 0.253*reply-0.086*acknowledge
 		else:
 			var brace_in := smoothstep(0.0,1.02,time)*(1.0-0.58*scan)
 			offset += Vector3(0.014,0.024,-0.026)*brace_in
-			pitch -= 0.20*brace_in
-		# The chest yields into the roll, the neck steadies the gaze.
-		# Leave hands at their weighted anchors throughout the transfer.
+			pitch -= (0.048 if sculpted_crew_surfaces else 0.20)*brace_in
+			tilt = 0.033*chief_lift-0.029*follow+0.013*cue
+			nod -= 0.068*cue
+		# Turn about the upper spine. Blending a little of the hip pivot
+		# back in lets the shoulder follow without swinging the head sideways.
 		offset.x -= (0.021 if commander else 0.014)*sway
 		offset.y -= (0.009 if commander else -0.009)*bank
 		var counter := 0.046*sway-0.016*weight
 		nod += 0.027*(road_impulse(time-0.29)-road_impulse(time-0.12))
+		var twist := 0.078*shift
+		# Share the turn with the shoulders a beat after each head starts.
+		twist += 0.38*_gesture(pair,3.73,4.56,5.97,6.91) if commander else -0.26*_gesture(pair,4.92,5.62,5.97,6.71)
+		var spine := crew_rig.get_bone_rest(body+1).origin
+		offset += (spine-spine.rotated(Vector3.UP,twist))*0.68
 		crew_rig.set_bone_pose_position(body,CREW_HIPS[person]+offset)
-		# Lead with the shoulders and let the eyes come up first.
-		var bow := -0.115*smoothstep(0.0,1.22,time)*(1.0-0.85*lift)*float(person)
-		crew_rig.set_bone_pose_rotation(body,Quaternion.from_euler(Vector3(bow+0.014*breath-0.022*shift+0.018*shoulder,0.078*shift,counter+0.031*shift-0.014*settle_lag+0.024*lean)))
-		crew_rig.set_bone_pose_rotation(body+1,Quaternion.from_euler(Vector3(pitch+nod,glance,-0.16*glance-0.024*shift-0.116*lift*float(person)+0.015*follow-0.61*counter-0.015*bank)))
+		var torso := Vector3(bow+0.014*breath-0.022*shift+0.018*shoulder,twist,counter+0.031*shift-0.014*settle_lag+0.024*lean+tilt)
+		crew_rig.set_bone_pose_rotation(body,Quaternion.from_euler(torso))
+		# Stabilise the gaze as the shoulder catches up beneath it.
+		var roll := -0.11*glance-0.024*shift+0.015*follow-0.61*counter-0.015*bank-0.62*tilt
+		roll -= 0.082*chief_lift if commander else 0.104*chin
+		if not commander:
+			glance += 0.025*turn-0.084*carry
+			pitch += 0.026*turn-0.074*(turn-carry)+0.092*high-0.046*fold
+			roll -= 0.108*ear
+			pitch -= 0.051*ear+0.045*listen*_gesture(look,3.46,3.68,3.72,4.06)
+			glance += 0.053*ear
+		var head := Quaternion.from_euler(Vector3(pitch+nod,glance,roll))
+		if not commander and sculpted_crew_surfaces>0:
+			var unwind := Basis.from_euler(Vector3(-0.192,0.048,0.049))*_rest_glance().inverse()
+			head = head*Quaternion.IDENTITY.slerp(unwind.get_rotation_quaternion(),chin)
+		crew_rig.set_bone_pose_rotation(body+1,head)
+		# The expression deltas are in the rest frame. Apply the same
+		# rotation on the joint-texture and built-in skinning paths.
+		if _portrait_skin:
+			var pose := crew_rig.get_bone_global_pose(body+1)*_portrait_skin.get_bind_pose(body+1)
+			if not commander: _pose_sleeves(pose,lift,listen,release,pressure)
+			for eye in _eyes:
+				eye.set_shader_parameter("left_turn" if commander else "right_turn",pose.basis)
 
 	for cloth in _uniforms:
 		cloth.set_shader_parameter("inhale",breathing)
+
+# The loader bears weight against the rim, frees his nearer hand and
+# listens. Pin the palm to the fitted ear cup during the hold, so even the
+# small head tilt and bumps in the road carry his fingertips with them.
+func _pose_sleeves(head: Transform3D, lift: float, listen: float, release: float, pressure: Vector2) -> void:
+	var torso := crew_rig.get_bone_global_pose(3)*_portrait_skin.get_bind_pose(3)
+	for i in 2:
+		var near := i==0
+		var across := Basis(Vector3.UP,0.684 if near else -0.182)
+		var turn := Basis(across.x,-0.102+0.038*pressure[i] if near else -0.084+0.033*pressure[i])
+		if not near: turn = Basis(Vector3.UP,-0.68)*turn
+		var palm := Vector3(-0.599,0.883,-0.256) if near else Vector3(-0.939,0.881,-0.190)
+		var side := 1.0 if near else -1.0
+		var pole := Vector3(0.80,0.415,-0.47).lerp(Vector3(0.87,-0.25,-0.16),lift)
+		if not near: pole = Vector3(-0.85,0.285,0.49).lerp(Vector3(-0.95,0.075,0.18),lift)
+		# In the crouch the far shoulder has to roll up further to
+		# clear the lip. The two shoulders level as he straightens.
+		var roll := Vector3(0.009*side,lerpf(0.014 if near else 0.027,0.017,lift),-0.012)
+		roll += Vector3(0.005*side,0.014*lift,-0.022)*pressure[i]
+		pole.y += 0.037*pressure[i]
+		if near and listen>0.0:
+			var frame := _cast_turn[1]*_loader_portrait.basis
+			var offset: Vector3 = CREW_NECKS[1]+CAST_RAISE[1]+_cast_turn[1]*(_loader_portrait.origin-CREW_NECKS[1])*CAST_SCALE
+			var cap := head*Transform3D(frame,offset)
+			var cupped := Basis(Vector3.RIGHT,0.16)*Basis(Vector3.BACK,Vector3.LEFT,Vector3.DOWN)
+			cupped *= Basis(Vector3.BACK,-0.19)*Basis(Vector3.RIGHT,-0.161)*across.transposed()
+			var arc := listen*(1.0-listen)
+			palm = palm.lerp(cap*Vector3(-0.1865,-0.056,-0.001),listen)
+			palm += Vector3(0.052,0.112,-0.483).lerp(Vector3(0.045,-0.074,-0.463),release)*arc
+			# Peel away from the cup along its normal before easing down.
+			palm -= cap.basis.x*0.04*(1.0-exp(-18.0*(1.0-listen)))*smoothstep(0.50,0.85,listen)
+			turn = turn.slerp(cap.basis*cupped,listen+arc*(0.61-0.37*release))
+			# Turn the forearm over as the elbow leads, unwinding into contact.
+			turn *= Basis(across.z,-2.45*arc)
+			# The elbow falls closer to the ribs on the way back down.
+			var tuck := Vector3(-0.12,0.29,-1.19).lerp(Vector3(-0.25,-0.18,-1.75),release)
+			pole = pole.lerp(Vector3(0.96,-0.52,-0.43),listen)+tuck*arc
+		var hand := Transform3D(turn,palm-turn*CREW_HANDS[1][i])
+		var heel := across.z*(0.021 if near else 0.009)
+		_sleeves[i].pose(_portrait_skin,torso,hand,pole,roll,heel,lift)
+		_gloves.set_shader_parameter("near_wrist" if near else "far_wrist",turn)
+
+func _crew_expression(look: float, mark: float, watch: float, gaze: float, height: float, ear: float, meet: float, seek: float) -> void:
+	var blink := _gesture(look,0.82,0.89,0.92,1.04)+_gesture(mark,4.14,4.21,4.24,4.38)+_gesture(look,9.46,9.53,9.56,9.70)
+	blink += 0.78*_gesture(look,1.38,1.46,1.48,1.62)
+	var focus := _gesture(look,1.48,1.84,2.04,2.64)*0.31+_gesture(mark,2.82,3.39,4.05,4.38)
+	focus += 0.74*_gesture(look,8.49,8.99,9.29,9.71)
+	var release := _gesture(look,3.28,3.93,4.12,4.66)+0.48*_gesture(look,8.96,9.26,9.35,9.81)
+	# Brows open as the light reaches his eyes, then draw together.
+	# Let the jaw go a beat after the push and again after listening.
+	var notice := _gesture(look,1.28,1.79,2.14,2.78)+0.72*_gesture(look,7.83,8.45,8.65,9.14)
+	notice += 0.51*_gesture(mark,4.06,4.54,4.79,5.37)
+	notice += 0.46*meet
+	var part := 0.67*_gesture(look,1.49,1.98,2.12,2.58)+release
+	var chief := 0.94*_gesture(watch,1.64,2.01,2.13,2.76)+_gesture(watch,7.96,8.41,8.62,9.53)
+	chief += (1.0-chief)*0.68*seek
+	for eye in _eyes:
+		eye.set_shader_parameter("expression",Vector2(blink,gaze))
+		eye.set_shader_parameter("gaze_height",height)
+		eye.set_shader_parameter("tension",Vector2(release,focus))
+		eye.set_shader_parameter("chief_release",chief)
+		eye.set_shader_parameter("reaction",Vector3(notice,part,ear))
 
 func _gesture(t: float, start: float, peak: float, release: float, end: float) -> float:
 	return smoothstep(start,peak,t)-smoothstep(release,end,t)
@@ -1698,6 +3148,7 @@ func _ready() -> void:
 	var glass := material(Color("1d2422"),0.12,0.8)
 	glass.set_meta("cover_pane",false)
 	var lamp := material(Color("ff9a3a"),0.3)
+	if cover_detail: lamp.set_meta("tungsten",true)
 	lamp.emission_enabled = true
 	lamp.emission = Color("ffad36")
 	lamp.emission_energy_multiplier = 1.8
@@ -1791,11 +3242,13 @@ func _headlight(side: float, lamp: Material) -> void:
 
 # The original box UVs follow each moving pad through the whole cycle. Use
 # those, rather than chassis position, for a rounded lip and embedded grit.
-const TREAD_SHADER := """shader_type spatial;
+const TREAD_SHADER := """shader_type spatial;""" + MENU_POSE + """
 uniform bool rubber = false;
+uniform bool crown = false;
 uniform bool has_finish = false;
 uniform sampler2D varnish : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 varying float across;
+varying vec2 lane;
 float hash(vec2 p) {
  vec3 s=fract(p.xyx*0.1031);
  s+=dot(s,s.yzx+33.33);
@@ -1806,7 +3259,11 @@ float grit(vec2 p) {
  f=f*f*(3.0-2.0*f);
  return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);
 }
-void vertex(){across=VERTEX.x+CUSTOM0.r;}
+void vertex(){
+ menu_pose(VERTEX,NORMAL,BONE_INDICES,BONE_WEIGHTS);
+ across=VERTEX.x+(crown ? UV2.x : CUSTOM0.r);
+ lane=vec2(abs(VERTEX.x)-1.45,sign(VERTEX.x));
+}
 void fragment(){
  vec2 p=UV*vec2(6.0,4.0)+vec2(across*3.7,0.0);
  float coarse=grit(p);
@@ -1852,7 +3309,70 @@ void fragment(){
   ROUGHNESS=mix(ROUGHNESS,0.31,polished);
   SPECULAR*=1.0-occlusion;
   ROUGHNESS=mix(mix(ROUGHNESS,0.36,gloss),1.0,occlusion);
-  EMISSION=vec3(0.093,0.042,0.023)*gloss*(1.0-lip)*(1.0-occlusion);
+  EMISSION=vec3(0.069,0.04,0.037)*gloss*(1.0-lip)*(1.0-occlusion);
+  ALBEDO*=vec3(0.57,0.60,0.76);
+  if(crown){
+   // The rearmost corner of each lug traps clay. The centre
+   // ridge breaks into two short, slanting reflective facets.
+   float diagonal=UV.y-abs(UV.x-0.5)*0.328+0.166*(coarse-0.5);
+   float bevel=smoothstep(0.076,0.183,diagonal)*(1.0-smoothstep(0.23,0.55,diagonal));
+   float relief_edge=1.0-smoothstep(0.017,0.077,abs(diagonal-0.209));
+   float body=smoothstep(0.01,0.18,dist)*(1.0-0.48*mud);
+   float patina=clamp(0.66*coarse+0.22*fine+0.12*grain,0.0,1.0);
+   float catchlight=smoothstep(0.414,0.79,patina)*body*(0.51+1.53*bevel);
+   ALBEDO=mix(vec3(0.11,0.105,0.124),vec3(0.203,0.17,0.15),mud*0.81)*(0.59+0.29*body+0.21*grain);
+   ALBEDO*=vec3(0.941,0.81,0.735)*(0.87+0.19*bevel+0.23*fine);
+   EMISSION=(vec3(0.064,0.05,0.051)*body+vec3(0.119,0.115,0.128)*catchlight)*(1.0-occlusion);
+   EMISSION+=vec3(0.15,0.114,0.082)*relief_edge*body*smoothstep(0.39,0.656,fine);
+   EMISSION+=vec3(0.078,0.027,0.017)*mud*(1.0-body)*grain;
+   // A narrow pool of reflected sky under each rolled fender.
+   // It stays on the curved run as the pads move through it.
+   float shoulder=1.0-smoothstep(0.113,0.289,abs(lane.x+0.01));
+   float arch=1.0-smoothstep(0.071,0.236,abs(height-0.782));
+   float shaded=smoothstep(0.004,0.288,lane.x)*(1.0-0.321*arch);
+   ALBEDO*=1.0-0.65*shaded;
+   EMISSION*=1.0-0.55*shaded;
+   EMISSION+=vec3(0.069,0.068,0.088)*shoulder*(0.51+0.49*lane.y)*arch*(0.55+0.69*body+0.34*bevel);
+   EMISSION+=vec3(0.042,0.038,0.048)*shoulder*(1.0-occlusion)*smoothstep(0.21,0.48,height)*(1.0-arch)*body;
+   // The middle split fills with earth, while the short worn
+   // ends catch the warm reflected light from adjacent links.
+   float key=1.0-smoothstep(0.017,0.099,abs(lane.x));
+   float packed=smoothstep(0.22,0.62,fine+0.41*coarse)*(0.39+0.61*lip);
+   float wear=1.0-smoothstep(0.06,0.203,abs(diagonal-0.261));
+   EMISSION+=vec3(0.102,0.053,0.024)*packed*(0.33+0.51*key+0.31*wear);
+   EMISSION*=mix(vec3(1.0),vec3(0.787,0.726,0.677),smoothstep(0.441,0.831,height));
+   // Narrow rim of wet clay and a few scuffs on the leading edge.
+   // UVs and breakup are carried with the animated blocks.
+   float wet=grit(vec2(9.5*UV.x+across,3.85*UV.y+fine+coarse));
+   float nick=smoothstep(0.61,0.88,wet+0.081*fine)*smoothstep(0.38,0.65,coarse);
+   float groove=abs(UV.x-0.47+0.226*(UV.y-0.5)+0.06*(fine-0.5)+0.21*(coarse-0.5));
+   float bite=(1.0-smoothstep(0.009,0.061,groove))*smoothstep(0.246,0.613,wet);
+   float gleam=smoothstep(0.31,0.85,wet)*(1.0-smoothstep(0.024,0.181,abs(UV.y-0.81)));
+   ALBEDO*=(0.88+0.11*mud)*(1.0-0.36*bite);
+   EMISSION*=1.0-0.29*bite;
+   EMISSION+=vec3(0.097,0.081,0.069)*(0.37*gleam+1.15*nick+0.18*body)*(1.0-occlusion);
+   EMISSION+=vec3(0.051,0.026,0.012)*key*(0.46+fine)*(1.0-occlusion);
+   // The lip above each moving run traps damp soil and screens
+   // direct sky. The small flashes stay on the clumps as they roll.
+   float shelter=smoothstep(0.901,0.974,height);
+   float earthlight=smoothstep(0.51,0.782,wet+0.28*fine);
+   EMISSION+=vec3(0.097,0.047,0.027)*shelter*(0.25+0.94*earthlight);
+   // A muted flash of sky traces the roll into the foreground.
+   float roll=smoothstep(0.376,0.585,height)*(1.0-smoothstep(0.59,0.69,height));
+   EMISSION+=vec3(0.065,0.062,0.088)*roll*shoulder*(0.62+0.38*lane.y)*(0.23+0.65*body+0.38*gleam);
+   EMISSION*=1.0-0.22*smoothstep(0.238,0.442,height)*(1.0-smoothstep(0.645,0.743,height));
+   // Cool reflected sky on the turning run, soot and packed soil
+   // in the lee of each mudguard. Keep the far run in deeper shade.
+   float outer=smoothstep(0.039,0.304,lane.x-0.095*arch);
+   float cover=1.0-smoothstep(0.015,0.186,abs(height-0.994));
+   float depth=mix(0.858,1.0,step(0.0,lane.y))*(1.0-0.326*cover)*(1.0-0.371*outer);
+   ALBEDO*=depth*(0.814+0.176*arch);
+   EMISSION*=depth;
+   float sill=smoothstep(0.818,0.974,height)*(0.57+0.43*lane.y);
+   EMISSION+=vec3(0.067,0.044,0.029)*sill*(0.10+0.98*earthlight+0.55*nick);
+   ROUGHNESS=0.67+0.155*mud-0.18*catchlight;
+   METALLIC=0.04;
+  }
  }
 }"""
 static var _shared_tread_shader: Shader
@@ -1863,6 +3383,57 @@ var _cover_panels: Array[Dictionary] = []
 
 var _blanket: MeshInstance3D
 var _link_edges: MeshInstance3D
+
+func _track_blocks() -> Array:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_weights(PackedFloat32Array([1,0,0,0]))
+	# A worn, cambered face with rolled shoulders. Sweep an octagonal
+	# section over each half-chevron; share vertices along the bevels.
+	const STOPS := [-1.0,-0.921,-0.43,0.25,0.921,1.0]
+	const BEVEL := [Vector2(-1,0.78),Vector2(-0.44,1),Vector2(0.44,1),Vector2(1,0.78),
+		Vector2(1,-0.78),Vector2(0.44,-1),Vector2(-0.44,-1),Vector2(-1,-0.78)]
+	var first := 0
+	for part in _running_parts:
+		if not part.has("station"): continue
+		var rest := running_rig.get_bone_rest(part.bone)
+		st.set_bones(PackedInt32Array([part.bone,0,0,0]))
+		for side in [-1.0,1.0]:
+			for z in [-0.11,0.0,0.11]:
+				# The clay breaks differently on each pad. Its UV origin
+				# rides the same bone as the tread, including on the return.
+				var phase: float = part.bone*1.731+z*5.74+side*0.37
+				st.set_uv2(Vector2(phase,0.0))
+				var bend := 0.011+0.003*sin(phase*2.6)
+				var rake: float = side*0.011
+				for j in STOPS.size():
+					var u: float = STOPS[j]
+					var end := absf(u) == 1.0
+					var rim := 0.006 if end else 0.0
+					var arch := 1.0-u*u
+					var step := first+8*j
+					for k in BEVEL.size():
+						var e: Vector2 = BEVEL[k]
+						var p := Vector3(0.158*side+0.152*u,-0.081-0.005*arch+e.x*(0.019-rim),
+							z+u*rake-bend*arch+e.y*(0.052-1.52*rim))
+						var n := Vector3(0.0,e.x,e.y)
+						if absf(e.x)==1.0: n.z *= 0.315
+						else: n.y *= 0.71
+						n.x = (1.8*u if end else 0.0)-(0.01*u*n.y+(rake+2.0*bend*u)*n.z)/0.152
+						st.set_normal((rest.basis*n).normalized())
+						st.set_uv(Vector2(0.5+0.5*u,0.5+0.5*e.y))
+						st.add_vertex(rest*p)
+						if j>0:
+							var a := step+k
+							var b := step+(k+1)%8
+							for index in [a-8,b-8,b,a-8,b,a]: st.add_index(index)
+					if end:
+						for k in range(1,7):
+							st.add_index(step)
+							st.add_index(step+k+(1 if u<0.0 else 0))
+							st.add_index(step+k+(0 if u<0.0 else 1))
+				first += STOPS.size()*8
+	return st.commit_to_arrays()
 
 # A single skinned pass gives the thin edge of each link a stepped silhouette.
 # Both the worn cheek and the round pin follow the existing shoe bone.
@@ -1902,10 +3473,16 @@ func _track_edges() -> MeshInstance3D:
 	st.generate_normals()
 	var edges := MeshInstance3D.new()
 	edges.name = "LinkEdges"
+	edges.extra_cull_margin = 0.22
 	edges.mesh = st.commit()
 	var steel := material(Color.WHITE,0.8,0.46)
 	steel.vertex_color_use_as_albedo = true
-	edges.material_override = steel
+	edges.mesh.surface_set_material(0,steel)
+	var blocks := _tread_material(true) as ShaderMaterial
+	blocks.set_shader_parameter("crown",true)
+	_coats.append(blocks)
+	edges.mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,_track_blocks())
+	edges.mesh.surface_set_material(1,blocks)
 	add_child(edges)
 	edges.skin = running_rig.create_skin_from_rest_transforms()
 	edges.skeleton = edges.get_path_to(running_rig)
@@ -2006,7 +3583,15 @@ void fragment(){
  glass+=smoke*vec3(0.22,0.195,0.158)*(0.21+0.79*top);
  vec3 mineral=mix(vec3(0.032,0.029,0.028),vec3(0.144,0.109,0.071),smoothstep(0.03,0.56,band));
  mineral+=curved*vec3(0.50,0.54,0.48)*(1.0-smoothstep(-0.38,0.01,band));
- mineral+=vec3(0.156,0.184,0.21)*smoothstep(0.125,0.62,-band);
+ mineral+=vec3(0.164,0.213,0.235)*smoothstep(0.125,0.62,-band);
+ if(hero){
+  // A cool sky return under the projecting shade. Keep the warm
+  // horizon and the curved centre legible inside the square rebate.
+  vec3 pearl=vec3(0.141,0.163,0.17)*(0.71+0.37*fleck+0.63*top);
+  glass+=pearl;
+  mineral+=pearl*(0.88-0.26*r);
+  frame+=pearl*0.27;
+ }
  mineral+=vec3(0.43,0.253,0.10)*exp(-abs(band+0.16+curved.g*0.13)*22.0);
  mineral*=1.0-0.72*smoothstep(0.47,0.69,r);
  vec2 glint=(disc-vec2(-0.145,-0.33)+view*0.42);
@@ -2015,6 +3600,12 @@ void fragment(){
  mineral+=vec3(0.31,0.185,0.068)*exp(-abs(r-0.623)*66.0)*(1.0-sweep);
  vec3 coat=mix(glass,frame,surround);
  coat=mix(coat,mineral,lens);
+ if(hero){
+  // Two reflected banks of smoke continue across the face of the glass.
+  float flare=exp(-abs(p.y+0.087*p.x-0.617+0.097*view.x)*11.0);
+  float brow=exp(-abs(p.y-0.031*p.x-0.007+0.082*view.x)*14.0);
+  coat+=vec3(0.364,0.195,0.066)*flare+vec3(0.177,0.159,0.136)*brow;
+ }
  coat+=vec3(0.07,0.085,0.092)*exp(-abs(q.x+q.y*0.28+0.59)*14.0)*top;
  coat+=vec3(0.42,0.36,0.22)*smoothstep(0.63,0.96,p.y)*fleck*fine;
  coat+=vec3(0.37,0.38,0.33)*exp(-abs(d+0.036)*118.0)*smoothstep(-0.1,0.74,p.y-p.x)*fine;
@@ -2028,9 +3619,9 @@ void fragment(){
  vec3 slope=(tx*dFdx(h)+ty*dFdy(h))*sign(area)/max(abs(area),0.000001);
  NORMAL=normalize(NORMAL-clamp(slope,vec3(-0.36),vec3(0.36))*inset);
  ALBEDO=mix(vec3(0.042,0.039,0.032)+lip*vec3(0.19,0.16,0.12),vec3(0.009,0.012,0.013),opening);
- ALBEDO+=vec3(0.085,0.077,0.062)*(surround-lens)*inset;
+ ALBEDO+=vec3(0.078,0.083,0.072)*(surround-lens)*inset;
  AO=0.52+0.48*inset;
- EMISSION=coat*inset*(hero ? 1.0 : 0.61);
+ EMISSION=coat*inset*(hero ? 1.19 : 0.61);
  ROUGHNESS=mix(0.62,0.23,opening)+0.29*(surround-lens);
  METALLIC=0.32+0.29*(surround-lens);
  SPECULAR=0.16;
@@ -2039,8 +3630,14 @@ var _panes: Array[ShaderMaterial] = []
 var _cover_lens: MeshInstance3D
 var _cover_fittings: Node3D
 var _cover_aprons: Node3D
+var _skirt_returns: Array[Node3D] = []
 var _roof_portrait: Node3D
+var _portrait_window: Node3D
+var _portrait_case: Node3D
+var _chest_guard: Node3D
 var _portrait_trim: Node3D
+var _far_portrait: Node3D
+var _far_trim: Node3D
 
 # Menu-only glass insert. Smooth normals across the curved face, separate
 # rings for the lip and bevel. Share the parent pane's reflection space.
@@ -2076,6 +3673,12 @@ func _lens_insert(parent: MeshInstance3D, pane: ShaderMaterial, frame: Transform
 	return insert
 
 func _dress_glass(node: MeshInstance3D, sky: Texture2D) -> void:
+	if node.get_parent()==turret_root:
+		var data := node.mesh.surface_get_arrays(0)
+		_seat_roof(data,node.material_override)
+		var fitted := ArrayMesh.new()
+		fitted.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,data)
+		_cover_panels.append({"node":node,"original":node.mesh,"rounded":fitted})
 	var pane := ShaderMaterial.new()
 	if _panes.is_empty():
 		pane.shader = Shader.new()
@@ -2091,7 +3694,49 @@ func _dress_glass(node: MeshInstance3D, sky: Texture2D) -> void:
 	_panes.append(pane)
 	_cover_trim.append({"node":node,"original":node.material_override,"oxide":pane})
 
+const TUNGSTEN := """shader_type spatial;
+render_mode unshaded;
+varying vec2 lens;
+varying float near_glass;
+void vertex(){
+ near_glass=step(0.0,VERTEX.x);
+ float x=mix(-0.865,0.935,near_glass);
+ VERTEX.xy=vec2(x,1.255)+1.133*(VERTEX.xy-vec2(x,1.255));
+ lens=(VERTEX.xy-vec2(x,1.255))/0.0544;
+}
+void fragment(){
+ float r=length(lens);
+ float beam=1.0-smoothstep(0.275,1.016,r);
+ float rib=0.54+0.46*sin(lens.x*22.0+1.8*lens.y);
+ float gleam=exp(-14.0*dot(lens-vec2(0.25,-0.27),lens-vec2(0.25,-0.27)));
+ ALBEDO=vec3(0.91,0.257,0.031)+vec3(0.31,0.47,0.135)*beam+vec3(0.52,0.64,0.99)*gleam;
+ // A broken diagonal across the fluted glass and a second
+ // hot reflection low in the bowl.
+ float cut=abs(lens.y+mix(-0.54,0.92,near_glass)*lens.x-0.13);
+ float streak=1.0-smoothstep(0.039,0.177,cut);
+ float glint=exp(-21.0*dot(lens+vec2(0.27,-0.35),lens+vec2(0.27,-0.35)));
+ ALBEDO+=vec3(0.14,0.247,0.313)*beam*rib+vec3(0.21,0.405,0.896)*glint;
+ ALBEDO-=vec3(0.087,0.294,0.556)*streak*(0.63+0.37*rib)*(0.28+0.72*near_glass);
+ // The nearer reflector splits the sky into a low crescent
+ // and an oblique streak; the far bowl catches one amber pool.
+ float edge=1.0-smoothstep(0.725,0.97,r);
+ vec2 bowl=(lens-vec2(-0.055,-0.49))*vec2(1.25,1.95);
+ float lower=exp(-dot(bowl,bowl)*1.71);
+ float blaze=smoothstep(0.09,0.76,lens.x+lens.y)*edge;
+ ALBEDO*=mix(vec3(0.995,0.921,0.646),vec3(1.0,1.079,1.096),near_glass);
+ ALBEDO+=vec3(0.134,0.228,0.564)*near_glass*(lower+0.14*edge+0.27*blaze);
+ ALBEDO-=vec3(0.024,0.135,0.324)*near_glass*streak*edge;
+ ALBEDO+=vec3(0.124,0.139,0.189)*(1.0-near_glass)*beam*edge;
+ ALBEDO*=1.0-0.109*smoothstep(0.885,0.996,r);
+}"""
+
 func _prepare_trim(node: MeshInstance3D, surface: StandardMaterial3D) -> void:
+	if surface.has_meta("tungsten"):
+		var lens := ShaderMaterial.new()
+		lens.shader = Shader.new()
+		lens.shader.code = TUNGSTEN
+		_cover_trim.append({"node":node,"original":surface,"oxide":lens})
+		return
 	if surface.has_meta("cover_ink"):
 		# Keep the box-art insignia legible without catching a white specular flash.
 		var faded := material(Color("89704b"),0.97)
@@ -2106,11 +3751,18 @@ func _prepare_trim(node: MeshInstance3D, surface: StandardMaterial3D) -> void:
 	if surface.roughness < 0.3 or surface.albedo_color.v < (0.069 if crew_trim else 0.09): return
 	if surface.albedo_color.s > 0.36 or surface.albedo_color.v > 0.62: return
 	var oxide := paint_material(surface.albedo_color,1.0,0.65,0.14)
-	if surface.has_meta("side_studs") and node.get_parent()==turret_root:
+	var rail := surface.has_meta("roof_return")
+	if (rail or surface.has_meta("side_studs")) and node.get_parent()==turret_root:
 		var data := node.mesh.surface_get_arrays(0)
 		var vertices: PackedVector3Array = data[Mesh.ARRAY_VERTEX]
 		for i in vertices.size():
-			if vertices[i].z < -1.9: vertices[i].z += 0.80
+			if rail:
+				# Seat the two welded edges on their respective shoulders.
+				var near_side := vertices[i].x>0.0
+				vertices[i].z *= 0.904 if near_side else 0.34
+				vertices[i].y -= 0.038 if near_side else 0.089
+			elif vertices[i].z < -1.9:
+				vertices[i].z += 0.80 if vertices[i].x>0.0 else 1.55
 		data[Mesh.ARRAY_VERTEX] = vertices
 		var moved := ArrayMesh.new()
 		moved.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,data)
@@ -2130,24 +3782,34 @@ func _prepare_trim(node: MeshInstance3D, surface: StandardMaterial3D) -> void:
 func _sweep_portrait(arrays: Array) -> void:
 	var source: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var points := source.duplicate()
-	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
-	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
 	for i in source.size():
 		var p := source[i]
 		if p.z > -1.84: continue
 		var outer := (absf(p.x)-0.55)/1.15
 		var crown := (p.y-0.37)/0.38
 		var bottom := clampf((p.z+2.30)/0.34,0.0,1.0)
-		# Flare out at the leading crease, then turn back under the roof.
-		# Keep the top width fixed so the return meets the long side rail.
-		var flare := 0.264*(1.0-crown)-0.43*bottom
-		# The illuminated face ends in a diagonal against the dark prow.
-		var throat := 0.067-0.135*crown if p.x>0.0 else 0.23
-		points[i].x += signf(p.x)*(outer*flare-throat*(1.0-outer))
-		points[i].y -= 0.274*(1.0-crown)-0.322*bottom
-		points[i].z += 0.97*outer+0.152*crown-0.062*bottom
-	# Transport each split normal by the change in its incident faces.
-	# Area weighting keeps the broad planes flat at narrow rolled edges.
+		# The lit cheek is a *plane* right up to the corner. An independent
+		# setback at each corner twisted it along the triangulation diagonal.
+		# Carry the small offset of each original bevel through the same map.
+		if p.x>0.0:
+			var x := lerpf(0.401+0.16*crown,1.94-0.24*crown,outer)-0.43*outer*bottom
+			var y := lerpf(0.124+0.588*crown,0.177+0.544*crown,outer)+0.313*bottom
+			var inset := p.z+2.4-0.04*crown
+			points[i] = Vector3(x,y,0.1774*x+0.2143*y-2.46+inset)
+		else:
+			# The far shoulder turns away quickly, leaving a narrow wedge
+			# behind the brow. Keep the rolling edge tangent to that plane.
+			var x := lerpf(-0.177-0.189*crown,-1.741+0.049*crown,outer)+0.39*outer*bottom
+			var y := lerpf(0.125,0.095,outer)+0.565*crown+0.31*bottom
+			var inset := p.z+2.4-0.04*crown
+			points[i] = Vector3(x,y,-0.943*x+0.32*y-2.543+inset)
+	_carry_normals(arrays,source,points)
+
+# Transport the split normals with the new geometry. Preserve the
+# sculpt's normal detail and the smooth roll across narrow bevels.
+func _carry_normals(arrays: Array, source: PackedVector3Array, points: PackedVector3Array, fabric := false) -> void:
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
 	var before := PackedVector3Array()
 	before.resize(points.size())
 	var after := before.duplicate()
@@ -2165,6 +3827,11 @@ func _sweep_portrait(arrays: Array) -> void:
 		if before[i].length_squared()<1e-20 or after[i].length_squared()<1e-20: continue
 		var turn := Quaternion(before[i].normalized(),after[i].normalized())
 		normals[i] = (turn*normals[i]).normalized()
+		# Keep the sculpt relief, but avoid flipping the highlight at
+		# tightly compressed seams where the rest normal turns inwards.
+		if fabric:
+			var normal := after[i].normalized()
+			normals[i] = normal.lerp(normals[i],smoothstep(0.24,0.87,normal.dot(normals[i]))).normalized()
 	arrays[Mesh.ARRAY_VERTEX] = points
 	arrays[Mesh.ARRAY_NORMAL] = normals
 
@@ -2178,14 +3845,16 @@ func _fold_portrait(arrays: Array) -> void:
 	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
 	var faces := PackedInt32Array()
 	var turned := {}
-	var slope := Vector3(1.0,2.23,0.72)
-	const CUT := 1.389
+	# The far crease is shorter and nearly horizontal in perspective.
+	const NEAR := Vector3(1.0,2.26,0.72)
+	const FAR := Vector3(-0.778,2.878,0.185)
+	const CUT := 1.303
 	for t in range(0,indices.size(),3):
 		var triangle := indices.slice(t,t+3)
-		var plane := Vector3(signf(points[triangle[0]].x)*slope.x,slope.y,slope.z)
+		var plane := NEAR if points[triangle[0]].x>0.0 else FAR
 		var d := PackedFloat32Array()
 		for j in triangle:
-			d.append(plane.dot(points[j])-CUT+2.4*slope.z)
+			d.append(plane.dot(points[j])-CUT+2.4*plane.z)
 		if minf(d[0],minf(d[1],d[2])) >= 0.0:
 			faces.append_array(triangle)
 			continue
@@ -2211,15 +3880,58 @@ func _fold_portrait(arrays: Array) -> void:
 	for j in turned:
 		var plane: Vector3 = turned[j]
 		if j < arrays[Mesh.ARRAY_VERTEX].size():
-			points[j].z += 0.83*(CUT-2.4*slope.z-plane.dot(points[j]))
+			points[j].z += 0.83*(CUT-2.4*plane.z-plane.dot(points[j]))
 		normals[j] = (normals[j]+plane*(0.83*normals[j].z/(1.0-0.83*plane.z))).normalized()
 	arrays[Mesh.ARRAY_VERTEX] = points
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_COLOR] = colours
 	arrays[Mesh.ARRAY_INDEX] = faces
 
+# Refine the rigid roof islands after the imported normals and occlusion
+# have matched. Both the small window and its surround use the same map.
+func _seat_roof(arrays: Array, mat: Material) -> void:
+	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var lid := Basis.from_euler(Vector3(-1.25,0,0.25)).transposed()
+	for i in points.size():
+		var p := points[i]
+		var scale_by := Vector3.ONE
+		var pivot := Vector3.ZERO
+		var offset := Vector3.ZERO
+		if mat == dark:
+			var disc := lid*(p-Vector3(0.82,1.4,0.98))
+			var strap := absf(absf(p.x-0.98)-0.13)<0.016 and absf(absf(p.y-1.38)-0.268)<0.006 and absf(p.z-0.62)<0.052
+			if strap:
+				# Seat the straight returns inside the roll. Only the
+				# webbing following the compressed surface is visible.
+				pivot = Vector3(0.98,1.4,0.62)
+				scale_by = Vector3(0.92,0.62,0.9)
+				offset = Vector3(0.061,-0.069,0.282)
+			elif absf(disc.y)<0.033 and disc.length()<0.365:
+				pivot = Vector3(0.82,1.4,0.98)
+				scale_by = Vector3(0.92,0.78,0.92)
+				offset = Vector3(0.048,-0.086,0)
+			elif p.y>0.96 and p.z>0.04 and p.z<0.86 and p.x>0.35:
+				pivot.y = 0.97
+				scale_by.y = 0.51
+			else: continue
+		elif p.z < -0.58 and p.z > -1.32 and p.x>0.495 and p.x<1.006 and p.y>0.764:
+			pivot = Vector3(0.75,0.88,-0.94)
+			scale_by = Vector3(0.974,0.944,0.647)
+			offset = Vector3(0.219,0.025,0.031)
+		elif p.x<0.0 and p.y>0.782 and p.z>0.34 and p.z<0.685:
+			pivot = Vector3(-0.70,0.796,0.364)
+			scale_by = Vector3(0.693,0.578,0.608)
+			offset = Vector3(-0.061,0,0.031)
+		else: continue
+		points[i] = pivot+offset+(p-pivot)*scale_by
+		normals[i] = (normals[i]/scale_by).normalized()
+	arrays[Mesh.ARRAY_VERTEX] = points
+	arrays[Mesh.ARRAY_NORMAL] = normals
+
 func set_cover_finish(art: Dictionary) -> void:
 	if not cover_detail: return
+	barrel.scale = Vector3.ONE if art.is_empty() else Vector3(0.934,0.955,1.0)
 	if not art.is_empty() and _coats.is_empty():
 		for node in find_children("*","MeshInstance3D",true,false):
 			if node.material_override is StandardMaterial3D:
@@ -2250,6 +3962,18 @@ func set_cover_finish(art: Dictionary) -> void:
 			for sample in access:
 				colours.append(Color(sample/255.0,1,1))
 			arrays[Mesh.ARRAY_COLOR] = colours
+			if mat == fender_paint and node.get_parent()==self:
+				var corners: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+				for j in corners.size():
+					var v := corners[j]
+					if absf(v.x)>1.09 and absf(v.x)<1.772 and v.z<NOSE+0.35:
+						# The original crown is inside the new folded sheet.
+						corners[j].y -= 0.056*smoothstep(1.19,1.35,v.y)
+					if v.x< -1.773 and absf(v.z-(NOSE+1.35*cos(FLARE))) < 0.04:
+						corners[j].y -= 0.246
+				arrays[Mesh.ARRAY_VERTEX] = corners
+			if node.get_parent()==turret_root and (mat==turret_paint or mat==dark):
+				_seat_roof(arrays,mat)
 			if art.edges.has(key) and mat == turret_paint and node.mesh.get_aabb().position.z < -2.3:
 				_sweep_portrait(arrays)
 				_fold_portrait(arrays)
@@ -2261,14 +3985,38 @@ func set_cover_finish(art: Dictionary) -> void:
 	if _blanket != null: _blanket.visible = not art.is_empty()
 	if _cover_lens != null: _cover_lens.visible = not art.is_empty()
 	if _cover_fittings != null: _cover_fittings.visible = not art.is_empty()
+	if _chest_guard != null:
+		_chest_guard.position.y = 0.0 if art.is_empty() else -0.134
 	if _cover_aprons != null: _cover_aprons.visible = not art.is_empty()
+	for flap in _skirt_returns:
+		var side := signf(flap.position.x)
+		var pivot := Vector3(0,1.305,0)
+		var slope := Basis(Vector3.UP,FLARE*side)*Basis(Vector3.RIGHT,0.185 if side<0 and not art.is_empty() else 0.0)
+		if not art.is_empty():
+			# The folded side stops at the skirt rather than continuing
+			# down as a pale bar in front of the dark moving links.
+			slope *= Basis.from_scale(Vector3(1,0.68 if side<0 else 0.91,1))
+		flap.transform = Transform3D(slope,Vector3(1.83*side,0,NOSE)+pivot-slope*pivot)
 	if _roof_portrait != null:
 		# Match the painted diagonal as one rigid graphic, preserving the
 		# Blender batches, optical inset and original hand contacts.
 		var pivot := Vector3(0.75,1.24,-0.33)
-		var lean := Basis(Vector3.BACK,0.204 if not art.is_empty() else 0.0)
-		_roof_portrait.transform = Transform3D(lean,pivot-lean*pivot)
-		_portrait_trim.visible = not art.is_empty()
+		var dress := not art.is_empty()
+		var lean := Basis(Vector3.BACK,0.328).scaled_local(Vector3(1.049,0.874,1.0)) if dress else Basis.IDENTITY
+		var seat := Vector3(-0.138,-0.058,0.0) if dress else Vector3.ZERO
+		_roof_portrait.transform = Transform3D(lean,pivot+seat-lean*pivot)
+		_portrait_trim.visible = dress
+		_portrait_case.transform = _case_pose() if dress else Transform3D.IDENTITY
+		# The small glass case reads nearly level against the leaning group.
+		# Carry its pane, shade, chamfers and inset lens through a single pivot.
+		var window := _window_pose()
+		_portrait_window.transform = _roof_portrait.transform.affine_inverse()*window if dress else Transform3D.IDENTITY
+		# The far roof silhouette is strongly foreshortened in the print.
+		# Move the complete prop, including its relief, as one rigid group.
+		var turn := (Basis(Vector3.UP,0.261)*Basis(Vector3.RIGHT,0.023)).scaled_local(Vector3(1.486,1.278,1.112))
+		var tuck := Vector3(0.385,0.339,-1.457)-turn*Vector3(-0.98,1.25,-0.40)
+		_far_portrait.transform = Transform3D(turn,tuck) if dress else Transform3D.IDENTITY
+		_far_trim.visible = dress
 	if not art.is_empty() and _link_edges == null and not _shoe_path.is_empty():
 		_link_edges = _track_edges()
 	if _link_edges != null: _link_edges.visible = not art.is_empty()
@@ -2276,11 +4024,12 @@ func set_cover_finish(art: Dictionary) -> void:
 		panel.node.mesh = panel.original if art.is_empty() else panel.rounded
 	for item in _cover_trim:
 		item.node.material_override = item.original if art.is_empty() else item.oxide
-		if item.original.has_meta("roof_return"):
-			item.node.scale.z = 1.0 if art.is_empty() else 0.56
+		if item.original.has_meta("stowed_pack"):
+			item.node.visible = art.is_empty()
 	for mat in _coats:
 		mat.set_shader_parameter("has_finish",not art.is_empty())
 		mat.set_shader_parameter("varnish",art.get("surface"))
+	_bind_rows(not art.is_empty())
 
 func _tread_material(is_pad: bool) -> Material:
 	if not cover_detail:
@@ -2382,6 +4131,7 @@ func _skirts(side: float) -> void:
 	# dark seams and bolted along the top.
 	var flare := Node3D.new()
 	add_child(flare)
+	if cover_detail: _skirt_returns.append(flare)
 	flare.transform = Transform3D(Basis(Vector3.UP,FLARE*side),Vector3(1.83*side,0,NOSE))
 	var plate := [Vector2(0,1.34),Vector2(0,1.12),Vector2(0.08,0.72),Vector2(1.35,0.5),Vector2(1.35,1.27)]
 	extrude_x(flare,plate,minf(0.0,-0.06*side),maxf(0.0,-0.06*side),paint)
@@ -2458,7 +4208,9 @@ func _turret(rubber: Material, glass: Material) -> void:
 	cylinder(t,0.4,0.22,Vector3(0.75,1.08,0.45),dark,Vector3.ZERO,18)
 	cylinder(t,0.36,0.06,Vector3(0.82,1.4,0.98),dark,Vector3(-1.25,0,0.25),18)
 	# Bedroll and pack strapped against the lid.
-	sphere(t,0.3,Vector3(1.0,1.15,0.8),Vector3(0.98,1.38,0.86),material(Color("1c1d19"),0.95))
+	var pack := material(Color("1c1d19"),0.95)
+	pack.set_meta("stowed_pack",true)
+	sphere(t,0.3,Vector3(1.0,1.15,0.8),Vector3(0.98,1.38,0.86),pack)
 	for i in range(6):
 		var a := TAU*i/6.0+0.3
 		box(t,Vector3(0.13,0.09,0.05),Vector3(0.75+cos(a)*0.43,0.91,0.45+sin(a)*0.43),glass,Vector3(0,-a+PI/2,0))
@@ -2466,30 +4218,146 @@ func _turret(rubber: Material, glass: Material) -> void:
 	box(t,Vector3(0.74,0.05,0.5),Vector3(-0.7,1.02,0.52),turret_paint,Vector3(1.0,0,0))
 	if cover_detail and not has_meta("cover_export_source"):
 		_dress_roof()
-	_loader_weapon(t)
+	if _cover_fittings != null:
+		_far_portrait = Node3D.new()
+		t.add_child(_far_portrait)
+		_far_trim = Node3D.new()
+		_far_trim.visible = false
+		_far_portrait.add_child(_far_trim)
+	_loader_weapon(_far_portrait if _far_portrait != null else t)
 	# Antenna mount and crosswind sensor mast.
 	cylinder(t,0.03,0.5,Vector3(1.0,1.02,1.42),metal,Vector3.ZERO,6)
 	cylinder(t,0.025,0.5,Vector3(0,1.02,1.4),metal,Vector3.ZERO,6)
 	box(t,Vector3(0.06,0.06,0.26),Vector3(0,1.27,1.4),metal)
 
+# The two pressed guards sag differently. Carry each bend through the
+# section so it catches one continuous reflection around the corner.
+func _rolled_guard(side: float, coat: Material, seam: Material, worn: Material) -> void:
+	var upper := []
+	var lower := []
+	var previous := Vector3.ZERO
+	for t: float in [0.0,0.009,0.026,0.051,0.16,0.285,0.49,0.65,0.82,0.91,0.96,0.985,1.0]:
+		var x := side*lerpf(1.132 if side>0 else 1.112,1.787,t)
+		var rolled := smoothstep(0.90,1.0,t)
+		var inset := 0.012*(1.0-smoothstep(0,0.026,minf(t,1.0-t)))
+		var dent := 0.006*sin(t*8.2+side)-0.009*exp(-pow((t-0.23)*12.0,2))
+		var crest := 1.358+0.59*dent-0.038*rolled-0.013*t-inset
+		var fall := (0.037 if side>0 else 0.015)*t-0.43*dent
+		var base := NOSE+0.025*rolled
+		var split := 1.146-fall
+		var ring := [Vector3(x,crest-0.019,base+0.287)]
+		for j in 15:
+			var angle := PI*j/28.0
+			var lip := 0.228-inset+0.26*dent
+			ring.append(Vector3(x,lerpf(split+0.059,crest,cos(angle)),base+0.119-lip*sin(angle)))
+		ring.append(Vector3(x,split+0.013+inset,base-0.107+inset))
+		ring.append(Vector3(x,split+inset,base-0.097+inset))
+		ring.append(Vector3(x,split+inset,base+0.063))
+		upper.append(ring)
+		var sag := 0.019*smoothstep(0.0,0.34,t) if side>0.0 else 0.003
+		var bottom := 1.003-fall*0.87+inset-0.71*dent-sag
+		lower.append([Vector3(x,split-0.009-inset,base+0.08),
+			Vector3(x,split-0.009-inset,base-0.074+inset),
+			Vector3(x,split-0.017-inset,base-0.08+inset),
+			Vector3(x,bottom+0.012,base-0.035+inset),
+			Vector3(x,bottom,base-0.023+inset),Vector3(x,bottom,base+0.061)])
+		var bead := Vector3(x,split-0.004,base-0.059)
+		if t>0.0: _limb(_cover_aprons,previous,bead,0.009,seam)
+		previous = bead
+	_crew_volume(_cover_aprons,upper,coat)
+	_crew_volume(_cover_aprons,lower,coat)
+	for j in 5:
+		var t := 0.115+j*0.195
+		cylinder(_cover_aprons,0.009,0.013,Vector3(side*(1.125+0.662*t),1.197-0.033*t,NOSE-0.108),worn,Vector3(PI/2,0,0),10)
+
 func _rolled_aprons() -> void:
 	_cover_aprons = Node3D.new()
 	_cover_aprons.visible = false
 	add_child(_cover_aprons)
-	var skin := paint_material(Color("a09584"),0.0,1.5,0.63)
+	var skin := paint_material(Color("978c7c"),0.0,1.5,0.63)
+	skin.set_shader_parameter("apron",true)
 	skin.set_shader_parameter("rigid_local",true)
-	var seam := material(Color("181610"),0.9)
+	var seam := material(Color("100e0c"),0.95)
+	seam.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 	var worn := material(Color("625845"),0.68,0.14)
+	# Chamfered leading corners and cast hinge straps. Keep the joint
+	# separate from the raised fender instead of drawing a flat rectangle.
+	var cast := paint_material(Color("5c4c3f"),0.0,1.38,0.49)
+	cast.set_shader_parameter("rigid_local",true)
+	cast.set_shader_parameter("outer_skirt",true)
+	var outside := Vector3(1.823,1.308,NOSE+0.036)
+	var rib := Transform3D(Basis(Vector3.UP,FLARE+0.119),outside)
+	var hinge := Node3D.new()
+	hinge.transform = rib
+	_cover_aprons.add_child(hinge)
+	const INNER := -0.009
+	const OUTER := 0.073
+	# Fold a long peaked leaf back from the front corner. The turned
+	# leading lip catches a slender diagonal, broken by the two studs.
+	_bevel_plate(hinge,[Vector2(-0.055,-0.132),Vector2(-0.004,-0.271),
+		Vector2(0.154,-0.361),Vector2(0.842,-0.284),Vector2(1.045,-0.232),
+		Vector2(0.411,-0.023),Vector2(0.337,-0.009)],INNER,OUTER,cast)
+	for p in [Vector2(0.08,-0.132),Vector2(0.33,-0.072),Vector2(0.656,-0.143)]:
+		cylinder(hinge,0.014,0.011,Vector3(OUTER,p.y,p.x),worn,Vector3(0,0,PI/2),8)
+	_limb(hinge,Vector3(OUTER,-0.127,-0.043),Vector3(OUTER,-0.017,0.343),0.008,worn)
+	_limb(hinge,Vector3(OUTER,-0.287,0.842),Vector3(OUTER,-0.359,0.154),0.007,seam)
+	cylinder(hinge,0.046,0.27,Vector3(INNER,0.008,0.234),seam,Vector3(PI/2,0,0),16)
+	for z in [0.104,0.34]:
+		cylinder(hinge,0.046,0.047,Vector3(INNER,0.009,z),cast,Vector3(PI/2,0,0),16)
+	# The splayed side of the skirt has its own folded return, pressed
+	# bead and two rows of small fasteners under the curved hinge.
+	extrude_x(hinge,[Vector2(0.047,-0.217),Vector2(0.111,-0.556),
+		Vector2(1.271,-0.711),Vector2(1.272,-0.296),Vector2(0.486,-0.043),
+		Vector2(0.183,-0.083)],-0.011,0.033,cast)
+	_limb(hinge,Vector3(0.035,-0.302,0.843),Vector3(0.035,-0.361,1.247),0.01,worn)
+	_limb(hinge,Vector3(0.034,-0.194,0.126),Vector3(0.034,-0.554,0.12),0.014,seam)
+	# The receding leaf has a small upturned return behind the hinge.
+	extrude_x(hinge,[Vector2(0.22,0.031),Vector2(0.608,-0.092),
+		Vector2(1.011,-0.062),Vector2(1.08,-0.012),Vector2(0.47,0.063)],-0.156,0.013,cast)
+	_limb(hinge,Vector3(0.015,0.061,0.47),Vector3(0.015,-0.012,1.077),0.013,worn)
+	for z in [0.193,0.558,0.933,1.19]:
+		for y in [-0.214,-0.469]:
+			var face := OUTER if y> -0.4 and z<0.828 else 0.035
+			cylinder(hinge,0.013,0.012,Vector3(face,y-z*0.102,z),worn,Vector3(0,0,PI/2),8)
+	# Lip of the deck under the overhang. Carry the dark reflection
+	# across the full width, including the shallow gap on the far side.
+	var shadow := paint_material(Color("292320"),0.0,1.21,0.35)
+	shadow.set_shader_parameter("rigid_local",true)
+	shadow.set_shader_parameter("lower_plate",true)
+	# Fold the top of the raised skirt into a dark triangular casting.
+	loft(_cover_aprons,[Vector3(1.129,1.221,-3.71),Vector3(1.863,1.221,-3.74),
+		Vector3(2.206,1.221,-2.57),Vector3(1.489,1.221,-1.894),Vector3(1.126,1.221,-1.896)],
+		[Vector3(1.167,1.37,-3.639),Vector3(1.822,1.341,-3.707),
+		Vector3(2.207,1.344,-2.557),Vector3(1.49,1.429,-1.952),Vector3(1.166,1.43,-1.954)],shadow)
+	extrude_x(_cover_aprons,[Vector2(-3.57,1.385),Vector2(-3.322,1.433),
+		Vector2(-2.722,1.393),Vector2(-2.741,1.259),Vector2(-3.56,1.274)],1.594,1.876,shadow)
+	loft(_cover_aprons,[Vector3(1.755,1.283,-3.541),Vector3(1.941,1.282,-3.419),
+		Vector3(2.271,1.275,-2.531),Vector3(2.269,1.249,-2.106),Vector3(1.748,1.256,-2.104)],
+		[Vector3(1.749,1.403,-3.293),Vector3(1.899,1.385,-3.185),
+		Vector3(2.259,1.454,-2.546),Vector3(2.258,1.469,-2.116),Vector3(1.731,1.41,-2.104)],shadow)
+	_limb(_cover_aprons,Vector3(1.863,1.339,-3.406),Vector3(2.151,1.348,-2.531),0.022,cast)
+	extrude_x(_cover_aprons,[Vector2(-3.73,1.343),Vector2(-3.07,1.395),
+		Vector2(-2.01,1.412),Vector2(-0.69,1.388),Vector2(-0.75,1.234),
+		Vector2(-3.51,1.227)],-1.425,1.425,shadow)
+	# The offset low hood and its folded lower rail are silhouetted
+	# against the top of the brighter brow in the painting.
+	extrude_x(_cover_aprons,[Vector2(-3.877,1.303),Vector2(-3.846,1.412),
+		Vector2(-3.735,1.448),Vector2(-3.47,1.368),Vector2(-3.476,1.324)],
+		0.755,1.023,shadow)
+	_add(_cover_aprons,_chamfer_box(Vector3(0.141,0.023,0.146),0.01),
+		Transform3D(Basis(Vector3.UP,0.261)*Basis(Vector3.RIGHT,-0.109),Vector3(0.925,1.453,-3.792)),cast)
+	_limb(_cover_aprons,Vector3(0.848,1.446,-3.848),Vector3(0.982,1.446,-3.881),0.006,worn)
+	_add(_cover_aprons,_chamfer_box(Vector3(0.142,0.083,0.208),0.012),
+		Transform3D(Basis(),Vector3(0.057,1.394,-3.042)),shadow)
 	# A single broad, shallow brow. The flat catchlight between the lamps
 	# replaces the thin pipe-like contour, with a folded lip in shadow.
-	var brow := [Vector2(NOSE+0.58,1.367),Vector2(NOSE+0.17,1.36),
-		Vector2(NOSE-0.037,1.325),Vector2(NOSE-0.082,1.229),
-		Vector2(NOSE-0.084,1.173),Vector2(NOSE+0.008,1.154),
+	var brow := [Vector2(NOSE+0.58,1.352),Vector2(NOSE+0.17,1.349),
+		Vector2(NOSE-0.024,1.315),Vector2(NOSE-0.084,1.221),
+		Vector2(NOSE-0.085,1.19),Vector2(NOSE+0.008,1.168),
 		Vector2(NOSE+0.52,1.18)]
 	extrude_x(_cover_aprons,brow,-0.708,0.708,skin)
 	extrude_x(_cover_aprons,[Vector2(NOSE-0.05,1.19),Vector2(NOSE-0.05,1.165),
 		Vector2(NOSE+0.09,1.14),Vector2(NOSE+0.11,1.18)],-0.71,0.71,seam)
-	# A quarter-round crown, folded lower return and a dark break in between.
 	# The broad shadow under the brow is a folded plane, with a
 	# narrow rim that turns under the belly before reaching the tracks.
 	var earth := paint_material(Color("35312d"),0.0,1.24,0.54)
@@ -2498,27 +4366,57 @@ func _rolled_aprons() -> void:
 	extrude_x(_cover_aprons,[Vector2(NOSE+0.015,1.164),Vector2(NOSE+0.253,0.68),
 		Vector2(NOSE+0.364,0.572),Vector2(NOSE+0.63,0.482),
 		Vector2(NOSE+0.76,0.548),Vector2(NOSE+0.24,1.198)],-1.075,1.075,earth)
-	var profile := [Vector2(NOSE+0.42,1.35)]
-	for step in 9:
-		var a := step*PI/16.0
-		profile.append(Vector2(NOSE+0.193-0.251*sin(a),1.202+0.195*cos(a)))
-	profile.append_array([Vector2(NOSE-0.045,1.14),Vector2(NOSE+0.12,1.14)])
 	for side in [-1.0,1.0]:
-		var x: float = 1.439*side
+		# Tuck the bright strip behind the dark lamp recess. A thin
+		# curved return keeps the amber lens clear at oblique angles.
+		var eye := Vector3(0.865*side+(0.07 if side>0.0 else 0.0),1.255,NOSE-0.031)
+		var well := SurfaceTool.new()
+		well.begin(Mesh.PRIMITIVE_TRIANGLES)
+		well.set_smooth_group(-1)
+		var rim := [Vector2(0.185,0.064),Vector2(-0.185,0.064),
+			Vector2(-0.185,-0.087),Vector2(0.185,-0.087)]
+		for edge in rim.size():
+			var a: Vector2 = rim[edge]
+			var b: Vector2 = rim[(edge+1)%rim.size()]
+			var steps := 24 if edge%2==0 else 8
+			for j in steps:
+				var u := a.lerp(b,float(j)/steps)
+				var v := a.lerp(b,float(j+1)/steps)
+				var near := Vector3(u.x,u.y,0)
+				var far := Vector3(v.x,v.y,0)
+				_quad(well,near,far,far.normalized()*0.055,near.normalized()*0.055,Vector3.FORWARD)
+		well.generate_normals()
+		_add(_cover_aprons,well.commit(),Transform3D(Basis(),eye),seam,"well")
+		_limb(_cover_aprons,eye+Vector3(-0.185,0.074,-0.019),eye+Vector3(0.18,0.074,-0.019),0.008,worn)
+		# The shallow lip and the smaller dark return sit just inside
+		# the well, catching two broken amber highlights at oblique angles.
+		var seat := eye+Vector3(-0.121,-0.007,-0.01)
+		cylinder(_cover_aprons,0.031,0.029,seat,cast,Vector3(PI/2,0,0),16)
+		cylinder(_cover_aprons,0.028,0.022,seat+Vector3.FORWARD*0.018,seam,Vector3(PI/2,0,0),16)
+		_limb(_cover_aprons,eye+Vector3(-0.16,-0.073,-0.018),eye+Vector3(0.172,-0.073,-0.018),0.007,cast)
+		for s in [-1.0,1.0]:
+			cylinder(_cover_aprons,0.014,0.025,eye+Vector3(0.165*s,0.057,-0.016),cast,Vector3(PI/2,0,0),8)
+		# A short folded hood bridges the recess. The top edge is
+		# level with the rounded fender; its underside stays dark.
+		var hood := [Vector2(NOSE-0.061,1.331),Vector2(NOSE-0.039,1.356),
+			Vector2(NOSE+0.132,1.381),Vector2(NOSE+0.186,1.349),
+			Vector2(NOSE+0.133,1.314),Vector2(NOSE-0.052,1.319)]
+		extrude_x(_cover_aprons,hood,eye.x-0.196,eye.x+0.186,skin)
+		var brow_edge := eye+Vector3(0.016,0.101,-0.011)
+		_limb(_cover_aprons,brow_edge-Vector3.RIGHT*0.189,brow_edge+Vector3.RIGHT*0.18,0.009,worn)
+		for s in [-1.0,1.0]:
+			var stop := eye+Vector3(s*0.181,0.09,-0.028)
+			_limb(_cover_aprons,stop,stop+Vector3(s*0.018,-0.159,-0.01),0.011,cast)
+			cylinder(_cover_aprons,0.012,0.03,stop,worn,Vector3(PI/2,0,0),8)
 		# Rolled outer return down to the angled skirt.
-		var lip: float = side*1.798
+		var lip: float = side*1.796
 		extrude_x(_cover_aprons,[Vector2(NOSE+0.016,1.29),Vector2(NOSE+0.015,1.02),
 			Vector2(NOSE+0.15,0.86),Vector2(NOSE+0.39,0.89),
-			Vector2(NOSE+0.4,1.35),Vector2(NOSE+0.19,1.39)],lip-0.031,lip+0.031,skin)
+			Vector2(NOSE+0.4,1.274),Vector2(NOSE+0.19,1.299)],lip-0.031,lip+0.031,skin)
 		cylinder(_cover_aprons,0.025,0.27,Vector3(lip,1.155,NOSE+0.007),seam)
 		for height in [1.06,1.24]:
 			cylinder(_cover_aprons,0.033,0.056,Vector3(lip,height,NOSE+0.007),worn)
-		extrude_x(_cover_aprons,profile,x-0.355,x+0.355,skin)
-		extrude_x(_cover_aprons,[Vector2(NOSE-0.042,1.126),Vector2(NOSE+0.011,0.934),
-			Vector2(NOSE+0.095,0.946),Vector2(NOSE+0.095,1.126)],x-0.346,x+0.346,skin)
-		box(_cover_aprons,Vector3(0.693,0.017,0.032),Vector3(x,1.133,NOSE-0.021),seam)
-		for j in 6:
-			cylinder(_cover_aprons,0.012,0.014,Vector3(x-0.26+0.104*j,1.206,NOSE-0.058),worn,Vector3(PI/2,0,0),8)
+		_rolled_guard(side,skin,seam,worn)
 
 # Separate cover-only batches keep the original Blender topology and AO bindings intact.
 func _canvas_stow() -> Transform3D:
@@ -2528,19 +4426,22 @@ func _canvas_stow() -> Transform3D:
 # The two circles and triangle belong on one uninterrupted dark field.
 # The middle rail bends outward and then back to the sloping front stay.
 func _cover_side(f: Node3D, enamel: Material, recess: Material) -> void:
-	var band := material(Color("302315"),0.60,0.22)
-	band.metallic_specular = 0.33
+	var band := paint_material(Color("14100f"),0.0,0.78,0.24)
+	band.set_shader_parameter("rigid_local",true)
+	band.set_shader_parameter("rail_steel",true)
 	var edge := material(Color("362819"),0.61,0.27)
 	extrude_x(f,[Vector2(-0.58,0.817),Vector2(-0.24,0.207),
-		Vector2(1.366,0.135),Vector2(1.385,0.735),Vector2(0.32,0.821)],1.493,1.813,enamel)
-	extrude_x(f,[Vector2(1.385,0.733),Vector2(1.366,0.137),
-		Vector2(2.13,0.146),Vector2(2.15,0.716),Vector2(2.04,0.738)],1.505,1.814,enamel)
+		Vector2(1.724,0.189),Vector2(1.754,0.791),Vector2(0.32,0.841)],1.493,1.813,enamel)
+	extrude_x(f,[Vector2(1.754,0.789),Vector2(1.724,0.191),
+		Vector2(3.521,0.237),Vector2(3.522,0.68),Vector2(2.792,0.739)],1.505,1.814,enamel)
 	# Two bends along the return: a shallow tip at the front and a
 	# deeper belly below the marked bin. Seat each tab on its own facet.
-	var rim := [Vector3(1.83,0.072,-0.6),Vector3(1.883,0.018,-0.15),
-		Vector3(1.928,-0.024,0.39),Vector3(1.941,-0.017,1.38),Vector3(1.94,0.012,2.10)]
-	var root := [Vector3(1.75,0.24,-0.60),Vector3(1.778,0.21,-0.15),
-		Vector3(1.786,0.194,0.39),Vector3(1.79,0.182,1.38),Vector3(1.79,0.198,2.10)]
+	var rim := [Vector3(1.938,0.177,-2.062),Vector3(1.93,0.102,-1.513),
+		Vector3(1.922,0.044,-0.22),Vector3(1.934,0.008,0.72),
+		Vector3(1.929,0.067,1.75),Vector3(1.912,0.115,3.538)]
+	var root := [Vector3(1.886,0.242,-1.979),Vector3(1.82,0.236,-1.419),
+		Vector3(1.773,0.226,-0.195),Vector3(1.789,0.205,0.72),
+		Vector3(1.793,0.213,1.75),Vector3(1.793,0.258,3.54)]
 	for j in range(1,rim.size()):
 		var a: Vector3 = rim[j-1]
 		var b: Vector3 = rim[j]
@@ -2550,24 +4451,35 @@ func _cover_side(f: Node3D, enamel: Material, recess: Material) -> void:
 			[Vector3(1.59,c.y,c.z),c,d,Vector3(1.59,d.y,d.z)],enamel)
 		_limb(f,a,b,0.009,recess)
 		for u in [0.24,0.76]:
-			if j==1 and u<0.5: continue
+			if j==1 or (j==2 and u<0.5): continue
 			var seat := a.lerp(b,u).lerp(c.lerp(d,u),0.16)
 			var tip := seat+Vector3(0.023,-0.004,0)
 			box(f,Vector3(0.048,0.024,0.057),seat,band,Vector3(0,0,-0.65))
 			_limb(f,tip,seat+Vector3(-0.011,0.037,0),0.008,recess)
 			cylinder(f,0.012,0.02,tip,edge,Vector3(0,0,PI/2),8)
+	# A folded clasp and a second hinge catch the last reflected light
+	# on the lower lip, between the swept cheek and the long bottom rail.
+	_limb(f,Vector3(1.936,0.156,-1.17),Vector3(1.951,0.151,-1.407),0.014,band)
+	_limb(f,Vector3(1.962,0.139,-1.161),Vector3(1.944,0.218,-1.104),0.013,band)
+	_add(f,_chamfer_box(Vector3(0.049,0.048,0.092),0.008),
+		Transform3D(Basis(Vector3.RIGHT,0.164),Vector3(1.963,0.15,-1.433)),recess)
+	cylinder(f,0.017,0.018,Vector3(1.98,0.163,-1.349),edge,Vector3(0,0,PI/2),8)
 	# The dark recessed sill ties both boxes into one silhouette.
 	# Keep the sill behind the bevel along its entire length.
-	extrude_x(f,[Vector2(-0.65,0.135),Vector2(-0.36,-0.054),
-		Vector2(1.95,-0.063),Vector2(2.11,0.116)],1.49,1.765,enamel)
-	for z in [0.365,1.377,1.94]:
-		var h:float = 0.82-0.06*z
+	extrude_x(f,[Vector2(-1.864,0.206),Vector2(-1.371,-0.018),
+		Vector2(1.25,-0.015),Vector2(3.094,0.143),Vector2(3.06,0.246)],1.49,1.764,recess)
+	var shoe := material(Color("110d0c"),0.99)
+	shoe.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+	extrude_x(f,[Vector2(-1.944,0.164),Vector2(-1.789,-0.031),
+		Vector2(0.422,-0.084),Vector2(1.145,-0.016),Vector2(-0.548,0.059)],1.655,1.806,shoe)
+	for z in [0.331,1.734,2.524]:
+		var h:float = 0.864-0.049*z
 		box(f,Vector3(0.026,h-0.16,0.045),Vector3(1.822,(h+0.16)*0.5,z),recess)
 		for y in [0.205,h-0.048]:
 			cylinder(f,0.011,0.008,Vector3(1.838,y,z),band,Vector3(0,0,PI/2),8)
-	box(f,Vector3(0.013,0.59,0.014),Vector3(1.818,0.471,1.03),recess)
-	_limb(f,Vector3(1.827,0.744,1.382),Vector3(1.827,0.824,0.31),0.016,edge)
-	_limb(f,Vector3(1.827,0.824,0.31),Vector3(1.827,0.824,-0.575),0.016,edge)
+	box(f,Vector3(0.013,0.59,0.014),Vector3(1.818,0.479,1.287),recess)
+	_limb(f,Vector3(1.827,0.803,1.751),Vector3(1.827,0.847,0.31),0.016,edge)
+	_limb(f,Vector3(1.827,0.847,0.31),Vector3(1.827,0.824,-0.636),0.016,edge)
 	_limb(f,Vector3(1.836,0.174,0.032),Vector3(1.836,0.767,-0.462),0.019,recess)
 	# Hinge plate, raised boss and short strap beneath the upper corner.
 	extrude_x(f,[Vector2(-0.437,0.815),Vector2(-0.401,0.717),
@@ -2575,23 +4487,355 @@ func _cover_side(f: Node3D, enamel: Material, recess: Material) -> void:
 	cylinder(f,0.052,0.047,Vector3(1.864,0.732,-0.258),recess,Vector3(0,0,PI/2),20)
 	cylinder(f,0.031,0.018,Vector3(1.889,0.732,-0.258),edge,Vector3(0,0,PI/2),16)
 	box(f,Vector3(0.043,0.083,0.068),Vector3(1.848,0.453,-0.18),band,Vector3(0.71,0,0))
-	for line in [[0.16,0.204,0.289,-0.268],[0.35,0.475,0.55,-0.62],[0.58,0.727,0.785,-0.46]]:
-		var a := Vector3(1.85,line[0],2.092)
-		var b := Vector3(1.899,line[1],0.324)
-		var c := Vector3(1.857,line[2],line[3])
-		_limb(f,a,b,0.0073,band)
-		_limb(f,b,c,0.0073,band)
+	for line in [[0.238,0.232,0.279,-0.943],[0.426,0.508,0.537,-1.458],[0.661,0.814,0.793,-0.772]]:
+		var a := Vector3(1.85,line[0],3.461)
+		var b := Vector3(1.903,line[1],0.092)
+		var c := Vector3(1.862,line[2],line[3])
+		_limb(f,a,b,0.01,band)
+		_limb(f,b,c,0.01,band)
+		_limb(f,b,b.lerp(a,0.029),0.0115,band)
 		_limb(f,c,c-Vector3.RIGHT*0.184,0.011,band)
 		_limb(f,a,a-Vector3.RIGHT*0.11,0.012,band)
 	# Folded catches break the straight silhouette at both corners.
-	for z in [-0.405,1.961]:
+	for z in [-0.405,2.568]:
 		var catch_y := 0.185 if z<0.0 else 0.694
 		var at := Vector3(1.815,catch_y,z)
 		box(f,Vector3(0.065,0.036,0.101),at,band)
 		_limb(f,at+Vector3(0.038,-0.03,0.05),at+Vector3(0.048,0.05,0.05),0.011,recess)
-	_limb(f,Vector3(1.856,0.154,1.938),Vector3(1.856,0.71,1.938),0.023,recess)
-	_limb(f,Vector3(1.78,0.786,1.83),Vector3(1.78,0.786,2.10),0.024,band)
-	_limb(f,Vector3(1.855,0.166,2.092),Vector3(1.855,0.622,2.092),0.011,band)
+	_limb(f,Vector3(1.856,0.226,2.554),Vector3(1.856,0.753,2.554),0.023,recess)
+	_limb(f,Vector3(1.78,0.786,2.454),Vector3(1.78,0.786,2.717),0.024,band)
+	_limb(f,Vector3(1.855,0.212,2.092),Vector3(1.855,0.719,2.092),0.01,band)
+	_limb(f,Vector3(1.855,0.719,2.092),Vector3(1.8,0.73,2.092),0.01,band)
+
+func _kit_roll(f: Node3D, trim: Material, band: Material, oxide: Material) -> void:
+	var pose := Transform3D(Basis.from_euler(Vector3(-0.15,-0.31,-0.141)),Vector3(1.004,1.321,0.926))
+	var cloth := cloth_material(Color("211918"))
+	cloth.set_shader_parameter("satchel",true)
+	var rings := []
+	const STRAPS := [7,20,26]
+	const SIDES := 48
+	for k in 33:
+		var t := float(k)/16.0-1.0
+		var pinch := 0.0
+		for at in STRAPS: pinch+=exp(-pow(float(k-at)/1.4,2))
+		var ring := []
+		# Squared, rolled ends pulled in at three transverse bindings.
+		var ease := 0.96+0.061*cos(5.0*t)-0.178*pow(t,6)-0.408*pow(t,24)
+		for i in SIDES:
+			var a := TAU*i/SIDES
+			var fold := 0.029*sin(5.0*a-2.3*t)+0.015*sin(9.0*a+2.8*t)+0.012*cos(3.0*a+13.6*t)
+			var bulge := ease*(1.0+fold-0.066*pinch)
+			var y := signf(cos(a))*pow(absf(cos(a)),0.58)
+			var z := signf(sin(a))*pow(absf(sin(a)),0.69)
+			ring.append(Vector3(0.237*t,0.24*y*bulge,0.188*z*bulge))
+		rings.append(ring)
+	_crew_volume(f,rings,cloth,pose,2)
+	for at in STRAPS:
+		var tape := []
+		for i in range(SIDES+1):
+			var p: Vector3 = rings[at][(i+12)%SIDES]
+			tape.append(pose*Vector3(p.x,p.y*1.041,p.z*1.041))
+		_crew_webbing(f,tape,0.034,0.011,pose.basis*Vector3.BACK,band,1)
+		var clip := Transform3D(pose.basis,tape[25])
+		_add(f,_chamfer_box(Vector3(0.052,0.033,0.014),0.004),clip,trim)
+		_add(f,_chamfer_box(Vector3(0.038,0.013,0.008),0.002),clip.translated_local(Vector3(0,0,-0.008)),oxide)
+	var tab := pose.translated_local(Vector3(-0.096,0.229,-0.014))
+	_add(f,_chamfer_box(Vector3(0.047,0.051,0.028),0.006),tab,trim)
+	_add(f,_chamfer_box(Vector3(0.069,0.013,0.038),0.003),tab.translated_local(Vector3(0,0.022,0)),band)
+
+# Folded canvas on the low rim. The front edge doubles back on itself:
+# depth, height, then distance along the cloth from the inside of the hem.
+func _folded_roll(f: Node3D) -> void:
+	const SECTION := [
+		Vector3(1.31,0.0,0.14), Vector3(1.22,0.57,0.13), Vector3(0.91,0.73,0.12),
+		Vector3(0.23,0.77,0.11), Vector3(-0.18,0.68,0.10), Vector3(-0.56,0.8,0.09),
+		Vector3(-1.18,0.72,0.065), Vector3(-1.43,0.56,0.047), Vector3(-1.49,0.31,0.029),
+		Vector3(-1.44,0.19,0.021), Vector3(-1.31,0.12,0.012), Vector3(-1.04,0.06,0.0),
+		Vector3(-1.23,-0.04,-0.012), Vector3(-1.32,-0.18,-0.021), Vector3(-1.32,-0.52,-0.045),
+		Vector3(-1.14,-0.74,-0.064), Vector3(-0.65,-0.84,-0.08), Vector3(0.18,-0.84,-0.10),
+		Vector3(0.95,-0.77,-0.12), Vector3(1.24,-0.55,-0.13)]
+	var rings := []
+	# Bury the first fold under the bag and turn the other end down over
+	# the corner of the sill, leaving a gap to the loader's moving sleeve.
+	for row in [[0.464,1.165,-0.534,0.031],[0.422,1.181,-0.463,0.056],
+			[0.381,1.206,-0.382,0.067],[0.255,1.222,-0.317,0.078],
+			[0.201,1.193,-0.286,0.078],[0.167,1.173,-0.266,0.070],
+			[0.129,1.157,-0.241,0.079],[0.076,1.136,-0.194,0.082],
+			[0.042,1.129,-0.168,0.081],[0.012,1.122,-0.151,0.08],
+			[-0.028,1.108,-0.126,0.082],[-0.067,1.102,-0.086,0.076],
+			[-0.097,1.096,-0.062,0.073],[-0.142,1.092,-0.038,0.068],[-0.204,1.096,0.012,0.068],
+			[-0.277,1.118,0.092,0.067],[-0.314,1.133,0.123,0.062],
+			[-0.355,1.146,0.156,0.056],[-0.381,1.154,0.179,0.064],
+			[-0.403,1.157,0.192,0.071],[-0.438,1.157,0.222,0.074],
+			[-0.478,1.151,0.259,0.073],[-0.506,1.138,0.291,0.068],
+			[-0.526,1.121,0.313,0.055],[-0.542,1.107,0.333,0.037],
+			[-0.551,1.102,0.346,0.019]]:
+		var ring := []
+		var x: float = row[0]
+		# The sewn tip pulls flat, keeping the return inside the end cap.
+		var slack := smoothstep(0.015,0.062,row[3])
+		for q: Vector3 in SECTION:
+			var curl := 0.073*sin(16.0*x+1.8*q.x)+0.031*cos(37.0*x-3.0*q.y)
+			var drop := smoothstep(0.36,1.42,-q.x)*(0.11+0.135*cos(9.0*x+0.48))
+			ring.append(Vector3(x,row[1]+row[3]*(q.y+slack*(curl-drop)),row[2]+row[3]*q.x))
+		rings.append(ring)
+	var cloth := _crew_refined_rings(rings,4)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var n := SECTION.size()
+	for row in cloth.size():
+		var x: float = cloth[row][0].x
+		var wrap := minf(absf(x-0.167),absf(x+0.355))
+		var press := 1.0-smoothstep(0.015,0.037,wrap)
+		var raised := 1.0-smoothstep(0.014,0.021,wrap)
+		var lip: float = cloth[row][9].z
+		for i in n:
+			var p: Vector3 = cloth[row][i]
+			# The bindings bridge the channel instead of dipping into it.
+			if i>=10 and i<=13: p.z = lerpf(p.z,lip+0.0012*(i-9),press)
+			p += Vector3(0,SECTION[i].y,SECTION[i].x).normalized()*0.005*raised
+			st.set_uv(Vector2(SECTION[i].z,wrap))
+			st.add_vertex(p)
+			if row>0:
+				var k := row*n+i
+				var j := row*n+(i+1)%n
+				for index in [k-n,k,j,j,j-n,k-n]: st.add_index(index)
+	for end in [0,cloth.size()-1]:
+		var centre := Vector3.ZERO
+		for p in cloth[end]: centre += p/n
+		var cap := cloth.size()*n+(0 if end==0 else 1)
+		st.set_uv(Vector2(0.14,0.1))
+		st.add_vertex(centre)
+		for i in n:
+			var k: int = end*n+i
+			var j: int = end*n+(i+1)%n
+			for index in ([cap,k,j] if end==0 else [cap,j,k]): st.add_index(index)
+	st.generate_normals()
+	var fabric := cloth_material(Color("97846a"))
+	fabric.set_shader_parameter("rolled_lining",true)
+	_add(f,st.commit(),Transform3D.IDENTITY,fabric,"lining")
+
+# The canvas in the cover has a pinched waist, a folded-over mouth and a
+# long loose corner. Cut a single shell so that the hanging folds all meet
+# the same belt. UV.y is distance up the cloth from the middle of the belt.
+func _canvas_bag(f: Node3D, trim: Material) -> void:
+	const N := 72
+	const RIGHT := Vector3(-0.9,0,-0.43589)
+	const OUT := Vector3(0.43589,0,-0.9)
+	const LINE := 1.297
+	# Height, centre, half-width, depth, loose end, fullness, light access.
+	var sections := [
+		[0.870,0.022,0.132,0.095,0.038,0.0,0.31],
+		[0.904,0.013,0.151,0.127,0.064,0.43,0.45],
+		[0.943,0.012,0.167,0.146,0.072,0.95,0.56],
+		[0.985,0.013,0.181,0.159,0.075,0.96,0.72],
+		[1.024,0.009,0.186,0.175,0.073,0.97,0.85],
+		[1.066,0.009,0.184,0.175,0.069,1.04,0.88],
+		[1.116,0.007,0.162,0.165,0.062,1.05,0.96],
+		[1.169,0.005,0.146,0.147,0.054,1.0,0.92],
+		[1.224,0.0,0.133,0.141,0.037,0.92,0.93],
+		[1.254,-0.006,0.128,0.131,0.021,0.79,0.78],
+		[1.271,-0.003,0.116,0.115,0.008,0.51,0.43],
+		[1.278,-0.003,0.112,0.108,0.002,0.19,0.41],
+		[1.281,0.0,0.118,0.115,0.0,0.08,0.78],
+		[1.285,0.0,0.119,0.116,0.0,0.075,1.0],
+		[1.309,0.0,0.118,0.115,0.0,0.075,1.0],
+		[1.313,0.0,0.117,0.114,0.0,0.08,0.89],
+		[1.316,0.0,0.11,0.106,0.0,0.21,0.40],
+		[1.325,0.001,0.121,0.117,0.0,0.65,0.64],
+		[1.343,0.003,0.132,0.129,0.0,0.93,0.89],
+		[1.366,0.005,0.138,0.131,0.0,0.99,0.98],
+		[1.391,-0.005,0.128,0.117,0.0,0.91,0.87],
+		[1.412,-0.018,0.108,0.098,0.0,0.77,0.79],
+		[1.428,-0.033,0.099,0.089,0.0,0.72,0.72],
+		[1.44,-0.041,0.089,0.073,0.0,0.36,0.54],
+		[1.452,-0.04,0.064,0.054,0.0,0.13,0.44],
+		[1.458,-0.036,0.047,0.038,0.0,0.0,0.29]]
+	var rings := []
+	for row in sections:
+		var ring := []
+		var y: float = row[0]
+		var h := y-LINE
+		var free := smoothstep(0.87,0.979,y)*(1.0-smoothstep(1.37,1.458,y))
+		var tension: float = row[5]
+		var slack := smoothstep(0.01,0.15,absf(h))*free
+		var inset := smoothstep(0.0,0.092,h)
+		var bite: float = 0.076*row[2]*smoothstep(1.225,1.326,y)
+		var spread := 0.018*smoothstep(0.081,0.196,-h)
+		var fullness := 0.03+0.064*smoothstep(-0.142,0.032,h)
+		for i in N:
+			var a := TAU*i/N
+			var side := sin(a)
+			var face := cos(a)
+			var fold := a+0.115*sin(2.0*a+11.0*h)+0.37*h
+			var dart := 0.53*sin(6.0*fold+0.81)+0.30*sin(9.0*a-13.0*h)+0.17*sin(15.0*a+23.0*h)
+			var gather := pow(maxf(0.0,cos(6.0*fold+0.4)),6)
+			var crease := 0.013*sin(h*49.0+4.9*side+0.63*face)*slack
+			var press := (0.024*dart-0.012*gather+crease)*tension
+			var tangent := sin(17.0*side+6.8*h+1.2*sin(11.5*h+side))
+			var pinch := smoothstep(0.15,0.99,tangent)*slack
+			var x: float = row[1]+0.009+0.019*inset+(row[2]+0.22*press)*side*(1.0-0.152*inset)
+			x += bite*(1.0-side)
+			var wing := pow(maxf(0.0,side),3)
+			x += (row[4]-spread)*wing
+			var z: float = (row[3]+1.04*press-0.016*pinch)*signf(face)*pow(absf(face),0.78)
+			z += fullness
+			z += 0.139*row[4]*free*sin(18.0*a-14.0*h)*side*side*face-0.26*row[4]*wing
+			var sag := (0.007*side-0.009*face-0.003*sin(2.0*a+0.6))*free
+			sag += tension*(0.008*sin(3.0*a+6.0*h)+0.003*cos(5.0*a-8.0*h))*slack
+			ring.append(Vector3(0.502,y+sag,-0.57)+x*RIGHT+z*OUT)
+		rings.append(ring)
+	# Keep fixed winding even where the cloth doubles back under the strap.
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(0)
+	var drape := _crew_refined_rings(rings,2)
+	for row in drape.size():
+		var i := row >> 1
+		var j := mini(i+1,sections.size()-1)
+		var w := 0.5*(row%2)
+		var h := lerpf(sections[i][0],sections[j][0],w)-LINE
+		var dye := lerpf(sections[i][6],sections[j][6],w)
+		var fold := lerpf(sections[i][5],sections[j][5],w)
+		for col in N:
+			var a := TAU*col/N
+			st.set_uv(Vector2(sin(a),h))
+			st.set_color(Color(dye,maxf(0.0,cos(a)),fold*0.9))
+			st.add_vertex(drape[row][col])
+			var k: int = row*N+col
+			var next: int = row*N+(col+1)%N
+			if row>0:
+				for index in [k-N,k,next,next,next-N,k-N]: st.add_index(index)
+	for end in [0,drape.size()-1]:
+		var centre := Vector3.ZERO
+		for p in drape[end]: centre += p/N
+		var cap := drape.size()*N+(0 if end==0 else 1)
+		st.set_uv(Vector2(0,sections[end >> 1][0]-LINE))
+		st.set_color(Color(0.35,0,0))
+		st.add_vertex(centre)
+		for col in N:
+			var k: int = end*N+col
+			var j: int = end*N+(col+1)%N
+			for index in ([cap,k,j] if end==0 else [cap,j,k]): st.add_index(index)
+	st.generate_normals()
+	var canvas := cloth_material(Color("524331"))
+	canvas.set_shader_parameter("stowed",true)
+	_add(f,st.commit(),Transform3D.IDENTITY,canvas,"canvas")
+	# The strap runs into a darkened brass slide. The loose tongue crosses
+	# the lower lip, following the actual pleat beneath it.
+	var p0: Vector3 = rings[13][3].lerp(rings[14][3],0.5)
+	var axis: Vector3 = (rings[13][4]-rings[13][2]).normalized()
+	var normal := axis.cross(Vector3.UP).normalized()
+	var clasp := Transform3D(Basis(axis,normal.cross(axis),normal),p0+0.005*normal)
+	var brass := material(Color("8c7151"),0.5,0.52)
+	brass.emission_enabled = true
+	brass.emission = Color("2d1a09")
+	brass.emission_energy_multiplier = 0.532
+	for side in [-1.0,1.0]:
+		_add(f,_chamfer_box(Vector3(0.054,0.006,0.008),0.002),clasp.translated_local(Vector3(0,0.019*side,0)),brass)
+		_add(f,_chamfer_box(Vector3(0.007,0.037,0.009),0.002),clasp.translated_local(Vector3(0.024*side,0,0)),brass)
+	_add(f,_chamfer_box(Vector3(0.007,0.038,0.009),0.002),clasp,brass)
+	_add(f,_chamfer_box(Vector3(0.023,0.027,0.006),0.002),clasp.translated_local(Vector3(0.012,0,-0.002)),trim)
+	# A turned edge over the bar and a short, tarnished fastening tongue.
+	_add(f,_chamfer_box(Vector3(0.021,0.009,0.011),0.003),clasp.translated_local(Vector3(0.012,-0.013,0.003)),trim)
+	_add(f,_chamfer_box(Vector3(0.029,0.005,0.005),0.002),clasp.translated_local(Vector3(-0.013,0,0.004)),brass)
+	# A short tucked end, with the free corner curling away from the sack.
+	var tape := []
+	for i in 10:
+		var t := i/9.0
+		tape.append(clasp.origin+RIGHT*(0.011-0.043*t*t)-Vector3.UP*(0.014+0.188*t)
+			+OUT*(0.003+0.016*sin(PI*t)+0.052*t*t))
+	var worn := cloth_material(Color("604931"))
+	canvas.set_shader_parameter("tab_anchor",clasp.origin)
+	worn.set_shader_parameter("tab_anchor",clasp.origin)
+	_crew_webbing(f,tape,0.032,0.005,OUT,worn,1)
+	var fold_end: Vector3 = tape.back()-tape[-2]
+	var edge: Vector3 = fold_end.cross(OUT).normalized()*0.015
+	_limb(f,tape.back()+edge,tape.back()-edge,0.003,trim)
+
+func _roof_stowage(f: Node3D, enamel: Material, band: Material, recess: Material,
+		pewter: Material, oxide: Material, trim: Material) -> void:
+	# Compressed rolls behind the two hatches, kept under the shoulders.
+	_kit_roll(f,trim,band,oxide)
+	_folded_roll(f)
+	_canvas_bag(f,trim)
+	# The case sits on its own short stepped metal foot. The canvas
+	# gathers around it, leaving the right-hand return exposed.
+	var glass_base := _window_pose()*Transform3D(Basis(Vector3.UP,0.15),WINDOW_CENTRE)
+	_add(f,_chamfer_box(Vector3(0.241,0.039,0.247),0.007),glass_base.translated_local(Vector3(0,-0.128,0)),recess)
+	_add(f,_chamfer_box(Vector3(0.143,0.145,0.13),0.012),glass_base.translated_local(Vector3(0,-0.207,0.018)),band)
+	_add(f,_chamfer_box(Vector3(0.212,0.015,0.204),0.005),glass_base.translated_local(Vector3(0,-0.158,0.011)),trim)
+	# Low folded plinth below the gasket, tucked against the rim.
+	extrude_x(f,[Vector2(-1.102,0.836),Vector2(-1.108,0.725),
+		Vector2(-0.427,0.717),Vector2(-0.447,0.848)],0.687,1.184,recess)
+	extrude_x(f,[Vector2(-1.095,0.892),Vector2(-1.12,0.746),Vector2(-0.89,0.745),
+		Vector2(-0.49,0.974),Vector2(-0.665,1.001)],0.305,0.661,enamel)
+	_limb(f,Vector3(0.774,0.997,-1.083),Vector3(0.777,0.797,-1.122),0.019,trim)
+	_limb(f,Vector3(0.729,0.807,-1.103),Vector3(1.181,0.801,-1.114),0.013,trim)
+	for y in [0.867,0.951]:
+		cylinder(f,0.014,0.025,Vector3(0.758,y,-1.143),pewter,Vector3(PI/2,0,0),8)
+	# The roll settles on a dark lip, well behind the side flap. The
+	# return is lower in front, leaving room for the second face to move.
+	var rim := paint_material(Color("514334"),0.0,1.0,0.21)
+	rim.set_shader_parameter("rigid_local",true)
+	rim.set_shader_parameter("trim",true)
+	loft(f,[Vector3(0.431,0.787,-0.541),Vector3(0.084,0.781,-0.523),
+			Vector3(-0.435,0.781,0.105),Vector3(-0.56,0.777,0.322),Vector3(0.238,0.797,0.382)],
+		[Vector3(0.417,1.041,-0.426),Vector3(0.133,1.006,-0.396),
+			Vector3(-0.433,1.099,0.148),Vector3(-0.551,1.119,0.317),Vector3(0.267,1.061,0.316)],enamel)
+	loft(f,[Vector3(0.632,0.781,-0.968),Vector3(0.27,0.785,-0.923),
+			Vector3(-0.223,0.781,-0.337),Vector3(-0.272,0.785,0.051),Vector3(0.452,0.79,0.055)],
+		[Vector3(0.551,1.044,-0.914),Vector3(0.255,0.973,-0.747),
+			Vector3(-0.143,0.963,-0.377),Vector3(-0.198,1.006,0.041),Vector3(0.403,1.05,0.013)],rim)
+	_limb(f,Vector3(0.254,0.974,-0.753),Vector3(0.274,0.834,-0.884),0.009,recess)
+	_limb(f,Vector3(0.249,0.977,-0.751),Vector3(-0.14,0.964,-0.38),0.0045,trim)
+	_limb(f,Vector3(0.388,1.011,-0.831),Vector3(0.262,0.981,-0.751),0.007,band)
+	# A dark rebate and folded perimeter close the front of the plinth.
+	var inset := Transform3D(Basis(Vector3.UP,0.166),Vector3(0.694,0.905,-1.117))
+	_add(f,_chamfer_box(Vector3(0.206,0.217,0.132),0.012),inset,recess)
+	_add(f,_chamfer_box(Vector3(0.19,0.195,0.023),0.009),inset.translated_local(Vector3(0,0,-0.068)),oxide)
+	_add(f,_chamfer_box(Vector3(0.173,0.169,0.022),0.007),inset.translated_local(Vector3(0,0,-0.077)),recess)
+	for y in [0.853,0.966]:
+		cylinder(f,0.012,0.012,Vector3(0.589,y,-1.187),pewter,Vector3(PI/2,0,0),8)
+	_limb(f,Vector3(0.589,0.909,-1.189),Vector3(0.774,0.911,-1.221),0.006,trim)
+	# Box-section stay running down the left edge, in front of the fabric.
+	var upright := Transform3D(Basis.from_euler(Vector3(0.122,-0.324,0.465)),Vector3(0.666,1.367,-0.806))
+	_add(f,_chamfer_box(Vector3(0.117,0.185,0.103),0.01),
+		Transform3D(Basis.from_euler(Vector3(0.076,0.212,0.184)),Vector3(0.5,1.55,-0.538)),enamel)
+	_add(f,_chamfer_box(Vector3(0.063,0.244,0.075),0.011),upright,recess)
+	_add(f,_chamfer_box(Vector3(0.029,0.197,0.014),0.005),upright.translated_local(Vector3(-0.012,0,-0.036)),band)
+	_add(f,_chamfer_box(Vector3(0.147,0.136,0.191),0.016),Transform3D(Basis(Vector3.BACK,0.15),Vector3(0.752,1.254,-0.845)),recess)
+	_add(f,_chamfer_box(Vector3(0.109,0.101,0.041),0.008),Transform3D(Basis(Vector3.BACK,0.15),Vector3(0.745,1.253,-0.927)),recess)
+	_limb(f,Vector3(0.787,1.305,-0.91),Vector3(0.697,1.305,-0.916),0.006,trim)
+	for x in [0.713,0.77]:
+		cylinder(f,0.008,0.015,Vector3(x,1.218+0.15*(x-0.713),-0.946),band,Vector3(PI/2,0,0),8)
+
+# The cover lowers the sill and reposes the hands. Span those two points
+# in the same frame as the grip, independent of the swaying shoulders.
+func _cover_grip_stand(f: Node3D, band: Material, recess: Material, oxide: Material) -> void:
+	var grip := _hand_contact()*Transform3D(Basis(Vector3.UP,GRIP_TURN),GRIP_CENTRE)
+	var top := grip*Vector3(0,-0.052,0)
+	var foot := Vector3(0.872,1.062,-0.148)
+	var up := (top-foot).normalized()
+	var across := up.cross(grip.basis.z).normalized()
+	var stem := Transform3D(Basis(across,up,across.cross(up)),foot.lerp(top,0.5))
+	var length := top.distance_to(foot)
+	_add(f,_chamfer_box(Vector3(0.064,length,0.067),0.008),stem,band)
+	_add(f,_chamfer_box(Vector3(0.007,length-0.066,0.036),0.003),
+		stem.translated_local(Vector3(0.032,0.005,0)),oxide)
+	var base := Transform3D(Basis(Vector3.UP,0.57),foot)
+	_add(f,_chamfer_box(Vector3(0.153,0.046,0.138),0.009),base,oxide)
+	_add(f,_chamfer_box(Vector3(0.098,0.032,0.112),0.007),
+		base.translated_local(Vector3(0,0.031,0.007)),band)
+	_add(f,_chamfer_box(Vector3(0.079,0.032,0.078),0.005),
+		grip.translated_local(Vector3(0,-0.076,0)),oxide)
+	# A worn lip and two small catches keep the centre readable against the vest.
+	_add(f,_chamfer_box(Vector3(0.009,0.115,0.057),0.004),
+		grip.translated_local(Vector3(0.051,0,0)),oxide)
+	_add(f,_chamfer_box(Vector3(0.006,0.097,0.044),0.002),
+		grip.translated_local(Vector3(0.056,0,0)),recess)
+	for y in [-0.036,0.036]:
+		_limb(f,grip*Vector3(0.056,y,0),grip*Vector3(0.06,y,0),0.0055,band)
 
 func _dress_roof() -> void:
 	_rolled_aprons()
@@ -2600,10 +4844,11 @@ func _dress_roof() -> void:
 	_cover_fittings.visible = false
 	turret_root.add_child(_cover_fittings)
 	var f := _cover_fittings
-	var fan_paint := material(Color("68644a"),0.68)
+	var fan_paint := material(Color("494331"),0.76)
 	var band := material(Color("464945"),0.48,0.43)
 	band.set_meta("blued",true)
-	var recess := material(Color("131412"),0.84)
+	var recess := material(Color("15120e"),0.91)
+	recess.metallic_specular = 0.09
 	var pewter := material(Color("938975"),0.43,0.55)
 	var enamel := paint_material(Color("352c24"),0.0,1.0,0.12)
 	enamel.set_shader_parameter("rigid_local",true)
@@ -2611,16 +4856,25 @@ func _dress_roof() -> void:
 	enamel.set_shader_parameter("smoked_enamel",true)
 	# Narrow bevels under the top shelf catch the light; the longer
 	# face turns down into the shadow just above the deck.
-	var oxide := material(Color("383630"),0.72,0.16)
+	var oxide := material(Color("312f2a"),0.792,0.16)
 	# The broad return stays behind the diagonal cuts on both sides.
 	# Its two tapering wings catch just the reflected light from below.
 	for side in [-1.0,1.0]:
 		var a: float = 0.285*side
-		var b: float = 1.51*side
-		loft(f,[Vector3(a,0.014,-2.165),Vector3(b,0.014,-1.37),
+		var b: float = 1.51 if side>0.0 else -1.242
+		# The far return must sit inside the bevel all the way to the
+		# outer tip, otherwise it obscures the last part of the fold.
+		var inner := Vector3(a,0.41,-2.22) if side>0 else Vector3(a,0.351,-2.161)
+		var outer := Vector3(b,0.145,-1.48) if side>0 else Vector3(b,0.072,-1.333)
+		loft(f,[Vector3(a,0.014,inner.z+0.055),Vector3(b,0.014,outer.z+0.11),
 			Vector3(b,0.014,-1.08),Vector3(a,0.014,-1.48)],
-			[Vector3(a,0.41,-2.22),Vector3(b,0.145,-1.48),
-			Vector3(b,0.145,-1.07),Vector3(a,0.41,-1.52)],enamel)
+			[inner,outer,Vector3(b,outer.y,-1.07),Vector3(a,inner.y,-1.52)],enamel)
+	# The sliver of deck above the long cheek catches a broken line of
+	# sky. Tuck the lower corners inside the slope so the lip stays seated.
+	loft(f,[Vector3(0.588,0.667,-2.161),Vector3(1.68,0.68,-1.958),
+		Vector3(1.57,0.676,-1.724),Vector3(0.551,0.675,-1.785)],
+		[Vector3(0.595,0.718,-2.198),Vector3(1.676,0.724,-1.996),
+		Vector3(1.563,0.746,-1.709),Vector3(0.577,0.747,-1.828)],enamel)
 	# Recess the broad face between two narrow returns. Keep a strip
 	# of reflected light above the dark gap at the foot of the prow.
 	var prow_foot := [Vector3(-0.346,0.025,-2.123),Vector3(-0.302,0.025,-2.188),
@@ -2638,21 +4892,21 @@ func _dress_roof() -> void:
 	var brow := [Vector3(-0.32,0.535,-2.217),Vector3(-0.27,0.535,-2.266),
 		Vector3(0.39,0.535,-2.266),Vector3(0.475,0.535,-2.205),
 		Vector3(0.401,0.535,-1.74),Vector3(-0.32,0.535,-1.74)]
-	var crown := [Vector3(-0.317,0.726,-2.192),Vector3(-0.26,0.726,-2.244),
-		Vector3(0.365,0.726,-2.244),Vector3(0.503,0.726,-2.167),
-		Vector3(0.401,0.726,-1.74),Vector3(-0.317,0.726,-1.74)]
+	var crown := [Vector3(-0.302,0.671,-2.192),Vector3(-0.26,0.671,-2.244),
+		Vector3(0.365,0.685,-2.244),Vector3(0.503,0.694,-2.167),
+		Vector3(0.401,0.685,-1.74),Vector3(-0.302,0.671,-1.74)]
 	loft(f,brow,crown,enamel)
 	var cap := []
 	for v: Vector3 in crown:
-		cap.append(Vector3(v.x,0.727+0.286*(v.z+2.244),v.z+0.009))
+		cap.append(Vector3(v.x,v.y+0.006+0.334*(v.z+2.244),v.z+0.009))
 	loft(f,crown,cap,enamel)
 	# Two folded shoulders break the skyline of the shelf, with a dark
 	# step underneath. Keep the worn upper edge thin at title scale.
 	for side in [-1.0,1.0]:
-		var x: float = 0.415 if side>0.0 else -0.228
-		extrude_x(f,[Vector2(-1.755,0.803),Vector2(-1.86,0.929),
-			Vector2(-2.04,0.885),Vector2(-2.206,0.732),Vector2(-1.76,0.749)],x-0.086,x+0.086,enamel)
-		_limb(f,Vector3(x,0.925,-1.86),Vector3(x,0.881,-2.04),0.009,oxide)
+		var x: float = 0.385 if side>0.0 else -0.218
+		extrude_x(f,[Vector2(-1.755,0.803),Vector2(-1.86,0.877),
+			Vector2(-2.04,0.842),Vector2(-2.206,0.697),Vector2(-1.76,0.749)],x-0.086,x+0.086,enamel)
+		_limb(f,Vector3(x,0.876,-1.86),Vector3(x,0.842,-2.04),0.009,oxide)
 	# Separate the dark undercut from the taller centre step.
 	loft(f,[Vector3(-0.296,0.46,-2.22),Vector3(0.148,0.46,-2.22),
 		Vector3(0.173,0.46,-2.145),Vector3(-0.296,0.46,-2.145)],
@@ -2661,22 +4915,76 @@ func _dress_roof() -> void:
 	extrude_x(f,[Vector2(-2.265,0.536),Vector2(-2.226,0.514),
 		Vector2(-2.111,0.514),Vector2(-2.111,0.536)],0.192,0.39,enamel)
 	for x in [-0.239,0.349]:
-		for y in [0.569,0.639,0.693]:
-			cylinder(f,0.007,0.007,Vector3(x,y,-2.268+0.115*(y-0.535)),oxide,Vector3(PI/2,0,0),8)
-	var motif := Vector3(0.296,0.799,-2.119)
+		for y in [0.559,0.608,0.654]:
+			cylinder(f,0.007,0.007,Vector3(x,y,-2.268+0.153*(y-0.535)),oxide,Vector3(PI/2,0,0),8)
+	var motif := Vector3(0.243,0.752,-2.131)
 	cylinder(f,0.068,0.16,motif,oxide,Vector3(PI/2,0,0),32)
 	cylinder(f,0.052,0.058,motif+Vector3.FORWARD*0.10,band,Vector3(PI/2,0,0),32)
+	# A rolled dark collar meets the prow above the shadowed step.
+	var collar := material(Color("141211"),0.91,0.086)
+	collar.metallic_specular = 0.13
+	var angle := Vector3(PI/2+0.294,0,0)
+	var collar_centre := Vector3(-0.012,0.687,-2.302)
+	cylinder(f,0.163,0.124,collar_centre,collar,angle,48,0.172)
+	cylinder(f,0.151,0.081,collar_centre+Vector3(0,0.027,-0.085),collar,angle,48,0.128)
 	var black := material(Color("080707"),1.0)
 	black.metallic_specular = 0.0
 	cylinder(f,0.037,0.006,motif+Vector3.FORWARD*0.13,black,Vector3(PI/2,0,0),32)
 	# Shadowed stepped return under the broad overhang, clear of the deck.
-	loft(f,[Vector3(-0.54,-0.056,-1.86),Vector3(0.54,-0.056,-1.86),
+	loft(f,[Vector3(-0.54,-0.056,-1.768),Vector3(0.54,-0.056,-1.86),
 		Vector3(1.49,-0.056,-1.24),Vector3(1.47,-0.056,0.51),
-		Vector3(-1.47,-0.056,0.51),Vector3(-1.49,-0.056,-1.24)],
-		[Vector3(-0.54,0.165,-1.94),Vector3(0.54,0.165,-1.94),
+		Vector3(-1.47,-0.056,0.51),Vector3(-1.192,-0.056,-1.061)],
+		[Vector3(-0.54,0.12,-1.771),Vector3(0.54,0.165,-1.94),
 		Vector3(1.69,0.165,-1.40),Vector3(1.59,0.165,0.51),
-		Vector3(-1.59,0.165,0.51),Vector3(-1.69,0.165,-1.40)],oxide)
+		Vector3(-1.59,0.165,0.51),Vector3(-1.313,0.017,-1.076)],enamel)
 	_cover_side(f,enamel,recess)
+	# Shadow boxes, catches, curved cloth straps and the worn return
+	# bridge the gaps between the two hatches at the low cover angle.
+	var trim := material(Color("34281f"),0.81,0.19)
+	_roof_stowage(f,enamel,band,recess,pewter,oxide,trim)
+	_cover_grip_stand(f,band,recess,oxide)
+	# A sloping shadow above the rim ties the two fixed contacts to
+	# the raised silhouette, with a slim strip of light along its fold.
+	var strap := material(Color("0d0b0a"),0.95)
+	strap.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+	var left_catch := Vector3(0.926,1.281,0.249)
+	var right_catch := Vector3(0.763,1.346,0.024)
+	_limb(f,left_catch,right_catch,0.027,strap)
+	_limb(f,left_catch+Vector3.UP*0.022,right_catch+Vector3.UP*0.038,0.019,band)
+	_limb(f,right_catch,Vector3(0.745,1.354,-0.451),0.021,strap)
+	# A padded return behind the sleeve, clear of the moving elbow.
+	# Carry the upholstery down to the sill so the sky cannot flash
+	# through the bottom of the seat on the upstroke.
+	var back := Transform3D(Basis(Vector3.RIGHT,0.101),Vector3(0.377,1.126,0.631))
+	_add(f,_chamfer_box(Vector3(0.327,0.43,0.158),0.036),back,recess)
+	_limb(f,back*Vector3(-0.138,0.108,-0.077),back*Vector3(0.134,0.099,-0.077),0.006,oxide)
+	extrude_x(f,[Vector2(-0.188,0.993),Vector2(-0.17,1.064),
+		Vector2(0.19,1.097),Vector2(0.218,0.989)],0.481,0.686,strap)
+	extrude_x(f,[Vector2(0.119,1.051),Vector2(0.157,1.137),
+		Vector2(0.174,1.149),Vector2(0.232,1.142),
+		Vector2(0.27,1.034)],0.456,0.642,recess)
+	# Three worn facets rather than a single featureless front plate.
+	for x in [0.969,1.117,1.269]:
+		var at := Vector3(x,0.931,-0.319+0.33*(x-1.18))
+		_add(f,_chamfer_box(Vector3(0.146,0.219,0.153),0.012),
+			Transform3D(Basis(Vector3.UP,-0.261),at),enamel)
+		cylinder(f,0.021,0.106,at+Vector3(0,0.095,-0.066),band,Vector3(0,0,PI/2),9)
+		_limb(f,at+Vector3(-0.047,0.103,-0.095),at+Vector3(0.039,0.103,-0.067),0.006,oxide)
+		cylinder(f,0.012,0.026,at+Vector3(0.032,-0.064,-0.076),trim,Vector3(PI/2,0,0),8)
+	var clasp := Vector3(1.283,0.906,-0.401)
+	for i in 13:
+		var a := TAU*i/13.0
+		var b := TAU*(i+1)/13.0
+		var radius := Vector3(0.039,0.048,0.008)
+		_limb(f,clasp+radius*Vector3(cos(a),sin(a),sin(a)),
+			clasp+radius*Vector3(cos(b),sin(b),sin(b)),0.009,trim)
+	_limb(f,clasp+Vector3.UP*0.044,Vector3(1.27,0.995,-0.357),0.014,band)
+	_limb(f,Vector3(1.326,0.848,0.128),Vector3(1.119,0.844,-0.331),0.014,band)
+	for x in [0.68,0.893,1.154]:
+		box(f,Vector3(0.027,0.216,0.047),Vector3(x,0.944,-0.151),recess,Vector3(0,0,-0.105))
+		cylinder(f,0.018,0.042,Vector3(x,1.032,-0.163),trim,Vector3(0,0,PI/2),9)
+	_limb(f,Vector3(1.223,1.034,0.281),Vector3(1.123,1.053,-0.214),0.021,trim)
+	_limb(f,Vector3(1.123,1.053,-0.214),Vector3(0.613,1.047,-0.261),0.018,trim)
 	# The opposite flank retains the original rails.
 	var far_side := -1.0
 	# Fill the open rear silhouette with a chamfered dark end panel
@@ -2685,6 +4993,8 @@ func _dress_roof() -> void:
 	extrude_x(f,[Vector2(1.47,0.74),Vector2(1.47,0.18),Vector2(1.89,0.19),
 		Vector2(2.04,0.27),Vector2(2.04,0.62),Vector2(1.91,0.729)],
 		bin_x-0.05,bin_x+0.05,recess)
+	extrude_x(f,[Vector2(-1.066,0.733),Vector2(-0.92,0.286),
+		Vector2(-0.302,0.201),Vector2(-0.236,0.748)],-1.736,-1.578,enamel)
 	var rail: float = 1.78*far_side
 	for y in [0.23,0.48,0.765]:
 		var end: float = -0.42-0.48*y
@@ -2705,17 +5015,21 @@ func _dress_roof() -> void:
 			box(ties,Vector3(0.012,0.085,0.012),centre+Vector3(0,0,0.041*sign_at),pewter)
 			box(ties,Vector3(0.012,0.012,0.087),centre+Vector3(0,0.038*sign_at,0),pewter)
 		box(ties,Vector3(0.014,0.048,0.009),centre+Vector3(0.004,0.017,0),band)
-	# A fine, swept whip breaks up the flat skyline behind the stowage.
-	var start := Vector3(1.0,1.26,1.42)
-	var bend := start+Vector3(0.022,0.54,0.079)
-	_limb(f,start,bend,0.010,recess)
-	_limb(f,bend,bend+Vector3(0.028,0.59,0.132),0.008,recess)
-	cylinder(f,0.039,0.095,start,band)
+	# Lean the squared stay in front of the pack back into the top rail.
+	var stay := Transform3D(Basis(Vector3.BACK,-0.088),Vector3(1.453,1.079,0.55))
+	_add(f,_chamfer_box(Vector3(0.065,0.516,0.066),0.007),stay,trim)
+	for y in [-0.218,0.239]:
+		_add(f,_chamfer_box(Vector3(0.078,0.028,0.086),0.006),stay.translated_local(Vector3(0,y,0)),oxide)
+	_limb(f,Vector3(1.473,1.302,0.56),Vector3(1.186,1.387,0.919),0.019,trim)
+	# End the short post below the helmet skyline as in the cover.
+	cylinder(f,0.039,0.095,Vector3(1.0,1.26,1.42),band)
 	for side in [-1.0,1.0]:
 		# A staggered fan of capped smoke props, with a dark gasket under each rim.
 		var foot := Vector3(side*1.745,0.60,-1.04)
-		box(f,Vector3(0.17,0.36,0.61),foot,fan_paint)
-		box(f,Vector3(0.09,0.29,0.51),foot+Vector3(side*0.10,0,0),band)
+		_add(f,_chamfer_box(Vector3(0.162,0.224,0.544),0.026),
+			Transform3D(Basis(),foot+Vector3(0,0.006,0)),oxide)
+		_add(f,_chamfer_box(Vector3(0.104,0.127,0.461),0.016),
+			Transform3D(Basis(),foot+Vector3(side*0.117,0.031,0)),band)
 		for row in 2:
 			for col in 3:
 				var base := foot+Vector3(side*(0.075+0.127*row),0.096-0.091*row,(col-1)*0.158+row*0.043)
@@ -2726,13 +5040,23 @@ func _dress_roof() -> void:
 						[0.060,0.009,0.304,recess],[0.049,0.008,0.309,band]]:
 					cylinder(f,layer[0],layer[1],base+up*float(layer[2]),layer[3],axis.get_euler(),20)
 		for z in [-0.255,0.255]:
-			cylinder(f,0.022,0.018,foot+Vector3(side*0.086,-0.123,z),pewter,Vector3(0,0,PI/2),6)
+			cylinder(f,0.022,0.018,foot+Vector3(side*0.082,-0.058,z*0.84),pewter,Vector3(0,0,PI/2),6)
+
+# In the painted view the tall, dark case is nearly edge-on, clear
+# of the white cuff. Carry the pressed ribs with the case at all times.
+func _window_pose() -> Transform3D:
+	var upright := (Basis(Vector3.BACK,0.174)*Basis(Vector3.UP,-1.315)).scaled_local(Vector3(0.582,0.747,0.606))
+	return Transform3D(upright,Vector3(0.396,1.559,-0.64)-upright*WINDOW_CENTRE)
+
+func _case_pose() -> Transform3D:
+	var lip := Basis(Vector3.BACK,-0.201).scaled_local(Vector3(0.726,1.31,0.585))
+	return Transform3D(lip,Vector3(0.926,1.674,-0.448)-lip*Vector3(0.93,1.2,-0.3))
 
 func _cover_inlay(pose: Transform3D, large: bool) -> void:
 	# Raised side panels, pressed ribs and rubbed fasteners. Keep the hands clear.
-	var f := _portrait_trim if large else _cover_fittings
+	var f := _portrait_trim if large else _far_trim
 	var inset := material(Color("080909"),0.96)
-	var steel := material(Color("3b403e"),0.52,0.48)
+	var steel := material(Color("32322e"),0.601,0.424)
 	steel.set_meta("blued",true)
 	var bright := material(Color("847d6d"),0.39,0.54)
 	var width := 0.0825 if large else 0.048
@@ -2806,6 +5130,21 @@ func _cover_inlay(pose: Transform3D, large: bool) -> void:
 		var end := pose*Transform3D(Basis(Vector3.RIGHT,PI/2),Vector3(0,0.01,-1.0025))
 		_add(f,lip,end,steel)
 		cylinder(f,0.019,0.002,end.origin,inset,end.basis.get_euler(),24)
+		# Narrow vertical return, dark at the foot with a little worn
+		# gold showing through the break between its two raised edges.
+		var heel := Vector3(0.876,1.168,-0.381)
+		var peak := Vector3(0.974,1.756,-0.444)
+		_limb(f,heel,peak,0.023,steel)
+		_limb(f,heel+Vector3.FORWARD*0.106,peak+Vector3.FORWARD*0.073,0.022,inset)
+		for a in [0.207,0.56,0.89]:
+			var pin := heel.lerp(peak,a)
+			_limb(f,pin,pin+Vector3.FORWARD*0.105,0.013,bright)
+		_portrait_case = Node3D.new()
+		_roof_portrait.add_child(_portrait_case)
+		var raised := Node3D.new()
+		f.add_child(raised)
+		raised.transform = _case_pose()
+		f = raised
 		var tin := Vector3(0.93,1.2,-0.3)
 		box(f,Vector3(0.132,0.028,0.292),tin+Vector3(0,0.082,0),steel)
 		for offset in [-0.092,0.092]:
@@ -2907,6 +5246,7 @@ func _gun(rubber: Material) -> void:
 	# joint, and the muzzle reference sensor on top at the end. (Cylinder tops face the root.)
 	var sleeve := paint_material(Color("333830"),RING_Y,1.2,0.12)
 	sleeve.set_shader_parameter("rigid_local",true)
+	sleeve.set_shader_parameter("charcoal",true)
 	var along := Vector3(PI/2,0,0)
 	cylinder(b,0.17,0.36,Vector3(0,0,-0.18),dark,along,48,0.19)
 	cylinder(b,0.115,1.04,Vector3(0,0,-0.88),sleeve,along,48,0.125)
@@ -2987,6 +5327,8 @@ func _crew() -> void:
 	var c := crew
 	var shirt := cloth_material(Color("c9c9ba"))
 	var vest := cloth_material(Color("1a1b18"),false,0.91)
+	vest.set_meta("outer_layer",true)
+	vest.set_shader_parameter("vest_panel",true)
 	var khaki := cloth_material(Color("b09a76"),true)
 	var helmet := cloth_material(Color("37392d"),false,0.77)
 	var skin := skin_material()
@@ -3005,10 +5347,13 @@ func _crew() -> void:
 		"head":Vector3(0.77,1.61,0.39)},Vector3(0.72,-0.05,-0.69),shirt,vest,glove,skin,helmet,lens)
 	# The M2's spade grips and back plate across his chest, between his hands.
 	var grip_steel := material(Color("121311"),0.54,0.35)
+	var grip_block := material(Color("121311"),0.5,0.4)
+	grip_steel.set_meta("hand_contact",true)
+	grip_block.set_meta("hand_contact",true)
 	_limb(c,Vector3(0.98,1.305,0.3),Vector3(0.74,1.325,0.02),0.012,grip_steel)
 	for hand in [Vector3(0.98,1.34,0.3),Vector3(0.74,1.36,0.02)]:
 		_limb(c,hand-Vector3.UP*0.038,hand+Vector3.UP*0.038,0.013,grip_steel)
-	box(c,Vector3(0.1,0.14,0.08),Vector3(0.86,1.35,0.16),material(Color("121311"),0.5,0.4),Vector3(0,0.85,0))
+	box(c,Vector3(0.1,0.14,0.08),GRIP_CENTRE,grip_block,Vector3(0,GRIP_TURN,0))
 	# Weapon-station housing at chest height ahead of him, under the gun.
 	_add(c,_chamfer_box(Vector3(0.62,0.29,0.42),0.018),Transform3D(Basis(Vector3.UP,-0.5),Vector3(0.82,1.06,0.0)),dark)
 	# M2HB .50 cal pointed high, with sculpted receiver, perforated barrel jacket, sight hood and ammunition belt.
@@ -3085,20 +5430,32 @@ func _crew() -> void:
 			round_mesh.radial_segments = 10
 			_add(c,round_mesh,gun*Transform3D(Basis(Vector3.FORWARD,PI/2),Vector3(-0.125,0.025,-0.37+float(i)*0.039)),brass)
 	# Sculpted CWS sight head with chamfered housing, overhanging glare hood and recessed lit objective glass.
+	var support := c
+	if _roof_portrait != null:
+		_portrait_window = Node3D.new()
+		_roof_portrait.add_child(_portrait_window)
+		c = _portrait_window
 	var sight := Basis(Vector3.UP,0.15)
-	var sight_at := Vector3(0.64,1.62,-0.66)
+	var sight_at := WINDOW_CENTRE
 	var case_finish := material(Color("2c2e2f"),0.5,0.3)
 	case_finish.set_meta("casing_space",Projection(Transform3D(sight,sight_at).affine_inverse()))
 	_add(c,_chamfer_box(Vector3(0.28,0.23,0.29),0.018),Transform3D(sight,sight_at),case_finish)
 	_add(c,_chamfer_box(Vector3(0.29,0.032,0.09),0.006),Transform3D(sight,sight_at+sight*Vector3(0,0.10,-0.175)),parker)
 	_add(c,_chamfer_box(Vector3(0.26,0.20,0.028),0.006),Transform3D(sight,sight_at+sight*Vector3(0,0,-0.145)),receiver)
+	if _portrait_window != null:
+		# A fine worn lip follows the two tilted edges of the window.
+		var glint := _glow(Color("e6b079"),0.527)
+		_add(c,_chamfer_box(Vector3(0.289,0.011,0.346),0.004),
+			Transform3D(sight,sight_at+sight*Vector3(0,0.116,-0.046)),glint)
 	var pane := _glow(Color("53675b"),0.08)
 	pane.set_meta("cover_pane",true)
 	pane.set_meta("pane_normal",sight*Vector3.FORWARD)
 	pane.set_meta("glass_frame",Transform3D(sight,sight_at+sight*Vector3(0,0,-0.165)))
 	_add(c,_box_mesh(Vector3(0.22,0.16,0.018)),Transform3D(sight,sight_at+sight*Vector3(0,0,-0.156)),pane)
+	c = support
 	# Bracket carrying the sight box off the gun cradle.
 	_limb(c,Vector3(0.74,1.3,-0.4),Vector3(0.66,1.5,-0.62),0.024,metal)
+	if _portrait_case != null: c = _portrait_case
 	_add(c,_chamfer_box(Vector3(0.12,0.18,0.28),0.010),Transform3D(Basis(),Vector3(0.93,1.2,-0.3)),material(Color("1d1e1a")))
 	# Loader leans from the hips, with the neck extending naturally above the lowered
 	# shoulder line. Bent elbows carry his weight into the existing hatch contacts.
@@ -3211,7 +5568,14 @@ func _sleeve(c: Node3D, shoulder: Vector3, elbow: Vector3, wrist: Vector3, cloth
 		rings.append(ring)
 	# Share the exact armhole vertices with the shirt, with no buried end cap.
 	# Working if both sleeves and torso form one manifold connected surface.
-	_crew_volume(c,rings,cloth,Transform3D(),3,true,false,surface,false,flip)
+	rings = _crew_refined_rings(rings,3)
+	if cover_detail:
+		var person := 0 if wrist.x>0.0 else 1
+		var side := 1.0 if wrist==CREW_HANDS[person][0] else -1.0
+		_tailor_panels.append({"rows":rings,"yoke":false,"near":person==0 and side>0.0,"left":side>0.0})
+		for r in range(1,rings.size()):
+			for p in rings[r]: _sleeve_rows[p] = side*r/float(rings.size()-1)
+	_crew_volume(c,rings,cloth,Transform3D(),1,true,false,surface,false,flip)
 	# A narrow folded band replaces the capsule that ballooned over the glove.
 	var along := (wrist-elbow).normalized()
 	var axis := along.cross(Vector3.FORWARD if absf(along.z) < 0.9 else Vector3.RIGHT).normalized()
@@ -3236,6 +5600,8 @@ func _sleeve(c: Node3D, shoulder: Vector3, elbow: Vector3, wrist: Vector3, cloth
 # boundary loops. Working if smooth shoulder normals cross a real shared edge.
 func _shirt_body(c: Node3D, rings: Array, joints: Dictionary, cloth: Material, lining: Material, thread: Material) -> void:
 	var refined := _crew_refined_rings(rings,4)
+	if cover_detail:
+		_tailor_panels.append({"rows":refined.slice(20),"yoke":true})
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	st.set_smooth_group(0)
@@ -3305,6 +5671,7 @@ func _crew_webbing(c: Node3D, points: Array, width: float, thickness: float, out
 # A continuous folded shirt collar is rooted around the actual open neck hem.
 # Its front ends taper onto the chest; there are no separate floating collar leaves.
 func _shirt_collar(c: Node3D, centre: Vector3, up: Vector3, side: Vector3, forward: Vector3, cloth: Material, thread: Material) -> void:
+	cloth.set_meta("folded_collar",true)
 	var front: Array = [[],[],[],[]]
 	var back: Array = [[],[],[],[]]
 	var start := PI*0.5+0.55
@@ -3323,6 +5690,12 @@ func _shirt_collar(c: Node3D, centre: Vector3, up: Vector3, side: Vector3, forwa
 		for row in range(4):
 			front[row].append(section[row])
 			back[row].append(section[row]-normals[row]*0.0012)
+			if cover_detail:
+				# A flat pattern has an unambiguous inside and outside
+				# even where the turned-back lapel curls past vertical.
+				var u := (2.0*i/STEPS-1.0)*signf(forward.dot(side.cross(up)))
+				_collar_pattern[front[row][i]] = Vector3(u,2.0*row/3.0-1.0,-1)
+				_collar_pattern[back[row][i]] = Vector3(u,2.0*row/3.0-1.0,1)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	st.set_smooth_group(0)
@@ -3584,6 +5957,9 @@ func _man(c: Node3D, j: Dictionary, look: Vector3, shirt: Material, vest: Materi
 		rings.append(rim)
 	# Keep the established collar opening, with a continuous sewn shoulder.
 	var lining := cloth_material(Color("777b6e") if goggles else Color("71654f"),false,0.98)
+	lining.set_meta("lining_for",shirt)
+	for layer in [shirt,lining,thread]:
+		layer.set_meta("sleeves",true)
 	_shirt_body(c,rings,j,shirt,lining,thread)
 	if vest != null:
 		var v := [[0.04,0.78,0.86,0.0],[0.4,0.85,0.97,0.02],[0.72,0.87,1.02,0.035],[0.90,0.69,0.89,0.015]]
@@ -3592,6 +5968,8 @@ func _man(c: Node3D, j: Dictionary, look: Vector3, shirt: Material, vest: Materi
 		_crew_volume(c,rings,vest,Transform3D(),4)
 		var strap := cloth_material(Color("24261f"),false,0.92)
 		var web_thread := material(Color("3e4034"),0.98)
+		strap.set_meta("outer_layer",true)
+		web_thread.set_meta("outer_layer",true)
 		for sign_at in [-1.0,1.0]:
 			var points: Array = []
 			var column := int(round(acos(sign_at*0.52)/TAU*40.0))
@@ -3651,7 +6029,12 @@ func _man(c: Node3D, j: Dictionary, look: Vector3, shirt: Material, vest: Materi
 		# Webbing folds over each shoulder and disappears into the vest.
 		var thread_detail := material(Color("716b52"),0.94)
 		var canvas := cloth_material(Color("414233"),false,0.88)
-		var twill := cloth_material(Color("b9b9a8"))
+		canvas.set_shader_parameter("harness",true)
+		var twill := cloth_material(Color("e5dcd1"))
+		twill.set_meta("cap",true)
+		twill.set_shader_parameter("sleeve_cap",true)
+		for layer in [canvas,twill,thread_detail]:
+			layer.set_meta("yoke",true)
 		for sign_at in [-1.0,1.0]:
 			var tape: Array = []
 			for offset in [Vector3(0.10,-0.106,0.137),Vector3(0.108,-0.063,0.119),Vector3(0.116,-0.013,0.076),Vector3(0.120,0.006,0.020),Vector3(0.122,-0.002,-0.045),Vector3(0.114,-0.076,-0.102)]:
@@ -3685,12 +6068,15 @@ func _man(c: Node3D, j: Dictionary, look: Vector3, shirt: Material, vest: Materi
 	_anatomy_active = false
 
 # Smoked glass with a moving amber horizon and a cooler upper reflection.
-const LENS_SHADER := """shader_type spatial;
+const LENS_SHADER := """shader_type spatial;""" + MENU_POSE + """
 uniform bool has_plate = false;
 uniform sampler2D field_plate : source_color, filter_linear_mipmap, repeat_disable;
 uniform mat4 frame;
 varying vec3 lens;
-void vertex(){lens=(frame*vec4(CUSTOM0.xyz,1.0)).xyz;}
+void vertex(){
+ menu_pose(VERTEX,NORMAL,BONE_INDICES,BONE_WEIGHTS);
+ lens=(frame*vec4(CUSTOM0.xyz,1.0)).xyz;
+}
 void fragment(){
  vec3 reflection=reflect(-VIEW,NORMAL);
  float horizon=exp(-abs(reflection.y+0.08)*11.0);
@@ -3707,7 +6093,12 @@ void fragment(){
   float band=reflection.y+6.4*glass.y+26.0*glass.x*glass.x;
   float flash=exp(-abs(band+0.035)*23.0);
   float shade=smoothstep(0.003,0.021,glass.y);
-  EMISSION=(EMISSION*0.33+sunset*0.61+vec3(0.42,0.16,0.054)*flash)*(1.0-0.60*shade);
+  EMISSION=(EMISSION*0.080+sunset*0.121+vec3(0.091,0.054,0.047)*flash)*(1.0-0.61*shade);
+  float trim=1.0-smoothstep(0.001,0.007,abs(length(glass*vec2(0.76,1.0))-0.03));
+  EMISSION+=vec3(0.022,0.022,0.029)*(0.69+0.31*sky)+vec3(0.096,0.066,0.042)*trim*sky;
+  float lip=length(glass*vec2(0.70,1.03));
+  float rim=smoothstep(0.021,0.025,lip)*(1.0-smoothstep(0.026,0.029,lip));
+  EMISSION+=vec3(0.125,0.083,0.068)*rim*(0.67+0.33*sky);
  }
  METALLIC=0.31;
  ROUGHNESS=0.34;
@@ -3760,7 +6151,8 @@ func _head(c: Node3D, at: Vector3, up: Vector3, look: Vector3, skin: Material, h
 	# fitted woven suspension band follows the lower contour of the shell.
 	var gasket := cloth_material(Color("29261f"),false,0.78)
 	var band := cloth_material(Color("484636") if goggles else Color("58513e"),false,0.91)
-	var buckle := material(Color("615b46"),0.62,0.21)
+	for binding in [band,gasket]: binding.set_shader_parameter("headset",true)
+	var buckle := material(Color("332a22"),0.79,0.15)
 	var panel: Array = []
 	for u in [0.07,0.14,0.66,0.73]:
 		var course: Array = []
@@ -3800,6 +6192,7 @@ func _head(c: Node3D, at: Vector3, up: Vector3, look: Vector3, skin: Material, h
 		lens.set_meta("eyewear",true)
 		padding.set_meta("eyewear",true)
 	padding.set_meta("chin_webbing",true)
+	padding.set_shader_parameter("headset",true)
 	var rim_points: Array = []
 	var rim_radii: Array = []
 	for i in range(81):

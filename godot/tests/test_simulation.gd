@@ -92,6 +92,9 @@ func _test_cover_motion() -> void:
 	check(hero.position.z < initial.origin.z and is_equal_approx(-hero.position.z,cover.TRAVEL_SPEED),"tank actually advances at cover speed")
 	check(hero.basis!=initial.basis and hero.position.y!=initial.origin.y,"suspension has bounded heave and roll")
 	check(hero.turret_root.rotation.y!=turret_start,"turret gently tracks")
+	# Cancelling the hull sway alone also changes the local rotation.
+	var turn: float = hero.rotation.y+hero.turret_root.rotation.y
+	check(turn<cover.COVER_TURN-deg_to_rad(0.1) and turn>cover.COVER_TURN-deg_to_rad(3.0),"cover turret moves inward independently of hull sway")
 	check((camera.position-hero.position).is_equal_approx(cover.CAMERA_POS),"camera follows at unchanged forward offset")
 	check(camera.basis.is_equal_approx(Basis.from_euler(cover.CAMERA_ROT,EULER_ORDER_YXZ)),"follow camera never orbits")
 	check(cover._lamp_mount.global_transform.is_equal_approx(hero.global_transform),"headlight halos stay attached to moving hull")
@@ -103,6 +106,7 @@ func _test_cover_motion() -> void:
 	var still_time: float = cover.motion_time
 	cover.advance(3.0,false);cover.pose(hero,camera,Vector2(1152,648))
 	check(cover.motion_time==still_time and hero.transform==still and camera.transform==still_camera,"reduced motion freezes body and follow camera exactly")
+	check(is_equal_approx(hero.rotation.y+hero.turret_root.rotation.y,turn),"reduced motion holds the cover turn")
 	cover.set_active(false);cover.advance(5.0,true)
 	check(hero._coats.all(func(m): return not m.get_shader_parameter("has_finish")),"cover finish disabled outside menu")
 	check(hero._cover_trim.all(func(item): return item.node.material_override==item.original),"menu trim restores original materials")
@@ -110,6 +114,7 @@ func _test_cover_motion() -> void:
 	check(cover.motion_time==still_time,"hidden cover never catches up on wall time")
 	cover.set_active(true);cover.pose(hero,camera,Vector2(1152,648))
 	check(hero.transform==still and camera.transform==still_camera,"return to menu resumes at the held pose")
+	_test_cover_ride(cover,hero,camera)
 	cover.set_active(false)
 	hero.update_cover_motion(1.67,0.0)
 	var braced: Transform3D = hero.crew_rig.get_bone_pose(1)
@@ -119,15 +124,139 @@ func _test_cover_motion() -> void:
 	hero.update_cover_motion(3.96,0.0)
 	var effort: Vector2 = hero._eyes[0].get_shader_parameter("tension")
 	check(effort.x>0.9 and effort.y>0.9 and hero._gloves.get_shader_parameter("flex").x>0.9,"brow, jaw and finger channels animate during the hold")
+	if hero.sculpted_crew_surfaces>0:
+		# Both the opening crouch and the later duck get a full recovery.
+		for crouch in [0.0,6.8]:
+			hero.update_cover_motion(crouch+0.9,0.0)
+			var low: float = hero.crew_rig.get_bone_pose_position(3).y
+			hero.update_cover_motion(crouch+1.48,0.0)
+			var rising: float = hero.crew_rig.get_bone_pose_position(3).y-low
+			hero.update_cover_motion(crouch+2.1,0.0)
+			var lift: float = hero.crew_rig.get_bone_pose_position(3).y-low
+			check(lift>0.16 and rising>0.25*lift and rising<0.75*lift,"loader sits up smoothly after crouching at %.1fs" % crouch)
+		# The loader finds the next point with his eyes before turning to it.
+		hero.update_cover_motion(2.38,0.0)
+		var glance: Vector2 = hero._eyes[0].get_shader_parameter("expression")
+		var before_turn: Quaternion = hero.crew_rig.get_bone_global_pose(4).basis.get_rotation_quaternion()
+		hero.update_cover_motion(3.48,0.0)
+		var settled: Vector2 = hero._eyes[0].get_shader_parameter("expression")
+		var after_turn: Quaternion = hero.crew_rig.get_bone_global_pose(4).basis.get_rotation_quaternion()
+		check(glance.y>1.5 and absf(settled.y)<1.2 and before_turn.angle_to(after_turn)>deg_to_rad(20.0),"loader's gaze leads a distinct head turn and settles")
+		hero.update_cover_motion(8.38,0.0)
+		check(hero._eyes[0].get_shader_parameter("gaze_height")>1.0,"second rise leads into a higher look")
+		_test_loader_contact(hero)
+		_test_crew_exchange(hero)
 	hero.update_cover_motion(0.0,0.0)
+	check(hero._gloves.get_shader_parameter("spread")==Vector2.ZERO and hero._eyes[0].get_shader_parameter("reaction")==Vector3.ZERO,"rest clears the listening gesture and expression")
 	for eye in hero._eyes:
 		check(eye.get_shader_parameter("tension")==Vector2.ZERO and eye.get_shader_parameter("expression")==Vector2.ZERO,"rest clears jaw, brow, gaze and blink")
+		check(is_zero_approx(eye.get_shader_parameter("gaze_height")) and is_zero_approx(eye.get_shader_parameter("chief_release")),"rest clears vertical gaze and commander jaw")
 	check(hero._gloves.get_shader_parameter("flex")==Vector2.ZERO,"rest clears finger flex")
 	for rig in [hero.running_rig,hero.crew_rig]:
 		rig.force_update_all_bone_transforms()
 		for bone in rig.get_bone_count():
 			check(rig.get_bone_global_pose(bone).is_equal_approx(rig.get_bone_global_rest(bone)),"range restores every motion bone to rest")
 	hero.free();cover.free();camera.free()
+
+func _test_cover_ride(cover, hero, camera: Camera3D) -> void:
+	# The first bump passes under both ends, followed by a second of
+	# clear ground. On that stretch the body still moves under the camera.
+	var low: float = hero.position.y
+	var high := low
+	var ripple := 0.0
+	var framing := 0.0
+	var y_step := 0.0
+	var vertical_shake := 0.0
+	for frame in 180:
+		var previous: Vector3 = hero.rotation
+		var old_gate := camera.frustum_offset.x/camera.size
+		var old_y := camera.position.y
+		cover.advance(1.0/60.0,true)
+		cover.pose(hero,camera,cover.FRAME)
+		low = minf(low,hero.position.y)
+		high = maxf(high,hero.position.y)
+		if frame>=120:
+			ripple += previous.distance_to(hero.rotation)
+			framing += absf(camera.frustum_offset.x/camera.size-old_gate)*cover.FRAME.y
+			vertical_shake = maxf(vertical_shake,absf(camera.position.y-old_y-y_step))
+		y_step = camera.position.y-old_y
+	check(high-low>0.031 and high-low<0.06,"the main lurch has weight without bouncing clear of the ground")
+	check(ripple>0.02 and ripple<0.07,"fine vibration continues between bumps")
+	check(framing<5.0 and vertical_shake<0.0001,"the framing stays steady through the vibration")
+
+func _test_crew_exchange(hero) -> void:
+	# Measure the fitted faces. The neck joints alone omit the portrait
+	# rotations baked into each man's resting pose.
+	var chief: Vector3 = hero._cast_turn[0]*hero._commander_portrait.basis.z
+	var loader: Vector3 = hero._cast_turn[1]*hero._loader_portrait.basis.z
+	var eyes: ShaderMaterial = hero._eyes[0]
+	# The second pass keeps the sweep going without repeating the greeting.
+	for sweep in [Vector2(0.88,2.19),Vector2(13.7,16.95),Vector2(16.95,19.64)]:
+		hero.update_cover_motion(sweep.x,0.0)
+		var start: Vector3 = eyes.get_shader_parameter("left_turn")*chief
+		hero.update_cover_motion(sweep.y,0.0)
+		var finish: Vector3 = eyes.get_shader_parameter("left_turn")*chief
+		check(start.angle_to(finish)>deg_to_rad(45.0),"commander scans across the horizon at %.2fs" % sweep.x)
+	hero.update_cover_motion(4.67,0.0)
+	var rig: Skeleton3D = hero.crew_rig
+	var across := rig.get_bone_global_pose(2).origin.direction_to(rig.get_bone_global_pose(4).origin)
+	check(across.dot(eyes.get_shader_parameter("left_turn")*chief)>0.91,"commander looks at the loader first")
+	var lead: Vector2 = eyes.get_shader_parameter("expression")
+	var facing: Vector3 = eyes.get_shader_parameter("right_turn")*loader
+	check(lead.y < -2.0 and facing.dot(-across)<0.55,"loader's eyes move back before his head")
+	for time in [5.5,5.75,28.35,51.15]:
+		hero.update_cover_motion(time,0.0)
+		across = rig.get_bone_global_pose(2).origin.direction_to(rig.get_bone_global_pose(4).origin)
+		var asking := across.dot(eyes.get_shader_parameter("left_turn")*chief)
+		var answering := -across.dot(eyes.get_shader_parameter("right_turn")*loader)
+		check(asking>0.91 and answering>0.89,"both men hold the return glance at %.2fs" % time)
+	hero.update_cover_motion(7.95,0.0)
+	across = rig.get_bone_global_pose(2).origin.direction_to(rig.get_bone_global_pose(4).origin)
+	check(across.dot(eyes.get_shader_parameter("left_turn")*chief)<0.0,"commander returns to scanning after the exchange")
+	hero.update_cover_motion(4.67,0.0)
+	check(lead==eyes.get_shader_parameter("expression") and facing.is_equal_approx(eyes.get_shader_parameter("right_turn")*loader),"eye lead survives a backward seek")
+
+func _test_loader_contact(hero) -> void:
+	var skin: Skin = hero._portrait_skin
+	var hand: int = hero._sleeves[0].first
+	var support: int = hero._sleeves[1].first
+	var near_palm: Vector3 = hero.CREW_HANDS[1][0]
+	var far_palm: Vector3 = hero.CREW_HANDS[1][1]
+	hero.update_cover_motion(2.04,0.0)
+	var low: Vector3 = skin.get_bind_pose(hand)*near_palm
+	var planted: Vector3 = skin.get_bind_pose(support)*far_palm
+	var alert: Vector3 = hero._eyes[0].get_shader_parameter("reaction")
+	hero.update_cover_motion(2.68,0.0)
+	check(hero._gloves.get_shader_parameter("spread").x>0.9,"loader opens his hand on the way up")
+	hero.update_cover_motion(3.34,0.0)
+	var hold := skin.get_bind_pose(hand)
+	var at_ear: Transform3D = hero.crew_rig.get_bone_global_pose(4).affine_inverse()*hold
+	var listening: Vector3 = hero._eyes[0].get_shader_parameter("reaction")
+	check((hold*near_palm).y-low.y>0.27 and planted.is_equal_approx(skin.get_bind_pose(support)*far_palm),"one palm stays planted as the other lifts")
+	check(alert.x>0.8 and listening.x<0.2 and listening.z>0.9,"the raised brows relax as the cheek presses into the headset")
+	hero.update_cover_motion(3.99,0.0)
+	var carried: Transform3D = hero.crew_rig.get_bone_global_pose(4)*at_ear
+	check(not hold.is_equal_approx(carried) and carried.is_equal_approx(skin.get_bind_pose(hand)),"the glove follows the moving head without sliding")
+	for t in [5.15,14.74]:
+		hero.update_cover_motion(t,0.0)
+		check(low.is_equal_approx(skin.get_bind_pose(hand)*near_palm),"palm returns to its support and stays down on alternate passes")
+	hero.update_cover_motion(3.34,0.0)
+	check(hold.is_equal_approx(skin.get_bind_pose(hand)),"the hand pose survives a backward seek")
+	# The elbow changes bend radius twice during this gesture. Check
+	# the upper sleeve for a sudden change of direction at either join.
+	var arm = hero._sleeves[0]
+	var row := roundi(0.18*(arm.centres.size()-1))
+	var previous := Vector3.ZERO
+	var step := Vector3.ZERO
+	var step_change := 0.0
+	for frame in range(2*120,5*120+1):
+		hero.update_cover_motion(frame/120.0,0.0)
+		var shoulder: Vector3 = skin.get_bind_pose(hand+row)*arm.centres[row]
+		var delta := shoulder-previous
+		if frame>2*120+1: step_change = maxf(step_change,(delta-step).length())
+		previous = shoulder
+		step = delta
+	check(step_change<0.001,"the loader's shoulder eases through both bends without a snap")
 
 func _has_event(events: Array, kind: String) -> bool:
 	for event in events:
