@@ -12,6 +12,7 @@ var gpu_poses:Dictionary={}
 var cow_proof_groups:Dictionary={}
 var cow_proof_status:="cow proof unavailable"
 const CrewPose=preload("res://scripts/pc_tactical_crew_pose.gd")
+const MeshFinish=preload("res://scripts/pc_tactical_mesh_finish.gd")
 var grounding_bounds:Dictionary={}
 var cpu_geometry_released:=false
 ## Authored material family per catalogue triangle, keyed shape -> primitive ->
@@ -217,6 +218,8 @@ func load_candidate(directory:String,base:Dictionary,roster:bool) -> bool:
 		# them before UV compilation, retaining the ordinary body UV gate intact.
 		if scene and shape in SURFACE_PASSTHROUGH:
 			model.triangles=model.triangles.filter(func(t):return int(t.get("source_primitive",-1)) not in SURFACE_PASSTHROUGH[shape])
+		if scene and manifest.files["catalog.json"] == MeshFinish.CATALOGUE:
+			MeshFinish.finish(model)
 		# configure() appends each primitive's triangles in catalogue order.
 		var families:Dictionary={}
 		for triangle:Dictionary in model.triangles:
