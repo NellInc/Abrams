@@ -12,8 +12,23 @@ func advance_grass(delta: float) -> void:
 	grass_material.set_shader_parameter("sway_time", grass_sway_time)
 
 const NOISE := """
+// Reserve headroom for the range's warm sun and filmic shoulder.
+vec3 range_colour(vec3 c){
+ vec3 diffuse=c*vec3(0.48,0.54,0.65);
+ return OUTPUT_IS_SRGB ? pow(max(diffuse,vec3(0.0)),vec3(1.0/2.2)) : diffuse;
+}
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float noise(vec2 p){vec2 i=floor(p);vec2 f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
+"""
+
+# Fragment only. Fade each scale to its mean so the meadow keeps its
+# broad colour patches after the finer blades and clumps stop resolving.
+const FILTERED_NOISE := NOISE + """
+float filtered_noise(vec2 p){
+ float span=max(length(dFdx(p)),length(dFdy(p)));
+ if(span>=1.0)return 0.5;
+ return mix(noise(p),0.5,smoothstep(0.35,1.0,span));
+}
 """
 
 static func height_at(x: float, z: float) -> float:
@@ -39,17 +54,25 @@ func _ready() -> void:
 	# Meadow: broad lush and dry patches, mid-scale clumping and fine speckle; the rut term draws the lane.
 	var ground_mat := shader_material("""shader_type spatial;
 varying vec3 ground;
-""" + NOISE + """
+""" + FILTERED_NOISE + """
 void vertex(){ground=VERTEX;}
 void fragment(){
- float macro=noise(ground.xz*0.012)*0.6+noise(ground.xz*0.035)*0.4;
- float patch=noise(ground.xz*0.09)*0.55+noise(ground.xz*0.7)*0.3+noise(ground.xz*6.0)*0.15;
+ float macro=filtered_noise(ground.xz*0.012)*0.6+filtered_noise(ground.xz*0.035)*0.4;
+ float patch=filtered_noise(ground.xz*0.09)*0.55+filtered_noise(ground.xz*0.7)*0.3+filtered_noise(ground.xz*6.0)*0.15;
  vec3 lush=mix(vec3(0.085,0.125,0.045),vec3(0.20,0.25,0.09),patch);
  vec3 dry=mix(vec3(0.22,0.21,0.10),vec3(0.36,0.32,0.16),patch);
  vec3 grass=mix(lush,dry,smoothstep(0.52,0.78,macro));
- grass*=0.85+0.3*noise(ground.xz*2.3);
- float rut=(1.0-smoothstep(0.55,0.85,abs(abs(ground.x)-1.72)))*(1.0-smoothstep(200.0,220.0,ground.z));
- ALBEDO=mix(grass,vec3(0.19,0.17,0.12)*(0.7+patch*0.5),rut);
+ grass*=0.85+0.3*filtered_noise(ground.xz*2.3);
+ // Broken turf along the shoulders, compressed earth in the two lanes.
+ // Keep the lane centres fixed; only the grass margins encroach.
+ float shoulder=filtered_noise(ground.xz*vec2(2.8,0.74))-0.5;
+ float across=abs(abs(ground.x)-1.72);
+ float wear=across+shoulder*0.35+(patch-0.5)*0.32;
+ float blur=min(fwidth(ground.x)*0.5,1.0);
+ float rut=(1.0-smoothstep(0.37-blur,0.88+blur,wear))*(1.0-smoothstep(200.0,220.0,ground.z));
+ float packed=1.0-smoothstep(0.12,0.53+blur,across);
+ vec3 earth=mix(vec3(0.24,0.19,0.12),vec3(0.145,0.115,0.080),packed);
+ ALBEDO=range_colour(mix(grass,earth*(0.60+patch*0.74+shoulder*0.25),rut));
  ROUGHNESS=0.97;
  SPECULAR=0.15;
 }""")
@@ -128,18 +151,18 @@ uniform vec3 shade_color;
 uniform vec3 light_color;
 varying vec3 world;
 varying float variant;
-""" + NOISE + """
+""" + FILTERED_NOISE + """
 void vertex(){
  world=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;
  variant=hash(MODEL_MATRIX[3].xz*0.37);
 }
 void fragment(){
- float leaf=noise(world.xz*1.7+world.y*1.3)*0.6+noise(world.xy*4.1)*0.4;
+ float leaf=filtered_noise(world.xz*1.7+world.y*1.3)*0.6+filtered_noise(world.xy*4.1)*0.4;
  vec3 base=mix(shade_color,light_color,leaf*0.7+variant*0.3);
  base*=mix(0.8,1.15,variant);
  // Self-shadowed underside gives the crowns volume under the low sun.
  float up=clamp((INV_VIEW_MATRIX*vec4(NORMAL,0.0)).y*0.5+0.5,0.0,1.0);
- ALBEDO=base*mix(0.45,1.05,up);
+ ALBEDO=range_colour(base*mix(0.45,1.05,up));
  ROUGHNESS=0.95;
  SPECULAR=0.1;
 }""")
@@ -182,7 +205,7 @@ void fragment(){
  vec3 green=vec3(0.20,0.27,0.07);
  vec3 straw=vec3(0.46,0.40,0.18);
  vec3 tipc=mix(green,straw,dryness);
- ALBEDO=mix(base,tipc,pow(tip,0.8))*shade;
+ ALBEDO=range_colour(mix(base,tipc,pow(clamp(tip,0.0,1.0),0.8))*shade);
  ROUGHNESS=0.85;
  SPECULAR=0.25;
 }""")

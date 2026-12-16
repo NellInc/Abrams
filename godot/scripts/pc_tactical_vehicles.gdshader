@@ -95,6 +95,14 @@ float tv_noise(vec2 p) {
                mix(tv_hash(i+vec2(0.0,1.0)),tv_hash(i+vec2(1.0,1.0)),u.x),u.y);
 }
 
+// Largest singular value of a screen gradient. Unlike the longer of the
+// two partials this stays constant as a diagonal facet rotates on screen.
+float tv_major_axis(vec3 dx,vec3 dy) {
+    float xx=dot(dx,dx);
+    float yy=dot(dy,dy);
+    return sqrt(0.5*(xx+yy+length(vec2(xx-yy,2.0*dot(dx,dy)))));
+}
+
 // Hemisphere irradiance: sky from above, meadow bounce from below.
 vec3 tv_ambient(vec3 normal) {
     return mix(TV_GROUND_AMBIENT,TV_SKY_AMBIENT,clamp(normal.z*0.5+0.5,0.0,1.0));
@@ -117,10 +125,10 @@ vec3 tactical_vehicle_response(vec2 uv,vec2 dx,vec2 dy,vec3 face,vec3 eye,vec3 p
     vec3 map=textureGrad(tactical_vehicle_normal,uv,dx,dy).rgb*2.0-1.0;
     vec3 orm=textureGrad(tactical_vehicle_orm,uv,dx,dy).rgb;
     float family=material_family;
-    // Texel footprint in screen pixels drives every band limit below, so a
+    // Texels per screen pixel drive every band limit below, so a
     // distant model converges to its filtered albedo and never sparkles.
     vec2 texels=vec2(textureSize(tactical_vehicle_albedo,0));
-    float tpp=max(length(dx*texels),length(dy*texels));
+    float tpp=tv_major_axis(vec3(dx*texels,0.0),vec3(dy*texels,0.0));
     float detail=1.0-smoothstep(2.0,10.0,tpp);
     float det=dx.x*dy.y-dx.y*dy.x;
     vec3 normal=face;
@@ -185,7 +193,7 @@ vec3 tactical_vehicle_response(vec2 uv,vec2 dx,vec2 dy,vec3 face,vec3 eye,vec3 p
     if(structure)metal*=smoothstep(0.16,0.24,metal_lum);
     // Texel-locked mineral grain (3-texel period) fades before it can alias.
     float grain_fade=1.0-smoothstep(0.75,1.5,tpp);
-    if(grain_fade>0.001 && (structure || tv_is(family,TV_WRECK) || tv_is(family,TV_TIMBER))) {
+    if(grain_fade>0.001 && (structure || tv_is(family,TV_WRECK))) {
         float grain=tv_noise(uv*texels/3.0)-0.5;
         srgb*=1.0+grain*(tv_is(family,TV_PLASTER) ? 0.05 : 0.08)*grain_fade;
     }
@@ -478,9 +486,7 @@ void fragment() {
     // diagonal facets. Use the minor singular value of the position gradient:
     // area / major axis. Rotating a facet on screen now keeps its light rig.
     float magnitude=length(face);
-    float xx=dot(px,px);
-    float yy=dot(py,py);
-    float major=sqrt(0.5*(xx+yy+length(vec2(xx-yy,2.0*dot(px,py)))));
+    float major=tv_major_axis(px,py);
     float combat=smoothstep(1.5,4.5,magnitude/max(major,0.000001));
     if(magnitude>0.000001) {
         face=face/magnitude;

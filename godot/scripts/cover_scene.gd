@@ -413,7 +413,7 @@ void sky(){
 
 const DIRT_SHADER := """shader_type spatial;
 uniform sampler2D relief_tile : filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D varnish : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+#include "res://scripts/cover_finish.gdshaderinc"
 uniform bool has_finish = false;
 uniform vec2 view_xz;
 uniform float atmosphere_time = 14.0;
@@ -435,10 +435,19 @@ void fragment(){
  mat2 r1=mat2(vec2(0.8,0.6),vec2(-0.6,0.8));
  mat2 r2=mat2(vec2(0.28,0.96),vec2(-0.96,0.28));
  float broad=noise(p*0.72+9.0)*0.65+noise((r1*p)*1.85+3.4)*0.35;
- float clod=noise(p*8.0)*0.48+noise((r1*p)*22.0)*0.32+noise((r2*p)*68.0)*0.20;
+ // Average unresolved soil back to its mean before it drives both the
+ // puddle boundary and the relief normal. Keep coarse clods in focus.
+ vec2 px=dFdx(p);
+ vec2 py=dFdy(p);
+ float span=length(abs(px)+abs(py));
+ vec3 weight=1.0-smoothstep(vec3(0.42),vec3(1.25),span*vec3(8.0,22.0,68.0));
+ float clod=0.5;
+ if(weight.x>0.0)clod+=(noise(p*8.0)-0.5)*0.48*weight.x;
+ if(weight.y>0.0)clod+=(noise((r1*p)*22.0)-0.5)*0.32*weight.y;
+ if(weight.z>0.0)clod+=(noise((r2*p)*68.0)-0.5)*0.20*weight.z;
  // Keep detail near the tracks, letting the very near field fall soft.
  float focus=smoothstep(-8.4,-5.5,local_z);
- float grain_filter=1.0-smoothstep(0.42,1.25,length(fwidth(p))*165.0);
+ float grain_filter=1.0-smoothstep(0.42,1.25,span*165.0);
  float grit=mix(0.5,noise((r1*p)*165.0),focus*grain_filter);
  clod=mix(broad,clod,0.49+0.51*focus);
  float wet=smoothstep(0.46,0.74,broad);
@@ -461,8 +470,7 @@ void fragment(){
  float relief=clod;
  float sheen=0.0;
  if(has_finish){
-  vec2 tile=1.0-abs(2.0*fract(p*vec2(0.105,0.21)+0.18)-1.0);
-  vec3 clay=texture(varnish,vec2(0.015,0.515)+tile*vec2(0.97,0.47)).rgb;
+  vec3 clay=finish_sample(p*vec2(0.21,0.42)+0.36,0.5);
   float chips=texture(relief_tile,p*0.69).r-0.5;
   relief=clod*0.42+clay.r*1.55+0.38*chips*focus;
   ALBEDO=mix(ALBEDO,clay*0.83*(1.0-0.89*shade),0.76);

@@ -98,11 +98,7 @@ uniform bool apron = false;
 uniform mat4 casing_space;
 uniform bool lower_plate = false;
 uniform bool has_finish = false;
-uniform sampler2D varnish : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
-vec3 finish_sample(vec2 uv,float band){
- vec2 tile=1.0-abs(2.0*fract(uv*0.5)-1.0);
- return texture(varnish,vec2(0.015,0.015+band)+tile*vec2(0.97,0.47)).rgb;
-}
+#include "res://scripts/cover_finish.gdshaderinc"
 uniform bool side_plate = false;
 uniform float height_offset = 0.0;
 uniform vec3 base_color : source_color = vec3(0.30,0.29,0.21);
@@ -3359,7 +3355,7 @@ const TREAD_SHADER := """shader_type spatial;""" + MENU_POSE + """
 uniform bool rubber = false;
 uniform bool crown = false;
 uniform bool has_finish = false;
-uniform sampler2D varnish : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+#include "res://scripts/cover_finish.gdshaderinc"
 varying float across;
 varying vec2 lane;
 float hash(vec2 p) {
@@ -3396,8 +3392,7 @@ void fragment(){
  METALLIC=rubber ? 0.0 : 0.46*(1.0-mud);
  SPECULAR=rubber ? 0.20 : 0.42;
  if(has_finish){
-  vec2 tile=1.0-abs(2.0*fract(p*vec2(0.081,0.092))-1.0);
-  vec3 clay=texture(varnish,vec2(0.015,0.515)+tile*vec2(0.97,0.47)).rgb;
+  vec3 clay=finish_sample(p*vec2(0.162,0.184),0.5);
   ALBEDO*=mix(vec3(0.78),clay*3.35+0.12,0.45+0.43*mud);
   float gloss=smoothstep(0.27,0.55,clay.r+0.12*grain);
   ALBEDO*=0.71+0.21*fine;

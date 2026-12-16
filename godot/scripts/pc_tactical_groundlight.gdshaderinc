@@ -481,7 +481,12 @@ vec3 tactical_structure_weathering_tint(vec2 source,vec2 footprint,float kind,fl
         // Handcrafted pitched clay/slate tiled roofs (German farmhouses, village houses):
         // individual kiln-fired per-tile tonal variation, sunlit lower lip & overlap shadow,
         // plus mossy aged patina tucked across weathered roof slopes.
-        float tile_fade=tactical_hill_oct_fade(min(footprint.x,footprint.y)*0.75,26.0,far_fade);
+        // A grazing pixel can cross several rows while still being narrower
+        // than one tile. Match the seam pass; only the course relief can
+        // survive independently of horizontal resolution.
+        vec2 tile_pixel=footprint/vec2(18.0,14.0);
+        float course_fade=(1.0-smoothstep(0.20,0.50,tile_pixel.y))*far_fade;
+        float tile_fade=course_fade*(1.0-smoothstep(0.20,0.50,tile_pixel.x));
         float row=floor(source.y/14.0);
         float stagger=mod(row,2.0)*0.5;
         vec2 tile_id=vec2(floor(source.x/18.0+stagger),row);
@@ -489,8 +494,8 @@ vec3 tactical_structure_weathering_tint(vec2 source,vec2 footprint,float kind,fl
         float th2=tactical_hill_hash(tile_id+vec2(41.0,7.0));
         float tile_fy=fract(source.y/14.0);
         // Subtle shadow directly beneath the overhanging course above + sunlit tile lip.
-        float under_shadow=(1.0-smoothstep(0.0,0.26,tile_fy))*0.17*tile_fade;
-        float lip_catch=smoothstep(0.74,0.96,tile_fy)*0.09*tile_fade;
+        float under_shadow=(1.0-smoothstep(0.0,0.26,tile_fy))*0.17*course_fade;
+        float lip_catch=smoothstep(0.74,0.96,tile_fy)*0.09*course_fade;
         float tile_val=(th1-0.5)*0.22*tile_fade;
         vec3 tile_chroma=mix(vec3(0.93,0.95,1.02),vec3(1.07,0.99,0.90),th2);
         float patina=(n0-0.5)*0.12*f0+(n1-0.5)*0.11*f1+(n2-0.5)*0.07*f2;

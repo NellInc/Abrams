@@ -125,7 +125,7 @@ func _setup_world() -> void:
 	material.sky_horizon_color = Color("cfc29a")
 	material.ground_bottom_color = Color("464e34")
 	material.ground_horizon_color = Color("bfb187")
-	material.sky_curve = 0.11
+	material.sky_curve = 0.09
 	material.sun_angle_max = 4.5
 	material.sun_curve = 0.12
 	sky.sky_material = material
@@ -145,6 +145,7 @@ func _setup_world() -> void:
 	environment.fog_enabled = true
 	environment.fog_light_color = Color("cdbd92")
 	environment.fog_density = 0.00016
+	environment.fog_sky_affect = 0.32
 	environment.fog_sun_scatter = 0.3
 	environment.fog_aerial_perspective = 0.35
 	world_environment = WorldEnvironment.new()

@@ -203,13 +203,15 @@ void fragment() {
     float light_pixel=max(max(length(dFdx(n)),length(dFdy(n))),max(length(dFdx(eye)),length(dFdy(eye))));
     light_pixel=max(light_pixel,max(length(detail_dx),length(detail_dy)));
     float highlight_detail=tactical_leaf_highlight(light_pixel);
+    // Measure before the ownership cutout, while neighbouring lanes are
+    // available even along the edges of the grass mask.
+    float clump_px=max(length(dFdx(local_point)),length(dFdy(local_point)));
     // Both rooted position and covered pixel must be observed flat grass.
     // Original actors, trees, effects, roads and banks always remain on top.
     if (root_ok<0.5 || !grass_at(SCREEN_UV)) discard;
     vec3 sun=normalize(vec3(-0.58,0.34,0.74));
     float detail=1.0-distance_fade;
     // Leaf-clump footprint in source units per pixel, for Nyquist fades.
-    float clump_px=max(length(dFdx(local_point)),length(dFdy(local_point)));
     float clump_f=1.0-smoothstep(0.35,1.4,clump_px);
     float sp=fract(plant.z*73.173+0.37);
     float sp_g=fract(plant.z*53.71+0.19);
@@ -264,10 +266,17 @@ void fragment() {
         else if (sp<0.80) { dark=vec3(0.24,0.29,0.18); bright=vec3(0.44,0.50,0.31); }   // dogwood / privet
         else { dark=vec3(0.27,0.31,0.17); bright=vec3(0.50,0.55,0.30); }                // broom / young growth
         vec3 p=local_point*0.42+vec3(plant.z*17.0,0.0,sp*11.0);
-        float c1=fol_noise3(p);
-        float c2=fol_noise3(p*2.3+vec3(5.1,1.7,3.3));
-        // Emboss: each clump is brighter on its sun side, darker behind it.
-        float relief=(fol_noise3(p+local_sun*0.55)-c1)*2.2;
+        // Filter each octave at its own scale. Unresolved crowns need no
+        // volumetric noise, and blossom flecks fade with the fine octave.
+        float c1=0.5;
+        float c2=0.5;
+        float relief=0.0;
+        if(clump_f>0.0) {
+            c1=fol_noise3(p);
+            relief=(fol_noise3(p+local_sun*0.55)-c1)*2.2;
+            float fine=1.0-smoothstep(0.35,1.4,clump_px*2.3);
+            if(fine>0.0)c2=mix(0.5,fol_noise3(p*2.3+vec3(5.1,1.7,3.3)),fine);
+        }
         float clumps=mix(0.5,c1*0.65+c2*0.35,clump_f);
         // Individual leaves (about 1.2 source units) with dark gaps between
         // them; near the silhouette the gaps open, giving a ragged leafy edge.
