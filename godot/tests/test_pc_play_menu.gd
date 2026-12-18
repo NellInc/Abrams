@@ -16,13 +16,14 @@ func run() -> void:
 	root.add_child(menu)
 	var choices: Array=[]
 	menu.graphics_selected.connect(func(mode):choices.append(["graphics",mode]))
+	menu.wilson_style_selected.connect(func(style):choices.append(["wilson",style]))
 	menu.quality_selected.connect(func(msaa,anisotropy):choices.append(["quality",msaa,anisotropy]))
 	menu.speed_selected.connect(func(speed):choices.append(["speed",speed]))
 	menu.state_requested.connect(func(op,slot):choices.append([op,slot]))
 	var restored_theme:=preload("res://scripts/pc_interface_theme.gd").build()
 	for cycle in 2:
 		check(menu.choose_hud_style("tactical"),"Tactical HUD selection")
-		var themed:Array=[menu.popup,menu.session_popup,menu.save_popup,menu.load_popup,menu.speed_popup,menu.graphics_popup,menu.hud_popup,menu.help_popup]+menu.menus.values()+menu.quality_menus.values()
+		var themed:Array=[menu.popup,menu.session_popup,menu.save_popup,menu.load_popup,menu.speed_popup,menu.graphics_popup,menu.hud_popup,menu.wilson_popup,menu.help_popup]+menu.menus.values()+menu.quality_menus.values()
 		for child:PopupMenu in themed:
 			check(child.get_theme_stylebox("hover","PopupMenu")==menu.theme.get_stylebox("hover","PopupMenu"),"all submenus inherit Tactical focus: "+child.name)
 			check(child.get_theme_color("font_disabled_color","PopupMenu")==Color("a7b09a"),"readable olive secondary text: "+child.name)
@@ -60,6 +61,22 @@ func run() -> void:
 		check(not menu._tactical_bar.visible and not menu.theme.has_stylebox("hover","PopupMenu") and not menu.theme.has_icon("radio_checked","PopupMenu") and not menu.theme.has_constant("v_separation","PopupMenu"),"Restored clears every Tactical-only override")
 		check(menu.theme.get_color("font_disabled_color","PopupMenu")==restored_theme.get_color("font_disabled_color","PopupMenu") and menu.theme.get_stylebox("panel","PopupMenu").bg_color==restored_theme.get_stylebox("panel","PopupMenu").bg_color,"Restored returns the exact incumbent colours")
 	check(not menu.choose_hud_style("unknown") and menu.hud_style=="restored","unsupported HUD rejected")
+	check(not menu.choose_wilson_style("ega") and menu.wilson_style=="classic","EGA Black Wilson stays rejected while assets are unavailable")
+	check(menu.wilson_popup.is_item_disabled(1),"EGA Black Wilson submenu item disabled while unavailable")
+	menu.black_wilson_available=true
+	menu.refresh_controls()
+	check(not menu.wilson_popup.is_item_disabled(1),"EGA Black Wilson submenu item enabled when assets load")
+	var wilson_cfg:="user://play-menu-wilson-check-%d.cfg"%OS.get_process_id()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(wilson_cfg))
+	menu.quality_config_path=wilson_cfg
+	check(menu.choose_wilson_style("ega") and menu.wilson_style=="ega" and choices[-1]==["wilson","ega"],"EGA Black Wilson selection emits signal")
+	check(menu.wilson_popup.is_item_checked(1) and not menu.wilson_popup.is_item_checked(0),"EGA Black Wilson checks its radio item")
+	check(not menu.choose_wilson_style("unknown") and menu.wilson_style=="ega","unsupported Wilson style rejected")
+	menu.wilson_style="classic"
+	check(menu.load_quality_settings() and menu.wilson_style=="ega","Wilson style persists and reloads from graphics settings")
+	menu.quality_config_path=""
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(wilson_cfg))
+	check(menu.choose_wilson_style("classic") and menu.wilson_style=="classic" and choices[-1]==["wilson","classic"],"Classic Wilson selection restores default")
 	# The reusable reader follows the HUD independently of the 3D graphics mode.
 	menu.choose_hud_style("tactical")
 	menu.open_reference("keyboard-controls.html")
@@ -216,7 +233,7 @@ func run() -> void:
 	menu.load_popup.id_pressed.emit(1)
 	check(choices[-1]==["load_state",1],"numbered load item still loads its slot")
 	menu.set_state_status([{"slot":1}],"Loaded slot 1")
-	for popup in [menu.session_popup,menu.save_popup,menu.load_popup,menu.speed_popup,menu.graphics_popup,menu.help_popup]+menu.quality_menus.values():
+	for popup in [menu.session_popup,menu.save_popup,menu.load_popup,menu.speed_popup,menu.graphics_popup,menu.wilson_popup,menu.help_popup]+menu.quality_menus.values():
 		for i in popup.item_count:
 			check(popup.get_item_accelerator(i)==0 and popup.get_item_shortcut(i)==null,"no original key intercepted")
 		popup.about_to_popup.emit()

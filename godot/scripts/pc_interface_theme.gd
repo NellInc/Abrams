@@ -182,6 +182,8 @@ static func apply_window_icon(directory: String) -> bool:
 static func frontdoor_theme() -> Theme:
 	var theme := build()
 	style_scrollbar(theme)
+	for type in ["Button","OptionButton","PopupMenu","CheckBox","CheckButton","ProgressBar"]:
+		theme.set_font("font",type,MonoFont)
 	for kind in ["unchecked","checked","unchecked_disabled","checked_disabled"]:
 		theme.set_icon(kind,"CheckBox",_checkbox_icon(kind))
 	return theme
@@ -198,6 +200,8 @@ static func build() -> Theme:
 		theme.set_color("font_pressed_color",type,ACCENT if type in ["Button","OptionButton"] else TEXT)
 		theme.set_color("font_hover_pressed_color",type,ACCENT)
 	theme.set_color("font_disabled_color","PopupMenu",Color("7e8a78"))
+	theme.set_font("font","PopupMenu",MonoFont)
+	theme.set_font("title_font","Window",HeadingFont)
 	theme.set_color("font_color","LinkButton",ACCENT)
 	theme.set_color("font_hover_color","LinkButton",Color("f4d08c"))
 	theme.set_stylebox("panel","PopupMenu",surface())
@@ -274,6 +278,7 @@ static func reference_theme(tactical: bool) -> Theme:
 		result.set_font_size("font_size",type,18)
 		result.set_color("font_selected_color",type,cream)
 	result.set_font("font","Button",heading)
+	result.set_font("font","LineEdit",MonoFont)
 	result.set_font_size("font_size","Button",20)
 	for state in ["normal","hover","pressed","hover_pressed","disabled","focus"]:
 		var box := StyleBoxFlat.new()

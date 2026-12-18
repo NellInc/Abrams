@@ -3,7 +3,7 @@ extends Control
 ## Original contents, page order and navigation stay PC-owned. Full-page crew art
 ## additionally requires the complete frame, including its otherwise variable footer.
 const CATALOG_SHA := "358e52aed05074bf217746cf16e9cdc2c4cc843836f47cbb3f6db7921dcd68aa"
-const COMPLETION_SHA := "f534f0454ed4e5b8b3f2fd6959776e182cf6eb10ad7bceafa9404381fa3ed26d"
+const COMPLETION_SHA := "34819e814f8c26ea3a1950e1b7ac258693047eb306308def0e4a475cdf76aa3d"
 const Outlines = preload("res://scripts/pc_outline_fonts.gd")
 var caption_text_enabled := true
 var caption_fonts: Dictionary = {}

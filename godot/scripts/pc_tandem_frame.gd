@@ -33,8 +33,8 @@ var genesis_art_enabled := false
 # Empty after a verified load; otherwise names the first failing donor or step.
 var genesis_art_reason := "Genesis cockpit donors not loaded"
 const GENESIS_ART = {
-	1:["gunner","ce336414d0984a073a7da83d1d7bb661f24c57d39b4ded1abbbc5e1f9ca2a59f"],
-	2:["commander","08c66d2202b7c2e697d9e1d1b6a2f1f8517fe8d51b468daafdbf39bb566b53ab"],
+	1:["gunner","59e5c5a76fa3e8a09534ccf1e73d6e4d0e578cc1217e0ba1da527f1261cffb3d"],
+	2:["commander","254506f7f715a7791fc9793c62e2501d0b89f2249d6b4ec454e7283df6497810"],
 	3:["cupola","eb8fd1be41934a93b5a2486e7736d479077e7f7fa4e9cb873168ff52e193ce54"],
 	4:["driver","3ddb34cc51c0cd566afad23ebad783f2db28c0e6f9f8ec871c57e4eeca59d988"],
 	5:["systems-status","e52f76863d3a60681af1e8b6bdf9dfb789b62f456676096ce39c2fd6f01d6fa3"]}

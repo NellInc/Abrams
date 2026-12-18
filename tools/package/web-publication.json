@@ -240,7 +240,7 @@
   },
   "local-art/genesis/cockpit-v2/commander-genesis-v1.png": {
    "set": "genesis",
-   "sha256": "08c66d2202b7c2e697d9e1d1b6a2f1f8517fe8d51b468daafdbf39bb566b53ab"
+   "sha256": "254506f7f715a7791fc9793c62e2501d0b89f2249d6b4ec454e7283df6497810"
   },
   "local-art/genesis/cockpit-v2/cupola-genesis-v1.png": {
    "set": "genesis",
@@ -252,7 +252,7 @@
   },
   "local-art/genesis/cockpit-v2/gunner-genesis-v1.png": {
    "set": "genesis",
-   "sha256": "ce336414d0984a073a7da83d1d7bb661f24c57d39b4ded1abbbc5e1f9ca2a59f"
+   "sha256": "59e5c5a76fa3e8a09534ccf1e73d6e4d0e578cc1217e0ba1da527f1261cffb3d"
   },
   "local-art/genesis/cockpit-v2/systems-status-genesis-v1.png": {
    "set": "genesis",
@@ -392,7 +392,7 @@
   },
   "local-art/genesis/remastered/information-completion-v1/abrams-caption-v1.ttf": {
    "set": "common",
-   "sha256": "aa5eae7d0ce9d6ff47c46d3a5f80b74d3e6732200135bf38b4dce29a32f2dccd"
+   "sha256": "571981e953da17f9a571bb8812cf9c6e5da85f86a702353f4a540035a3c59cb8"
   },
   "local-art/genesis/remastered/information-completion-v1/cannon-topdown-v1.png": {
    "set": "common",
@@ -404,11 +404,11 @@
   },
   "local-art/genesis/remastered/information-completion-v1/m1a1-caption-v1.ttf": {
    "set": "common",
-   "sha256": "3d2a93c1372fe8ad9db49a33054717faecc4add1efe11933d11e8635bb944577"
+   "sha256": "d103939f1099810ae0ad8e7dc0c7e32b0c23c5b5f2f2c8026225d7ebfa65e35d"
   },
   "local-art/genesis/remastered/information-completion-v1/overhead-m1a1-caption-v1.ttf": {
    "set": "common",
-   "sha256": "321aaa970f3255c1e232ba7c252aa1d0bcdd6dabf66ba07d4fd90cc47c2d1170"
+   "sha256": "cd06c41d04f7e7b81ed95ec6db805f335e6c94ae8c1292476e54ac6c18aeef80"
   },
   "local-art/genesis/remastered/information-completion-v1/smoke-topdown-v1.png": {
    "set": "common",
@@ -436,7 +436,7 @@
   },
   "local-art/genesis/remastered/office-background-v1.png": {
    "set": "common",
-   "sha256": "70c023b37fe97fe92b2f924ef47bbf33f35bae2c6e15e1d9608365fe9d1cfa45"
+   "sha256": "10b11880b68761c15f475b55ddbb1c9d0ed70a46886f6afc48920b71373882f3"
   },
   "local-art/genesis/remastered/terrain-v1/hill.png": {
    "set": "common",
@@ -444,31 +444,59 @@
   },
   "local-art/genesis/remastered/title-v1.png": {
    "set": "common",
-   "sha256": "a69c10c3e05782a8b56cd7b974eefddd9bc5db9ed5b73d57200c8bdd844cd1c5"
+   "sha256": "c216599cdc409c015a00cf539e7f9074f39b8e81f63243c29ca7114087b9973d"
+  },
+  "local-art/genesis/remastered/wilson-black-v1/office-background-v1.png": {
+   "set": "common",
+   "sha256": "9847e1b28f0d2d54c95e3e535085d96f37e7ddcb82517777f2ecf1502f6a0e96"
+  },
+  "local-art/genesis/remastered/wilson-black-v1/wilson-arm-lowered-v1.png": {
+   "set": "common",
+   "sha256": "664fe9ec2b08cb67b3617c77946690f1cf801153ccc7c696a1c921d945d09617"
+  },
+  "local-art/genesis/remastered/wilson-black-v1/wilson-facepalm-v1.png": {
+   "set": "common",
+   "sha256": "d93c79ff14ba37af84edccb3772e78024765d7f7eaad2328f6ddd4e215012287"
+  },
+  "local-art/genesis/remastered/wilson-black-v1/wilson-gesture-v2.png": {
+   "set": "common",
+   "sha256": "861a90a0949488a6b2324c17c564e546da6daf915376f7405ada56587dd89452"
+  },
+  "local-art/genesis/remastered/wilson-black-v1/wilson-pistol-raised-v1.png": {
+   "set": "common",
+   "sha256": "b66632cb096e0b31d5dd5102756b598c2c2266cbf1ffe1b85f077b286dfae860"
+  },
+  "local-art/genesis/remastered/wilson-black-v1/wilson-thumbs-up-v1.png": {
+   "set": "common",
+   "sha256": "07f63304ce7e2407c8c8ca84689b59567679b012ce0ce370e33fae1a657eac70"
+  },
+  "local-art/genesis/remastered/wilson-black-v1/wilson-v1.png": {
+   "set": "common",
+   "sha256": "07cd71bc2550bb9e40f34ee3773a2ea9161098f1aca96be0e7399c7ee2f47aa8"
   },
   "local-art/genesis/remastered/wilson-completion-v1/wilson-arm-lowered-v1.png": {
    "set": "common",
-   "sha256": "c730c76091be09e179b1972b6c3eeafdf8e46c427858ccc5253d057e58ad4c79"
+   "sha256": "eada96ca6f622e9d9b3a7c6703f0798554677cea63d6e9b570b9b5cb8de41e7f"
   },
   "local-art/genesis/remastered/wilson-completion-v1/wilson-pistol-raised-v1.png": {
    "set": "common",
-   "sha256": "7a28413ea2d3e1855061d7d6518a6ac099f1567f5f334c0ddee855ff910bc0f4"
+   "sha256": "f976afb51995dc800c797e915008df3dcb63bbfeb4f2fc046c22e4076def02a9"
   },
   "local-art/genesis/remastered/wilson-completion-v1/wilson-thumbs-up-v1.png": {
    "set": "common",
-   "sha256": "6f32746349ecdc758a39cc9977ef0423fbf35a4ba36f63e7f4887262be9fd4cc"
+   "sha256": "d35d5755553752e558bb0045814707bdda318d0c9c368f1c24c4d5030b45cfcf"
   },
   "local-art/genesis/remastered/wilson-facepalm-v1.png": {
    "set": "common",
-   "sha256": "21e54559ec2d835c1e0c36eaa039f893c58d3ccdae51f9f5953f66b64f0293a2"
+   "sha256": "008fbf45300cdd8d58471b02f42dcf5067e91329e8434f53ff7f09eea0a7918f"
   },
   "local-art/genesis/remastered/wilson-gesture-v2.png": {
    "set": "common",
-   "sha256": "8aa4938664da45c53a1c69461e74fcac049f9aa99f706cdb3c6702ba616a77dc"
+   "sha256": "9c3390390ffcc5e8e221207f4eb6a141cb5d179f6e5eddcd63198478478c9df6"
   },
   "local-art/genesis/remastered/wilson-v1.png": {
    "set": "common",
-   "sha256": "82d31f8db905605a772ff6aa564a20dc7dc385433e2abacfe92b506511a4e2a9"
+   "sha256": "860fb14285666feef9e01423a8363e80eb5b9a4d616584ed910e57968480c5d2"
   },
   "local-art/genesis/status-damage-v1/damage-0.png": {
    "set": "genesis",
@@ -520,11 +548,11 @@
   },
   "local-art/pc-graphics-native-v1/graphics.json": {
    "set": "common",
-   "sha256": "a0f95eccd7acef1a5d928d7ca3c9522c28b7f43f5895e4efa8eaada66d21aaec"
+   "sha256": "47b3dc051db02d84d54a1ab0e11d5776c7504ca89dfee51e47ef5791aa7dcdf3"
   },
   "local-art/pc-information-completion-v1/information.json": {
    "set": "common",
-   "sha256": "f534f0454ed4e5b8b3f2fd6959776e182cf6eb10ad7bceafa9404381fa3ed26d"
+   "sha256": "34819e814f8c26ea3a1950e1b7ac258693047eb306308def0e4a475cdf76aa3d"
   },
   "local-art/pc-information-v3/information.json": {
    "set": "common",
@@ -532,7 +560,7 @@
   },
   "local-art/pc-intro-v2/intro.json": {
    "set": "common",
-   "sha256": "c015d9c4b1d3ba395ce58fed80536f42a4722bd2547e3344d317cc58c7a11d98"
+   "sha256": "d87865a9072d45523ee2fd3a71e6fad566596992f61cdbcf744b37d433ffd437"
   },
   "local-art/pc-map-frame-v1/frame.json": {
    "set": "common",
@@ -554,25 +582,25 @@
    "set": "common",
    "sha256": "69d41e59882a94606ec33563b5bf3327f16ef758ace257ca7d8ca5d33480ef35"
   },
-  "local-art/pc-outline-fonts-v5/6x6.ttf": {
+  "local-art/pc-outline-fonts-v6/6x6.ttf": {
    "set": "common",
-   "sha256": "2536691c79d0e8592495f839f7c2cace7bf4b5092e60985a1dab5646d32d5853"
+   "sha256": "0c2b35ba7ebe82a1c044aa2fe59287e163c50187d84da5751c840ebec4fd1feb"
   },
-  "local-art/pc-outline-fonts-v5/8x6.ttf": {
+  "local-art/pc-outline-fonts-v6/8x6.ttf": {
    "set": "common",
-   "sha256": "feeb409a9b6bad99cdff0459218caffe994754d0b795fc5f7eb89ada43bb383f"
+   "sha256": "28a70b5097460c92cd5955dd5e71340c46115db97e33a49932b799108f783e3b"
   },
-  "local-art/pc-outline-fonts-v5/8x8.ttf": {
+  "local-art/pc-outline-fonts-v6/8x8.ttf": {
    "set": "common",
-   "sha256": "f9fe14e4ffe03855c62050ff893a8a79dfcf47a338ff3ec5683c9e2b47ad4b9f"
+   "sha256": "ae30c576d1cd5e7ef97dc2684ed61c699fabd84dfdb4f05968709e33b9246526"
   },
-  "local-art/pc-outline-fonts-v5/manifest.json": {
+  "local-art/pc-outline-fonts-v6/manifest.json": {
    "set": "common",
-   "sha256": "f5450780ff5161c57837fe758a5bc4d6fd90cbb3cb164d7b31fe464c10aac74d"
+   "sha256": "5e1e3769bbb86f2509470d95f82074fb870faef9f6d2a6b40a4cb2a89179bb42"
   },
-  "local-art/pc-outline-fonts-v5/stencil.ttf": {
+  "local-art/pc-outline-fonts-v6/stencil.ttf": {
    "set": "common",
-   "sha256": "fb48f7b3c0146dca7cbaa9a6249f4cc8dbc6f26c2194f63bab05b0cc86335df0"
+   "sha256": "97ee08bfa21830678956968293301a5ef42b118cccebe33539e191f1fe326fea"
   },
   "local-art/pc-splash-aftermath-v1/catalog.json": {
    "set": "common",
@@ -581,6 +609,18 @@
   "local-art/pc-splash-aftermath-v1/publisher-v1.png": {
    "set": "common",
    "sha256": "7d0fc5aee679ea57dcf08baba3f8fb20f8751afc303b4a4bcb42e9ea5272e99f"
+  },
+  "local-art/pc-tactical-interior-v1/cupola.png": {
+   "set": "common",
+   "sha256": "6bae3fcb05734d3e16b58e36e287bf427eb39ce338390acb9adfd2952bf22ce5"
+  },
+  "local-art/pc-tactical-interior-v1/driver.png": {
+   "set": "common",
+   "sha256": "a76cb48f484a4cb60dfd992c5ffa1c09e176ebc0736882b4cdaf695bb1814854"
+  },
+  "local-art/pc-tactical-interior-v1/housing.png": {
+   "set": "common",
+   "sha256": "f9aa666b1c9556fa20050167d7c8fcf099d79a8d239b8cc0d78b9200b6419c3f"
   },
   "local-art/pc-tactical-materials-v1/plaster.png": {
    "set": "common",
@@ -634,6 +674,94 @@
    "set": "common",
    "sha256": "48a539de3cc5b0e1784c69c4026fed47ed4e7b88cff32261e1228a0cdcfb35bf"
   },
+  "local-art/pc-tactical-roster-v1/bridge-albedo.png": {
+   "set": "common",
+   "sha256": "2b3373941bc74cf0071b935581b8a829e3ea53a3f8d82e95f3c498593d22b27c"
+  },
+  "local-art/pc-tactical-roster-v1/bridge-normal.png": {
+   "set": "common",
+   "sha256": "4caae2099dc022808888903ab1ef7b54a5cd35780f874fff7044dced867f18dd"
+  },
+  "local-art/pc-tactical-roster-v1/bridge-orm.png": {
+   "set": "common",
+   "sha256": "f1dfbf5147fcc184c4fe004f76e7ac140b6e256da016ac164a30778ec84866f8"
+  },
+  "local-art/pc-tactical-roster-v1/catalog.json": {
+   "set": "common",
+   "sha256": "cc8abcae5a61373674ab612ba3d1b8bc8b9ee0ab04fdad433e5fa8065beb04d5"
+  },
+  "local-art/pc-tactical-roster-v1/intact-albedo.png": {
+   "set": "common",
+   "sha256": "90f015648b472dde7522522cc6a9aafb2394837c1fee2d3ac3aa058a410e7eb6"
+  },
+  "local-art/pc-tactical-roster-v1/intact-normal.png": {
+   "set": "common",
+   "sha256": "1207a23bf8f5123e251d4d30a4b508043e9a778a63ce410d8681075e1e1c16de"
+  },
+  "local-art/pc-tactical-roster-v1/intact-orm.png": {
+   "set": "common",
+   "sha256": "93e8957f3c5b495f6b065e808e712b065e2264e9e484b94cf3a218e7505b08e8"
+  },
+  "local-art/pc-tactical-roster-v1/manifest.json": {
+   "set": "common",
+   "sha256": "99168740831319e30dd527b95a1af26a7400ed7bf33de6b8086b9da3cb6e3d83"
+  },
+  "local-art/pc-tactical-roster-v1/pair-albedo.png": {
+   "set": "common",
+   "sha256": "b0cc8b1b3841bf00c49c7f9cee7c13e102fcc39d8a5ed94fe4a1da7749771451"
+  },
+  "local-art/pc-tactical-roster-v1/pair-normal.png": {
+   "set": "common",
+   "sha256": "eda0669b9db7416165bcad8c1b471a427bf27e58826a4ab91f41cd9e22909aa4"
+  },
+  "local-art/pc-tactical-roster-v1/pair-orm.png": {
+   "set": "common",
+   "sha256": "a08f157aea94362683145b9c8d5f5f4c470f4505b79a2d766e40ee6b5ec73a99"
+  },
+  "local-art/pc-tactical-roster-v1/scene-albedo.png": {
+   "set": "common",
+   "sha256": "45299b6ea12db39f4e407d6ab3a0066beed59c56c6c4bf90b90d122de0d5b80d"
+  },
+  "local-art/pc-tactical-roster-v1/scene-normal.png": {
+   "set": "common",
+   "sha256": "3c8b8a5e89d0738810ceec63d3ec9419e2b71a2086a463796896709278035eb6"
+  },
+  "local-art/pc-tactical-roster-v1/scene-orm.png": {
+   "set": "common",
+   "sha256": "49202c117ae4489a9e67081a281bbfa1479e2f58924120c5afdef7a8ed093566"
+  },
+  "local-art/pc-tactical-roster-v1/wreck-albedo.png": {
+   "set": "common",
+   "sha256": "015df37223ba9a52cce29508ad378322f8a9277bf51b51a153b49c79db00a3e3"
+  },
+  "local-art/pc-tactical-roster-v1/wreck-normal.png": {
+   "set": "common",
+   "sha256": "8ab36752b634b4bdab6ce504836948af1890cc42b5aee4e4fc5c57bc52d6a311"
+  },
+  "local-art/pc-tactical-roster-v1/wreck-orm.png": {
+   "set": "common",
+   "sha256": "de0d34e3681a82c6a9b09885292d74619cdca6d7cabb47fc984bd8f4405cb209"
+  },
+  "local-art/pc-tactical-vehicles-v1/albedo.png": {
+   "set": "common",
+   "sha256": "f62d0b7adddf8e9e2d0a860b7343ff6d6d1190cf1f06bfd327c7713d9a28472a"
+  },
+  "local-art/pc-tactical-vehicles-v1/catalog.json": {
+   "set": "common",
+   "sha256": "3272bc673d0f4badb2bd2ed9a290d84acc4ff8c2f5ca053859ea9c6131e0ddf0"
+  },
+  "local-art/pc-tactical-vehicles-v1/manifest.json": {
+   "set": "common",
+   "sha256": "f1c1669bdb606847d33d9f105f8a3d7f7766673808e43e2aa27cc54f6d1fac57"
+  },
+  "local-art/pc-tactical-vehicles-v1/normal.png": {
+   "set": "common",
+   "sha256": "7ef3361764e28cb947a8ef584a248e056421869c898826330c2a93940fe3bbaa"
+  },
+  "local-art/pc-tactical-vehicles-v1/orm.png": {
+   "set": "common",
+   "sha256": "6d379bc60e7be5c849e9da5cd89231fcd703d1364b32b7a153c5aaee51db5e76"
+  },
   "local-art/pc-terrain-remastered/detail-v1/field.png": {
    "set": "common",
    "sha256": "36eb892810f7f233b6ca4bff909ce1990ff727e6307350445398e6ef6bd6109c"
@@ -648,7 +776,7 @@
   },
   "local-art/pc-wilson-completion-v1/office.json": {
    "set": "common",
-   "sha256": "a720a6909db14630f7e75ef0e33528e52df1b2bb70a6c90a65d9ec648e5b77e6"
+   "sha256": "c88c54cf95a50465db199220dda3daef36d7a7f70fbcbb53b31a9c8e151dafdf"
   },
   "local-audio/frontend-music-v1/briefing.wav": {
    "set": "genesis",
@@ -670,73 +798,17 @@
    "set": "genesis",
    "sha256": "7c979c7517d7766531bb872c480ffec6652ee26184fcee601187c0a214883874"
   },
-  "local-audio/suno-score-v1/manifest.json": {
+  "local-audio/suno-score-v1/aftermath.wav": {
    "set": "common",
-   "sha256": "59734fa7a4c2a6a6009171702a3df52da868ceb75d83d4230e7a26380016ab9f"
-  },
-  "local-audio/suno-score-v1/menu.wav": {
-   "set": "common",
-   "sha256": "0ba863de81dcc8bf2b179a85554ed1f93cc749a6481b0938242c76b499c354cb"
-  },
-  "local-audio/suno-score-v1/briefing.wav": {
-   "set": "common",
-   "sha256": "13d0276933660f291b2a360fb8b4fb73bcb39ba8bedad9ddf4a1f73e4e1bd924"
+   "sha256": "9d8939b8c400edf7a34a32f0d7f2fbc800d9516961fc6cc69d66bdf788b39b30"
   },
   "local-audio/suno-score-v1/arming.wav": {
    "set": "common",
    "sha256": "038026e28fd3767c0578bc16a31c2277cde447690a55fd1892a132d748210e03"
   },
-  "local-audio/suno-score-v1/idyll.wav": {
-   "set": "common",
-   "sha256": "861e5eabe98760d9eccfbce9b473507bea4f48f9279429ad8925d9eff70e53f5"
-  },
   "local-audio/suno-score-v1/battle.wav": {
    "set": "common",
    "sha256": "3f6cde03ea6a234801632b8d33d83207655b55051a024afc92dbc5df3e1c04bb"
-  },
-  "local-audio/suno-score-v1/crisis.wav": {
-   "set": "common",
-   "sha256": "a643f25d9e1155e20b8135d43dd131f45aa9958a1b9235520415319bc47756bc"
-  },
-  "local-audio/suno-score-v1/success.wav": {
-   "set": "common",
-   "sha256": "1dbc837273d0077105b9175dd10ff95b18b79b438ab802637a062bafc5914a0d"
-  },
-  "local-audio/suno-score-v1/failure.wav": {
-   "set": "common",
-   "sha256": "9e633a3614d133b1099b30dc3ba1ecdfe16b56d1af83dba3ef6202dea0224982"
-  },
-  "local-audio/suno-score-v1/friendly_fire.wav": {
-   "set": "common",
-   "sha256": "d8d3c5b13d15da0eca21fd97c9cf1663b305a1b0091a111d3d554c0388ec8e4e"
-  },
-  "local-audio/suno-score-v1/death.wav": {
-   "set": "common",
-   "sha256": "5c22487cc887c268e7cda6f1c5458289f17b9a10e1ef8c894f876e5eae8f4fc4"
-  },
-  "local-audio/suno-score-v1/ending_victory.wav": {
-   "set": "common",
-   "sha256": "a5ba37456ef4ed0e934a5512a995aa561c21175996cee03dd049638d0c8711ed"
-  },
-  "local-audio/suno-score-v1/ending_defeat.wav": {
-   "set": "common",
-   "sha256": "ccf24c489d63d7b327086cfa96cf3cbe2d5aa3a3cd325bf33c140dbce4d0f3f9"
-  },
-  "local-audio/suno-score-v1/stinger_success.wav": {
-   "set": "common",
-   "sha256": "24f3e9c3b50f504beab7af35b27c70f0cc2b9e58d09a517d6312345674a43c21"
-  },
-  "local-audio/suno-score-v1/stinger_failure.wav": {
-   "set": "common",
-   "sha256": "9b1ec814fa9b0ad1c56dd0a7e4a13646bfc0bbb17a33826380eec9544c289bfb"
-  },
-  "local-audio/suno-score-v1/stinger_friendly_fire.wav": {
-   "set": "common",
-   "sha256": "c093a72c3ed4a1d24ab2f1f0867a2f55dd66f8daad8d0b8de77b987a363e7bd8"
-  },
-  "local-audio/suno-score-v1/stinger_death.wav": {
-   "set": "common",
-   "sha256": "78e9fc829b9e1470d0e52bec4b28b94c59306b09a934e6324c96c700b12f7718"
   },
   "local-audio/suno-score-v1/battle_flank.wav": {
    "set": "common",
@@ -746,109 +818,65 @@
    "set": "common",
    "sha256": "596335bc87b76f425551c1580fe5d74d2483d801eec78c8499209a8eddbff9a1"
   },
-  "local-audio/suno-score-v1/aftermath.wav": {
+  "local-audio/suno-score-v1/briefing.wav": {
    "set": "common",
-   "sha256": "9d8939b8c400edf7a34a32f0d7f2fbc800d9516961fc6cc69d66bdf788b39b30"
+   "sha256": "13d0276933660f291b2a360fb8b4fb73bcb39ba8bedad9ddf4a1f73e4e1bd924"
   },
-  "local-art/pc-tactical-interior-v1/housing.png": {
+  "local-audio/suno-score-v1/crisis.wav": {
    "set": "common",
-   "sha256": "f9aa666b1c9556fa20050167d7c8fcf099d79a8d239b8cc0d78b9200b6419c3f"
+   "sha256": "a643f25d9e1155e20b8135d43dd131f45aa9958a1b9235520415319bc47756bc"
   },
-  "local-art/pc-tactical-interior-v1/driver.png": {
+  "local-audio/suno-score-v1/death.wav": {
    "set": "common",
-   "sha256": "a76cb48f484a4cb60dfd992c5ffa1c09e176ebc0736882b4cdaf695bb1814854"
+   "sha256": "5c22487cc887c268e7cda6f1c5458289f17b9a10e1ef8c894f876e5eae8f4fc4"
   },
-  "local-art/pc-tactical-interior-v1/cupola.png": {
+  "local-audio/suno-score-v1/ending_defeat.wav": {
    "set": "common",
-   "sha256": "6bae3fcb05734d3e16b58e36e287bf427eb39ce338390acb9adfd2952bf22ce5"
+   "sha256": "ccf24c489d63d7b327086cfa96cf3cbe2d5aa3a3cd325bf33c140dbce4d0f3f9"
   },
-  "local-art/pc-tactical-roster-v1/bridge-albedo.png": {
+  "local-audio/suno-score-v1/ending_victory.wav": {
    "set": "common",
-   "sha256": "2b3373941bc74cf0071b935581b8a829e3ea53a3f8d82e95f3c498593d22b27c"
+   "sha256": "a5ba37456ef4ed0e934a5512a995aa561c21175996cee03dd049638d0c8711ed"
   },
-  "local-art/pc-tactical-roster-v1/pair-albedo.png": {
+  "local-audio/suno-score-v1/failure.wav": {
    "set": "common",
-   "sha256": "b0cc8b1b3841bf00c49c7f9cee7c13e102fcc39d8a5ed94fe4a1da7749771451"
+   "sha256": "9e633a3614d133b1099b30dc3ba1ecdfe16b56d1af83dba3ef6202dea0224982"
   },
-  "local-art/pc-tactical-roster-v1/wreck-normal.png": {
+  "local-audio/suno-score-v1/friendly_fire.wav": {
    "set": "common",
-   "sha256": "8ab36752b634b4bdab6ce504836948af1890cc42b5aee4e4fc5c57bc52d6a311"
+   "sha256": "d8d3c5b13d15da0eca21fd97c9cf1663b305a1b0091a111d3d554c0388ec8e4e"
   },
-  "local-art/pc-tactical-roster-v1/intact-normal.png": {
+  "local-audio/suno-score-v1/idyll.wav": {
    "set": "common",
-   "sha256": "1207a23bf8f5123e251d4d30a4b508043e9a778a63ce410d8681075e1e1c16de"
+   "sha256": "861e5eabe98760d9eccfbce9b473507bea4f48f9279429ad8925d9eff70e53f5"
   },
-  "local-art/pc-tactical-roster-v1/scene-normal.png": {
+  "local-audio/suno-score-v1/manifest.json": {
    "set": "common",
-   "sha256": "3c8b8a5e89d0738810ceec63d3ec9419e2b71a2086a463796896709278035eb6"
+   "sha256": "59734fa7a4c2a6a6009171702a3df52da868ceb75d83d4230e7a26380016ab9f"
   },
-  "local-art/pc-tactical-roster-v1/bridge-orm.png": {
+  "local-audio/suno-score-v1/menu.wav": {
    "set": "common",
-   "sha256": "f1dfbf5147fcc184c4fe004f76e7ac140b6e256da016ac164a30778ec84866f8"
+   "sha256": "0ba863de81dcc8bf2b179a85554ed1f93cc749a6481b0938242c76b499c354cb"
   },
-  "local-art/pc-tactical-roster-v1/scene-orm.png": {
+  "local-audio/suno-score-v1/stinger_death.wav": {
    "set": "common",
-   "sha256": "49202c117ae4489a9e67081a281bbfa1479e2f58924120c5afdef7a8ed093566"
+   "sha256": "78e9fc829b9e1470d0e52bec4b28b94c59306b09a934e6324c96c700b12f7718"
   },
-  "local-art/pc-tactical-roster-v1/intact-orm.png": {
+  "local-audio/suno-score-v1/stinger_failure.wav": {
    "set": "common",
-   "sha256": "93e8957f3c5b495f6b065e808e712b065e2264e9e484b94cf3a218e7505b08e8"
+   "sha256": "9b1ec814fa9b0ad1c56dd0a7e4a13646bfc0bbb17a33826380eec9544c289bfb"
   },
-  "local-art/pc-tactical-roster-v1/bridge-normal.png": {
+  "local-audio/suno-score-v1/stinger_friendly_fire.wav": {
    "set": "common",
-   "sha256": "4caae2099dc022808888903ab1ef7b54a5cd35780f874fff7044dced867f18dd"
+   "sha256": "c093a72c3ed4a1d24ab2f1f0867a2f55dd66f8daad8d0b8de77b987a363e7bd8"
   },
-  "local-art/pc-tactical-roster-v1/manifest.json": {
+  "local-audio/suno-score-v1/stinger_success.wav": {
    "set": "common",
-   "sha256": "99168740831319e30dd527b95a1af26a7400ed7bf33de6b8086b9da3cb6e3d83"
+   "sha256": "24f3e9c3b50f504beab7af35b27c70f0cc2b9e58d09a517d6312345674a43c21"
   },
-  "local-art/pc-tactical-roster-v1/wreck-orm.png": {
+  "local-audio/suno-score-v1/success.wav": {
    "set": "common",
-   "sha256": "de0d34e3681a82c6a9b09885292d74619cdca6d7cabb47fc984bd8f4405cb209"
-  },
-  "local-art/pc-tactical-roster-v1/pair-normal.png": {
-   "set": "common",
-   "sha256": "eda0669b9db7416165bcad8c1b471a427bf27e58826a4ab91f41cd9e22909aa4"
-  },
-  "local-art/pc-tactical-roster-v1/catalog.json": {
-   "set": "common",
-   "sha256": "cc8abcae5a61373674ab612ba3d1b8bc8b9ee0ab04fdad433e5fa8065beb04d5"
-  },
-  "local-art/pc-tactical-roster-v1/wreck-albedo.png": {
-   "set": "common",
-   "sha256": "015df37223ba9a52cce29508ad378322f8a9277bf51b51a153b49c79db00a3e3"
-  },
-  "local-art/pc-tactical-roster-v1/intact-albedo.png": {
-   "set": "common",
-   "sha256": "90f015648b472dde7522522cc6a9aafb2394837c1fee2d3ac3aa058a410e7eb6"
-  },
-  "local-art/pc-tactical-roster-v1/scene-albedo.png": {
-   "set": "common",
-   "sha256": "45299b6ea12db39f4e407d6ab3a0066beed59c56c6c4bf90b90d122de0d5b80d"
-  },
-  "local-art/pc-tactical-roster-v1/pair-orm.png": {
-   "set": "common",
-   "sha256": "a08f157aea94362683145b9c8d5f5f4c470f4505b79a2d766e40ee6b5ec73a99"
-  },
-  "local-art/pc-tactical-vehicles-v1/catalog.json": {
-   "set": "common",
-   "sha256": "3272bc673d0f4badb2bd2ed9a290d84acc4ff8c2f5ca053859ea9c6131e0ddf0"
-  },
-  "local-art/pc-tactical-vehicles-v1/manifest.json": {
-   "set": "common",
-   "sha256": "f1c1669bdb606847d33d9f105f8a3d7f7766673808e43e2aa27cc54f6d1fac57"
-  },
-  "local-art/pc-tactical-vehicles-v1/albedo.png": {
-   "set": "common",
-   "sha256": "f62d0b7adddf8e9e2d0a860b7343ff6d6d1190cf1f06bfd327c7713d9a28472a"
-  },
-  "local-art/pc-tactical-vehicles-v1/normal.png": {
-   "set": "common",
-   "sha256": "7ef3361764e28cb947a8ef584a248e056421869c898826330c2a93940fe3bbaa"
-  },
-  "local-art/pc-tactical-vehicles-v1/orm.png": {
-   "set": "common",
-   "sha256": "6d379bc60e7be5c849e9da5cd89231fcd703d1364b32b7a153c5aaee51db5e76"
+   "sha256": "1dbc837273d0077105b9175dd10ff95b18b79b438ab802637a062bafc5914a0d"
   }
  },
  "runtime_derived": {

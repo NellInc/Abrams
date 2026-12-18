@@ -5,7 +5,7 @@ import unittest
 from tools.pc_font_optical import area, bounds, clip, cut, normalize, rect, shape, stroke
 
 ROOT = Path(__file__).resolve().parents[1]
-MANIFEST = ROOT / 'local-art/pc-outline-fonts-v5/manifest.json'
+MANIFEST = ROOT / 'local-art/pc-outline-fonts-v6/manifest.json'
 
 
 class OpticalPrimitiveTests(unittest.TestCase):

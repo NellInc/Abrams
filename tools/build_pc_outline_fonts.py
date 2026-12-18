@@ -17,7 +17,7 @@ from fontTools.pens.ttGlyphPen import TTGlyphPen
 ROOT_FOR_IMPORT = Path(__file__).resolve().parents[1]
 if str(ROOT_FOR_IMPORT) not in sys.path: sys.path.insert(0, str(ROOT_FOR_IMPORT))
 from tools.pc_fonts import decode_font
-from tools.pc_font_optical import shape
+from tools.pc_font_optical import area, shape, shape_symbol
 from tools.source_guard import inside_source
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -84,23 +84,36 @@ def glyph_contours(font,code,name):
     bits=font['glyphs'][code-font['first']]
     original=contours(bits,font['width'],font['height'])
     optical=shape(font,code,name,original)
-    if optical is not None:return optical,optical!=original
+    if optical is not None:return optical,optical!=original,True
+    char=chr(code)
+    if not char.isalnum() and any(bits):
+        result=shape_symbol(font,code,name,original)
+        if not result or any(abs(area(poly))<0.15 for poly in result):
+            raise ValueError(f'degenerate symbol contour: {name} {code}')
+        return result,result!=original,char in '/\\%<>^()'
     result=[simplify(poly,name.removesuffix('.FNT'),code) for poly in original]
+    if any(bits) and (not result or any(abs(area(poly))<0.15 for poly in result)):
+        result=original
     for i,ink in enumerate(bits):
         values=[point_in_polygon((i%font['width']+.5,i//font['width']+.5),poly) for poly in result]
         if None not in values and (sum(values)%2==1)!=bool(ink):
             raise ValueError(f'outline changed an unambiguous source cell: {name} {code}')
-    return result, result!=original
+    return result, result!=original, False
 
 
 def build_face(path,output):
     name=path.name;raw=path.read_bytes()
     if hashlib.sha256(raw).hexdigest()!=PINS[name]:raise ValueError('unsupported original '+name)
-    font=decode_font(raw);w,h=font['width'],font['height'];glyphs={};metrics={};entries=[]
+    font=decode_font(raw);w,h=font['width'],font['height'];glyphs={};metrics={};entries=[];by_bits={}
     order=['.notdef']+[f'uni{i:04X}' for i in range(32,127)]
     pen=TTGlyphPen(None);glyphs['.notdef']=pen.glyph();metrics['.notdef']=(round(w/h*UNITS),0)
     for code in range(32,127):
-        polygons,changed=glyph_contours(font,code,name)
+        bits_key=tuple(font['glyphs'][code-font['first']])
+        if bits_key in by_bits:
+            polygons,changed,opt_flag=by_bits[bits_key]
+        else:
+            polygons,changed,opt_flag=glyph_contours(font,code,name)
+            by_bits[bits_key]=(polygons,changed,opt_flag)
         pen=TTGlyphPen(None)
         for polygon in polygons:
             points=[(x*UNITS/h,(h-y)*UNITS/h) for x,y in polygon]
@@ -111,14 +124,14 @@ def build_face(path,output):
         if glyph.numberOfContours:glyph.recalcBounds(None)
         metrics[key]=(round(w/h*UNITS),glyph.xMin if glyph.numberOfContours else 0)
         entries.append({'code':code,'contours':polygons,'redrawn':changed,
-                        'optically_shaped':chr(code).islower() or shape(font,code,name) is not None})
+                        'optically_shaped':opt_flag})
     fb=FontBuilder(UNITS,isTTF=True);fb.setupGlyphOrder(order)
     fb.setupCharacterMap({i:f'uni{i:04X}' for i in range(32,127)})
     fb.setupGlyf(glyphs);fb.setupHorizontalMetrics(metrics)
     fb.setupHorizontalHeader(ascent=UNITS,descent=0,lineGap=0)
     fb.setupOS2(sTypoAscender=UNITS,sTypoDescender=0,sTypoLineGap=0,usWinAscent=UNITS,usWinDescent=0)
     family='Abrams Remaster '+path.stem
-    fb.setupNameTable({'familyName':family,'styleName':'Regular','uniqueFontIdentifier':family+' v5',
+    fb.setupNameTable({'familyName':family,'styleName':'Regular','uniqueFontIdentifier':family+' v6',
                       'fullName':family,'psName':family.replace(' ','-'),
                       'copyright':'Local derivative of supplied original game font. Redistribution rights unestablished.'})
     fb.setupPost(isFixedPitch=1);fb.setupMaxp()
@@ -136,7 +149,7 @@ def main():
     if inside_source(args.output):p.error('output must be outside source directories')
     args.output.mkdir(parents=True,exist_ok=False)
     faces=[build_face(ROOT/'GAME'/name,args.output) for name in PINS]
-    data={'schema':2,'outline_revision':5,'units_per_em':UNITS,'faces':faces,'fill_rule':'nonzero','scope':__doc__}
+    data={'schema':2,'outline_revision':6,'units_per_em':UNITS,'faces':faces,'fill_rule':'nonzero','scope':__doc__}
     path=args.output/'manifest.json';path.write_text(json.dumps(data,indent=2)+'\n')
     print('Four original-style outline faces;',sum(f['redrawn_glyphs'] for f in faces),'contour-redrawn glyphs;',hashlib.sha256(path.read_bytes()).hexdigest())
 

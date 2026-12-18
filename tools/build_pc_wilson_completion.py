@@ -32,7 +32,7 @@ PROGRAMS = {
                 'data_segment':0xd22,'table_offset':0x434,'draw_call':'0940 -> 0477:034b'},
 }
 ART_REFERENCE = 'local-art/genesis/remastered/wilson-v1.png'
-ART_REFERENCE_SHA = '82d31f8db905605a772ff6aa564a20dc7dc385433e2abacfe92b506511a4e2a9'
+ART_REFERENCE_SHA = '860fb14285666feef9e01423a8363e80eb5b9a4d616584ed910e57968480c5d2'
 EXPECTED_COORDINATES = (89,86,91,84,82,66,36,36,47,36,36,33)
 
 

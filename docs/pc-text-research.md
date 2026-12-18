@@ -7,6 +7,21 @@ four original faces after a second, independent Godot source-pixel check. The so
 remain available with `--original-text`. The READY-specific loader voice gate
 is described in `pc-audio-research.md`.
 
+## Symbol recovery and typeface cleanup, 2026-12-18
+
+Revision 6 fixes collapsed and distorted punctuation/symbol outlines left by the
+earlier `simplify()` stair remover (`/` `\` `"` `'` `,` `` ` `` vanished to zero
+area; `%` lost its slash; `<` `>` `^` lost an arm; `;` lost its comma; `+` and
+`#` collapsed into diamonds/blobs; `(` `)` across `6X6`, `8X6`, `8X8` and
+`STENCIL`) and replaces brittle pixel-chorded lowercase with authored geometric
+lowercase strokes, bevels, slab serifs and deliberate 0.75-unit stencil bridges
+within each glyph's exact original bounding box. All approved v3/v5 uppercase
+and digit contours are unchanged.
+
+The selected pack is `local-art/pc-outline-fonts-v6/manifest.json`, SHA-256
+`5e1e3769bbb86f2509470d95f82074fb870faef9f6d2a6b40a4cb2a89179bb42`.
+Previous packs (`v1` through `v5`) remain preserved.
+
 ## Original-typeface fidelity, 2026-10-02
 
 Revision 5 restores the actual lowercase construction of all four source faces.

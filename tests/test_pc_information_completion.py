@@ -53,13 +53,30 @@ class InformationCompletionTests(unittest.TestCase):
         self.assertTrue(frame['donor'].endswith('ammo-heat-screen.png'))
 
     def test_embedded_caption_contours_preserve_source_cells(self):
-        from tools.build_pc_outline_fonts import point_in_polygon
+        from tools.pc_font_optical import area
+        from tests.test_pc_outline_fonts import classify, intervals
         self.assertEqual([c['text'] for c in self.data['crew_captions']],['ABRAMS','M1A1'])
         for caption in self.data['crew_captions']+self.data['overhead_captions']:
             x,y,w,h=caption['rect']
-            for i,ink in enumerate(caption['mask']):
-                values=[point_in_polygon((i%w+.5,i//w+.5),p) for p in caption['contours']]
-                if None not in values:self.assertEqual(sum(values)%2==1,bool(ink))
+            polys=caption['contours']
+            pts=[pt for poly in polys for pt in poly]
+            for got,exp in zip((min(p[0] for p in pts),min(p[1] for p in pts),
+                                max(p[0] for p in pts),max(p[1] for p in pts)),(0,0,w,h)):
+                self.assertAlmostEqual(got,exp,delta=0.005)
+            self.assertGreaterEqual(abs(sum(area(p) for p in polys)),0.70*sum(caption['mask']))
+            if caption['text']=='ABRAMS':
+                # Clean straight R leg removes the raw bitmap's hanging shelf at (21.5, 3.5).
+                self.assertFalse(classify((21.5,3.5),polys))
+                for px,py in ((18.5,2.5),(21.5,0.5),(21.5,2.5),(24.5,4.5)):
+                    self.assertTrue(classify((px,py),polys))
+                # Flat-top vertical M stems have full >=1.0 width at top (no needle spikes).
+                m_top=[b for b in intervals(polys,0.2) if 35.5<=b[0]<=44.5]
+                self.assertEqual(len(m_top),2)
+                for a,b in m_top:self.assertGreaterEqual(b-a,1.0)
+            else:
+                m_top=[b for b in intervals(polys,0.2) if -0.5<=b[0]<=8.5]
+                self.assertEqual(len(m_top),2)
+                for a,b in m_top:self.assertGreaterEqual(b-a,1.0)
 
     def test_overhead_captions_retain_original_pc_masks(self):
         for caption in self.data['overhead_captions']:

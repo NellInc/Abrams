@@ -39,11 +39,16 @@ func check_settings_slider()->void:
 	var holder:=VBoxContainer.new()
 	cover._choice(holder,"HUD style",Menu.HUD_STYLES,["Restored","Tactical"],func():return menu.hud_style,menu.choose_hud_style)
 	var choice:OptionButton=holder.get_child(1)
+	menu.black_wilson_available=true
+	cover._choice(holder,"Colonel Wilson",Menu.WILSON_STYLES,["Classic","EGA Palette"],func():return menu.wilson_style,menu.choose_wilson_style)
+	var wilson_choice:OptionButton=holder.get_child(3)
 	menu.choose("master",70)
 	menu.hud_style="restored"
+	menu.wilson_style="ega"
 	cover.sync_settings()
 	check(slider.value==70 and title.text.ends_with(": 70%"),"open slider follows an outside mix change")
 	check(choice.selected==Menu.HUD_STYLES.find("restored"),"open choice follows an outside setting change")
+	check(wilson_choice.selected==Menu.WILSON_STYLES.find("ega"),"open Colonel Wilson choice follows an outside setting change")
 	cover.settings_page=null;page.free();holder.free()
 	var cancelled:=[0]
 	cover.route_cancel_requested.connect(func():cancelled[0]+=1)

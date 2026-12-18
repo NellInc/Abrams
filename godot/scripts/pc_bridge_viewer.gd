@@ -414,6 +414,7 @@ func _complete_startup(directory: String, args: Array, paint_first: bool) -> voi
 				if frontdoor: frontdoor.sync_settings())
 		audio_menu.graphics_selected.connect(_choose_graphics)
 		audio_menu.hud_style_selected.connect(_choose_hud_style)
+		audio_menu.wilson_style_selected.connect(_choose_wilson_style)
 		audio_menu.quality_selected.connect(_choose_graphics_quality)
 		audio_menu.speed_selected.connect(_choose_speed)
 		audio_menu.state_requested.connect(_request_state)
@@ -433,6 +434,9 @@ func _complete_startup(directory: String, args: Array, paint_first: bool) -> voi
 		play_display.set_hud_style(audio_menu.hud_style)
 		tandem_frame.typography.set_hud_style(audio_menu.hud_style)
 		tandem_frame.frontend_art.set_hud_style(audio_menu.hud_style)
+		audio_menu.black_wilson_available=tandem_frame.frontend_art.black_wilson_available
+		if not tandem_frame.frontend_art.set_wilson_style(audio_menu.wilson_style):
+			audio_menu.wilson_style=tandem_frame.frontend_art.wilson_style
 		tandem_frame.frontend_art.splash_aftermath_art.motion_enabled=ending_motion_allowed(OS.get_cmdline_user_args(),reduced_motion_preferred)
 		tandem_frame.gunner_trim.set_hud_style(audio_menu.hud_style)
 		# Offer Genesis only when its native pack actually loaded (hash-checked).
@@ -1131,6 +1135,20 @@ func _choose_hud_style(style: String) -> void:
 			not tandem_frame.dynamic_map_art.packet.is_empty(),
 			tandem_frame.cockpit_art_ids==[1])
 	_reapply_pass_if_resized()
+	_restore_tandem_update_mode()
+
+func _choose_wilson_style(style: String) -> void:
+	if not tandem_frame: return
+	if not tandem_frame.frontend_art.set_wilson_style(style):
+		audio_menu.wilson_style=tandem_frame.frontend_art.wilson_style
+		audio_menu.refresh_controls()
+		return
+	invalidate_presentation_cache()
+	if play_display:
+		play_display.tandem_viewport.render_target_update_mode=SubViewport.UPDATE_ALWAYS
+	if tandem_frame._cached_source!=null:
+		tandem_frame.set_frame(tandem_frame._cached_source,tandem_frame._cached_presentation,tandem_frame._cached_world,tandem_frame._cached_program)
+		tandem_frame.present_frontend(tandem_frame._cached_program)
 	_restore_tandem_update_mode()
 
 func _choose_graphics_quality(samples: int, anisotropy: int) -> void:

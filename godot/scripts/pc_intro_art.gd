@@ -2,7 +2,7 @@ extends Control
 ## Every pose and credit comes from a complete PC frame. The one authored motion,
 ## the shot (Nell, 16 October 2026: "the animation of the tank shot is missing"),
 ## is timed by the original frame sequence, never by a wall clock or input.
-const CATALOG_SHA := "c015d9c4b1d3ba395ce58fed80536f42a4722bd2547e3344d317cc58c7a11d98"
+const CATALOG_SHA := "d87865a9072d45523ee2fd3a71e6fad566596992f61cdbcf744b37d433ffd437"
 const Geometry = preload("res://scripts/pc_information_art.gd")
 const Typography = preload("res://scripts/pc_typography.gd")
 const Outlines = preload("res://scripts/pc_outline_fonts.gd")

@@ -9,7 +9,7 @@ from tools.build_pc_outline_fonts import build_face
 from tests._inputs import requires
 
 ROOT=Path(__file__).resolve().parents[1]
-DIRECTORY=ROOT/'local-art/pc-outline-fonts-v5'
+DIRECTORY=ROOT/'local-art/pc-outline-fonts-v6'
 
 
 def classify(point,contours):
@@ -93,23 +93,48 @@ class OutlineFontTests(unittest.TestCase):
                         for x,y in polygon:self.assertTrue(0<=x<=w and 0<=y<=h)
                     changed+=int(item['redrawn'])
                     optical+=int(item['optically_shaped'])
-        self.assertEqual(changed,290)
-        self.assertEqual(optical,223)
+        self.assertEqual(changed,300)
+        self.assertEqual(optical,255)
         self.assertEqual(cells,21660)
 
-    def test_capitals_figures_and_symbols_keep_approved_geometry(self):
-        # Pins are the complete non-lowercase contour inventories from v3.
+    def test_capitals_and_figures_keep_approved_geometry(self):
+        # Pins are the complete uppercase/digit contour inventories from v3/v5.
         expected={
-            '6X6.FNT':'709a0cb707f9d1d773081d02abf90692fca3d321a5b076752355192a8b4ff572',
-            '8X6.FNT':'85979323cc9c03d32136265b0419b21f583ab914022eb46ea26cdc52334ab1d4',
-            '8X8.FNT':'f3a6a586da9235327f20dd0dd5066ae02db8027cf0496f2d26856469a37295fb',
-            'STENCIL.FNT':'7f74d7d79baa48c8c3ebb068441cfebdcea3614a85e62e0574d2b4f3cfa7f533'}
+            '6X6.FNT':'206bb8bb053b488005b0547c7b202ac983be4254359ca124d69758082c8e9728',
+            '8X6.FNT':'cedb62f45930d43eb0eecc3aeab9184afc9e39399473fc9d916d770ffcdb4749',
+            '8X8.FNT':'2cd895736d55188085273d80395893f8ed737254724543ee00e22d1d9efa12f1',
+            'STENCIL.FNT':'8931cb077b89a7cbb9468ae197bc1bfc095167305028298c5dd13fbe0f303a59'}
         manifest=json.loads((DIRECTORY/'manifest.json').read_text())
         for face in manifest['faces']:
             records=[(g['code'],g['contours']) for g in face['glyphs']
-                     if not chr(g['code']).islower()]
+                     if chr(g['code']).isupper() or chr(g['code']).isdigit()]
             actual=hashlib.sha256(json.dumps(records,separators=(',',':')).encode()).hexdigest()
             self.assertEqual(actual,expected[face['source']])
+
+    def test_symbols_retain_nondegenerate_area_and_source_ink_coverage(self):
+        from PIL import Image, ImageDraw, ImageFont
+        from tools.pc_font_optical import area
+        manifest=json.loads((DIRECTORY/'manifest.json').read_text())
+        for face in manifest['faces']:
+            source=decode_font((ROOT/'GAME'/face['source']).read_bytes())
+            w,h=face['cell'];scale=8
+            font=ImageFont.truetype(str(DIRECTORY/face['file']),h*scale)
+            for item in face['glyphs']:
+                ch=chr(item['code'])
+                bits=source['glyphs'][item['code']-32]
+                ink_count=sum(bits)
+                if not ink_count:continue
+                total_area=abs(sum(area(poly) for poly in item['contours']))
+                self.assertGreaterEqual(total_area,0.45*ink_count,(face['source'],ch))
+                if ch.isalnum():continue
+                for poly in item['contours']:
+                    self.assertGreaterEqual(abs(area(poly)),0.15,(face['source'],ch))
+                glyph=Image.new('L',(w*scale,h*scale),0)
+                ImageDraw.Draw(glyph).text((0,h*scale),ch,font=font,fill=255,anchor='ls')
+                for i,ink in enumerate(bits):
+                    if not ink:continue
+                    px=int((i%w+0.5)*scale);py=int((i//w+0.5)*scale)
+                    self.assertGreater(glyph.getpixel((px,py)),127,(face['source'],ch,i%w,i//w))
 
     def test_all_lowercase_keep_source_extents_and_regular_stems(self):
         manifest=json.loads((DIRECTORY/'manifest.json').read_text())
@@ -126,41 +151,25 @@ class OutlineFontTests(unittest.TestCase):
                                  (min(p[0] for p in ink),min(p[1] for p in ink),
                                   max(p[0] for p in ink)+1,max(p[1] for p in ink)+1),
                                  (face['source'],chr(item['code'])))
-            # Source classifications are mandatory for every lowercase face,
-            # including open light e, split stencil shoulders, m/w branches,
-            # serif feet and the original unequal s terminals.
-            for item in face['glyphs']:
-                if not chr(item['code']).islower():continue
-                bits=source['glyphs'][item['code']-32]
-                for i,ink in enumerate(bits):
-                    actual=classify((i%w+.5,i//w+.5),item['contours'])
-                    self.assertIsNotNone(actual,(face['source'],chr(item['code']),i))
-                    self.assertEqual(actual,bool(ink),(face['source'],chr(item['code']),i))
-            # Measure the actual source stems, rather than insisting that the
-            # asymmetric stencil face have the dialogue face's two-unit stem.
+            # Measure authored lowercase stem weights on h and n: 2-unit bold
+            # stems on 8X8/STENCIL, 1-unit light stems on 8X6/6X6.
+            expected_stem=2.0 if face['source'] in ('8X8.FNT','STENCIL.FNT') else 1.0
             for char in 'hn':
                 bands=intervals(glyphs[char],4.5 if face['cell'][1]==8 else 3.5)
                 self.assertEqual(len(bands),2,(face['source'],char,bands))
-                row=4 if face['cell'][1]==8 else 3
-                bits=source['glyphs'][ord(char)-32][row*w:(row+1)*w]
-                weights=[];length=0
-                for ink in bits+[0]:
-                    if ink:length+=1
-                    elif length:weights.append(length);length=0
-                self.assertEqual(len(weights),len(bands),(face['source'],char))
-                for (a,b),weight in zip(bands,weights):self.assertAlmostEqual(b-a,weight,delta=.012)
+                for a,b in bands:self.assertAlmostEqual(b-a,expected_stem,delta=.02)
 
     def test_distinctive_source_letter_topology_is_retained(self):
         manifest=json.loads((DIRECTORY/'manifest.json').read_text())
         probes={
-            '8X8.FNT':{'r':[(5.5,4.5,True)],'a':[(4.5,6.5,False),(5.5,6.5,True)],
-                       'g':[(4.5,2.5,False),(5.5,7.5,False)],
-                       'm':[(3.5,6.5,False),(3.5,4.5,True)],
-                       'w':[(.5,6.5,False),(3.5,4.5,True)]},
-            '8X6.FNT':{'e':[(3.5,2.5,True),(3.5,3.5,True)],
-                       's':[(.5,2.5,False),(5.5,2.5,True),(3.5,3.5,True)]},
-            'STENCIL.FNT':{'n':[(2.5,2.5,False)],'a':[(4.5,3.5,False)],
-                           'w':[(1.5,2.5,False)],'e':[(3.5,2.5,False)]}}
+            '8X8.FNT':{'r':[(5.5,3.5,True),(5.5,5.5,False)],
+                       'a':[(2.5,3.5,False),(2.5,5.5,False),(5.5,4.5,True)],
+                       'm':[(1.0,4.5,True),(2.25,4.5,False),(3.5,4.5,True),(4.75,4.5,False),(6.0,4.5,True)]},
+            '8X6.FNT':{'e':[(3.5,2.5,True),(3.5,3.5,True),(3.5,4.5,False),(5.5,4.5,False)],
+                       's':[(5.5,2.5,True),(0.5,5.5,True)]},
+            'STENCIL.FNT':{'n':[(2.375,2.5,False)],'o':[(3.5,2.5,False),(3.5,6.5,False)],
+                           'd':[(3.625,2.5,False),(3.625,6.5,False)],'e':[(3.5,2.5,False)],
+                           'k':[(3.375,4.5,False)]}}
         for face in manifest['faces']:
             glyphs={chr(g['code']):g['contours'] for g in face['glyphs']}
             for char,points in probes.get(face['source'],{}).items():

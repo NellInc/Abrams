@@ -98,7 +98,7 @@ func load_sources(root: String) -> bool:
 		clipper.add_child(node)
 		patch_nodes.append(node)
 	var font_path := root.path_join("local-art/genesis/remastered/information-completion-v1/overhead-m1a1-caption-v1.ttf")
-	if not FileAccess.file_exists(font_path) or FileAccess.get_sha256(font_path)!="321aaa970f3255c1e232ba7c252aa1d0bcdd6dabf66ba07d4fd90cc47c2d1170": _clear_loaded(); return false
+	if not FileAccess.file_exists(font_path) or FileAccess.get_sha256(font_path)!="cd06c41d04f7e7b81ed95ec6db805f335e6c94ae8c1292476e54ac6c18aeef80": _clear_loaded(); return false
 	caption_font = FontFile.new()
 	caption_font.data = FileAccess.get_file_as_bytes(font_path)
 	caption_font.antialiasing = TextServer.FONT_ANTIALIASING_GRAY

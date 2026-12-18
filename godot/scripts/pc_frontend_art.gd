@@ -2,10 +2,19 @@ extends TextureRect
 ## Whole-region source matches protect original dialogue and unknown transitions.
 const CATALOG_SHA := "87cf126af7520262c54a2fd2e4d8b6ede201e9046e0554657beeec41c46cef5d"
 const ART := [
-	["office-background-v1.png","70c023b37fe97fe92b2f924ef47bbf33f35bae2c6e15e1d9608365fe9d1cfa45",Vector2i(1586,992)],
-	["wilson-v1.png","82d31f8db905605a772ff6aa564a20dc7dc385433e2abacfe92b506511a4e2a9",Vector2i(1293,1217)],
-	["wilson-gesture-v2.png","8aa4938664da45c53a1c69461e74fcac049f9aa99f706cdb3c6702ba616a77dc",Vector2i(1294,1216)],
-	["wilson-facepalm-v1.png","21e54559ec2d835c1e0c36eaa039f893c58d3ccdae51f9f5953f66b64f0293a2",Vector2i(1293,1217)]
+	["office-background-v1.png","10b11880b68761c15f475b55ddbb1c9d0ed70a46886f6afc48920b71373882f3",Vector2i(1586,992)],
+	["wilson-v1.png","860fb14285666feef9e01423a8363e80eb5b9a4d616584ed910e57968480c5d2",Vector2i(1293,1217)],
+	["wilson-gesture-v2.png","9c3390390ffcc5e8e221207f4eb6a141cb5d179f6e5eddcd63198478478c9df6",Vector2i(1294,1216)],
+	["wilson-facepalm-v1.png","008fbf45300cdd8d58471b02f42dcf5067e91329e8434f53ff7f09eea0a7918f",Vector2i(1293,1217)]
+]
+const BLACK_WILSON_OFFICE := ["wilson-black-v1/office-background-v1.png","9847e1b28f0d2d54c95e3e535085d96f37e7ddcb82517777f2ecf1502f6a0e96",Vector2i(1586,992)]
+const BLACK_WILSON_POSES := [
+	["wilson-black-v1/wilson-v1.png","07cd71bc2550bb9e40f34ee3773a2ea9161098f1aca96be0e7399c7ee2f47aa8",Vector2i(1293,1217)],
+	["wilson-black-v1/wilson-gesture-v2.png","861a90a0949488a6b2324c17c564e546da6daf915376f7405ada56587dd89452",Vector2i(1294,1216)],
+	["wilson-black-v1/wilson-facepalm-v1.png","d93c79ff14ba37af84edccb3772e78024765d7f7eaad2328f6ddd4e215012287",Vector2i(1293,1217)],
+	["wilson-black-v1/wilson-arm-lowered-v1.png","664fe9ec2b08cb67b3617c77946690f1cf801153ccc7c696a1c921d945d09617",Vector2i(1282,1227)],
+	["wilson-black-v1/wilson-pistol-raised-v1.png","b66632cb096e0b31d5dd5102756b598c2c2266cbf1ffe1b85f077b286dfae860",Vector2i(1320,1191)],
+	["wilson-black-v1/wilson-thumbs-up-v1.png","07f63304ce7e2407c8c8ca84689b59567679b012ce0ce370e33fae1a657eac70",Vector2i(1346,1168)],
 ]
 var catalog: Dictionary = {}
 const MOTOR_CATALOG_SHA := "a34ebc4d9a81d48c58c34024845b03c2362555f2d818040578cceeed3e3f5c7e"
@@ -43,6 +52,12 @@ var _last_office_bytes := PackedByteArray()
 var _last_office_height := -1
 var _last_office_hash := ""
 var portraits: Array[Texture2D] = []
+var default_office: Texture2D
+var default_portraits: Array[Texture2D] = []
+var black_office: Texture2D
+var black_portraits: Array[Texture2D] = []
+var wilson_style := "classic"
+var black_wilson_available := false
 var active: Dictionary = {}
 var text_enabled := true
 var splash_aftermath_art = SplashAftermathArt.new()
@@ -114,6 +129,11 @@ func load_sources(root_path: String) -> bool:
 	clear()
 	catalog.clear()
 	portraits.clear()
+	default_office = null
+	default_portraits.clear()
+	black_office = null
+	black_portraits.clear()
+	black_wilson_available = false
 	material.set_shader_parameter("office", null)
 	_decoded.clear()
 	_motor_masks={"plate":"","ui":"","valid":false,"runs":PackedInt32Array(),"count":0}
@@ -149,13 +169,58 @@ func load_sources(root_path: String) -> bool:
 		portraits.clear()
 		material.set_shader_parameter("office", null)
 		return false
-	material.set_shader_parameter("office",textures[0])
+	default_office = textures[0]
+	default_portraits = portraits.duplicate()
+	black_wilson_available = _load_black_wilson(root_path)
+	_apply_wilson_style()
 	catalog = data
 	return true
 
+func _load_black_wilson(root_path: String) -> bool:
+	var office_path := root_path.path_join("local-art/genesis/remastered/" + BLACK_WILSON_OFFICE[0])
+	if not FileAccess.file_exists(office_path) or FileAccess.get_sha256(office_path) != BLACK_WILSON_OFFICE[1]:
+		return false
+	var office_img := Image.load_from_file(office_path)
+	if office_img == null or office_img.get_size() != BLACK_WILSON_OFFICE[2]:
+		return false
+	var loaded: Array[Texture2D] = []
+	for entry in BLACK_WILSON_POSES:
+		var path := root_path.path_join("local-art/genesis/remastered/" + entry[0])
+		if not FileAccess.file_exists(path) or FileAccess.get_sha256(path) != entry[1]:
+			return false
+		var image := Image.load_from_file(path)
+		if image == null or image.get_size() != entry[2]:
+			return false
+		prepare_portrait(image)
+		loaded.append(ImageTexture.create_from_image(image))
+	black_office = ImageTexture.create_from_image(office_img)
+	black_portraits = loaded
+	return true
+
+func set_wilson_style(style: String) -> bool:
+	if style not in ["classic", "ega"]:
+		return false
+	if style == "ega" and not black_wilson_available:
+		wilson_style = "classic"
+		_apply_wilson_style()
+		return false
+	wilson_style = style
+	_apply_wilson_style()
+	return true
+
+func _apply_wilson_style() -> void:
+	var use_black := wilson_style == "ega" and black_wilson_available and black_office != null and black_portraits.size() == default_portraits.size()
+	portraits = black_portraits.duplicate() if use_black else default_portraits.duplicate()
+	material.set_shader_parameter("office", black_office if use_black else default_office)
+	if active.get("scene") == "office":
+		var pose := int(active.get("pose", -1))
+		if pose >= 0 and pose < portraits.size():
+			material.set_shader_parameter("portrait", portraits[pose])
+			queue_redraw()
+
 func _load_wilson_completion(root_path:String,data:Dictionary) -> bool:
 	var path:=root_path.path_join("local-art/pc-wilson-completion-v1/office.json")
-	if not FileAccess.file_exists(path) or FileAccess.get_sha256(path)!="a720a6909db14630f7e75ef0e33528e52df1b2bb70a6c90a65d9ec648e5b77e6":return false
+	if not FileAccess.file_exists(path) or FileAccess.get_sha256(path)!="c88c54cf95a50465db199220dda3daef36d7a7f70fbcbb53b31a9c8e151dafdf":return false
 	var supplement:Dictionary=JSON.parse_string(FileAccess.get_file_as_string(path))
 	for source in supplement.sources:
 		path=root_path.path_join("GAME/"+source)

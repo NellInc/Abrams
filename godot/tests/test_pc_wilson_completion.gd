@@ -121,6 +121,18 @@ func run()->void:
 	art=Frontend.new();art.text_enabled=false;art.size=viewport.size;viewport.add_child(art)
 	check(art.load_sources(root_path),"pinned original and authored art load")
 	check(art.catalog.get("templates",[]).size()==6 and art.portraits.size()==6,"all six portraits and templates integrated")
+	check(art.black_wilson_available and art.black_office!=null and art.black_portraits.size()==6,"optional EGA Black Wilson office and six poses load")
+	if art.black_wilson_available:
+		for face in art.black_portraits:
+			var img:Image=face.get_image()
+			check(img.has_mipmaps() and img.get_format()==Image.FORMAT_RGBA8,"Black Wilson portrait premultiplied with mipmaps")
+		var sample_pose:=Image.load_from_file(root_path.path_join("local-art/pc-wilson-completion-v1/source/office-co-04.png"))
+		check(sample_pose!=null and art.set_frame(sample_pose,{"name":"BRIEF"}),"office pose loads before style switch")
+		art.set_wilson_style("ega")
+		check(art.wilson_style=="ega" and art.material.get_shader_parameter("office")==art.black_office,"switching to EGA Wilson swaps office wall portrait")
+		check(art.portraits==art.black_portraits and art.material.get_shader_parameter("portrait")==art.black_portraits[4],"switching to EGA Wilson swaps active portrait live")
+		art.set_wilson_style("classic")
+		check(art.wilson_style=="classic" and art.material.get_shader_parameter("office")==art.default_office and art.portraits==art.default_portraits,"switching back to Classic restores default Wilson and office")
 	if art.catalog.is_empty():finish();return
 	for pose in [3,4,5]:
 		var base:=Image.load_from_file(root_path.path_join("local-art/pc-wilson-completion-v1/source/office-co-%02d.png"%pose))

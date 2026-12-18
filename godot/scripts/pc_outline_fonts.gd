@@ -1,13 +1,13 @@
 extends RefCounted
 ## Local outline reconstructions of the original faces, with fixed source cells.
-const MANIFEST_SHA := "f5450780ff5161c57837fe758a5bc4d6fd90cbb3cb164d7b31fe464c10aac74d"
+const MANIFEST_SHA := "5e1e3769bbb86f2509470d95f82074fb870faef9f6d2a6b40a4cb2a89179bb42"
 var fonts: Dictionary = {}
 var names: Dictionary = {}
 var catalog: Dictionary = {}
 
 func load_sources(root_path: String) -> bool:
 	fonts.clear();names.clear();catalog.clear()
-	var directory:=root_path.path_join("local-art/pc-outline-fonts-v5")
+	var directory:=root_path.path_join("local-art/pc-outline-fonts-v6")
 	var path:=directory.path_join("manifest.json")
 	if not FileAccess.file_exists(path) or FileAccess.get_sha256(path)!=MANIFEST_SHA: return false
 	var data: Dictionary=JSON.parse_string(FileAccess.get_file_as_string(path))

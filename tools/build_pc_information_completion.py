@@ -33,14 +33,56 @@ GENESIS_DONOR_PINS = {
     'local-art/genesis/source/info-v1/weapon-smoke-screen.png': 'c1c28b646c09d95018420813c0a0cfcd3de9a4a3f37ed123345143fef47a2cc3',
 }
 
+def _authored_caption_polys(word):
+    """Author clean 5-unit-tall geometric display outlines for the embedded
+    ABRAMS / M1A1 / OverheadM1A1 captions (flat-top vertical M stems with no
+    needle spikes, clean straight R leg with no hanging step)."""
+    from tools.pc_font_optical import normalize, rect, stroke
+    w = (1.0, 1.0)
+    out_p = []
+    def add(polys, box):
+        out_p.extend(normalize(polys, box, 5))
+    if word == 'ABRAMS':
+        add(stroke([(0.5, 5.0), (0.5, 0.5), (7.5, 0.5), (7.5, 5.0)], w) + [rect(0, 2, 8, 1)], (0, 0, 8, 5))
+        add(stroke([(9.5, 0.5), (15.6, 0.5), (16.5, 1.2), (16.5, 3.8), (15.6, 4.5), (9.5, 4.5)], w, closed=True)
+            + [rect(9, 2, 8, 1)], (9, 0, 8, 5))
+        add([rect(18, 0, 1, 5)]
+            + stroke([(18.5, 0.5), (24.6, 0.5), (25.5, 1.2), (25.5, 2.5), (18.5, 2.5)], w)
+            + stroke([(22.2, 2.65), (25.4, 5.0)], (1.25, 1.0), caps=(0.0, 1.0)), (18, 0, 8, 5))
+        add(stroke([(27.5, 5.0), (27.5, 0.5), (34.5, 0.5), (34.5, 5.0)], w) + [rect(27, 2, 8, 1)], (27, 0, 8, 5))
+        add([rect(36, 0, 1, 5), rect(43, 0, 1, 5)]
+            + stroke([(36.5, 0.15), (40.0, 3.15), (43.5, 0.15)], (1.05, 0.95), caps=(0.8, 0.8)), (36, 0, 8, 5))
+        add(stroke([(53.0, 0.5), (46.4, 0.5), (45.5, 1.2), (45.5, 2.5), (52.5, 2.5), (52.5, 3.8), (51.6, 4.5), (45.0, 4.5)], w), (45, 0, 8, 5))
+        return [[list(pt) for pt in poly] for poly in out_p]
+    if word == 'M1A1':
+        add([rect(0, 0, 1, 5), rect(7, 0, 1, 5)]
+            + stroke([(0.5, 0.15), (4.0, 3.15), (7.5, 0.15)], (1.05, 0.95), caps=(0.8, 0.8)), (0, 0, 8, 5))
+        add([rect(11, 0, 1, 5)], (11, 0, 1, 5))
+        add(stroke([(15.5, 5.0), (15.5, 1.2), (16.4, 0.5), (18.6, 0.5), (19.5, 1.2), (19.5, 5.0)], w) + [rect(15, 2, 5, 1)], (15, 0, 5, 5))
+        add([rect(23, 0, 1, 5)], (23, 0, 1, 5))
+        return [[list(pt) for pt in poly] for poly in out_p]
+    if word == 'OverheadM1A1':
+        add([rect(0, 0, 1, 5), rect(7, 0, 1, 5)]
+            + stroke([(0.5, 0.15), (4.0, 3.15), (7.5, 0.15)], (1.05, 0.95), caps=(0.8, 0.8)), (0, 0, 8, 5))
+        for x1 in (11, 23):
+            add([rect(x1 + 1, 0, 1, 5), rect(x1, 4, 3, 1), [(x1, 1.2), (x1 + 1, 0), (x1 + 1, 1.5)]], (x1, 0, 3, 5))
+        add(stroke([(16.5, 5.0), (16.5, 1.2), (17.4, 0.5), (19.6, 0.5), (20.5, 1.2), (20.5, 5.0)], w) + [rect(16, 2, 5, 1)], (16, 0, 5, 5))
+        return [[list(pt) for pt in poly] for poly in out_p]
+    return None
+
+
 def vector_face(mask,w,h,path,word,*,write=False):
     from fontTools.fontBuilder import FontBuilder
     from fontTools.pens.ttGlyphPen import TTGlyphPen
     from tools.build_pc_outline_fonts import contours, simplify, point_in_polygon
-    polys=[[list(point) for point in simplify(p,'CAPTION',ord('M'))] for p in contours(mask,w,h)]
-    for i,ink in enumerate(mask):
-        values=[point_in_polygon((i%w+.5,i//w+.5),p) for p in polys]
-        if None not in values and (sum(values)%2==1)!=bool(ink):raise ValueError('caption contour changed source cell')
+    authored = _authored_caption_polys(word)
+    if authored is not None:
+        polys = authored
+    else:
+        polys=[[list(point) for point in simplify(p,'CAPTION',ord('M'))] for p in contours(mask,w,h)]
+        for i,ink in enumerate(mask):
+            values=[point_in_polygon((i%w+.5,i//w+.5),p) for p in polys]
+            if None not in values and (sum(values)%2==1)!=bool(ink):raise ValueError('caption contour changed source cell')
     glyphs={};pen=TTGlyphPen(None);glyphs['.notdef']=pen.glyph();pen=TTGlyphPen(None)
     for polygon in polys:
         points=[(a*1536/h,(h-b)*1536/h) for a,b in polygon];pen.moveTo(points[0])

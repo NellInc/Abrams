@@ -229,10 +229,10 @@
   "media": [
     {
       "file": "dist/assets/video/abrams-fan-remaster-trailer.mp4",
-      "source": "artifacts/promo-20261204-v19/abrams-promo.mp4",
-      "output_sha256": "f8ccf85d2599f75398154c6d3d9f78ea3ca6ad61875c831bf6307c32e43f01dd",
-      "origin": "V19 trailer rebuilt on 4 December 2026 with Rounds 41 to 48 Tactical models (CARC M1A1, Master Mi-24D/V Hind with 5-blade rotor, sculpted Spigot ATGM crew, refined US Base Compound) and Tactical landscape shaders (6-octave mountain relief, weathered asphalt, meadow turf, upright horizon treeline, wispy clouds, and tree-free Cupola fast-forward path). Approved Nov 13 closing notice, 58.5-second timing, Original PC comparison halves, and accepted AAC soundtrack retained. H.264/AAC, 1920x1080, 30 fps.",
-      "source_sha256": "f8ccf85d2599f75398154c6d3d9f78ea3ca6ad61875c831bf6307c32e43f01dd",
+      "source": "artifacts/promo-20261218-v20/abrams-promo.mp4",
+      "output_sha256": "1d938fd5fa4faf6a35af3819da678f9a2da7deb5e873055196c99c9143b56776",
+      "origin": "V20 trailer rebuilt on 18 December 2026 with Nano Banana 3 painted crew portraits, aged Colonel Wilson with 1980s AR 670-1 collar insignia (silver Colonel Eagle and gold Armor M26 Pershing tank over crossed sabers), graphic-novel wall portrait and properly layered leather desk blotter, updated remastered cover art, latest Tactical 3D models (NATO 3-colour camo M1A1 Abrams, transparent-canopy Mi-24D/V Hind with visible seated crew and 5-blade rotor, sculpted AT-4 Spigot tripod crew, and US Base Compound with 336mm mesh detail callout), native Tactical gameplay captures, and unified 30 fps motion graphics (luminous brass wipes, 3-style visual showcase, live audio-reactive crew intercom meters, illuminated tandem model stages, animated save/quick-load and 2x/4x/8x fast-forward rails, and animated memorial endcard with enlarged Stencil AbramsRemastered.com lettering). Approved 58.5-second timing, closing legal notice, and accepted AAC soundtrack retained byte-for-byte. H.264/AAC, 1920x1080, 30 fps.",
+      "source_sha256": "1d938fd5fa4faf6a35af3819da678f9a2da7deb5e873055196c99c9143b56776",
       "duration_seconds": 58.5,
       "captions_burned_in": true
     },

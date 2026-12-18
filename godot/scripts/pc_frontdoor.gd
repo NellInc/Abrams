@@ -52,7 +52,7 @@ func _ready() -> void:
 	menu.mix_changed.connect(_apply_mix)
 	menu.mix_changed.connect(sync_settings)
 	menu.focus_mute_state_changed.connect(_apply_focus_mute)
-	for changed: Signal in [menu.graphics_selected,menu.hud_style_selected,menu.quality_selected,menu.fullscreen_toggled,menu.reduced_motion_toggled,menu.focus_mute_changed]:
+	for changed: Signal in [menu.graphics_selected,menu.hud_style_selected,menu.wilson_style_selected,menu.quality_selected,menu.fullscreen_toggled,menu.reduced_motion_toggled,menu.focus_mute_changed]:
 		changed.connect(func(_a=null,_b=null):sync_settings.call_deferred())
 	_apply_mix()
 	resized.connect(_resize_settings)
@@ -197,6 +197,8 @@ func open_settings(overlay := false) -> void:
 	for mode in modes:names.append({"ega":"EGA","ega_upscaled":"EGA Upscaled","genesis":"Genesis","upscaled":"Genesis Upscaled","modern":"Modern","tactical":"Tactical"}[mode])
 	_choice(display,"Graphics",modes,names,func():return menu.graphics_mode,menu.choose_graphics)
 	_choice(display,"HUD style",menu.HUD_STYLES,["Restored","Tactical"],func():return menu.hud_style,menu.choose_hud_style)
+	if menu.black_wilson_available:
+		_choice(display,"Colonel Wilson",menu.WILSON_STYLES,["Classic","EGA Palette"],func():return menu.wilson_style,menu.choose_wilson_style)
 	_choice(display,"Antialiasing",menu.QUALITY_LEVELS.msaa,["Off","2x","4x","8x"],func():return menu.quality.msaa,func(value):menu.choose_quality("msaa",value))
 	_choice(display,"Texture filtering",menu.QUALITY_LEVELS.anisotropy,["Off","2x","4x","8x","16x"],func():return menu.quality.anisotropy,func(value):menu.choose_quality("anisotropy",value))
 	if not OS.has_feature("web"):

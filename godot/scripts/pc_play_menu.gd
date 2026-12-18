@@ -4,6 +4,7 @@ const InterfaceTheme = preload("res://scripts/pc_interface_theme.gd")
 const CondensedFont = preload("res://assets/fonts/BarlowCondensed-SemiBold.ttf")
 signal graphics_selected(mode: String)
 signal hud_style_selected(style: String)
+signal wilson_style_selected(style: String)
 signal quality_selected(msaa_samples: int, anisotropic_samples: int)
 signal speed_selected(multiplier: int)
 signal state_requested(operation: String, slot: int)
@@ -29,6 +30,10 @@ const HUD_STYLES := ["restored","tactical"]
 # 2026); Genesis Upscaled stands in wherever the Modern catalogue is unavailable.
 const DEFAULT_HUD_STYLE := "tactical"
 var hud_style := DEFAULT_HUD_STYLE
+const WILSON_STYLES := ["classic","ega"]
+const DEFAULT_WILSON_STYLE := "classic"
+var wilson_style := DEFAULT_WILSON_STYLE
+var black_wilson_available := false
 const QUALITY_DEFAULTS := {"msaa":4,"anisotropy":16}
 const QUALITY_LEVELS := {"msaa":[0,2,4,8],"anisotropy":[0,2,4,8,16]}
 var quality: Dictionary = QUALITY_DEFAULTS.duplicate()
@@ -53,6 +58,7 @@ var busy := false
 var frontdoor_active := false
 var graphics_popup: PopupMenu
 var hud_popup: PopupMenu
+var wilson_popup: PopupMenu
 var session_popup: PopupMenu
 var speed_popup: PopupMenu
 var save_popup: PopupMenu
@@ -231,6 +237,10 @@ func _ready() -> void:
 	for index in HUD_STYLES.size():
 		hud_popup.add_radio_check_item("Restored (original layout)" if index==0 else "Tactical (modern olive)",index)
 	hud_popup.id_pressed.connect(func(index):choose_hud_style(HUD_STYLES[index]))
+	wilson_popup=_submenu(graphics_popup,"Colonel Wilson")
+	for index in WILSON_STYLES.size():
+		wilson_popup.add_radio_check_item("Classic (Genesis)" if index==0 else "EGA Palette (Black)",index)
+	wilson_popup.id_pressed.connect(func(index):choose_wilson_style(WILSON_STYLES[index]))
 	graphics_popup.add_separator()
 	graphics_popup.add_item("Cycle graphics: "+shortcut_prefix()+"G",100)
 	graphics_popup.set_item_disabled(graphics_popup.get_item_index(100),true)
@@ -285,6 +295,7 @@ func load_quality_settings() -> bool:
 	surface_bounce=DEFAULT_BOUNCE
 	quality=QUALITY_DEFAULTS.duplicate()
 	hud_style=DEFAULT_HUD_STYLE
+	wilson_style=DEFAULT_WILSON_STYLE
 	preferred_graphics_mode=""
 	reduced_motion_override=-1
 	reduced_motion=false
@@ -322,6 +333,14 @@ func load_quality_settings() -> bool:
 			if quality_error.is_empty():
 				quality_error="Invalid saved HUD style; using default"
 			valid=false
+	if file.has_section_key("graphics","wilson_style"):
+		var saved_wilson: Variant = file.get_value("graphics","wilson_style")
+		if saved_wilson is String and String(saved_wilson) in WILSON_STYLES:
+			wilson_style=String(saved_wilson)
+		else:
+			if quality_error.is_empty():
+				quality_error="Invalid saved Colonel Wilson setting; using default"
+			valid=false
 	if file.has_section_key("graphics","graphics_mode"):
 		var saved_mode=file.get_value("graphics","graphics_mode")
 		if not saved_mode is String or saved_mode not in MODES:
@@ -348,6 +367,7 @@ func _save_graphics_settings(failure_message: String) -> void:
 	for setting in quality: file.set_value("graphics",setting,quality[setting])
 	file.set_value("graphics","surface_bounce",surface_bounce)
 	file.set_value("graphics","hud_style",hud_style)
+	file.set_value("graphics","wilson_style",wilson_style)
 	if not preferred_graphics_mode.is_empty():
 		file.set_value("graphics","graphics_mode",preferred_graphics_mode)
 	if reduced_motion_override>=0:
@@ -385,6 +405,16 @@ func choose_hud_style(style: String) -> bool:
 	hud_style_selected.emit(style)
 	refresh_controls()
 	control_notice.emit("HUD: " + ("Tactical" if style=="tactical" else "Restored"))
+	return true
+
+func choose_wilson_style(style: String) -> bool:
+	if style not in WILSON_STYLES: return false
+	if style=="ega" and not black_wilson_available: return false
+	wilson_style=style
+	_save_graphics_settings("Colonel Wilson changed, but could not save settings")
+	wilson_style_selected.emit(style)
+	refresh_controls()
+	control_notice.emit("Colonel Wilson: " + ("EGA Palette" if style=="ega" else "Classic"))
 	return true
 
 func choose_bounce(level:int) -> bool:
@@ -654,6 +684,10 @@ func refresh_controls() -> void:
 	for index in MODES.size():graphics_popup.set_item_checked(index,MODES[index]==graphics_mode)
 	for level in BOUNCE_NAMES.size():bounce_popup.set_item_checked(level,level==surface_bounce)
 	for index in HUD_STYLES.size():hud_popup.set_item_checked(index,HUD_STYLES[index]==hud_style)
+	if wilson_popup!=null:
+		for index in WILSON_STYLES.size():
+			wilson_popup.set_item_checked(index,WILSON_STYLES[index]==wilson_style)
+			wilson_popup.set_item_disabled(index,WILSON_STYLES[index]=="ega" and not black_wilson_available)
 	for key in quality_menus:
 		var menu: PopupMenu=quality_menus[key]
 		for index in menu.item_count: menu.set_item_checked(index,menu.get_item_id(index)==quality[key])
