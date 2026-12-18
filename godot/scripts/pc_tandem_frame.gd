@@ -33,11 +33,11 @@ var genesis_art_enabled := false
 # Empty after a verified load; otherwise names the first failing donor or step.
 var genesis_art_reason := "Genesis cockpit donors not loaded"
 const GENESIS_ART = {
-	1:["gunner","f396cd9ade02fb6a6e6aeb7d13cd2e72dde0eabb79bf1a77f218c979d507f41a"],
-	2:["commander","4182083afd976950281f1bb3d303311b783e3ee68148858c7fb5b2a19227e180"],
-	3:["cupola","6daec85d79914aedbb28233c021beeaa2f478ea0db643b71625dc6bc3314ab0b"],
-	4:["driver","7429042e9b42eb89e340cf87e80632894d6d9f7a83a37c1bde99041190ecf1b2"],
-	5:["systems-status","b14de0de38209c593f2fcb59463428729ccd51f4af8ba9ccfd5c288307f93d83"]}
+	1:["gunner","ce336414d0984a073a7da83d1d7bb661f24c57d39b4ded1abbbc5e1f9ca2a59f"],
+	2:["commander","08c66d2202b7c2e697d9e1d1b6a2f1f8517fe8d51b468daafdbf39bb566b53ab"],
+	3:["cupola","eb8fd1be41934a93b5a2486e7736d479077e7f7fa4e9cb873168ff52e193ce54"],
+	4:["driver","3ddb34cc51c0cd566afad23ebad783f2db28c0e6f9f8ec871c57e4eeca59d988"],
+	5:["systems-status","e52f76863d3a60681af1e8b6bdf9dfb789b62f456676096ce39c2fd6f01d6fa3"]}
 # Authored RGB sheets use the established driver/cupola registration, without
 # enabling the optional Genesis atlas or its instrument/label substitutions.
 const TACTICAL_ART = {

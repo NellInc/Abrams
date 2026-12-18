@@ -147,6 +147,18 @@ class SaveStateTests(unittest.TestCase):
         with self.assertRaises(ValueError): self.store.read(2)
         with self.assertRaises(ValueError): self.store.path('../oops')
 
+    def test_slot_listing_retries_transient_io_without_a_file_change(self):
+        self.store.write(1, self.capture)
+        self.store.write(1, self.capture)
+        with patch.object(self.store, 'read', side_effect=OSError('busy')):
+            row = self.store.slots()[1]
+            self.assertFalse(row['valid'])
+            self.assertIn('busy', row['message'])
+            self.assertNotIn('previous_saved_at', row)
+        row = self.store.slots()[1]
+        self.assertTrue(row['valid'])
+        self.assertIn('previous_saved_at', row)
+
     def test_overwritten_archive_is_listed_and_readable(self):
         self.assertNotIn('previous_saved_at', self.store.slots()[1])
         with patch('tools.pc_state_store.time.strftime', return_value='2026-10-15 09:00:00'):
@@ -591,6 +603,7 @@ class SaveStateTests(unittest.TestCase):
 class FakeWorker:
     """Stands in for the native worker subprocess; no emulator or guest memory."""
     killed = False
+    process = SimpleNamespace(returncode=0)
     def __init__(self, argv, lock, resume=None):
         self.argv, self.resume, self.closed = argv, resume, False
         # What a resume worker would find in its workspace when it starts.
@@ -786,6 +799,18 @@ class SupervisorCheckpointTests(unittest.TestCase):
         self.assertIn('Broken pipe', err)
         self.assertEqual(list(self.store.root.glob('.capture-*')), [])
 
+    def test_uncertain_exit_keeps_capture_without_starting_another_worker(self):
+        class Unreaped(FakeWorker):
+            process = SimpleNamespace(returncode=None)
+
+        lines, made, errors, raised = self.session(lambda worker, msg: self.captured(msg),
+            [self.SAVE, self.QUIT], OSError('wait failed'), base=Unreaped)
+        self.assertIn('wait failed', errors)
+        self.assertIn('Cannot confirm worker exit', str(raised))
+        self.assertEqual(lines[-1]['type'], 'error')
+        self.assertEqual(len(made), 1)
+        self.assertEqual(len(list(self.store.root.glob('.capture-*/state.bin'))), 1)
+
     def test_load_previous_installs_the_overwritten_archive_and_keeps_both_slots(self):
         self.store.write(1, self.capture)
         first = self.store.read(1)[1]
@@ -943,6 +968,17 @@ class SupervisorCheckpointTests(unittest.TestCase):
         process = SimpleNamespace(poll=lambda: None, stdin=stdin, wait=MagicMock(return_value=0), stdout=MagicMock())
         worker = object.__new__(pc_state_host.Worker); worker.process = process
         return worker, process
+
+    def test_startup_reports_close_failure_without_losing_primary_error(self):
+        from tools.verify_pc_save_states import Client
+        for cls, args in ((pc_state_host.Worker, ([], MagicMock())), (Client, (self.root, None))):
+            with self.subTest(cls=cls), patch('subprocess.Popen'), patch('threading.Thread'), \
+                    patch.object(cls, 'read', side_effect=RuntimeError('bad handshake')), \
+                    patch.object(cls, 'close', side_effect=OSError('close failed')), \
+                    contextlib.redirect_stderr(io.StringIO()) as errors:
+                with self.assertRaisesRegex(RuntimeError, 'bad handshake'):
+                    cls(*args)
+                self.assertIn('close failed', errors.getvalue())
 
     def test_worker_close_tolerates_a_pipe_the_worker_already_closed(self):
         # Windows reports a write to an exited child's pipe as EINVAL.

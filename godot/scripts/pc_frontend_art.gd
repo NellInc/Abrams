@@ -2,14 +2,14 @@ extends TextureRect
 ## Whole-region source matches protect original dialogue and unknown transitions.
 const CATALOG_SHA := "87cf126af7520262c54a2fd2e4d8b6ede201e9046e0554657beeec41c46cef5d"
 const ART := [
-	["office-background-v1.png","6aebd32959fca4eb45dca58bc16532b2df1e5d85634a997f46cff8b8695b628c",Vector2i(1586,992)],
+	["office-background-v1.png","70c023b37fe97fe92b2f924ef47bbf33f35bae2c6e15e1d9608365fe9d1cfa45",Vector2i(1586,992)],
 	["wilson-v1.png","82d31f8db905605a772ff6aa564a20dc7dc385433e2abacfe92b506511a4e2a9",Vector2i(1293,1217)],
-	["wilson-gesture-v2.png","9a433788ab13858718794eb8617d240f2e6a3b94887bb0cfb997f451f5889e81",Vector2i(1294,1216)],
-	["wilson-facepalm-v1.png","11a3b80e2cd92d39c5c6193c4d8534d0f0274243c99dc3dbdb5a91fc8a7209c9",Vector2i(1293,1217)]
+	["wilson-gesture-v2.png","8aa4938664da45c53a1c69461e74fcac049f9aa99f706cdb3c6702ba616a77dc",Vector2i(1294,1216)],
+	["wilson-facepalm-v1.png","21e54559ec2d835c1e0c36eaa039f893c58d3ccdae51f9f5953f66b64f0293a2",Vector2i(1293,1217)]
 ]
 var catalog: Dictionary = {}
 const MOTOR_CATALOG_SHA := "a34ebc4d9a81d48c58c34024845b03c2362555f2d818040578cceeed3e3f5c7e"
-const MOTOR_ART_SHA := "3fb46798b867ca528f96e8bc0a70d6f3a9e7a1016ca87f3e8549562469019c76"
+const MOTOR_ART_SHA := "d32baa65a71d8b3d2f2a0de2f0d93e6e7298a7de8247c696873bfabeff3b84fb"
 const MOTOR_PALETTE = [[0,0,0],[255,255,255],[170,170,170],[85,85,85],[85,85,255],[85,255,255],
 	[170,0,0],[170,85,0],[0,170,0],[85,255,85],[255,255,85],[0,0,0],[255,85,85],[0,0,170],[85,255,255],[255,255,255]]
 static var _motor_json_palette: Array = JSON.parse_string(JSON.stringify(MOTOR_PALETTE))
@@ -155,7 +155,7 @@ func load_sources(root_path: String) -> bool:
 
 func _load_wilson_completion(root_path:String,data:Dictionary) -> bool:
 	var path:=root_path.path_join("local-art/pc-wilson-completion-v1/office.json")
-	if not FileAccess.file_exists(path) or FileAccess.get_sha256(path)!="496ebda60cee99c10f386bd49588239b0bb26118947b997e4f8f1e3df73b137a":return false
+	if not FileAccess.file_exists(path) or FileAccess.get_sha256(path)!="a720a6909db14630f7e75ef0e33528e52df1b2bb70a6c90a65d9ec648e5b77e6":return false
 	var supplement:Dictionary=JSON.parse_string(FileAccess.get_file_as_string(path))
 	for source in supplement.sources:
 		path=root_path.path_join("GAME/"+source)

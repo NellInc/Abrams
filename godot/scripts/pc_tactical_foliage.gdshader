@@ -94,6 +94,10 @@ bool grass_at(vec2 uv) {
     return ray.z < -0.001 && dot(horizon,vec3(pixel,1.0))>0.5;
 }
 
+#include "res://scripts/field_wind.gdshaderinc"
+uniform float field_clock = -1.0;
+uniform vec2 field_origin;
+
 void vertex() {
     plant=INSTANCE_CUSTOM;
     bool authored=UV.x>1.5 && UV2.x<0.75;
@@ -135,6 +139,15 @@ void vertex() {
         verge=(plant.w>0.5 && authored) ? clamp((fract(plant.w)*8.0-chosen)/0.9,0.0,1.0) : 0.0;
         VERTEX.y*=1.0+0.85*verge;
         VERTEX.xz*=1.0+0.55*verge;
+        // Contact quads and roots stay pinned. Plant coordinates are world-fixed.
+        if(field_clock>=0.0 && authored && plant.w>0.5 && root_depth<850.0) {
+            float tip=clamp(VERTEX.y/5.0,0.0,1.0);
+            vec3 offset=camera_to_local*vec3(root.x,-root.z,root.y)*64.0;
+            vec2 meadow=field_origin+vec2(offset.x,-offset.y);
+            VERTEX.y*=field_standing(meadow/32.0);
+            float wind=field_wind(meadow/16.0,field_clock);
+            VERTEX.xz+=vec2(0.42,0.22)*wind*tip*tip*(1.0-smoothstep(350.0,850.0,root_depth));
+        }
         vec3 plant_sun=inverse(mat3(MODEL_MATRIX))*vec3(camera_sun.x,camera_sun.z,-camera_sun.y);
         local_sun=normalize(plant_sun);
         local_point=VERTEX;

@@ -12,6 +12,10 @@ const KILL_WRECKS := {115:116,117:118,119:120,121:122,123:124,125:126,127:128,12
 	131:132,133:134,135:136,137:138,139:140,141:142,143:144,159:160}
 # Matches DEBRIS_LIFE in the shader.
 const DEBRIS_LIFE := 1.6
+const BURN_SECONDS := 300.0
+
+static func _lifetime(kill:Array) -> float:
+	return BURN_SECONDS if kill.size()>2 else DEBRIS_LIFE
 # Fragments from kills drawn smaller than this (source pixels) stay on the
 # wreck and impact sprites; larger kills may also throw them over earlier
 # terrain and sky. The blast itself may cover that ground at any size.
@@ -34,6 +38,11 @@ var _impact_births: Dictionary = {}
 # pass sequence (or a prepare count when a pass carries none).
 var _intact_seen: Dictionary = {}
 var _kill_births: Dictionary = {}
+const Toss=preload("res://scripts/wreck_toss.gd")
+var sound:Node
+var air=preload("res://scripts/field_layer.gd").new()
+var tosses:Dictionary={}
+
 var _pass := -1
 ## Set by the Play viewer on frames whose explicit Tactical clock runs. A kill
 ## then replaces its impact sprite and shows the blast's first frame on the
@@ -52,7 +61,48 @@ var _roots_texture: ImageTexture
 var _allowed_bytes := PackedByteArray()
 var _allowed_texture: ImageTexture
 
+func _retire_toss(pointer:int) -> void:
+	var row:Dictionary=tosses[pointer]
+	# An undrawn but loaded wreck still burns. Once its world identity is
+	# gone, retire the matching heat, smoke and bounce source with the hull.
+	for i in range(air.events.size()-1,-1,-1):
+		if air.events[i].get("owner",-1)==pointer:air.events.remove_at(i)
+	if is_instance_valid(row.node):
+		if row.node.visible:row.hull.set_shader_parameter("open_wreck",false)
+		row.node.hide()
+		row.node.queue_free()
+	tosses.erase(pointer)
+
+func _clear_tosses() -> void:
+	for pointer in tosses.keys():_retire_toss(pointer)
+
+func place_toss(pointer:int,shape:int,view:Node3D,assets:RefCounted,instance:MeshInstance3D) -> void:
+	var row:Dictionary=tosses[pointer]
+	if row.kill[1]!=shape:return
+	if not is_instance_valid(row.node):
+		var node:=Toss.new()
+		if not node.build(assets,shape,row.variant,row.side,row.tick):
+			node.free()
+			tosses.erase(pointer)
+			return
+		view.add_child(node)
+		row.node=node
+		node.advance(row.age)
+		var ground:Vector3=air.metres(row.kill[2])-Vector3.UP*(29.0/32.0)
+		node.field.soil(air.surface(ground))
+		if row.age<0.5:air.burst(ground,pointer)
+		node.field.start_audio(sound)
+	var mat:ShaderMaterial=instance.material_override
+	var basis:Basis=mat.get_shader_parameter("source_group_basis")
+	var origin:Vector3=mat.get_shader_parameter("source_group_origin")
+	row.node.transform=Transform3D((Toss.AXIS*basis)*(1.0/64.0),Toss.AXIS*origin/64.0)
+	row.hull=mat
+	row.node.show()
+	view.visible_tosses.append(row.node)
+	mat.set_shader_parameter("open_wreck",row.variant!=0)
+
 func _init() -> void:
+	add_child(air)
 	material=ShaderMaterial.new()
 	material.shader=ShaderSource
 	material.render_priority=2
@@ -73,6 +123,8 @@ func clear() -> void:
 	visible=false
 
 func reset_dynamics() -> void:
+	air.reset()
+	_clear_tosses()
 	# A save or graphics switch does not rewind the guest: an impact already on
 	# screen keeps its spent burst instead of replaying it from age zero.
 	for key in _impact_births.keys():_impact_births[key]=-1.0
@@ -91,11 +143,17 @@ func reset_dynamics() -> void:
 ## the clock is hidden. Observed shapes stay, so a wreck cannot re-trigger.
 ## Returns true only when something on screen changes.
 func rest_dynamics() -> bool:
+	var field_changed:bool=air.visible
+	if field_changed:air.reset()
 	var shown=material.get_shader_parameter("dynamics_time") # null until first set
 	var changed:=not _kill_births.is_empty() or (shown!=null and float(shown)>=0.0)
+	for row in tosses.values():
+		# Spend any remaining flight when motion is disabled mid-event.
+		row.age=Toss.MAX_LIFETIME
+		if is_instance_valid(row.node) and row.node.advance(Toss.MAX_LIFETIME):changed=true
 	for key in _impact_births.keys():
 		if float(_impact_births[key])>=0.0:_impact_births[key]=-1.0;changed=true
-	if not changed:return false
+	if not changed:return field_changed
 	_kill_births.clear()
 	_dynamics_clock=0.0
 	material.set_shader_parameter("dynamics_time",-1.0)
@@ -103,14 +161,19 @@ func rest_dynamics() -> bool:
 
 func advance_dynamics(delta: float) -> bool:
 	if not is_finite(delta) or delta<=0.0:return false
+	var elapsed:=minf(delta,0.05)
+	var toss_changed:bool=air.advance(elapsed)
+	for row in tosses.values():
+		if row.age>=Toss.MAX_LIFETIME:continue
+		row.age+=elapsed
+		if is_instance_valid(row.node) and row.node.advance(elapsed):toss_changed=true
 	var impact_live:=false
 	for birth in _impact_births.values():
 		if _dynamics_clock-float(birth)<0.55:impact_live=true;break
 	var kill_live:=false
 	for kill: Array in _kill_births.values():
-		if _dynamics_clock-float(kill[0])<DEBRIS_LIFE:kill_live=true;break
+		if _dynamics_clock-float(kill[0])<_lifetime(kill):kill_live=true;break
 	var live:=impact_live or kill_live
-	var elapsed:=minf(delta,0.05)
 	if live:
 		_dynamics_clock+=elapsed
 		material.set_shader_parameter("dynamics_time",_dynamics_clock)
@@ -121,7 +184,7 @@ func advance_dynamics(delta: float) -> bool:
 		_plume_phase=fposmod(_plume_phase+elapsed*0.8,TAU)
 		material.set_shader_parameter("plume_phase",_plume_phase)
 	var shown_live:=visible and (((puffs.is_empty() or counts.is_empty()) and live) or (impact_live and int(counts.get("effect",0))>0) or (kill_live and int(counts.get("debris",0))>0))
-	return shown_live or plumes_active
+	return shown_live or plumes_active or toss_changed
 
 static func world_position_ok(value) -> bool:
 	# World positions include streamed cell offsets, exceeding the local mesh
@@ -275,13 +338,21 @@ func blast_sprites(data: Dictionary, actors = null) -> Dictionary:
 static func _position_key(raw: Array) -> Vector3i:
 	return Vector3i(int(raw[0]),int(raw[1]),int(raw[2]))
 
+func _loaded_wreck(data:Dictionary,pointer:int,kill:Array) -> bool:
+	var actor:=actor_for({"pointer":pointer,"dynamic_instance":true,"shape_index":kill[1]},data)
+	return not actor.is_empty() and Modern.vec(actor.world_position_raw).distance_to(kill[2])<64.0
+
 func _observe_kills(data: Dictionary) -> void:
 	var sequence=data.get("sequence")
 	var now:int=int(sequence) if (sequence is int or sequence is float) and is_finite(float(sequence)) else _pass+1
 	if now<_pass:
+		air.reset()
+		_clear_tosses()
 		_intact_seen.clear() # a rewound timeline is not the same scene
 		_kill_births.clear()
 	_pass=now
+	for pointer in tosses.keys():
+		if not _loaded_wreck(data,pointer,tosses[pointer].kill):_retire_toss(pointer)
 	var drawn: Dictionary={}
 	for object: Dictionary in data.get("objects",[]):
 		var pointer:=int(object.get("pointer",-1))
@@ -290,16 +361,29 @@ func _observe_kills(data: Dictionary) -> void:
 	var births: Dictionary={}
 	# A burst outlives a pass where its wreck is undrawn; it simply isn't shown.
 	for pointer: int in _kill_births:
-		if pointer not in drawn and _dynamics_clock-float(_kill_births[pointer][0])<DEBRIS_LIFE: births[pointer]=_kill_births[pointer]
+		var prior:Array=_kill_births[pointer]
+		if pointer in drawn or _dynamics_clock-float(prior[0])>=_lifetime(prior):continue
+		if prior.size()==2 or _loaded_wreck(data,pointer,prior):births[pointer]=prior
 	for pointer: int in drawn:
 		var shape: int=drawn[pointer]
 		var kill: Array=_kill_births.get(pointer,[])
 		var seen: Array=_intact_seen.get(pointer,[])
 		_intact_seen.erase(pointer)
 		if shape<0: continue
-		if not kill.is_empty() and int(kill[1])==shape: births[pointer]=kill
+		if not kill.is_empty() and int(kill[1])==shape:
+			if _dynamics_clock-float(kill[0])<_lifetime(kill) and (kill.size()==2 or _loaded_wreck(data,pointer,kill)):
+				births[pointer]=kill
 		elif not seen.is_empty() and KILL_WRECKS[int(seen[1])]==shape and now-int(seen[0])<=KILL_WINDOW_PASSES:
 			births[pointer]=[_dynamics_clock,shape]
+			# Only live, world-backed swaps get a persistent fire. The slot
+			# and its location must both survive a change of camera.
+			if clock_enabled:
+				var actor:=actor_for({"pointer":pointer,"dynamic_instance":true,"shape_index":shape},data)
+				if not actor.is_empty():
+					births[pointer].append(Modern.vec(actor.world_position_raw))
+					var variant:=Toss.choose(shape,pointer,now)
+					if not tosses.has(pointer):
+						tosses[pointer]={"kill":births[pointer],"node":null,"variant":variant,"tick":now,"side":1.0 if now%2 else -1.0,"age":0.0}
 			# With Play's clock running, the blast is visible from the kill
 			# frame (age zero), before the first advance. The uniform already
 			# equals the clock whenever it is shown.
@@ -312,7 +396,7 @@ func _observe_kills(data: Dictionary) -> void:
 # One screen-facing quad per kill, centred on the wreck's drawn rectangle and
 # wide enough for every fragment's flight. The shader animates the fragments
 # from the explicit dynamics clock and admits them pixel by pixel.
-func _debris(object: Dictionary, owner: int, seed: float, birth: float) -> void:
+func _debris(object: Dictionary, owner: int, seed: float, birth: float, burning:bool) -> void:
 	var hull:=drawn_rect(object,_frame)
 	if not hull.has_area(): return
 	var depth:=0.0
@@ -329,7 +413,7 @@ func _debris(object: Dictionary, owner: int, seed: float, birth: float) -> void:
 	var radius:=maxf(size*1.4,BLAST_MIN_PIXELS)
 	# Anchor -4 lets fragments cross earlier terrain and sky; -3 keeps them on
 	# the wreck and impact sprites.
-	_puff(raw,radius*depth/float(_frame.focal_pixels),1.0,4.0,seed,owner,centre,Rect2(),birth,-4.0 if size>=DEBRIS_OPEN_PIXELS else -3.0)
+	_puff(raw,radius*depth/float(_frame.focal_pixels),1.0,5.0 if burning else 4.0,seed,owner,centre,Rect2(),birth,-4.0 if size>=DEBRIS_OPEN_PIXELS else -3.0)
 	if puffs.size()>before:
 		# Fragments land on the wreck's drawn base, in quad units. A side-on
 		# wreck is far wider than tall, so its width cannot set the ground.
@@ -408,9 +492,9 @@ func prepare(data: Dictionary, mapping: Dictionary, ownership: Texture2D, assets
 		var seed := -1.0
 		if has_kills and object.get("dynamic_instance",false):
 			var kill: Array=_kill_births.get(int(object.get("pointer",-1)),[])
-			if not kill.is_empty() and int(object.get("shape_index",-1))==int(kill[1]) and _dynamics_clock-float(kill[0])<DEBRIS_LIFE:
+			if not kill.is_empty() and int(object.get("shape_index",-1))==int(kill[1]) and _dynamics_clock-float(kill[0])<_lifetime(kill):
 				seed = identity_seed(object)
-				_debris(object,owner,seed,float(kill[0]))
+				_debris(object,owner,seed,float(kill[0]),kill.size()>2)
 		# A kill's own impact sprite is replaced by its blast: no ash or sparks.
 		var effect: Dictionary={} if i in replaced else effect_mappings[i] if i<effect_mappings.size() else (art.mapping(object,_frame,data.palette_rgb) if art else {})
 		if not effect.is_empty():
@@ -435,6 +519,11 @@ func prepare(data: Dictionary, mapping: Dictionary, ownership: Texture2D, assets
 			var added_effect := puffs.size() - before_effect
 			if added_effect > 0 and not impact_key.is_empty():
 				_impact_births[impact_key]=birth
+				if clock_enabled and air.visible and not previous_births.has(impact_key) and not actor.is_empty():
+					var contact_point:Vector3=air.metres(Modern.vec(actor.world_position_raw))
+					if absf(contact_point.y)<0.25:
+						contact_point.y=0.0
+						air.contact(contact_point)
 			counts.effect+=added_effect
 		if actor.is_empty(): continue
 		if seed < 0.0: seed = identity_seed(object)
@@ -530,12 +619,13 @@ func prepare(data: Dictionary, mapping: Dictionary, ownership: Texture2D, assets
 		# trees and fallback commands always stay in front. Vehicle fumes and
 		# source effects are confined to their own painted pixels instead.
 		# Green marks original impact sprites (shapes 168-185, not guided
-		# flares), the only foreign pixels kill debris may cross.
+		# flares). Blue admits the burst over earlier, background trees only.
 		var object: Dictionary = objects[i]
 		var sh := int(object.get("shape_index",-1))
 		var off := (i+1)*4
 		if immersion_only or assets.is_terrain(object): allowed_bytes[off]=255
 		if object.get("kind","")=="sprite" and sh>=168 and sh<186: allowed_bytes[off+1]=255
+		if sh==103 and int(object.get("root",-1))==10523:allowed_bytes[off+2]=255
 		allowed_bytes[off+3]=255
 	# The whitelist only changes with the object list; identical bytes keep the
 	# uploaded texture, and a changed list gets a fresh exact one.

@@ -34,6 +34,10 @@ const QUALITY_LEVELS := {"msaa":[0,2,4,8],"anisotropy":[0,2,4,8,16]}
 var quality: Dictionary = QUALITY_DEFAULTS.duplicate()
 var quality_config_path := "user://pc_graphics.cfg"
 var quality_menus: Dictionary = {}
+const BOUNCE_NAMES:=["Off","Standard","High"]
+const DEFAULT_BOUNCE := 2
+var surface_bounce := DEFAULT_BOUNCE
+var bounce_popup:PopupMenu
 var quality_error := ""
 var genesis_available := true
 # The ROM was imported, even if this edition cannot load the native pack.
@@ -237,6 +241,9 @@ func _ready() -> void:
 			menu.add_radio_check_item("Off" if samples==0 else "%d× MSAA"%samples if key=="msaa" else "%d×"%samples,samples)
 		menu.id_pressed.connect(func(samples):choose_quality(key,samples))
 		quality_menus[key]=menu
+	bounce_popup=_submenu(graphics_popup,"Surface bounce")
+	for level in BOUNCE_NAMES.size():bounce_popup.add_radio_check_item(BOUNCE_NAMES[level],level)
+	bounce_popup.id_pressed.connect(choose_bounce)
 	graphics_popup.add_item("Restore full-quality defaults (4× / 16×)",102)
 	graphics_popup.add_separator()
 	if not OS.has_feature("web"):
@@ -275,6 +282,7 @@ func _reader_changed(open: bool) -> void:
 	else:open_menus.erase("reference")
 
 func load_quality_settings() -> bool:
+	surface_bounce=DEFAULT_BOUNCE
 	quality=QUALITY_DEFAULTS.duplicate()
 	hud_style=DEFAULT_HUD_STYLE
 	preferred_graphics_mode=""
@@ -300,6 +308,12 @@ func load_quality_settings() -> bool:
 	# independent and must survive the next save.
 	if valid: quality=loaded
 	else: quality_error="Invalid saved graphics settings; using defaults"
+	var bounce:Variant=file.get_value("graphics","surface_bounce",DEFAULT_BOUNCE)
+	if bounce is int and bounce>=0 and bounce<BOUNCE_NAMES.size():
+		surface_bounce=bounce
+	else:
+		valid=false
+		quality_error="Invalid surface bounce setting; using High"
 	if file.has_section_key("graphics","hud_style"):
 		var saved_style: Variant = file.get_value("graphics","hud_style")
 		if saved_style is String and String(saved_style) in HUD_STYLES:
@@ -332,6 +346,7 @@ func _save_graphics_settings(failure_message: String) -> void:
 	if quality_config_path.is_empty(): return
 	var file := ConfigFile.new()
 	for setting in quality: file.set_value("graphics",setting,quality[setting])
+	file.set_value("graphics","surface_bounce",surface_bounce)
 	file.set_value("graphics","hud_style",hud_style)
 	if not preferred_graphics_mode.is_empty():
 		file.set_value("graphics","graphics_mode",preferred_graphics_mode)
@@ -372,7 +387,16 @@ func choose_hud_style(style: String) -> bool:
 	control_notice.emit("HUD: " + ("Tactical" if style=="tactical" else "Restored"))
 	return true
 
+func choose_bounce(level:int) -> bool:
+	if level<0 or level>=BOUNCE_NAMES.size():return false
+	surface_bounce=level
+	_save_graphics_settings("Surface bounce changed, but could not save settings")
+	quality_selected.emit(quality.msaa,quality.anisotropy)
+	refresh_controls()
+	return true
+
 func reset_quality() -> bool:
+	surface_bounce=DEFAULT_BOUNCE
 	quality=QUALITY_DEFAULTS.duplicate()
 	_save_graphics_settings("Quality restored, but could not save settings")
 	quality_selected.emit(quality.msaa,quality.anisotropy)
@@ -628,6 +652,7 @@ func refresh_controls() -> void:
 	graphics_popup.set_item_disabled(MODES.find("tactical"),not modern_available)
 	graphics_popup.set_item_text(MODES.find("tactical"),"Tactical (Range-inspired 3D)" if modern_available else "Tactical (assets unavailable)")
 	for index in MODES.size():graphics_popup.set_item_checked(index,MODES[index]==graphics_mode)
+	for level in BOUNCE_NAMES.size():bounce_popup.set_item_checked(level,level==surface_bounce)
 	for index in HUD_STYLES.size():hud_popup.set_item_checked(index,HUD_STYLES[index]==hud_style)
 	for key in quality_menus:
 		var menu: PopupMenu=quality_menus[key]

@@ -18,7 +18,7 @@
       ],
       "source_crop_sha256": "898f8c3a8a2a4965faeafb2dfa26801c5603578ee7adbb476cbe139b3360e018",
       "file": "wireframe-acrv-2.png",
-      "output_sha256": "158692065fa701a6f584e4cdedcb4fbd89c428d5d07651f81908890e08d03338"
+      "output_sha256": "36050a6f327acc92f071cd0e865ff5acc6b65ef472581067e401565a7b8ae661"
     },
     {
       "name": "bmp-1",
@@ -31,7 +31,7 @@
       ],
       "source_crop_sha256": "8976b94896b0ac9ff1c63444422a35941bd19be91bbbba6a66b4a21ede10cbd4",
       "file": "wireframe-bmp-1.png",
-      "output_sha256": "663b786964d21712b9e768e0a19804ca1a42ae387f4a28abe8e2a651901b3ce9"
+      "output_sha256": "19cd90fd9aa70963ae2c5249c54d3c9ed2028c15b0045047c96061e0e06892bb"
     },
     {
       "name": "bmp-2",
@@ -44,7 +44,7 @@
       ],
       "source_crop_sha256": "e345b0a3c4b96959ffd620ffa6ac5481ff94e193aa145f37a380110d51e61a90",
       "file": "wireframe-bmp-2.png",
-      "output_sha256": "3aee1e03e44a7a15402b7553e2f57b39bb48b659dbb6afaedd3e0d895403980c"
+      "output_sha256": "8703e651f56685156312dece88b2b050fd704ea1106405e6a4c64f985743725b"
     },
     {
       "name": "brdm-2",
@@ -57,7 +57,7 @@
       ],
       "source_crop_sha256": "6d2c68cd1c97ea1cffa27eb9e6e48dcb9f1f07035669167b2258f7351fd29441",
       "file": "wireframe-brdm-2.png",
-      "output_sha256": "782462f5071db570a591c709d9e5e90dd00dea2e636d643ba5c7bad383e74eae",
+      "output_sha256": "cbc83c6eef30f33bdeac48a214b6ff690e70c961f6bdbbe4b7eee3172884af80",
       "previous_output_sha256": "06ab9e32943e05a19a1b0524d012b71aec1646769f6bc1110f3219f0270e2a4e",
       "refinement": "Built-in image generation: clean antialiased technical linework preserving the preceding plate silhouette, wheel count, orientation and equipment layout. 1 November 2026: targeted cleanup with gemini-3-pro-image of residual scan artefacts (stair-stepped upper hull and wheel-arch edges; turret diagonals and panel seams kept), elsewhere overlaying the previous plate. Prompts and before images: artifacts/wireframe-cleanup-20261101 (local)."
     },
@@ -72,7 +72,7 @@
       ],
       "source_crop_sha256": "d78daefc98646fb07647e4b0115d23d07e459ff615404499a4962521fc9d88ce",
       "file": "wireframe-btr.png",
-      "output_sha256": "c42d50085d00a799ac161b371c2ef852c78a3c2e7dec104a7f3749cec60e988f",
+      "output_sha256": "98f80b4000a51e1ad5b1fe6050d2de55dbc384c3f1da9743802460276152c60a",
       "previous_output_sha256": "cb3fb3a00e6589e615a8340d2bb405bbe778947f9847db98e283fc2afb0eb020",
       "refinement": "Built-in image generation: clean antialiased technical linework preserving the preceding plate silhouette, wheel count, orientation and equipment layout. 1 November 2026: targeted cleanup with gemini-3-pro-image of residual scan artefacts (pixel-staircase boxes across the rear hull; the deck tube and sloped rear plate kept), elsewhere overlaying the previous plate. Prompts and before images: artifacts/wireframe-cleanup-20261101 (local)."
     },
@@ -87,7 +87,7 @@
       ],
       "source_crop_sha256": "6f2a189c95a148d8e9bc03bbfb0f1bece53e96d4ae885ec73e33b88c599fc239",
       "file": "wireframe-m113.png",
-      "output_sha256": "c2edc60c5d8d408cfbf66e0c2eaae98822e55da0ad7f74420bf04edcb7981eba"
+      "output_sha256": "ebae68ed4828dc3cd8bb861b3db7615738a2f9082a76e183800950c70c591752"
     },
     {
       "name": "m1a1-abrams",
@@ -100,7 +100,7 @@
       ],
       "source_crop_sha256": "aa8858ccce6228e726fa6b6efff3e38f8228f19eceaa692e9f8effab9158ebf9",
       "file": "wireframe-m1a1-abrams.png",
-      "output_sha256": "15b9d6648bf65ac2c870d6c84dac55bf1e84a83eb898f178a948b7aa322763ec"
+      "output_sha256": "451c6d6ca6cd91315ca0db971a4034246c17796bd1873af9ca2d8bb6ffbccf99"
     },
     {
       "name": "m2-bradley",
@@ -113,7 +113,7 @@
       ],
       "source_crop_sha256": "f6fb8284e843e8361847b2f6b7957b8809823cd44d29afdb7c902e1917e954a5",
       "file": "wireframe-m2-bradley.png",
-      "output_sha256": "9db5471a9b42d4c4804efee0a81df3f2bcab4cb5feacca22ead13eac22cf1f91"
+      "output_sha256": "db2b78121775db3397f72d162c691b4430e15cda6c7debdd654a092ebd18e0ff"
     },
     {
       "name": "m60a3",
@@ -126,7 +126,7 @@
       ],
       "source_crop_sha256": "3fe32ecaddec1d0fb07249dc8929f965d2041547baf12633cb5f19f380e63e27",
       "file": "wireframe-m60a3.png",
-      "output_sha256": "b1d14333d67d289fbd4c1020f5698e303789c597a2ea5de8b2730634878c7ee1"
+      "output_sha256": "c92432fd44ca77bf1b164d6912ad47210d7e806b88881dc1524369f6974c0fc3"
     },
     {
       "name": "mi-24-hind",
@@ -139,7 +139,7 @@
       ],
       "source_crop_sha256": "d122cb9011ba79f74fbbd6772180ddc5019ae5c989e8b9c0555ab1f18e907c86",
       "file": "wireframe-mi-24-hind.png",
-      "output_sha256": "829fbcfac79578167c55f25738a639b0c7c55bf6d07c4a43145d519921ade915"
+      "output_sha256": "8c4af9c120106813227baba4e74da07485801517cc6f21f81a388a19ed7c7de8"
     },
     {
       "name": "t-62",
@@ -152,7 +152,7 @@
       ],
       "source_crop_sha256": "c17d3b31e834a5144f3fadf905ec76c67f4a4f3b97f072ce1df1baa9c92f4c15",
       "file": "wireframe-t-62.png",
-      "output_sha256": "2a5861b45f79a108574b2ce7f085a9dab0c6894e9966949d6e70bcc1bcd5aeea"
+      "output_sha256": "1759b267998697dbdbe53d4b0468b5301563fcbbae4215a5a387d31d2731d660"
     },
     {
       "name": "t-64",
@@ -165,7 +165,7 @@
       ],
       "source_crop_sha256": "b69ef9fb2812cade327a057ca9e51fb834a38241dc9cad83443d781628e8dcfd",
       "file": "wireframe-t-64.png",
-      "output_sha256": "6e43b77d3c1ccfb939b35b7988f0f1ae1a020a8cf538cdf50a8177374e56d982"
+      "output_sha256": "49a3f725cd708ba02559d2e5cd55278cabc9d51cef254e230d1f9af2072d0075"
     },
     {
       "name": "t-72",
@@ -178,7 +178,7 @@
       ],
       "source_crop_sha256": "46efa5d7f88d6db15e4371bf0cb14f3440d91912ff49f607a4ef23f1e309b505",
       "file": "wireframe-t-72.png",
-      "output_sha256": "58ef7bc6ec8b9c2c201090226d664a2631fe5bbb243b82cb6ba8c5db22d6914e"
+      "output_sha256": "f3ab350221dd9a2fe7d4a52c5d9b0c5ecf609d1827df4b716d068d1fb487dde6"
     },
     {
       "name": "t-80",
@@ -191,7 +191,7 @@
       ],
       "source_crop_sha256": "98be71d523c7d8e73dcf711ccfa2270b0face8830420d1d3d4dd9f2e0454a12b",
       "file": "wireframe-t-80.png",
-      "output_sha256": "e9841a52dc1bb14ce13456a1dbadc8e0957991631a7e75b1febcf25351d819c8"
+      "output_sha256": "35318e08f691cfcfc337a2c821305bbe9a97f7a35712f33c783d09aecf2e3dad"
     }
   ]
 }

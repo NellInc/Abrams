@@ -65,33 +65,36 @@ func _key_width(key: String, label: String, point: int) -> float:
 	return mono.get_string_size(key,HORIZONTAL_ALIGNMENT_LEFT,-1,maxi(9,point-2)).x+10+mono.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,point).x+26
 
 func _key(at: Vector2, key: String, label: String, selected: bool=false, point: int=15, command: bool=false) -> float:
+	return keycap(self,mono,at,key,label,selected,point,command,_frame_scale() if not fallback_tactical else 1.0)
+
+static func keycap(ink: CanvasItem, mono: Font, at: Vector2, key: String, label: String, selected: bool, point: int, command: bool, scale_factor: float) -> float:
 	var key_point:=maxi(9,point-2)
 	var width:=mono.get_string_size(key,HORIZONTAL_ALIGNMENT_LEFT,-1,key_point).x+10
 	var box:=Rect2(at.x,at.y-point-1,width,point+5)
-	var stroke:=_stroke(1)
+	var stroke:=maxf(1.0,1.0/scale_factor)
 	# Tactile anodized military keycap with recessed drop shadow, top bevel & backlit LED state.
-	draw_rect(Rect2(box.position+Vector2(0,1.5),box.size),Color(0.0,0.015,0.008,0.58))
-	FieldPanel.recess(self,box,_frame_scale() if not fallback_tactical else 1.0)
+	ink.draw_rect(Rect2(box.position+Vector2(0,1.5),box.size),Color(0.0,0.015,0.008,0.58))
+	FieldPanel.recess(ink,box,scale_factor)
 	var face:=box.grow(-1.5)
 	if selected:
-		draw_rect(box.grow(2.0),Color(AMBER,0.16))
-		draw_rect(face,Color("3b331d"))
-		draw_rect(Rect2(face.position,Vector2(face.size.x,face.size.y*0.44)),Color(AMBER,0.18))
-		draw_line(face.position,Vector2(face.end.x,face.position.y),AMBER.lightened(0.32),stroke,true)
+		ink.draw_rect(box.grow(2.0),Color(AMBER,0.16))
+		ink.draw_rect(face,Color("3b331d"))
+		ink.draw_rect(Rect2(face.position,Vector2(face.size.x,face.size.y*0.44)),Color(AMBER,0.18))
+		ink.draw_line(face.position,Vector2(face.end.x,face.position.y),AMBER.lightened(0.32),stroke,true)
 	else:
-		draw_rect(face,Color("16261d") if command else Color("121e17"))
-		draw_rect(Rect2(face.position,Vector2(face.size.x,face.size.y*0.42)),Color(0.42,0.62,0.48,0.10 if command else 0.07))
-		draw_line(face.position,Vector2(face.end.x,face.position.y),Color(0.48,0.66,0.52,0.34),stroke,true)
-	draw_rect(box,AMBER if selected else (Color("678268") if command else RULE),false,stroke,true)
+		ink.draw_rect(face,Color("16261d") if command else Color("121e17"))
+		ink.draw_rect(Rect2(face.position,Vector2(face.size.x,face.size.y*0.42)),Color(0.42,0.62,0.48,0.10 if command else 0.07))
+		ink.draw_line(face.position,Vector2(face.end.x,face.position.y),Color(0.48,0.66,0.52,0.34),stroke,true)
+	ink.draw_rect(box,AMBER if selected else (Color("678268") if command else RULE),false,stroke,true)
 	var kcol:=AMBER.lightened(0.18) if selected else (AMBER if command else CREAM)
 	if selected or command:
-		draw_string(mono,at+Vector2(5,0.7),key,HORIZONTAL_ALIGNMENT_LEFT,-1,key_point,Color(kcol,0.28))
-	draw_string(mono,at+Vector2(5,0),key,HORIZONTAL_ALIGNMENT_LEFT,-1,key_point,kcol)
+		ink.draw_string(mono,at+Vector2(5,0.7),key,HORIZONTAL_ALIGNMENT_LEFT,-1,key_point,Color(kcol,0.28))
+	ink.draw_string(mono,at+Vector2(5,0),key,HORIZONTAL_ALIGNMENT_LEFT,-1,key_point,kcol)
 	var lcol:=AMBER.lightened(0.08) if selected else MUTED
 	if selected:
-		draw_string(mono,at+Vector2(width+8,0.7),label,HORIZONTAL_ALIGNMENT_LEFT,-1,point,Color(AMBER,0.22))
-	draw_string(mono,at+Vector2(width+8,0),label,HORIZONTAL_ALIGNMENT_LEFT,-1,point,lcol)
-	return _key_width(key,label,point)
+		ink.draw_string(mono,at+Vector2(width+8,0.7),label,HORIZONTAL_ALIGNMENT_LEFT,-1,point,Color(AMBER,0.22))
+	ink.draw_string(mono,at+Vector2(width+8,0),label,HORIZONTAL_ALIGNMENT_LEFT,-1,point,lcol)
+	return width+mono.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,point).x+26
 
 func _footer_width(id: int, station_point: int, command_point: int) -> Vector2:
 	var measured:=Vector2.ZERO

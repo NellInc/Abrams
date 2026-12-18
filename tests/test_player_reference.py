@@ -211,7 +211,7 @@ class PlayerReference(unittest.TestCase):
         self.assertEqual(row['caption'],'Remastered manual map')
         provenance=json.loads((REF/'manual-maps-provenance.json').read_text())
         restored=next(r for r in provenance['maps'] if r['name']=='the-mossel-defense')
-        expected='c12045bb2985854396164e839821cd6e7abb37c0463af82bc4394a1b343761cb'
+        expected='6a4b5d33e17802515179adfa74b6f947ff2a89729bd469e5d1593bb21a907427'
         self.assertEqual(restored['output_sha256'],expected)
         self.assertEqual(restored['restoration_source_sha256'],expected)
         self.assertEqual(restored['source_crop_sha256'],'aa85012ec5c429d89369aa54ff0fbbb4c5f249b35360c8a49d6316079a8fb9a2')
@@ -272,7 +272,7 @@ class PlayerReference(unittest.TestCase):
         visuals=json.loads((REF/'visuals.json').read_text())
         provenance=json.loads((REF/'manual-maps-provenance.json').read_text())
         by_file={r['file']:r for r in provenance['maps']}
-        style='c12045bb2985854396164e839821cd6e7abb37c0463af82bc4394a1b343761cb'
+        style='6a4b5d33e17802515179adfa74b6f947ff2a89729bd469e5d1593bb21a907427'
         self.assertEqual(len(visuals['manual_maps']),8)
         for row in visuals['manual_maps']:
             self.assertEqual(row['caption'],'Remastered manual map')

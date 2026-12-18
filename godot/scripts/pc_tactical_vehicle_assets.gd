@@ -3,14 +3,21 @@ extends "res://scripts/pc_modern_assets.gd"
 var albedo_atlas: Texture2D
 var normal_atlas: Texture2D
 var orm_atlas: Texture2D
+var finish_plate: Texture2D
+var cow_albedo: Texture2D
+const BounceGeometry = preload("res://scripts/surface_bounce.gd")
+var gpu_only:=false
 var detail_status := "Tactical vehicle pair unavailable"
 var gpu_faces:Dictionary={}
 var gpu_groups:Dictionary={}
+var hind_shell:Array=[]
+var fragment_sets:Dictionary={}
 var gpu_heads:Dictionary={}
 var gpu_poses:Dictionary={}
 ## Optional diagnostic meshes only: live group meshes/materials are never edited.
 var cow_proof_groups:Dictionary={}
 var cow_proof_status:="cow proof unavailable"
+const Cabin = preload("res://scripts/hind_crew.gd")
 const CrewPose=preload("res://scripts/pc_tactical_crew_pose.gd")
 const MeshFinish=preload("res://scripts/pc_tactical_mesh_finish.gd")
 var grounding_bounds:Dictionary={}
@@ -24,7 +31,7 @@ var triangle_families:Dictionary={}
 const FAMILY_STRIDE:=4096.0
 enum {FAMILY_GENERIC,FAMILY_PAINT,FAMILY_METAL,FAMILY_RUBBER,FAMILY_TRACK,FAMILY_WHEEL,FAMILY_GLASS,FAMILY_CLOTH,
 	FAMILY_PLASTER,FAMILY_MASONRY,FAMILY_ROOF,FAMILY_SHEET,FAMILY_CONCRETE,FAMILY_TIMBER,FAMILY_WRECK,FAMILY_ROTOR,
-	FAMILY_ORGANIC,FAMILY_GROUND,FAMILY_MARKING}
+	FAMILY_ORGANIC,FAMILY_GROUND,FAMILY_MARKING,FAMILY_WINDSCREEN}
 
 static func material_family(material:String) -> int:
 	if material in ["tyre"]:return FAMILY_RUBBER
@@ -62,6 +69,19 @@ const CREW_SHAPES = [161,162]
 const PER_FACE_SHAPES = [0,1,45,46,47,108,114,161,162]
 const SURFACE_PASSTHROUGH = {153:[27177],156:[28325]}
 const BANK_SIZES = {"pair":Vector2i(2048,1024),"intact":Vector2i(4096,4096),"wreck":Vector2i(2048,2048),"scene":Vector2i(4096,4096),"bridge":Vector2i(2048,1024)}
+# Byte offsets into the SHA-pinned revision only. Last entry is one byte
+# past the models array. Read a single record instead of expanding the
+# whole 96 MiB ASCII file to a 384 MiB Godot String.
+const MODEL_OFFSETS := [
+	1877,40176,78759,176094,273439,1315402,1832595,2379982,
+	4685704,6285473,8615277,10368177,12694615,14463026,16792701,18660757,
+	20995948,22995696,25274136,27239631,29632094,31399971,33357973,34939215,
+	37340930,39077112,41393151,43146050,45531346,47301701,50009038,51161500,
+	53372972,55255169,57764267,58655553,61164561,62055847,63800859,65170606,
+	67111670,68279105,70220147,71387588,72744047,73908504,76249280,78745985,
+	79975513,82423271,84787269,87056525,89435814,90500900,92997734,95509540,
+	97875101,100240664,
+]
 const ROSTER_CATALOG_LIMIT = 96*1024*1024
 var texture_banks:Dictionary={}
 var shape_banks:Dictionary={}
@@ -71,11 +91,13 @@ var decoded_texture_bytes:=0
 
 func clear_detail() -> void:
 	cpu_geometry_released=false
+	hind_shell.clear()
+	fragment_sets.clear()
 	ready=false;models.clear();gpu_faces.clear();gpu_groups.clear();gpu_heads.clear();gpu_poses.clear();grounding_bounds.clear();triangle_families.clear()
 	cow_proof_groups.clear();cow_proof_status="cow proof unavailable"
 	clear_position_cache();texture_banks.clear();shape_banks.clear();protected_lines.clear();protected_surfaces.clear()
 	colour_texture=null;colour_indices.clear();colour_packed_indices.clear();terrain_shapes.clear()
-	albedo_atlas=null;normal_atlas=null;orm_atlas=null;decoded_texture_bytes=0
+	albedo_atlas=null;normal_atlas=null;orm_atlas=null;finish_plate=null;cow_albedo=null;decoded_texture_bytes=0
 	detail_status="Tactical vehicles unavailable";status="Modern assets unavailable"
 
 static func face_has_geometry(face:Dictionary) -> bool:
@@ -103,6 +125,11 @@ func load_detail(root: String) -> bool:
 	detail_status="Tactical vehicles unavailable"
 	var base:=load_catalogue(root)
 	if base.is_empty():return false
+	# This private catalogue supplies only the verified source registry,
+	# bounds, status and bridge lines. The roster (or pair fallback) supplies
+	# its own triangles. Don't retain a second mesh set throughout upload.
+	for source:Dictionary in base.models:
+		source.erase("triangles")
 	var roster:=root.path_join("local-art/pc-tactical-roster-v1")
 	if FileAccess.file_exists(roster.path_join("manifest.json")):
 		if load_candidate(roster,base,true):
@@ -145,20 +172,34 @@ func load_candidate(directory:String,base:Dictionary,roster:bool) -> bool:
 	if manifest.files.size()!=filenames.size():return reject_detail("manifest file set")
 	for name:String in filenames:
 		if not manifest.files.get(name) is String or _sha256(directory.path_join(name))!=manifest.files[name]:return reject_detail("file hash")
+	var streamed:bool=gpu_only and scene and manifest.files["catalog.json"]==MeshFinish.CATALOGUE
+	var file:FileAccess
 	if roster:
-		# Only the expanded authored catalogue gets this bounded allowance.
-		# Original registry and all other reads keep their existing 32 MiB cap.
-		var file:=FileAccess.open(directory.path_join("catalog.json"),FileAccess.READ)
+		file=FileAccess.open(directory.path_join("catalog.json"),FileAccess.READ)
 		if file==null or file.get_length()>ROSTER_CATALOG_LIMIT:return reject_detail("catalogue size")
-		disk_io_count+=1;raw=file.get_buffer(file.get_length())
+		disk_io_count+=1
+		if streamed:
+			if MODEL_OFFSETS.size()!=expected.size()+1 or MODEL_OFFSETS[-1]>=file.get_length():return reject_detail("roster boundaries")
+			raw=file.get_buffer(MODEL_OFFSETS[0])
+			file.seek(MODEL_OFFSETS[-1]-1)
+			raw.append_array(file.get_buffer(file.get_length()-file.get_position()))
+		else:raw=file.get_buffer(file.get_length())
 	else:raw=_read_bounded(directory.path_join("catalog.json"))
 	var data:Variant=JSON.parse_string(raw.get_string_from_utf8()) if not raw.is_empty() else null
-	# Parsing owns its values; do not retain the96MiB input through texture/GPU compilation.
 	raw=PackedByteArray()
 	if not data is Dictionary or data.get("schema")!=1 or data.get("sources")!=base.sources or data.get("source_registry")!=base.source_registry:return reject_detail("catalogue source pins")
-	if not data.get("models") is Array or data.models.size()!=expected.size():return reject_detail("model count")
+	if not data.get("models") is Array or (not streamed and data.models.size()!=expected.size()):return reject_detail("model count")
 	var accepted:Dictionary={};var selected_banks:Dictionary={};var heads:Dictionary={}
-	for model in data.models:
+	var retained:Dictionary={}
+	var remnants:Dictionary={}
+	for index in expected.size():
+		var model:Variant
+		if streamed:
+			file.seek(MODEL_OFFSETS[index])
+			var length:int=MODEL_OFFSETS[index+1]-MODEL_OFFSETS[index]-1
+			model=JSON.parse_string(file.get_buffer(length).get_string_from_utf8())
+		else:
+			model=data.models[index]
 		if not model is Dictionary or not model.get("triangles") is Array:return reject_detail("model triangles")
 		if model.triangles.is_empty() or model.triangles.size()>8192 or model.get("status") not in ["authored_mesh","partial_opaque"]:return reject_detail("authored triangle budget")
 		var id:Variant=model.get("shape_index")
@@ -220,14 +261,38 @@ func load_candidate(directory:String,base:Dictionary,roster:bool) -> bool:
 			model.triangles=model.triangles.filter(func(t):return int(t.get("source_primitive",-1)) not in SURFACE_PASSTHROUGH[shape])
 		if scene and manifest.files["catalog.json"] == MeshFinish.CATALOGUE:
 			MeshFinish.finish(model)
+			if shape==163 or shape in WRECK_ART:
+				fragment_sets[shape]=preload("res://scripts/wreck_field.gd").compile(model)
+			if shape==163:hind_shell=preload("res://scripts/hind_breakup.gd").compile(model)
+			if shape in WRECK_ART:remnants[shape+1]=_salvage(model)
+			if shape in remnants:_scatter_debris(model,WRECK_ART[shape-1])
+			if shape==157 and not _fit_millos(model):return reject_detail("MillOS cow mesh")
 		# configure() appends each primitive's triangles in catalogue order.
 		var families:Dictionary={}
 		for triangle:Dictionary in model.triangles:
 			var primitive:int=int(triangle.source_primitive)
 			if primitive not in families:families[primitive]=PackedByteArray()
-			families[primitive].append(material_family(str(triangle.get("material",""))))
+			var family:=material_family(str(triangle.get("material","")))
+			if shape in Cabin.ROAD and triangle.get("component","") in Cabin.WINDOWS:
+				family=FAMILY_WINDSCREEN
+			families[primitive].append(family)
 		triangle_families[shape]=families
 		accepted[shape]=true
+		if streamed:
+			if not _compile_batch({"schema":1,"models":[model]},heads,scene,remnants):return false
+			# The renderer needs source anchors, ownership and GPU buffers only.
+			cpu_geometry_released=false
+			release_cpu_geometry()
+			retained[shape]=models[shape]
+			heads.clear()
+	if streamed:
+		if retained.size()!=expected.size():return reject_detail("streamed roster count")
+		models=retained
+		file.close()
+	else:
+		if not _compile_batch(data,heads,scene,remnants):return false
+		if gpu_only:release_cpu_geometry()
+	data=null
 	var loaded_banks:Dictionary={};var bytes:=0
 	for bank:String in bank_specs:
 		var textures:Array[Texture2D]=[]
@@ -236,10 +301,19 @@ func load_candidate(directory:String,base:Dictionary,roster:bool) -> bool:
 			if pixels==null or pixels.is_empty() or pixels.get_size()!=BANK_SIZES[bank]:return reject_detail("decoded map dimensions")
 			pixels.generate_mipmaps();bytes+=pixels.get_data_size()
 			textures.append(ImageTexture.create_from_image(pixels))
+			# Release the mip chain before evaluating the next PNG decode.
+			pixels = null
 		loaded_banks[bank]=textures
+	texture_banks=loaded_banks;shape_banks=selected_banks;decoded_texture_bytes=bytes
+	albedo_atlas=texture_banks.pair[0];normal_atlas=texture_banks.pair[1];orm_atlas=texture_banks.pair[2]
+	if roster: Cabin.preload_faces()
+	finish_plate=preload("res://scripts/cover_scene.gd").surface_plate()
+	return true
+
+func _compile_batch(data:Dictionary,heads:Dictionary,scene:bool,remnants:Dictionary) -> bool:
 	if not configure(data):clear_detail();return reject_detail("geometry and UV schema")
-	if models.size()!=expected.size():clear_detail();return reject_detail("configured model count")
-	for shape in accepted:
+	if models.size()!=data.models.size():clear_detail();return reject_detail("configured model count")
+	for shape in models:
 		if scene and shape in SURFACE_PASSTHROUGH:
 			protected_surfaces[shape]={}
 			for primitive in SURFACE_PASSTHROUGH[shape]:protected_surfaces[shape][primitive]=true
@@ -250,7 +324,7 @@ func load_candidate(directory:String,base:Dictionary,roster:bool) -> bool:
 			for triangle:Dictionary in face.triangles:
 				for point:Array in triangle.vertices:low=minf(low,point[2]);high=maxf(high,point[2])
 		grounding_bounds[shape]=Vector2(low,high) if is_finite(low) and is_finite(high) else Vector2.ZERO
-	compile_gpu_faces();compile_gpu_groups(data)
+	compile_gpu_faces();compile_gpu_groups(data,remnants)
 	for shape in heads:
 		var head:Dictionary=heads[shape].data
 		var positions:=PackedVector3Array();var uvs:=PackedVector2Array()
@@ -270,9 +344,19 @@ func load_candidate(directory:String,base:Dictionary,roster:bool) -> bool:
 		for primitive in models[shape].faces:
 			if models[shape].faces[primitive].source.size()==2:lines[primitive]=true
 		if not lines.is_empty():protected_lines[shape]=lines
-	texture_banks=loaded_banks;shape_banks=selected_banks;decoded_texture_bytes=bytes
-	albedo_atlas=texture_banks.pair[0];normal_atlas=texture_banks.pair[1];orm_atlas=texture_banks.pair[2]
 	return true
+
+func bind_finish(material: ShaderMaterial, shape: int) -> void:
+	# Reset on every pool reuse, including fallback faces and wrecks.
+	material.set_shader_parameter("open_wreck",false)
+	var paint:=bank_for_shape(shape-1) if shape-1 in WRECK_ART else []
+	material.set_shader_parameter("wreck_paint",null if paint.is_empty() else paint[0])
+	material.set_shader_parameter("road_seat",Cabin.ROAD.get(shape,Vector4.ZERO))
+	material.set_shader_parameter("road_style",float(Cabin.STYLES.find(shape)))
+	material.set_shader_parameter("farm_skin",shape==157 and cow_albedo!=null)
+	if shape==157:material.set_shader_parameter("cow_albedo",cow_albedo)
+	material.set_shader_parameter("varnish",finish_plate)
+	material.set_shader_parameter("has_finish",finish_plate!=null)
 
 static func validate_command_head(value:Variant,source:Dictionary,body_count:int) -> bool:
 	if int(source.shape_index) not in CREW_SHAPES or not value is Dictionary or value.get("schema")!=1:return false
@@ -318,17 +402,162 @@ func grounding_height(shape:int,point:Vector3) -> float:
 	var extent:Vector2=grounding_bounds.get(shape,Vector2.ZERO)
 	return clampf((point.z-extent.x)/(extent.y-extent.x),0.0,1.0) if extent.y-extent.x>0.00001 else 1.0
 
-func compile_gpu_groups(data:Dictionary) -> void:
+# MillOS CowBody LOD: keep the original authored farm slots and proof order.
+# Indexed rest position, original UV, and welded ear/tail branch per vertex.
+const COW_SHA256 := "2d8cef5934489ab5195e700a3739c0602bcf849491275b72da404cbe285ef669"
+func _fit_millos(model:Dictionary) -> bool:
+	var path:="res://assets/millos_cow_v1.json"
+	if FileAccess.get_sha256(path)!=COW_SHA256:return false
+	var cow:Dictionary=JSON.parse_string(FileAccess.get_file_as_string(path))
+	var points:=Marshalls.base64_to_raw(cow.vertices).to_float32_array()
+	var indices:=Marshalls.base64_to_raw(cow.indices)
+	var skin:=Image.new()
+	if skin.load_jpg_from_buffer(Marshalls.base64_to_raw(cow.albedo))!=OK:return false
+	skin.generate_mipmaps()
+	cow_albedo=ImageTexture.create_from_image(skin)
+	var offset:=0
+	for t:Dictionary in model.triangles:
+		if not t.component.begins_with("architecture_cow_"):continue
+		if t.source_primitive!=28751 or offset+6>indices.size():return false
+		t.component="architecture_cow_millos"
+		t.material="architecture_cow_coat"
+		t.pasture=[]
+		for k in 3:
+			var i:=indices.decode_u16(offset)*9
+			offset+=2
+			t.vertices[k]=[points[i],points[i+1],points[i+2]]
+			t.uvs[k]=[points[i+3],points[i+4]]
+			for field in range(5,9):t.pasture.append(points[i+field])
+	return offset==indices.size()
+
+# Triangle order here matches configure(). Keep this short-lived lookup local
+# to compilation; the streamed roster releases CPU geometry after each batch.
+func _body_relief(model:Dictionary) -> Dictionary:
+	var shape:=int(model.shape_index)
+	var lookup:Dictionary={}
+	if shape in preload("res://scripts/wreck_toss.gd").TANK_WRECKS:
+		# In the pinned wreck catalogue the upper assembly follows the
+		# grille and precedes loose debris. Preserve the rear and side trim.
+		var upper:=false
+		for t:Dictionary in model.triangles:
+			var part:=str(t.get("component",""))
+			if "turret" in part:upper=true
+			if part=="detached_torn_side_plate":upper=false
+			var keep:bool="side_skirt" in part or "fuel_drum" in part or "unditching_log" in part or "exhaust" in part or "rear_bin" in part
+			var pid:=int(t.source_primitive)
+			if pid not in lookup:lookup[pid]=[]
+			lookup[pid].append(Vector4(0,0,0,-80) if upper and not keep else Vector4.ZERO)
+		return lookup
+	if shape not in MeshFinish.PROFILES:return lookup
+	var profile:Array=MeshFinish.PROFILES[shape]
+	for t:Dictionary in model.triangles:
+		var pid:=int(t.source_primitive)
+		var part:=str(t.get("component",""))
+		var index:=MeshFinish.wheel_index(shape,part)
+		var relief:=Vector4.ZERO
+		if index>=0 and index<profile[3].size():
+			var count:int=profile[4]
+			if shape in MeshFinish.SHOULDERS:count = -count
+			relief=Vector4(MeshFinish.wheel_station(shape,index),profile[0]+profile[2],profile[2],count)
+		elif part=="track_shoe":
+			relief=Vector4(profile[0]+profile[2],0,0,70)
+		elif part in ["lower_hull_boat","btr_boat_armour","brdm_compound_boat_hull"]:
+			relief=Vector4(profile[0]+profile[2],profile[2],-1.0,0.0)
+		if pid not in lookup:lookup[pid]=[]
+		lookup[pid].append(relief)
+	return lookup
+
+# Intact body stations (rear, nose, sill), remaining height, centre and
+# side of the fold, then the pieces of painted bodywork left attached.
+# The original crushed chassis, running gear and debris stay underneath.
+const WRECK_ART := {
+	115:[-86,108,6,0.74,-38,1,"fender_plate fender_stowage rear_fuel_drum t62_unditching_beam t62_unditching_beam_strap t62_unditching_beam_bracket"],
+	117:[-97,119,4,0.80,24,-1,"track_fender gill_armour_panel fender_stowage opposed_diesel_rear_exhaust"],
+	119:[-97,119,4,0.69,-16,1,"track_fender side_skirt_panel fender_stowage left_diesel_exhaust diesel_exhaust_slot"],
+	121:[-65,78,3,0.76,37,-1,"track_fender side_skirt_panel gas_turbine_exhaust_frame turbine_exhaust_vane"],
+	123:[-46.5,58.5,-4,0.55,4,-1,"track_fender molot_segmented_side_skirt fst_low_wedge_hull"],
+	125:[-64,66,-2,0.71,-28,-1,"fender_plate skirt_panel_0 skirt_panel_1 skirt_panel_3 skirt_panel_4 skirt_panel_6"],
+	127:[-78,91,-13,0.63,13,1,"track_fender fender_stowage long_fender_toolbox"],
+	129:[-47,50,-2,0.88,32,1,"armoured_upper_hull_sloped_glacis rear_ramp m113_ramp_personnel_door m113_ramp_tread_rib m113_side_stowage_rail track_fender"],
+	131:[-48,58,-6,0.81,-31,1,"armoured_upper_hull_sloped_glacis bradley_lower_track_skirt bradley_ramp_rib bradley_ramp_personnel_door rear_ramp track_fender"],
+	133:[-106,97,3,0.68,26,-1,"armoured_upper_hull_sloped_glacis bmp_side_track_skirt bmp_front_mudguard bmp_unditching_log rear_door bmp_rear_door_rib track_fender"],
+	135:[-60,55,-2,0.91,-20,1,"armoured_upper_hull_sloped_glacis bmp_side_track_skirt rear_door bmp_rear_door_fuel_cap bmp_rear_door_visor track_fender bmp_folded_trim_vane bmp_trim_vane_rib"],
+	137:[-67,61,5,0.86,-36,1,"btr_boat_armour btr_window_sill btr_compound_bow btr_fender btr_triangular_door btr_raised_crew_wedge btr_exhaust_heat_shield btr_folded_trim_vane btr_trim_vane_rib"],
+	139:[-64,74,3,1.03,7,1,"armoured_upper_hull_sloped_glacis rear_ramp acrv_side_stowage_rail acrv_side_track_skirt acrv_front_mudguard acrv_rear_door_tread_rib track_fender"],
+	141:[-82,92,1,0.85,38,1,"brdm_compound_boat_hull brdm_raised_crew_enclosure brdm_side_window_sill brdm_side_grab_handle brdm_fender brdm_window_sill"],
+	143:[-82,92,-1,0.84,-23,-1,"brdm_compound_boat_hull brdm_fender brdm_folded_wave_deflector brdm_wave_vane_rib brdm_exhaust_heat_shield"],
+	159:[-78,108,6,0.47,-8,1,"truck_front_fender truck_cab_shell truck_front_wing truck_bed_sideboard truck_canvas_cover truck_canvas_bow"],
+}
+
+# The original castings all drop a wheel and a plate in the same place.
+# Slide each complete piece along the verge, keeping wheel and hub together.
+func _scatter_debris(model:Dictionary,spec:Array) -> void:
+	for t:Dictionary in model.triangles:
+		var shift:float
+		match t.component:
+			"detached_roadwheel","detached_hub":shift=spec[4]*0.56-44.0+spec[5]*17.0
+			"detached_torn_side_plate","detached_torn_side_plate_torn_edge":shift=spec[4]*0.56-21.0-spec[5]*20.0
+			_:continue
+		for v:Array in t.vertices:v[1]+=shift
+
+func _salvage(model:Dictionary) -> Dictionary:
+	var spec:Array=WRECK_ART[int(model.shape_index)]
+	var parts:PackedStringArray=spec[6].split(" ")
+	var points:=PackedVector3Array()
+	var paint:=PackedVector2Array()
+	var side:float=spec[5]
+	for t:Dictionary in model.triangles:
+		if t.component not in parts:continue
+		var a:=vec(t.vertices[0])
+		var b:=vec(t.vertices[1])
+		var c:=vec(t.vertices[2])
+		# Tear away roofs and the wall on the crushed side of high cabins.
+		if t.component in ["armoured_upper_hull_sloped_glacis","brdm_raised_crew_enclosure","brdm_compound_boat_hull","fst_low_wedge_hull","truck_cab_shell","truck_canvas_cover","btr_boat_armour"]:
+			var n:Vector3=(b-a).cross(c-a).normalized()
+			if absf(n.z)>0.68 or (absf(n.x)>0.8 and (a.x+b.x+c.x)*side>0):continue
+		var tri:=PackedVector3Array()
+		for v:Vector3 in [a,b,c]:
+			var x:float=v.x*39.0/model.bounds.max[0]
+			var y:=lerpf(-57.0,55.0,(v.y-spec[0])/(spec[1]-spec[0]))
+			var z:float=-12.5+(v.z-spec[2])*spec[3]
+			if t.component=="opposed_diesel_rear_exhaust":z-=6.5
+			if t.component in ["left_diesel_exhaust","diesel_exhaust_slot"]:z-=3.8
+			# One continuous crease across seams, including handles and ribs.
+			var fold:=smoothstep(-28.0,34.0,x*side)*(1.0-smoothstep(0.0,46.0,absf(y-spec[4])))
+			# Buckle the lip of the surviving wall inward and down. All
+			# sixteen wreck frames have their upper source plane at zero.
+			var buckle:=smoothstep(-12.0,0.0,z)*smoothstep(0.0,65.0,absf(y-spec[4]))
+			x*=1.0-0.23*buckle
+			z-=8.0*fold+0.042*x*side+5.0*buckle
+			if z > -4.0:z=-4.0*exp(-(z+4.0)*0.25)
+			tri.append(Vector3(x-side*5.5*fold,y+3.0*fold,maxf(-28.5,z)))
+		if (tri[1]-tri[0]).cross(tri[2]-tri[0]).length_squared()<0.000001:continue
+		points.append_array(tri)
+		for uv in t.uvs:paint.append(Vector2(uv[0],uv[1]))
+	return {"points":points,"paint":paint}
+
+func compile_gpu_groups(data:Dictionary,remnants:Dictionary={}) -> void:
 	# Rigid group meshes contain authored positions, independent of a particular
 	# source face. Runtime admission validates every observed group anchor.
-	cow_proof_groups.clear();cow_proof_status="Farm157 not present"
+	if cow_proof_groups.is_empty():cow_proof_status="Farm157 not present"
 	for model:Dictionary in data.models:
 		var shape:=int(model.shape_index)
 		var proof:Dictionary=cow_proof_plan(model) if shape==157 else {}
 		if shape==157:cow_proof_status=proof.reason
+		var relief:=_body_relief(model)
+		var salvage:Dictionary=remnants.get(shape,{})
+		remnants.erase(shape)
+		var anchor:=-1
+		if not salvage.is_empty():
+			for t:Dictionary in model.triangles:
+				if t.component in ["crushed_open_chassis","truck_cargo_floor"]:
+					anchor=int(t.source_primitive)
+					break
 		gpu_groups[shape]={}
 		for group:Dictionary in model.groups:
 			if shape in PER_FACE_SHAPES:continue
+			var has_cabin := false
+			var custom_data:=PackedFloat32Array()
 			var positions:=PackedVector3Array();var uv:=PackedVector2Array();var heights:=PackedVector2Array();var candidates:Array=[]
 			var primitives:Array[int]=[]
 			for primitive in group.primitive_pointers:
@@ -343,15 +572,49 @@ func compile_gpu_groups(data:Dictionary) -> void:
 				for t in face.triangles.size():
 					var triangle:Dictionary=face.triangles[t]
 					var family:=family_of(shape,int(primitive),t)*FAMILY_STRIDE
+					if shape==157:
+						var records:Array=proof.records.get(int(primitive),[])
+						var weights:Array=records[t].triangle.get("pasture",[]) if records.size()==face.triangles.size() else []
+						for k in 12:custom_data.append(weights[k] if weights.size()==12 else 0.0)
+					elif not relief.is_empty():
+						var fit:Vector4=relief[int(primitive)][t]
+						for k in 3:
+							custom_data.append(fit.x)
+							custom_data.append(fit.y)
+							custom_data.append(fit.z)
+							custom_data.append(fit.w)
+					if family==FAMILY_WINDSCREEN*FAMILY_STRIDE or (shape in [163,164] and family==FAMILY_GLASS*FAMILY_STRIDE and triangle.vertices[0][1]>70.0):
+						has_cabin = true
 					for i in 3:
 						var pos:=vec(triangle.vertices[i])
 						positions.append(pos);uv.append(Vector2(triangle.uvs[i][0],triangle.uvs[i][1]));heights.append(Vector2(family,grounding_height(shape,pos)))
 			if positions.is_empty():continue
+			if anchor in primitives:
+				var spec:Array=WRECK_ART[shape-1]
+				custom_data.resize(positions.size()*4)
+				for pos:Vector3 in salvage.points:
+					heights.append(Vector2(FAMILY_WRECK*FAMILY_STRIDE,grounding_height(shape,pos)))
+					custom_data.append(spec[4])
+					custom_data.append(spec[5])
+					custom_data.append(0.0)
+					custom_data.append(-99.0)
+				positions.append_array(salvage.points)
+				uv.append_array(salvage.paint)
 			candidates.sort_custom(func(a,b):return a.area>b.area if a.area!=b.area else a.primitive<b.primitive)
 			var arrays:=[];arrays.resize(Mesh.ARRAY_MAX)
 			arrays[Mesh.ARRAY_VERTEX]=positions;arrays[Mesh.ARRAY_TEX_UV]=uv;arrays[Mesh.ARRAY_TEX_UV2]=heights
-			var mesh:=ArrayMesh.new();mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+			var flags:=0
+			if not custom_data.is_empty():
+				arrays[Mesh.ARRAY_CUSTOM1]=custom_data
+				flags=Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT
+			var mesh:=ArrayMesh.new();mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays,[],{},flags)
+			# Bake before discarding the upload buffer. Both views borrow the same
+			# read-only tree; no GPU readback or tree build on first sight or kill.
+			if gpu_only:
+				mesh.set_meta(&"bounce_geometry",BounceGeometry.bake(mesh.get_aabb(),positions))
 			gpu_groups[shape][int(group.offset)]={"mesh":mesh,"candidates":candidates,"primitives":primitives,"triangles":positions.size()/3}
+			if anchor in primitives:gpu_groups[shape][int(group.offset)].salvage_vertices=salvage.points.size()
+			if has_cabin: gpu_groups[shape][int(group.offset)].has_cabin=true
 			if shape==157 and proof.get("ok",false):
 				var tagged:=cow_proof_group(group,mesh,proof)
 				if tagged.is_empty():proof.ok=false;cow_proof_status="farm triangle/UV proof alignment failed"
@@ -397,7 +660,10 @@ func cow_proof_group(group:Dictionary,mesh:ArrayMesh,plan:Dictionary) -> Diction
 	if colors.size()!=arrays[Mesh.ARRAY_VERTEX].size():return {}
 	# Separate array publication; neither the source mesh nor its arrays are set.
 	var tagged_arrays:Array=arrays.duplicate(true);tagged_arrays[Mesh.ARRAY_COLOR]=colors
-	var tagged:=ArrayMesh.new();tagged.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,tagged_arrays)
+	var flags:=0
+	if tagged_arrays[Mesh.ARRAY_CUSTOM1]!=null:
+		flags=Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT
+	var tagged:=ArrayMesh.new();tagged.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,tagged_arrays,[],{},flags)
 	# Ambiguity is resolved pessimistically in the private GPU proof, never here.
 	return {"mesh":tagged,"group":int(group.offset),"triangles":colors.size()/3,"cow_triangles":cows,"ambiguous_cow_triangles":0}
 
@@ -492,8 +758,9 @@ func compile_gpu_poses(data:Dictionary) -> void:
 		var head_origin:=vec(pose.head_origin)
 		var head_scale:=Vector3(18,18,15)
 		for triangle:Dictionary in model.command_head.triangles:
+			var head_family:=float(material_family(str(triangle.get("material",""))))*FAMILY_STRIDE
 			for i in 3:
-				positions.append(head_basis*(vec(triangle.vertices[i])*head_scale)+head_origin);uvs.append(Vector2(triangle.uvs[i][0],triangle.uvs[i][1]));heights.append(Vector2(0,1))
+				positions.append(head_basis*(vec(triangle.vertices[i])*head_scale)+head_origin);uvs.append(Vector2(triangle.uvs[i][0],triangle.uvs[i][1]));heights.append(Vector2(head_family,1))
 		var arrays:=[];arrays.resize(Mesh.ARRAY_MAX)
 		arrays[Mesh.ARRAY_VERTEX]=positions;arrays[Mesh.ARRAY_TEX_UV]=uvs;arrays[Mesh.ARRAY_TEX_UV2]=heights
 		var mesh:=ArrayMesh.new();mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)

@@ -41,6 +41,26 @@ class GateFixtureTests(unittest.TestCase):
             with self.assertRaisesRegex(FileNotFoundError, 'fixture missing'):
                 gate_fixtures.write(root, manifest)
 
+    def test_interrupted_repin_keeps_both_sets(self):
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.dict(gate_fixtures.FIXTURES, {'artifacts/capture': 'test'}, clear=True), \
+                patch.dict(gate_fixtures.LIVE_FIXTURES, {'artifacts/oracle.json': 'test'}, clear=True):
+            root = self.fixture(directory)
+            manifest = root / 'pins.json'
+            gate_fixtures.write(root, manifest)
+            gate_fixtures.write(root, manifest, live=True)
+            before = manifest.read_bytes()
+            (root / 'artifacts/oracle.json').write_text('[1]')
+            with patch('os.replace', side_effect=OSError('publish failed')):
+                with self.assertRaisesRegex(OSError, 'publish failed'):
+                    gate_fixtures.write(root, manifest, live=True)
+            self.assertEqual(manifest.read_bytes(), before)
+            self.assertEqual(sorted(p.name for p in root.iterdir()), ['artifacts', 'pins.json'])
+            manifest.write_text('{"schema": 2, "live": {}}')
+            with self.assertRaises(ValueError):
+                gate_fixtures.write(root, manifest)
+            self.assertEqual(json.loads(manifest.read_text())['schema'], 2)
+
     def test_finder_metadata_is_not_evidence(self):
         with tempfile.TemporaryDirectory() as directory, patch.dict(gate_fixtures.FIXTURES, {'artifacts/capture': 'pc_test'}, clear=True):
             root = self.fixture(directory)

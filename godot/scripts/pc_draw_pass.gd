@@ -77,9 +77,12 @@ var tactical_landscape := false:
 				tactical_foliage.prepare(_foliage_pass,_foliage_mapping,ownership.get_texture(),_blast_built)
 				tactical_effects.prepare(_foliage_pass,_foliage_mapping,ownership.get_texture(),modern_assets,effect_art,[],_pass_actors,_blast_built)
 				_effects_inputs={"rows":TacticalEffects.inputs(_foliage_pass,_pass_actors).duplicate(true)}
-		else:
+		elif not value or not was:
+			# An immersed Tactical pass has no daylight meshes. Reasserting
+			# Tactical must keep its cached billows until the next source tick.
 			tactical_foliage.clear()
 			tactical_effects.clear()
+			tactical_effects.air.reset()
 		# Switching reuses the paired source data, never requests a guest tick.
 		if mesh_node!=null and mesh_node.mesh!=null and mesh_node.mesh.get_surface_count()>0:
 			var active: Material=mesh_node.mesh.surface_get_material(0)
@@ -248,6 +251,7 @@ func _init() -> void:
 	add_child(ownership)
 	add_child(tactical_foliage)
 	add_child(tactical_effects)
+	tactical_effects.air.reparent(self,false)
 	add_child(tactical_vehicle_view)
 	add_child(tactical_light)
 
@@ -405,7 +409,7 @@ func _river_intersects_view(points:Array,frame:Dictionary) -> bool:
 func _mesh_config() -> Array:
 	# Loaded presentation assets are immutable between loader revisions. Include
 	# the small mutable configuration arrays and texture references explicitly.
-	return [solid_enabled,modern_enabled,presentation_palette,
+	return [solid_enabled,modern_enabled,presentation_palette,tactical_effects.air.bounce.quality,
 		tactical_landscape,screen_light_enabled,tactical_vehicle_assets.revision,tactical_vehicle_assets.ready,
 		get_viewport().get_visible_rect().size,RenderingServer.get_current_rendering_method(),
 		tactical_material_atlas,tactical_material_textures,modern_assets,modern_assets.revision,modern_assets.ready,modern_assets.colour_texture,modern_assets.tree_texture,modern_assets.tactical_tree_texture,
@@ -498,6 +502,8 @@ func apply_pass(pass_data: Dictionary,frontend_preview:bool=false) -> void:
 	if menu_bridge!=null:menu_bridge.hide()
 	tactical_foliage.clear()
 	tactical_effects.clear()
+	tactical_effects.air.hide()
+	tactical_effects.air.bounce.clear()
 	# Release borrowed snapshots without clearing the caller's dictionary.
 	_foliage_pass={}
 	_foliage_mapping={}
@@ -649,17 +655,26 @@ func _apply_surfaces(pass_data: Dictionary, effects_input: Dictionary,frontend_p
 		var compatibility := RenderingServer.get_current_rendering_method() == "gl_compatibility"
 		var texture := Image.create((material_count+16)*2,levels*2,false,Image.FORMAT_RGBAF if compatibility else Image.FORMAT_RGBA8)
 		var means := Image.create(material_count+16,levels,false,Image.FORMAT_RGBAF if compatibility else Image.FORMAT_RGBA8)
+		# A flash can replace the palette mid-frame. Each dither texel selects
+		# one of just 16 colours; shade each once per level. The material mean
+		# is independent of level and must still be shaded before rounding.
+		var ramp:=PackedColorArray()
+		ramp.resize(16*levels)
 		for level in levels:
-			for index in material_count+16:
-				var words: Array = pass_data.materials[index] if index < material_count else [index-material_count,index-material_count]
-				var mean_rgb := TerrainStyle.material_mean(palette,words)
+			for value in 16:
+				var rgb:Array=TerrainStyle.detail_rgb(palette[value],level) if terrain_active else palette[value]
+				ramp[level*16+value]=Colour.input_color(rgb,compatibility)
+		for index in material_count+16:
+			var words:Array=pass_data.materials[index] if index<material_count else [index-material_count,index-material_count]
+			var mean_rgb:=TerrainStyle.material_mean(palette,words)
+			for level in levels:
 				means.set_pixel(index,level,Colour.input_color(TerrainStyle.detail_rgb(mean_rgb,level) if terrain_active else mean_rgb,compatibility))
-				for y in 2:
-					for x in 2:
-						var word: int = int(words[0]) if y == 1 else int(words[1])
-						var value := int(words[0]) & 15 if words[0] == words[1] else (word >> (8 if x == 0 else 0)) & 15
-						var rgb: Array = TerrainStyle.detail_rgb(palette[value],level) if terrain_active else palette[value]
-						texture.set_pixel(index*2+x,level*2+y,Colour.input_color(rgb,compatibility))
+			for y in 2:
+				var word:=int(words[1-y])
+				for x in 2:
+					var value:=int(words[0]) & 15 if words[0]==words[1] else (word >> (8 if x==0 else 0)) & 15
+					for level in levels:
+						texture.set_pixel(index*2+x,level*2+y,ramp[level*16+value])
 		_pattern_texture = ImageTexture.create_from_image(texture)
 		_mean_texture = ImageTexture.create_from_image(means)
 		_pattern_palette = palette.duplicate(true)
@@ -687,6 +702,12 @@ func _apply_surfaces(pass_data: Dictionary, effects_input: Dictionary,frontend_p
 	effect_mappings.fill({})
 	# Tactical: a kill's own impact sprite gives way to its blast (ground shows
 	# through; ownership is unchanged). See pc_tactical_effects.blast_sprites.
+	var air=tactical_effects.air
+	if _modern_active and tactical_landscape and _daylight_table and (tactical_effects.clock_enabled or air.bounce.quality):
+		air.foliage=tactical_foliage.material
+		air.sound=tactical_effects.sound
+		air.frame(pass_data.get("camera",{}),objects)
+		if not tactical_effects.clock_enabled:air.hide()
 	var blast_replaced: Dictionary={}
 	if _modern_active and tactical_landscape:
 		tactical_effects.observe_pass(pass_data,modern_assets,not mapping.is_empty() and ownership.get_texture()!=null)
@@ -765,7 +786,36 @@ func _apply_surfaces(pass_data: Dictionary, effects_input: Dictionary,frontend_p
 			span_shadows.clear()
 		var source_layer := 0
 		var gear_anchor: float = float(_motion_anchors[index]) if _modern_active and index<_motion_anchors.size() and _motion_anchors[index]!=null else NAN
-		if vehicle_detail and _modern_active:modern_triangle_count+=tactical_vehicle_view.prepare_object(tactical_vehicle_assets,object,frame,_owner,ownership_tex,vehicle_basis)
+		if vehicle_detail and _modern_active:
+			var first:int=tactical_vehicle_view.active_count
+			modern_triangle_count+=tactical_vehicle_view.prepare_object(tactical_vehicle_assets,object,frame,_owner,ownership_tex,vehicle_basis)
+			var slot:=int(object.get("pointer",-1))
+			if tactical_landscape and air.bounce.quality and not vehicle_basis.is_empty() and not preview:
+				for j in range(first,tactical_vehicle_view.active_count):
+					var part:MeshInstance3D=tactical_vehicle_view.instances[j]
+					var skin:ShaderMaterial=part.material_override
+					if skin.get_shader_parameter("source_group")!=true:continue
+					var basis:Basis=skin.get_shader_parameter("source_group_basis")
+					var origin:Vector3=skin.get_shader_parameter("source_group_origin")
+					var world:Transform3D=air.transform.affine_inverse()*Transform3D((air.Axis*basis)*(1.0/64.0),air.Axis*origin/64.0)
+					air.bounce.register(part,world,air.eye)
+			if air.visible and tactical_vehicle_view.active_count>first:
+				var coat:ShaderMaterial=tactical_vehicle_view.instances[first].material_override
+				if coat.get_shader_parameter("source_group")==true:
+					var pose:=Transform3D(coat.get_shader_parameter("source_group_basis"),coat.get_shader_parameter("source_group_origin"))
+					var local_pose:Transform3D=air.transform.affine_inverse()*Transform3D((air.Axis*pose.basis)*(1.0/64.0),air.Axis*pose.origin/64.0)
+					if obj_shape in tactical_effects.KILL_WRECKS:
+						var actor:=TacticalEffects.actor_for(object,pass_data,_pass_actors)
+						if not actor.is_empty():
+							var foot:Vector3=air.metres(ModernAssets.vec(actor.world_position_raw))-Vector3.UP*(29.0/32.0)
+							air.drive(slot,obj_shape,foot,local_pose.basis.y.normalized(),coat,1.0/32.0)
+					elif obj_shape in [147,151,157]:
+						air.building(obj_shape,local_pose,coat)
+						if obj_shape==157:
+							for sub in range(first+1,tactical_vehicle_view.active_count):
+								air.building(157,local_pose,tactical_vehicle_view.instances[sub].material_override)
+			if tactical_landscape and slot in tactical_effects.tosses and object.get("dynamic_instance",false) and tactical_vehicle_view.active_count==first+1:
+				tactical_effects.place_toss(slot,obj_shape,tactical_vehicle_view,tactical_vehicle_assets,tactical_vehicle_view.instances[first])
 		var ordered_cmds: Array = cached_ordered[index] if not cached_ordered.is_empty() else SourceCommands.ordered(object)
 		var base_key := index << 16
 		var is_dynamic := bool(object.get("dynamic_instance", not bool(object.get("static_path", false))))
@@ -1018,6 +1068,7 @@ func _apply_surfaces(pass_data: Dictionary, effects_input: Dictionary,frontend_p
 				last_apply_timings_usec.foliage=Time.get_ticks_usec()-prepare_started
 				prepare_started=Time.get_ticks_usec()
 			tactical_effects.prepare(pass_data,mapping,ownership.get_texture(),modern_assets,effect_art,effect_mappings,_pass_actors,blast_replaced)
+			air.bounce.illuminate(air)
 			if profile_builds: last_apply_timings_usec.effects=Time.get_ticks_usec()-prepare_started
 			# apply_pass already walked these inputs for its cache check.
 			_effects_inputs=effects_input.duplicate(true)
@@ -1050,6 +1101,16 @@ func _prewarm_source_surface(material:ShaderMaterial) -> void:
 	RenderingServer.force_draw(false) # No window-buffer swap or guest step.
 	var image:=view.get_texture().get_image()
 	source_surface_prewarmed=image!=null and image.get_size()==view.size
+	# The native viewport also has its own pipeline variant for the original
+	# palette flash. Exercise it before the same restoration draw below.
+	var flash:=material.duplicate(false) as ShaderMaterial
+	flash.shader=SurfaceShader
+	flash.set_shader_parameter("modern_active",false)
+	flash.set_shader_parameter("tactical_landscape",false)
+	mesh_node.material_override=flash
+	view.render_target_update_mode=SubViewport.UPDATE_ONCE
+	RenderingServer.force_draw(false)
+	RenderingServer.force_sync()
 	mesh_node.material_override=null
 	# Put both retained targets back before returning to the normal compositor.
 	# The temporary fallback image can never become a later retained frame.
@@ -1409,7 +1470,9 @@ func _prewarm_modern() -> bool:
 	arrays[Mesh.ARRAY_TEX_UV]=PackedVector2Array([Vector2(0,52),Vector2(0,52),Vector2(0,52)])
 	arrays[Mesh.ARRAY_TEX_UV2]=PackedVector2Array([Vector2.ZERO,Vector2.ZERO,Vector2.ZERO])
 	var mesh:=ArrayMesh.new()
-	var programs:Array=[_modern_shader,_groundlight_shader,ModernOwnership.ShaderSource]
+	# A palette flash switches the whole pass to the original painter shader.
+	# Its depth state differs from both daylight and the Modern smoke fallback.
+	var programs:Array=[SurfaceShader,_modern_shader,_groundlight_shader,ModernOwnership.ShaderSource]
 	if tactical_vehicle_assets.ready:programs.append(TacticalVehicleShader)
 	programs.append(TacticalEffects.ShaderSource)
 	programs.append(TacticalLight.DepthShader)
@@ -1432,7 +1495,13 @@ func _prewarm_modern() -> bool:
 		material.shader=shader
 		var label:="ownership"
 		arrays[Mesh.ARRAY_TEX_UV]=PackedVector2Array([Vector2(0,52),Vector2(0,52),Vector2(0,52)])
-		if shader==_modern_shader or shader==_groundlight_shader:
+		if shader==SurfaceShader:
+			label="source-palette-fallback"
+			arrays[Mesh.ARRAY_TEX_UV]=PackedVector2Array([Vector2.ZERO,Vector2.ZERO,Vector2.ZERO])
+			material.set_shader_parameter("source_dimensions",Vector2(320,200))
+			material.set_shader_parameter("material_patterns",terrain_texture)
+			material.set_shader_parameter("pattern_width",2.0)
+		elif shader==_modern_shader or shader==_groundlight_shader:
 			label="tactical-daylight" if shader==_groundlight_shader else "tactical-smoke-surface"
 			material.set_shader_parameter("modern_colours",modern_assets.colour_texture)
 			material.set_shader_parameter("modern_colour_count",float(modern_assets.colour_indices.size()))

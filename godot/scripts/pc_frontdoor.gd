@@ -45,6 +45,7 @@ func _ready() -> void:
 	stage.add_child(main)
 	main.game_selected.connect(func(choice):game_selected.emit(choice))
 	main.settings_selected.connect(open_settings)
+	main.motion_requested.connect(menu.choose_reduced_motion)
 	main.artwork_selected.connect(open_artwork)
 	main.mission_guide_selected.connect(open_mission_guide)
 	main.quit_selected.connect(func():quit_selected.emit())
@@ -72,6 +73,7 @@ func _apply_mix() -> void:
 	main.sound.voice_volume=float(menu.settings.voice)/100.0
 	main.sound.engine_volume=float(menu.settings.motors)/100.0
 	for cue in main.sound.EFFECT_CUES:main.sound.cue_volumes[cue]=float(menu.settings[cue])/100.0
+	main.sound.cue_volumes["field"]=float(menu.settings.get("field",100))/100.0
 	main.sound.refresh_effect_gains()
 
 func set_active(active: bool) -> void:
@@ -199,6 +201,7 @@ func open_settings(overlay := false) -> void:
 	_choice(display,"Texture filtering",menu.QUALITY_LEVELS.anisotropy,["Off","2x","4x","8x","16x"],func():return menu.quality.anisotropy,func(value):menu.choose_quality("anisotropy",value))
 	if not OS.has_feature("web"):
 		_toggle(display,"Fullscreen",func():return menu.fullscreen_enabled,func(enabled):if enabled!=menu.fullscreen_enabled: menu.toggle_fullscreen())
+	_choice(display,"Surface bounce",[0,1,2],menu.BOUNCE_NAMES,func():return menu.surface_bounce,menu.choose_bounce)
 	_toggle(display,"Reduced motion",func():return menu.reduced_motion,menu.choose_reduced_motion)
 	_toggle(display,"Mute audio when unfocused",func():return menu.mute_when_unfocused,menu.choose_focus_mute)
 	var reset_display := _console_button("RESTORE FULL-QUALITY DEFAULTS",38,14)

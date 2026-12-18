@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import stat
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 ORIGINAL_SOURCES = ('GAME', 'GENESIS')
@@ -97,6 +98,29 @@ def guard_output_files(paths, root=ROOT):
         if inside_source(path, root):
             raise ValueError(f'Refusing output inside original sources or pinned evidence: {path}')
         guard_output_leaf(path)
+
+
+def write_metadata(path, text, root=ROOT):
+    """Publish UTF-8 metadata only after a complete same-directory write."""
+    path = Path(path)
+    guard_output_files([path], root)
+    try:
+        mode = path.lstat().st_mode & 0o777
+    except FileNotFoundError:
+        mode = None
+    if mode is not None and (not mode & 0o222 or not os.access(path, os.W_OK)):
+        raise PermissionError(f'Read-only metadata: {path}')
+    stage = tempfile.NamedTemporaryFile(dir=path.parent, prefix='.metadata-', delete=False)
+    try:
+        with stage:
+            stage.write(text.encode('utf-8'))
+            stage.flush()
+            if mode is not None:
+                os.chmod(stage.name, mode)
+            os.fsync(stage.fileno())
+        os.replace(stage.name, path)
+    finally:
+        Path(stage.name).unlink(missing_ok=True)
 
 
 def recorded(path, root=ROOT):

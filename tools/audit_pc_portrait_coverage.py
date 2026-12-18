@@ -20,10 +20,10 @@ ROOT=Path(__file__).resolve().parents[1]
 ROLES=('commander','gunner','driver','loader')
 CREW_INDICES=(3,0,1,2)
 ART=('commander-v1.png','gunner-v2.png','driver-v2.png','loader-v1.png')
-ART_SHA=('5f16b256d211dbdbf4dd6a49bf81e8dedd9000444901e691c7081baa77efbbd6',
-         '60428eddc7c59fbdde2bc0f13693f1c2e2c7e8f3fc0dc6f70774b4c3d8be8e96',
-         'fff88ec76c9455500b6564b1c78be5495b3009e4cee728d582b3fd557db548d1',
-         'a392fe5714d04c05098eddb17d468f0c41bbdb4d851d67d2ad61742a8819e919')
+ART_SHA=('60ccf539216a4cdc1d5ba139e08efb404498b187b02b1b5e39036534086f0284',
+         '1cdb961c6547efe6f9dae91652bb562f00622826655a8690d92045aca1b41ce6',
+         'af63c57a15b0c26a55f3a133cb3b8447379492d09f05f86fbe6f3365077b670e',
+         '998192a509c1ef335dc30dbf7eb49b631d74c14c7d3033e91471dfa03fe87ce9')
 CREW_SHA='6351763f4ccbe4daca199a0ac9738039ddbd6a30720476dc5488fd84d95805bf'
 
 

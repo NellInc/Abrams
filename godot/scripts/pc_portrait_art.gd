@@ -8,10 +8,10 @@ const CATALOG_SHA = "ed932398c3897f2727159457290e76e70c28d424ecb58f57998982b2dd6
 const SOURCE_SHA = "e769b71bee8a40023e6ffdb3ac0fd5db0a7485148c1d2eb3fd4fe3b1da6ffa42"
 const PortraitArtShader = preload("res://scripts/pc_portrait_art.gdshader")
 const ART = [
-	["commander","commander-v1.png","5f16b256d211dbdbf4dd6a49bf81e8dedd9000444901e691c7081baa77efbbd6"],
-	["gunner","gunner-v2.png","60428eddc7c59fbdde2bc0f13693f1c2e2c7e8f3fc0dc6f70774b4c3d8be8e96"],
-	["driver","driver-v2.png","fff88ec76c9455500b6564b1c78be5495b3009e4cee728d582b3fd557db548d1"],
-	["loader","loader-v1.png","a392fe5714d04c05098eddb17d468f0c41bbdb4d851d67d2ad61742a8819e919"],
+	["commander","commander-v1.png","60ccf539216a4cdc1d5ba139e08efb404498b187b02b1b5e39036534086f0284"],
+	["gunner","gunner-v2.png","1cdb961c6547efe6f9dae91652bb562f00622826655a8690d92045aca1b41ce6"],
+	["driver","driver-v2.png","af63c57a15b0c26a55f3a133cb3b8447379492d09f05f86fbe6f3365077b670e"],
+	["loader","loader-v1.png","998192a509c1ef335dc30dbf7eb49b631d74c14c7d3033e91471dfa03fe87ce9"],
 ]
 var templates: Array[Dictionary] = []
 var active: Dictionary = {}

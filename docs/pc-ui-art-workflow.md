@@ -232,7 +232,7 @@ new built-in imagegen outputs under `local-art/pc-ui-remastered/cockpit-set-v1/`
 
 | Donor | Pixels | SHA-256 |
 | --- | --- | --- |
-| `commander-plate-v1.png` | 1586x992 | `aae126a4360e182b958032421dc8ba23580e7b606cff7a19d2156c74529b2730` |
+| `commander-plate-v1.png` | 1586x992 | `31cad1950d01dc10da0726849f04dfa1a72561161434da7c4ce75ecf96760428` |
 | `driver-plate-v1.png` | 1586x992 | `76fe8726c928f7497a5ea1ad1af9020a024560a5d4d560b55f4a08bf94796f62` |
 | `cupola-plate-v1.png` | 1585x992 | `ece03c2b9e098d9eafc4f21950dc7902a0a2b37f0dd82e621091fc1da7775e1e` |
 

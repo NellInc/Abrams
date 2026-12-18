@@ -36,7 +36,7 @@ class Client:
             self.ready = self.read()
         except BaseException:
             try: self.close()
-            except Exception: pass
+            except Exception as error: print(f'Checkpoint client close: {error}', file=sys.stderr, flush=True)
             raise
     def read(self):
         line = self.process.stdout.readline()

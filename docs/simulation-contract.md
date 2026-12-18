@@ -2,11 +2,14 @@
 
 `godot/scripts/simulation.gd` is an original-authored calibration exercise. It does not recreate any original mission, damage model, enemy behaviour, scoring formula, or campaign. All four targets are stationary practice targets. Their abstract hit points and equal shell damage are calibration assumptions. Smoke emits an event and consumes a charge; there are no incoming weapons or smoke protection to simulate here.
 
-Ordinary Play no longer offers this exercise. Its tank-cover main menu shares
-the presentation scene, in an isolated viewport owned by the original-game
-viewer; Settings, Compare Artwork and the Mission Guide share that frontend, and
-no original guest frames or checkpoints run while it is open. The range itself
-opens through `Calibration Range.command` or the editor's default scene.
+Ordinary Play offers Practice Range on its cover. The exercise runs inside
+the cover's independent 3D viewport with guest stepping and checkpoint commands
+blocked. Scenario, Campaign and M1-Info remain original-game routes. The range
+shares validated mesh, material, housing and sound resources with Tactical.
+Its actors, camera, effects, clocks, playback and `user://range-save.bin`
+belong to the exercise. `Calibration Range.command` and the editor also open
+the standalone scene. The diagnostic `--range-reference` argument selects the
+previous range artwork and HUD without changing the simulation or preferences.
 
 ## API and ownership
 

@@ -1704,7 +1704,7 @@ The selected donor is now `motor-pool-v2.png`, a 1586x992 built-in image edit
 of only the Genesis scene and its earlier Genesis-derived remaster. Clean ink
 contours replace v1's enlarged stairs/dither; both versions and the exact prompt
 remain local. SHA-256 is
-`3fb46798b867ca528f96e8bc0a70d6f3a9e7a1016ca87f3e8549562469019c76`.
+`d32baa65a71d8b3d2f2a0de2f0d93e6e7298a7de8247c696873bfabeff3b84fb`.
 The gallery and live PC frontend use v2. No original resource was modified.
 
 The loader begins before a safe observer attachment. The initial additive tag

@@ -17,7 +17,7 @@ func _initialize() -> void:
 		for row:Dictionary in draw.modern_prewarm_rows:
 			labels.append(row.program)
 			passed=passed and row.admitted
-		passed=passed and ["tactical-smoke-surface","tactical-daylight","ownership","tactical-particles"].all(func(label):return label in labels)
+		passed=passed and ["source-palette-fallback","tactical-smoke-surface","tactical-daylight","ownership","tactical-particles"].all(func(label):return label in labels)
 		passed=passed and draw.tactical_effects.puffs.is_empty() and draw.tactical_effects._plume_phase==0.0 and draw.tactical_effects._dynamics_clock==0.0
 		print("PC_MODERN_PREWARM: ",JSON.stringify(draw.modern_prewarm_rows))
 	if not entered_before_load and not passed: printerr("FAIL: synchronous Modern startup: "+draw.modern_status)

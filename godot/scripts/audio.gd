@@ -8,6 +8,7 @@ var effects_volume := 1.0
 var voice_volume := 1.0
 const EFFECT_CUES := ["cannon", "machinegun", "impact", "smoke", "engine", "turret", "radio", "switch"]
 var cue_volumes: Dictionary = {}
+var field_air: AudioStreamPlayer
 var engine: AudioStreamPlayer
 var voice: AudioStreamPlayer
 var effects: Array[AudioStreamPlayer] = []
@@ -33,6 +34,15 @@ func _ready() -> void:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
 		effects.append(p)
+
+func bind_range_audio(recordings: Dictionary, air: AudioStream) -> void:
+	for cue in recordings:
+		if cue in EFFECT_CUES: cache[cue] = recordings[cue]
+	if cache.has("engine"): engine.stream = cache.engine
+	if air:
+		field_air = AudioStreamPlayer.new()
+		field_air.stream = air
+		add_child(field_air)
 
 func get_stream(cue: String) -> AudioStream:
 	if not cache.has(cue):
@@ -117,6 +127,15 @@ func speak(cue: String) -> void:
 func update_engine(speed: float, active: bool) -> void:
 	if not is_instance_valid(engine):
 		return
+	if field_air:
+		var gain := volume*effects_volume*cue_gain("field")*0.08
+		if muted or not active or gain <= 0.0:
+			field_air.stop()
+		else:
+			field_air.volume_db = linear_to_db(gain)
+			if not field_air.playing:
+				field_air.play()
+				_remember_playback(field_air)
 	if muted or not active or volume*engine_volume*cue_gain("engine")<=0:
 		engine.stop()
 		return
@@ -132,13 +151,14 @@ func _remember_playback(player: AudioStreamPlayer) -> void:
 		playback_lifetimes.append(weakref(player.get_stream_playback()))
 
 func stop_all() -> void:
-	for p in [engine, voice] + effects:
+	for p in [engine, voice, field_air] + effects:
 		if not is_instance_valid(p): continue
 		_remember_playback(p)
 		p.stop()
 
 func release_streams() -> void:
 	stop_all()
+	if is_instance_valid(field_air): field_air.stream = null
 	if is_instance_valid(engine): engine.stream = null
 	if is_instance_valid(voice): voice.stream = null
 	for p in effects:

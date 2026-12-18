@@ -113,7 +113,7 @@ illustration artwork comes from Genesis. Original label/callout geometry remains
 PC-owned.
 
 The current catalog hash is
-`835ef4cc94a560f35a3ba74a928e39a533833300866c6b8692ffd12de8d0b203`
+`358e52aed05074bf217746cf16e9cdc2c4cc843836f47cbb3f6db7921dcd68aa`
 (schema 3, 77,776 original sprite pixels and mask bits checked,
 plus the complete text-cell comparisons).
 Generate it into a fresh local directory:

@@ -131,6 +131,19 @@ def _pump(read, lines):
         if not line: return
 
 
+class _ExitUnconfirmed(RuntimeError):
+    """Keep the capture and stop before a second worker can share its overlay."""
+
+
+def _close_before_recovery(worker):
+    try:
+        worker.close()
+    except Exception as error:
+        print(f'Checkpoint worker close: {error}', file=sys.stderr, flush=True)
+        if worker.process.returncode is None:
+            raise _ExitUnconfirmed('Cannot confirm worker exit before rollback') from error
+
+
 class Worker:
     client_closed = None  # supervise() binds its stdin-EOF event on a subclass
     killed = False
@@ -163,8 +176,7 @@ class Worker:
         except BaseException:
             # Closing stdin lets the owned worker finish its own shutdown. Never
             # reinitialize its dylib or signal unrelated native processes.
-            try: self.close()
-            except Exception: pass
+            _close_before_recovery(self)
             raise
 
     def read_raw(self):
@@ -386,8 +398,7 @@ def supervise(args, argv, lock_saves, validate_command):
                         # No reply: the worker exited (EOF, error line, closed pipe) or
                         # broke the protocol. It is never kept as the live session.
                         failed, worker = worker, None
-                        try: failed.close()
-                        except Exception as close_error: print(f'Checkpoint worker close: {close_error}', file=sys.stderr, flush=True)
+                        _close_before_recovery(failed)
                         # A worker killed as an unresponsive orphan has no client to resume for.
                         if failed.killed or not complete_capture(capture):
                             raise RuntimeError(f'Original-game worker failed during checkpoint capture: {error}') from error
@@ -400,8 +411,7 @@ def supervise(args, argv, lock_saves, validate_command):
                         # The capture is complete once 'captured' arrives; a close fault must
                         # not strand a dead worker or skip recovery.
                         closing, worker = worker, None
-                        try: closing.close()
-                        except Exception as error: print(f'Checkpoint worker close: {error}', file=sys.stderr, flush=True)
+                        _close_before_recovery(closing)
                     if client_closed.is_set() and not any(isinstance(item, str) and item.strip() for item in list(commands.queue)):
                         # The client has gone and asked for nothing more. A resume
                         # worker would only be killed mid-boot as an orphan (and the
@@ -460,12 +470,13 @@ def supervise(args, argv, lock_saves, validate_command):
                             message = message.split(';')[0] + f'; recovery slot not updated ({live_overlay_error})'
                         response.update(success=True, message=message,
                                         restored=worker.ready | {'type': 'sample', 'id': command['id'], 'timeline_reset': True})
+                    except _ExitUnconfirmed:
+                        raise
                     except Exception:
                         # A worker resumed from this capture is already the rollback.
                         if worker is not None and not resumed_from_capture:
-                            try: worker.close()
-                            except Exception: pass
-                            worker = None
+                            failed, worker = worker, None
+                            _close_before_recovery(failed)
                         if previous_recovery is not None:
                             # A failed load of the recovery slot keeps that undo point.
                             try:

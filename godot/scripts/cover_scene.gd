@@ -58,19 +58,47 @@ var _dressed: Node3D
 var _print: CanvasLayer
 
 # The private artwork is optional. Keep the procedural scene for source-only builds.
-func _load_finish() -> Dictionary:
+static var _surface_plate: Texture2D
+
+static func _verified_art(plate_only := false) -> Dictionary:
 	if not FileAccess.file_exists(FINISH): return {}
 	var bytes := FileAccess.get_file_as_bytes(FINISH)
 	var digest := HashingContext.new()
 	digest.start(HashingContext.HASH_SHA256)
 	digest.update(bytes)
 	if digest.finish().hex_encode() != FINISH_SHA: return {}
-	var art: Dictionary = JSON.parse_string(bytes.get_string_from_utf8())
-	for key in ["sky","surface"]:
-		var img := Image.new()
-		if img.load_png_from_buffer(Marshalls.base64_to_raw(art[key])) != OK: return {}
-		img.generate_mipmaps()
-		art[key] = ImageTexture.create_from_image(img)
+	# FINISH_SHA pins these byte ranges in cover_finish_v1.json. The two
+	# PNG strings are plain base64; avoid expanding the entire document to
+	# UTF-32 a second time when only the shared surface is requested.
+	var art := {}
+	if not _surface_plate:
+		art.surface = bytes.slice(2720660,7037764).get_string_from_ascii()
+	if not plate_only:
+		art.sky = bytes.slice(41511,2720647).get_string_from_ascii()
+		art.visibility = JSON.parse_string(bytes.slice(14,41503).get_string_from_utf8())
+		art.edges = JSON.parse_string(bytes.slice(7037774,8127945).get_string_from_utf8())
+	return art
+
+static func _plate(encoded: String) -> Texture2D:
+	var img := Image.new()
+	if img.load_png_from_buffer(Marshalls.base64_to_raw(encoded)) != OK: return null
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
+
+# Standalone previews need the same paint, without a sky or title scene.
+static func surface_plate() -> Texture2D:
+	if not _surface_plate:
+		var art := _verified_art(true)
+		if not art.is_empty(): _surface_plate = _plate(art.surface)
+	return _surface_plate
+
+func _load_finish() -> Dictionary:
+	var art := _verified_art()
+	if art.is_empty(): return {}
+	if not _surface_plate: _surface_plate = _plate(art.surface)
+	art.surface = _surface_plate
+	art.sky = _plate(art.sky)
+	if not art.surface or not art.sky: return {}
 	# A single-channel relief tile, independent of the photographic colour
 	# plates. Repeat at material scale and prefilter before minification.
 	var grain := FastNoiseLite.new()

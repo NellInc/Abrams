@@ -100,7 +100,7 @@ unchanged.
   colours and placement. See `pc-text-research.md` for contour reconstruction.
 
 The local catalog is `local-art/pc-intro-v2/intro.json`, SHA-256
-`302bf7dae0d9aa7605aaf3b849074f986ea7212bb3d9ec29bb09956b505f437f`.
+`c015d9c4b1d3ba395ce58fed80536f42a4722bd2547e3344d317cc58c7a11d98`.
 It contains 13 complete-frame bindings and pins the executable, native resources
 and selected artwork. It is ignored by Git with the other reference-derived data.
 
@@ -120,7 +120,7 @@ The built-in image-generation tool produced
 `local-art/genesis/remastered/intro-v1/flash-atlas-v1.png`:
 
 * Four poses on one transparent atlas, measured **1448x1086**, RGBA.
-* SHA-256 `df55f12daf04a9e9dc44663b399c88041665699b699139d863c6e779d517d05c`.
+* SHA-256 `8f483698cac520092912182dd03e5a3df6e512dc7ebe2fe683e324b116e01add`.
 * The exact prompt is `prompt.txt` beside it; `manifest.json` records all four
   references, output dimensions, selected regions and the generated original.
 * This is a smooth illustrated reinterpretation of the extracted poses, with

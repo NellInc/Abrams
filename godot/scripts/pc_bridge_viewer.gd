@@ -12,6 +12,7 @@ const PlayDisplay = preload("res://scripts/pc_play_display.gd")
 const StartupSplash = preload("res://scripts/pc_startup_splash.gd")
 const TacticalDynamics = preload("res://scripts/pc_tactical_dynamics.gd")
 var tactical_dynamics = TacticalDynamics.new()
+var hind_watch = preload("res://scripts/hind_breakup.gd").Watch.new()
 var tactical_dynamics_allowed := true
 var tactical_light_allowed := true
 var reduced_motion_preferred := false
@@ -28,6 +29,7 @@ var frontdoor_shown := false
 var route_started := 0
 var startup_splash: Control
 var startup_ready := false
+var practice_active := false
 var web_viewer_ready := false
 var play_mode := false
 var play_display: Control
@@ -44,7 +46,7 @@ var trace_mode := false
 var boot_mode := false
 var wire_mode := false
 var gunner_art_requested := false
-const GUNNER_PLATE_SHA256 := "d559a238fd34878ba7e22ffdfc84343e6a99f66cfe68fb23d038880ff7edc6d2"
+const GUNNER_PLATE_SHA256 := "7fdfcc7cb3be8c7e17fa198a203071f72638b2f331eafe8b1af07ec24a482e3f"
 var cockpit_art_requested := false
 var pc_only := false
 var pc_presentation_requested := false
@@ -379,6 +381,7 @@ func _complete_startup(directory: String, args: Array, paint_first: bool) -> voi
 	if audio_requested(trace_mode,args):
 		pc_audio = PcAudio.new()
 		root.add_child(pc_audio)
+		if draw_view is DrawPass:draw_view.tactical_effects.sound=pc_audio
 	if play_mode:
 		audio_menu=PlayMenu.new()
 		# A browser has no application menu bar. Always show the controls in canvas.
@@ -393,6 +396,7 @@ func _complete_startup(directory: String, args: Array, paint_first: bool) -> voi
 			audio_menu.quality_config_path=""
 		audio_menu.load_settings()
 		audio_menu.load_quality_settings()
+		if draw_view is DrawPass:draw_view.tactical_effects.air.bounce.quality=audio_menu.surface_bounce
 		if audio_menu.reduced_motion_override>=0:
 			reduced_motion_preferred=audio_menu.reduced_motion
 		else:
@@ -459,6 +463,15 @@ func _complete_startup(directory: String, args: Array, paint_first: bool) -> voi
 		root.add_child(frontdoor)
 		if is_instance_valid(frontdoor.main):
 			frontdoor.main.reduced_motion=reduced_motion_preferred
+			frontdoor.main.may_enter_range=_may_enter_range
+			frontdoor.main.range_active_changed.connect(_set_practice_active)
+			if not frontdoor.main.reference_range:
+				frontdoor.main.range_art.roster=draw_view.tactical_vehicle_assets
+				frontdoor.main.range_art.terrain=draw_view.tactical_material_atlas
+				frontdoor.main.range_art.effects=draw_view.effect_art
+				if pc_audio:
+					var recordings: Dictionary=pc_audio.recorded_effect_streams.merged(pc_audio.polish.streams,true)
+					frontdoor.main.sound.bind_range_audio(recordings,pc_audio.world_audio.streams.get("field"))
 		frontdoor.game_selected.connect(_frontdoor_select)
 		frontdoor.quit_selected.connect(_close)
 		frontdoor.original_selected.connect(_frontdoor_continue)
@@ -489,6 +502,11 @@ func _complete_startup(directory: String, args: Array, paint_first: bool) -> voi
 	# complete world. Substitute bridges without the property are unaffected.
 	bridge.set("slim_samples",play_mode and not capture)
 	# Private component first-use work stays behind startup, before guest time.
+	if play_mode and pc_audio and draw_view is DrawPass and draw_view.tactical_vehicle_assets.ready:
+		# Synthesis runs synchronously on first use. Keep the six immutable
+		# cues in the existing cache, with no playback or guest clock advance.
+		const Field=preload("res://scripts/wreck_field.gd")
+		for style in range(Field.CRACKLE+1):Field.score(style)
 	if pc_audio and pc_audio.world_audio.streams.has("cow") and draw_view.tactical_vehicle_assets.ready:
 		var warmup: Dictionary = pc_audio.world_audio.cow_visibility.prewarm(draw_view.tactical_vehicle_assets,world_viewport)
 		print("PC_COW_PREWARM: "+JSON.stringify(warmup))
@@ -553,7 +571,18 @@ func _set_frontdoor(active: bool) -> void:
 		deferred_notice=""
 	_sync_web_controls()
 
+func _may_enter_range() -> bool:
+	return _frontdoor_blocked() and not frontdoor.busy and frontdoor_route.phase=="idle" \
+		and not bridge.pending and not state_control_pending and pending_state_command.is_empty() \
+		and not closing and audio_menu.open_menus.is_empty() and not frontdoor.settings_overlay_open()
+
+func _set_practice_active(active: bool) -> void:
+	practice_active=active
+	_reset_live_clock()
+	if pc_audio: pc_audio.apply_music_context("menu",not active and (not pc_only or pc_audio.music_bank.independent))
+
 func _frontdoor_select(destination: String) -> void:
+	if practice_active: return
 	if not _frontdoor_blocked() or frontdoor.busy: return
 	if frontdoor_route.begin(destination):
 		route_started=Time.get_ticks_msec()
@@ -614,6 +643,7 @@ func _frontdoor_continue() -> void:
 	_set_frontdoor(false)
 
 func _advance_frontdoor() -> bool:
+	if practice_active: return false
 	if frontdoor_route.phase in ["idle","fallback"]:return false
 	# In-game Settings also blocks the guest, but it is not a cover route: a
 	# route left in "playing" must not hand back and hide the open overlay.
@@ -779,6 +809,8 @@ func _load_world_presentation(directory: String, args: Array) -> void:
 		if effects.load_assets(directory): draw_view.effect_art = effects
 	# Modern is optional and preloaded. Toggling performs no file I/O.
 	if trace_mode and pc_presentation_requested and not wire_mode:
+		draw_view.modern_assets.mapping_only=true
+		draw_view.tactical_vehicle_assets.gpu_only=true
 		tandem_frame.modern_available=draw_view.load_modern_assets(directory)
 	if trace_mode and pc_presentation_requested and "--original-text" not in args:
 		tandem_frame.typography.load_sources(directory.path_join("GAME"))
@@ -1102,6 +1134,9 @@ func _choose_hud_style(style: String) -> void:
 	_restore_tandem_update_mode()
 
 func _choose_graphics_quality(samples: int, anisotropy: int) -> void:
+	if audio_menu and draw_view is DrawPass:
+		draw_view.tactical_effects.air.bounce.quality=audio_menu.surface_bounce
+		if frontdoor and frontdoor.main:frontdoor.main.air.bounce.quality=audio_menu.surface_bounce
 	# Headless startup runs before the cover's _ready has built its stage.
 	if frontdoor and frontdoor.stage:
 		frontdoor.stage.msaa_3d=PlayDisplay.MSAA_LEVELS[samples]
@@ -1284,6 +1319,17 @@ func _process_frame(delta: float) -> bool:
 	if not startup_ready and bridge.failure.is_empty(): return false
 	elapsed += delta
 	_poll_web_controls()
+	# Freeze the farm pose before polling. The visible draw and the
+	# accompanying cow exposure proof must consume the same uniforms.
+	if not _frontdoor_blocked() and _pasture_can_move() and draw_view.tactical_vehicle_view.advance_pasture(delta):
+		play_display.world_viewport.render_target_update_mode=SubViewport.UPDATE_ONCE
+		play_display.tandem_viewport.render_target_update_mode=SubViewport.UPDATE_ONCE
+	if practice_active and not audio_menu.open_menus.is_empty():
+		var practice = frontdoor.main
+		if not practice.paused and practice.sim.status=="active":
+			practice.paused=true
+			practice.sound.stop_all()
+			practice.ui.rebuild_buttons()
 	if is_instance_valid(control_notice) and Time.get_ticks_msec()>=notice_until:control_notice.hide()
 	for message in bridge.poll():
 		# A pending step/restore can reply after Close. Consume it so the host can
@@ -1417,9 +1463,15 @@ func _animate_water(delta: float) -> void:
 		play_display.tandem_viewport.render_target_update_mode=SubViewport.UPDATE_ONCE
 
 func _reset_tactical_dynamics() -> void:
+	hind_watch.reset()
 	tactical_dynamics.reset()
 	if tandem_frame:tandem_frame.set_tactical_dynamics(Vector2.ZERO)
 	if draw_view:draw_view.tactical_effects.reset_dynamics()
+
+func _pasture_can_move() -> bool:
+	if capture or closing or state_control_pending or not pending_state_command.is_empty() or not play_mode or not trace_mode or not play_display or not tandem_frame or not draw_view is DrawPass:return false
+	if audio_menu and (not audio_menu.window_focused or not audio_menu.open_menus.is_empty()):return false
+	return tactical_dynamics_allowed and tandem_frame.graphics_mode=="tactical" and tandem_frame.world_enabled and previous_program.get("name")=="SIM" and fast_forward==1 and not tactical_dynamics.paused and not tactical_dynamics.reduced_motion and not reduced_motion_preferred
 
 func _animate_tactical_dynamics(delta: float) -> void:
 	if capture or closing or state_control_pending or not pending_state_command.is_empty() or not play_mode or not trace_mode or play_display==null or tandem_frame==null:return
@@ -1437,6 +1489,11 @@ func _animate_tactical_dynamics(delta: float) -> void:
 	if tactical_dynamics.enabled and not tactical_dynamics.paused and not tactical_dynamics.reduced_motion:
 		draw_view.tactical_effects.clock_enabled=true
 		effects_changed=draw_view.tactical_effects.advance_dynamics(delta)
+		if hind_watch.advance(delta):effects_changed=true
+		if draw_view is DrawPass and draw_view.tactical_foliage.advance_field(delta): effects_changed=true
+	# Crew and pasture motion share the paused and reduced-motion gates.
+	if draw_view is DrawPass and not tactical_dynamics.paused and not tactical_dynamics.reduced_motion and not reduced_motion_preferred:
+		if draw_view.tactical_vehicle_view.advance_crew(delta): effects_changed=true
 	if effects_changed:play_display.world_viewport.render_target_update_mode=SubViewport.UPDATE_ONCE
 	if armour_changed or effects_changed:play_display.tandem_viewport.render_target_update_mode=SubViewport.UPDATE_ONCE
 
@@ -1447,6 +1504,9 @@ func _reset_timeline_presentation() -> void:
 		tandem_frame.frontend_art.intro_art.reset_shot()
 	invalidate_presentation_cache()
 	draw_view.reset_water_animation()
+	if draw_view is DrawPass:
+		draw_view.tactical_vehicle_view.cabins.clear()
+		draw_view.tactical_vehicle_view.pasture_seconds=0.0
 	_reset_tactical_dynamics()
 	# A save continues the same guest, so its pause holds. A load replaces it:
 	# the loaded game's own gate events decide again.
@@ -1603,6 +1663,10 @@ func _apply_sample(message: Dictionary) -> void:
 				# As on the menu: ownership and colour viewports share this clip's
 				# extent, so a station switch never registers at the old aspect.
 				draw_view.apply_pass(displayed)
+				if play_mode and not capture and draw_view is DrawPass and tactical_dynamics_allowed and dynamics_transport and not reduced_motion_preferred and not tactical_dynamics.reduced_motion and previous_program.get("name")=="SIM" and draw_view.tactical_landscape:
+					hind_watch.observe(draw_view,displayed,message.get("audio",{}))
+				else:
+					hind_watch.reset()
 				paired_world=world_viewport.get_texture()
 			else:
 				draw_view.apply_pass({"objects": []})

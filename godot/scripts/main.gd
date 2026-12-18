@@ -6,6 +6,14 @@ signal artwork_selected
 signal mission_guide_selected
 signal quit_selected
 var embedded := false
+signal range_active_changed(active: bool)
+signal motion_requested(reduced: bool)
+var may_enter_range: Callable
+var reference_range := "--range-reference" in OS.get_cmdline_user_args()
+const RangeArt = preload("res://scripts/range_art.gd")
+var range_art := RangeArt.new()
+var range_player: Node3D
+var held_on_entry: Dictionary = {}
 
 const Simulation = preload("res://scripts/simulation.gd")
 const Vehicle = preload("res://scripts/vehicle.gd")
@@ -23,15 +31,25 @@ var environment: Environment
 var world_environment: WorldEnvironment
 var cover_scene: Node3D
 var landscape: Node3D
+var range_farm: RangeArt.PastureActor
 var _range_world_ready := false
 var menu_mood := -1
 var light: DirectionalLight3D
 var fill_light: DirectionalLight3D
 var target_nodes: Array[Node3D] = []
+const Toss = preload("res://scripts/wreck_toss.gd")
+var cottage:Node3D
+var air=preload("res://scripts/field_layer.gd").new()
+var range_tosses:Dictionary={}
+var target_wrecks: Array[Node3D] = []
 var effects: Array[Dictionary] = []
 var commands: Dictionary = {}
 var screen := "menu"
-var paused := false
+var paused := false:
+	set(value):
+		paused = value
+		commands.clear()
+		if not value: _quarantine_controls()
 var show_help := false
 var show_damage := false
 var subtitles := true
@@ -58,7 +76,9 @@ var thermal_overlay_state := -1
 var range_save := "user://range-save.bin"
 
 func _ready() -> void:
-	if not embedded: get_tree().auto_accept_quit = false
+	if not embedded:
+		get_tree().auto_accept_quit = false
+		air.bounce.quality=2
 	_setup_world()
 	sound = Sound.new()
 	add_child(sound)
@@ -76,6 +96,67 @@ func _ready() -> void:
 		_capture_sequence.call_deferred()
 	if "--smoke-test" in args:
 		_smoke_test.call_deferred()
+
+var _impact_ready:=false
+var _impact_plume:Sprite3D
+
+# Compile on the actual range target, including fog, MSAA and local light.
+# A separate viewport misses these variants. These draws never swap the window.
+func _warm_impact_materials() -> void:
+	_impact_ready=true
+	if reference_range or DisplayServer.get_name()=="headless":return
+	const Field=preload("res://scripts/wreck_field.gd")
+	for wreck in target_wrecks:
+		if wreck:Field.score(Field.profile(wreck.get_meta("tactical_shape")))
+	Field.score(Field.CRACKLE)
+	var point:=camera.position-camera.basis.z*20.0
+	point.y=0.0
+	if _impact_plume:
+		_impact_plume.position=point+Vector3.UP*1.65
+		_impact_plume.show()
+		_impact_plume.force_update_transform()
+	var preview:=preload("res://scripts/field_layer.gd").new()
+	add_child(preview)
+	preview.show()
+	preview.eye=camera.position
+	preview.right=camera.basis.x
+	preview.forward=-camera.basis.z
+	preview.burst(point)
+	preview.advance(0.05)
+	preview.veil.hide()
+	# Exercise both sides of the local light boundary. The flash lights
+	# terrain at the first target, then the nearby fragment geometry.
+	if not target_nodes.is_empty():
+		preview.lamp.position=target_nodes[0].position+Vector3.UP*2.0
+	if range_art.roster and range_art.roster.gpu_groups.has(115):
+		var toss:=Toss.new()
+		preview.add_child(toss)
+		toss.transform=Transform3D(Toss.AXIS*(3.5/80.0),point+Vector3.UP)
+		# Fragments remain hidden during the first 55 ms.
+		if toss.build(range_art.roster,116,1,1.0,0):toss.advance(0.12)
+	var sheet:=MeshInstance3D.new()
+	sheet.mesh=QuadMesh.new()
+	sheet.position=point+Vector3.UP
+	var coat:=ShaderMaterial.new()
+	coat.shader=preload("res://scripts/range_breakup.gdshader")
+	sheet.material_override=coat
+	preview.add_child(sheet)
+	# The camera just left the cover and the temporary nodes were added
+	# this tick. Flush their poses before the renderer performs culling.
+	camera.force_update_transform()
+	for part:Node3D in preview.find_children("*","Node3D",true,false):
+		part.force_update_transform()
+	RenderingServer.force_draw(false)
+	RenderingServer.force_sync()
+	preview.lamp.position=point+Vector3.UP*2.0
+	preview.lamp.force_update_transform()
+	RenderingServer.force_draw(false)
+	RenderingServer.force_sync()
+	preview.free()
+	if _impact_plume:
+		_impact_plume.free()
+		_impact_plume=null
+	RenderingServer.force_draw(false)
 
 func _notification(what: int) -> void:
 	if not embedded and what == NOTIFICATION_WM_CLOSE_REQUEST:
@@ -199,41 +280,98 @@ func _setup_world() -> void:
 	burst_dust.albedo_color = Color("6e6b5c")
 	burst_dust.roughness = 0.96
 	burst_dust.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	# Defer the 30,000-clump Practice Range terrain and targets when embedded
-	# inside Abrams Cover so cold startup does not build unseen range geometry.
-	if not embedded:
-		_ensure_range_world()
 
 func _ensure_range_world() -> void:
 	if _range_world_ready:
 		return
 	_range_world_ready = true
+	if not embedded and not reference_range:
+		range_art.load_standalone()
+	# Sprite3D builds its billboard on the deferred queue. Prepare it before
+	# the first range draw, separately from the destruction shader sheets.
+	if not reference_range and DisplayServer.get_name()!="headless":
+		_impact_plume=range_art.plume(false,false)
+		if _impact_plume:
+			_impact_plume.hide()
+			add_child(_impact_plume)
+	if not reference_range:
+		# Match the shared surface rig's summer sky, haze and raking key.
+		var sky := environment.sky.sky_material as ProceduralSkyMaterial
+		sky.sky_top_color = Color("7499cc")
+		sky.sky_horizon_color = Color("c2cbc9")
+		environment.fog_light_color = sky.sky_horizon_color
+		light.rotation = Basis.looking_at(Vector3(0.58,-0.74,-0.34).normalized()).get_euler()
+		light.light_color = Color("fff4dd")
+		light.directional_shadow_max_distance = 300
 	landscape = Landscape.new()
+	landscape.terrain_atlas = range_art.terrain
 	landscape.visible = screen == "range"
 	add_child(landscape)
+	landscape.add_child(air)
+	air.sound=sound
+	air.foliage=landscape.grass_material
+	air.trees=landscape.canopy
+	air.bounce.index_forest(air.trees)
+	# Beyond the rear boundary, with the pasture facing the range. The
+	# landscape owns visibility and no simulation actor is registered.
+	if not reference_range:
+		range_farm = range_art.model(157) as RangeArt.PastureActor
+		if range_farm:
+			range_farm.position = Vector3(28.0,0.0,321.0)
+			range_farm.rotation.y = -PI/2.0
+			landscape.add_child(range_farm)
+			cottage=range_art.model(147)
+			if cottage:
+				cottage.position=Vector3(41,0,332)
+				cottage.scale=Vector3.ONE*1.55
+				landscape.add_child(cottage)
+				air.building(147,cottage.transform*cottage.get_child(0).transform,null)
+	range_player = range_art.model(125)
+	if range_player:
+		range_player.hide()
+		add_child(range_player)
 	for target in sim.targets:
-		var model := Vehicle.new()
-		model.scale = Vector3(0.88,0.88,0.88)
+		var model: Node3D = range_art.model(RangeArt.SHAPES[target_nodes.size() % RangeArt.SHAPES.size()])
+		if not model:
+			model = Vehicle.new()
+			model.scale = Vector3(0.88,0.88,0.88)
 		add_child(model)
 		model.position = Vector3(target.pos.x,0,target.pos.y)
 		model.rotation.y = PI + 0.18
 		target_nodes.append(model)
+		var wreck: Node3D
+		if model.has_meta("tactical_shape"):
+			wreck = range_art.model(int(model.get_meta("tactical_shape")) + 1)
+			if wreck:
+				wreck.hide()
+				add_child(wreck)
+		target_wrecks.append(wreck)
 	thermal_overlay_state = -1
 	_update_targets()
+
+func _quarantine_controls() -> void:
+	held_on_entry.clear()
+	for key in [KEY_UP,KEY_DOWN,KEY_LEFT,KEY_RIGHT,KEY_KP_8,KEY_KP_2,KEY_KP_4,KEY_KP_6,KEY_M]:
+		if Input.is_key_pressed(key): held_on_entry[key] = true
+
+func _held(key: Key) -> bool:
+	return not held_on_entry.has(key) and Input.is_key_pressed(key)
 
 func _physics_process(_delta: float) -> void:
 	if screen != "range" or paused or sim.status != "active":
 		commands.clear()
 		return
+	for key in held_on_entry.keys():
+		if not Input.is_key_pressed(key): held_on_entry.erase(key)
 	var input := commands.duplicate()
 	commands.clear()
-	input.throttle = float(Input.is_key_pressed(KEY_UP) or Input.is_key_pressed(KEY_KP_8)) - float(Input.is_key_pressed(KEY_DOWN) or Input.is_key_pressed(KEY_KP_2))
-	var steer := float(Input.is_key_pressed(KEY_LEFT) or Input.is_key_pressed(KEY_KP_4)) - float(Input.is_key_pressed(KEY_RIGHT) or Input.is_key_pressed(KEY_KP_6))
+	input.throttle = float(_held(KEY_UP) or _held(KEY_KP_8)) - float(_held(KEY_DOWN) or _held(KEY_KP_2))
+	var steer := float(_held(KEY_LEFT) or _held(KEY_KP_4)) - float(_held(KEY_RIGHT) or _held(KEY_KP_6))
 	input.steer = steer
 	input.turret_axis = steer
 	input.sight_axis = input.throttle
 	# Space fire is edge-triggered in _unhandled_key_input; M is the one deliberately held action (COAX cadence gates it).
-	if Input.is_key_pressed(KEY_M):
+	if _held(KEY_M):
 		input.machinegun = true
 	if capture_mode:
 		# Deterministic --capture runs drive the sim from _capture_sequence; ignore all live keyboard input.
@@ -258,7 +396,10 @@ func _process(delta: float) -> void:
 	notice_time = maxf(0.0,notice_time-delta)
 	vehicle.position = Vector3(sim.pos.x,0,sim.pos.y)
 	vehicle.rotation = Vector3(0,sim.heading,0)
-	vehicle.visible = screen != "range" or sim.station == 2
+	vehicle.visible = screen != "range" or (sim.station == 2 and not range_player)
+	if range_player:
+		range_player.visible = screen == "range" and sim.station == 2
+		range_player.transform = vehicle.transform
 	vehicle.update_pose(sim.turret-sim.heading,active_delta,sim.elevation if screen == "range" else 0.0)
 	_apply_mood(screen != "range")
 	if screen != "range":
@@ -290,7 +431,13 @@ func _process(delta: float) -> void:
 	if not range_paused:
 		_update_effects(delta)
 		if screen == "range" and landscape and not reduced_motion:
+			_field_step(delta)
 			landscape.advance_grass(delta)
+			if range_farm: range_farm.advance(delta)
+		else:
+			air.hide()
+			if screen=="range":_range_bounce()
+	if screen=="range" and not _impact_ready:_warm_impact_materials()
 	sound.update_engine(sim.speed,screen == "range" and not paused and sim.status == "active")
 	ui.queue_redraw()
 
@@ -375,6 +522,8 @@ func open_mission_guide() -> void:
 	else: set_screen("record")
 
 func start_range() -> void:
+	if may_enter_range.is_valid() and not may_enter_range.call(): return
+	range_active_changed.emit(true)
 	_ensure_range_world()
 	sim.reset()
 	hit_count = 0
@@ -393,6 +542,7 @@ func start_range() -> void:
 	announce("COMMANDER","Crew ready. Range is clear. Move out.","ready")
 
 func set_screen(value: String) -> void:
+	if screen == "range" and value != "range": range_active_changed.emit(false)
 	screen = value
 	paused = false
 	commands.clear()
@@ -412,9 +562,16 @@ func _process_event(event: Dictionary) -> void:
 				vehicle.recoil = 0.32
 				flash = 0.55
 		"impact":
-			_burst(event.position,event.get("target",-1) >= 0)
+			var target_id := int(event.get("target",-1))
+			# A destructive hit has a separate presentation at the wreck.
+			if target_id < 0 or sim.targets[target_id].alive:
+				_burst(event.position,target_id >= 0)
+				if target_id<0 and not reduced_motion:
+					air.contact(Vector3(event.position.x,0,event.position.y))
 			sound.play("impact")
 		"hit":
+			if event.get("destroyed",false):
+				_breakup(event.position,int(event.target))
 			hit_count += 1
 			set_notice(event.text)
 		"reload":
@@ -453,11 +610,48 @@ func set_notice(text: String) -> void:
 	notice = text
 	notice_time = 3.0
 
+func _field_step(delta:float) -> void:
+	air.visible=not reference_range and not (sim.thermal and sim.station<=1)
+	air.eye=camera.position
+	air.right=camera.basis.x
+	air.forward=-camera.basis.z
+	if range_farm:air.building(157,range_farm.transform*range_farm.get_child(0).transform,range_farm.coat)
+	if range_player:_rolling(-1,range_player)
+	for i in target_nodes.size():
+		if target_nodes[i].visible:_rolling(i,target_nodes[i])
+	air.advance(delta)
+	_range_bounce()
+
+func _range_bounce() -> void:
+	if not air.bounce.quality:return
+	air.bounce.clear()
+	if reference_range or (sim.thermal and sim.station<=1):return
+	air.eye=camera.position
+	for actor in [range_player,range_farm,cottage]:_bounce_actor(actor)
+	for i in target_nodes.size():
+		_bounce_actor(target_nodes[i] if target_nodes[i].visible else target_wrecks[i])
+	air.bounce.illuminate(air)
+
+func _bounce_actor(actor:Node3D) -> void:
+	if not actor or not actor.visible or not actor.has_meta("tactical_shape"):return
+	var part:MeshInstance3D=actor.get_child(0)
+	air.bounce.register(part,actor.transform*part.transform,air.eye)
+
+func _rolling(key:int,actor:Node3D) -> void:
+	if not actor.has_meta("tactical_shape"):return
+	var part:MeshInstance3D=actor.get_child(0)
+	air.drive(key,actor.get_meta("tactical_shape"),actor.position,-actor.basis.z,part.material_override,part.basis.x.length())
+
 func _update_targets() -> void:
 	for i in range(target_nodes.size()):
 		var node := target_nodes[i]
 		node.position = Vector3(sim.targets[i].pos.x,0,sim.targets[i].pos.y)
 		node.visible = screen == "range" and sim.targets[i].alive
+		var wreck := target_wrecks[i]
+		if wreck:
+			if sim.targets[i].alive and range_tosses.has(i):_clear_toss(i)
+			wreck.transform = node.transform
+			wreck.visible = screen == "range" and not sim.targets[i].alive
 	# Overlays are only re-applied on change; re-setting ~800 instances every tick costs RenderingServer updates.
 	var thermal_on: bool = sim.thermal and screen == "range" and sim.station <= 1
 	if int(thermal_on) != thermal_overlay_state:
@@ -466,15 +660,70 @@ func _update_targets() -> void:
 			_apply_thermal(node,thermal_on)
 
 func _apply_thermal(node: Node, enabled: bool) -> void:
-	if node is GeometryInstance3D:
+	if node is GeometryInstance3D and not node.has_meta("contact"):
 		node.material_overlay = thermal_material if enabled else null
 	for child in node.get_children():
 		_apply_thermal(child,enabled)
+
+func show_hind_breakup(at: Vector3, heading: float) -> void:
+	if not range_art.roster or range_art.roster.hind_shell.is_empty():return
+	var fall:=preload("res://scripts/hind_breakup.gd").new()
+	var unit:=RangeArt.AIRCRAFT_UNIT
+	fall.transform=Transform3D(Basis(Vector3.RIGHT,Vector3.FORWARD,Vector3.UP)*unit,at)
+	fall.sound=sound
+	fall.atmosphere=air
+	fall.assemble(range_art.roster,(at.y-Landscape.height_at(at.x,at.z))/unit,Basis(Vector3.BACK,heading))
+	if reduced_motion:fall.advance(7.0)
+	add_child(fall)
+	effects.append({"node":fall,"age":0.0,"aircraft":true})
+
+func _clear_toss(index:int) -> void:
+	var toss:Node3D=range_tosses[index]
+	toss.get_parent().material_override.set_shader_parameter("open_wreck",false)
+	toss.queue_free()
+	range_tosses.erase(index)
+
+func _breakup(at: Vector2, index: int) -> void:
+	var wreck:=target_wrecks[index] if index>=0 and index<target_wrecks.size() else null
+	if wreck and not reduced_motion and not range_tosses.has(index):
+		var shape:=int(wreck.get_meta("tactical_shape"))
+		var variant:=Toss.choose(shape,index,sim.elapsed_ticks)
+		var toss:=Toss.new()
+		if toss.build(range_art.roster,shape,variant,1.0 if sim.elapsed_ticks%2 else -1.0,sim.elapsed_ticks):
+			var part:MeshInstance3D=wreck.get_child(0)
+			part.material_override.set_shader_parameter("open_wreck",variant!=0)
+			part.add_child(toss)
+			air.burst(wreck.position)
+			toss.field.soil(air.surface(wreck.position))
+			toss.field.start_audio(sound)
+			range_tosses[index]=toss
+		else:toss.free()
+	var quad := QuadMesh.new()
+	quad.size = Vector2(16,16)
+	var coat := ShaderMaterial.new()
+	coat.shader = preload("res://scripts/range_breakup.gdshader")
+	# The ignition sheet covers transparent ground marks as well as the hull.
+	coat.render_priority=3
+	coat.set_shader_parameter("variation",fposmod((index+1)*0.618034,1.0))
+	coat.set_shader_parameter("quiet",reduced_motion)
+	var burst := MeshInstance3D.new()
+	burst.mesh = quad
+	burst.material_override = coat
+	burst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	burst.position = Vector3(wreck.position.x,1.0,wreck.position.z) if wreck else Vector3(at.x,1.0,at.y)
+	burst.extra_cull_margin = 8.0
+	add_child(burst)
+	effects.append({"node":burst,"age":0.0,"duration":300.0,"breakup":coat})
 
 func _burst(at: Vector2, hit: bool, smoke := false) -> void:
 	var root := Node3D.new()
 	add_child(root)
 	root.position = Vector3(at.x,0.8,at.y)
+	var plume: Sprite3D = range_art.plume(hit,smoke)
+	if plume:
+		root.add_child(plume)
+		effects.append({"node":root,"age":0.0,"duration":8.0 if smoke else 2.2,"smoke":smoke,"plume":plume})
+		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 88 + effects.size()
 	var primary_mat: StandardMaterial3D = (burst_smoke if smoke else burst_dust).duplicate()
@@ -492,9 +741,22 @@ func _burst(at: Vector2, hit: bool, smoke := false) -> void:
 	effects.append({"node":root,"age":0.0,"duration":8.0 if smoke else 2.2,"smoke":smoke,"materials":materials,"hot":hot_mat})
 
 func _update_effects(delta: float) -> void:
+	for toss in range_tosses.values():toss.advance(delta)
 	for i in range(effects.size()-1,-1,-1):
 		var fx: Dictionary = effects[i]
 		fx.age += delta
+		if fx.has("aircraft"):
+			if not fx.node.advance(delta):
+				fx.node.queue_free()
+				effects.remove_at(i)
+			continue
+		if fx.has("breakup"):
+			if fx.age >= fx.duration:
+				fx.node.queue_free()
+				effects.remove_at(i)
+			else:
+				fx.breakup.set_shader_parameter("age",fx.age)
+			continue
 		var duration: float = maxf(float(fx.duration), 0.001)
 		var t: float = clampf(float(fx.age) / duration, 0.0, 1.0)
 		var ease_out: float = 1.0 - pow(1.0 - t, 2.2)
@@ -502,6 +764,7 @@ func _update_effects(delta: float) -> void:
 		fx.node.scale = Vector3.ONE * (1.0 + ease_out * max_expand)
 		fx.node.position.y += delta * (0.95 * (1.0 - t * 0.65))
 		var alpha: float = 1.0 - smoothstep(0.55, 1.0, t)
+		if fx.has("plume"): fx.plume.modulate.a = alpha
 		for mat: StandardMaterial3D in fx.get("materials", []):
 			var col: Color = mat.albedo_color
 			col.a = alpha
@@ -514,6 +777,8 @@ func _update_effects(delta: float) -> void:
 			effects.remove_at(i)
 
 func clear_effects() -> void:
+	air.reset()
+	for index in range_tosses.keys():_clear_toss(index)
 	for fx in effects:
 		fx.node.queue_free()
 	effects.clear()
@@ -557,6 +822,7 @@ func load_range() -> void:
 	show_damage = false
 	show_help = false
 	map_overview = false
+	_quarantine_controls()
 	if sim.status != "active":
 		paused = false
 	_update_targets()

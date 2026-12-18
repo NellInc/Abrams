@@ -1754,9 +1754,10 @@ func _authored_cover_mesh(source: Mesh, role: String, authored: Dictionary) -> M
 		return source
 	if positions.size() != source_vertices.size()*3 or normals.size() != positions.size():
 		return source
-	for component in positions+normals:
-		if not (component is int or component is float) or not is_finite(float(component)):
-			return source
+	for components in [positions,normals]:
+		for component in components:
+			if not (component is int or component is float) or not is_finite(float(component)):
+				return source
 	var vertices := PackedVector3Array()
 	var authored_normals := PackedVector3Array()
 	for i in range(source_vertices.size()):
@@ -2019,7 +2020,7 @@ func _upload_rows() -> void:
 	_joint_texture.update(_joint_rows)
 
 func _commit() -> void:
-	var authored := _cover_authored_batches()
+	var portrait_bytes := PackedByteArray()
 	var studio := {}
 	var plate: ImageTexture
 	if crew_rig != null and FileAccess.file_exists(PORTRAITS):
@@ -2028,15 +2029,21 @@ func _commit() -> void:
 		digest.start(HashingContext.HASH_SHA256)
 		digest.update(bytes)
 		if digest.finish().hex_encode() == PORTRAIT_SHA:
-			studio = JSON.parse_string(bytes.get_string_from_utf8())
+			# PORTRAIT_SHA pins all slices below to this exact export. Keep the
+			# sculpts encoded until their batch; never expand the full JSON plus
+			# the PNG and both geometry streams together.
+			portrait_bytes = bytes
+			studio.tailoring = JSON.parse_string(bytes.slice(9573227,10572544).get_string_from_utf8())
+			studio.relief = JSON.parse_string(bytes.slice(10572554,11245985).get_string_from_utf8())
 			# One mip chain shared by both portraits and every garment. The
 			# digest covers the packed plate, UVs and sculpt data as a unit.
 			var image := Image.new()
-			if image.load_png_from_buffer(Marshalls.base64_to_raw(studio.reference)) == OK:
+			if image.load_png_from_buffer(Marshalls.base64_to_raw(bytes.slice(5916045,9573213).get_string_from_ascii())) == OK:
 				image.generate_mipmaps()
 				plate = ImageTexture.create_from_image(image)
 				_portrait_skin = _braced_skin()
 				_gloves.set_shader_parameter("glove_turn",_hand_contact().basis)
+	var authored := _cover_authored_batches()
 	# Fixed cuff and hand anchors precede the articulated sleeve rows.
 	# The regular skeleton stays unchanged.
 	var first_cuff := crew_rig.get_bone_count() if _portrait_skin else 0
@@ -2045,6 +2052,7 @@ func _commit() -> void:
 	for entry in _batches.values():
 		var node := MeshInstance3D.new()
 		var original: Mesh = entry.st.commit()
+		entry.st = null
 		node.mesh = original
 		if not authored.is_empty():
 			var role := "hull" if entry.frame == self else ("turret" if entry.frame == turret_root or entry.frame == _far_portrait else ("barrel" if entry.frame == barrel else "crew"))
@@ -2084,8 +2092,10 @@ func _commit() -> void:
 			var lid_fit := []
 			var pose_delta := PackedFloat32Array()
 			if entry.mat == _gloves or entry.portrait:
-				var key := "face" if entry.portrait else "glove"
-				var sculpt: Dictionary = studio.get(key,{})
+				var sculpt := {}
+				if not portrait_bytes.is_empty():
+					var payload := portrait_bytes.slice(8,4310426) if entry.portrait else portrait_bytes.slice(4310435,5916031)
+					sculpt = JSON.parse_string(payload.get_string_from_utf8())
 				if not sculpt.is_empty() and node.get_meta("blender_source_batch","") == sculpt.basis:
 					arrays = _studio_surface(sculpt)
 					source = arrays[Mesh.ARRAY_VERTEX]

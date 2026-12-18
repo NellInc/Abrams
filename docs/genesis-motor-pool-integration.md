@@ -4,7 +4,7 @@
 
 The selected background is `local-art/genesis/remastered/motor-pool-v2.png`,
 1586 by 992 pixels, SHA-256
-`3fb46798b867ca528f96e8bc0a70d6f3a9e7a1016ca87f3e8549562469019c76`.
+`d32baa65a71d8b3d2f2a0de2f0d93e6e7298a7de8247c696873bfabeff3b84fb`.
 The built-in image tool redrew the existing Genesis-derived v1 and original
 Genesis crop with smooth ink contours and restrained cel shading. Composition,
 vehicles, crew, drums and palette remain anchored to those references. No PC

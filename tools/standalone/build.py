@@ -97,7 +97,7 @@ REPOSITORY = 'https://github.com/NellInc/Abrams'
 sys.path.insert(0, str(ROOT))
 from tools import package_build
 from tools.standalone.runtime import CONTENT_SHA, ROM_SHA, sha, derive, DerivationInputs
-from tools.source_guard import inside_source
+from tools.source_guard import inside_source, write_metadata
 
 # Native apps never ship raw Genesis extracts, reference captures or decoded
 # original PC data. Reproducible files are derived on the player's machine at
@@ -203,11 +203,14 @@ def refresh_derivations(root=ROOT):
     output = root/DERIVED_TABLE
     if inside_source(output, root): raise ValueError('Refusing to write inside original sources')
     # Never sort keys: JSON templates must keep their original member order.
-    output.write_text(json.dumps(table, indent=1)+'\n')
-    if json.loads(output.read_text()) != table: raise ValueError('Derivation table did not round-trip')
-    for row in json.loads(output.read_text())['derived']:
+    text = json.dumps(table, indent=1)+'\n'
+    candidate = json.loads(text)
+    if candidate != table: raise ValueError('Derivation table did not round-trip')
+    for row in candidate['derived']:
         if hashlib.sha256(derive(row['recipe'], inputs)).hexdigest() != row['sha256']:
             raise ValueError('Written derivation does not reproduce its pin: '+row['path'])
+    write_metadata(output, text, root)
+    if json.loads(output.read_text()) != candidate: raise ValueError("Published derivation table differs")
     return table
 
 

@@ -150,6 +150,10 @@ receipt_for() {
     pc_typography) echo '^PC_TYPOGRAPHY: \{"changed":[0-9]+,"checks":[1-9][0-9]*,"errors":\[\],' ;;
     pc_menu_text) echo '^PC_MENU_TEXT: [1-9][0-9]* checks, 0 errors$' ;;
     pc_frontend_scene) echo '^PC_FRONTEND_SCENE: [1-9][0-9]* checks, 0 errors, [1-9][0-9]* selectors, 8 missions$' ;;
+    pc_mapping_memory) counted MAPPER_MEMORY ;;
+    pc_tactical_mesh_finish) echo '^PC_TACTICAL_MESH_FINISH: [1-9][0-9]* models, 0 errors$' ;;
+    surface_bounce|field_endurance) counted "$1" ;;
+    range_convergence) counted pc_frontdoor_live ;;
     geometry) echo '^GEOMETRY: 60000 upward normals and complete range bounds verified$' ;;
     audio) echo '^AUDIO: [1-9][0-9]* generated crew samples loaded with matching format, duration and captions$' ;;
     pc_audio) echo '^PC_AUDIO: [1-9][0-9]* checks, 0 failures$' ;;
@@ -407,6 +411,8 @@ run_check pc_keyboard ./tools/godot.sh --headless --script res://tests/test_pc_k
 run_check pc_camera ./tools/godot.sh --headless --script res://tests/test_pc_camera.gd
 run_check pc_play_display ./tools/godot.sh --headless --quit-after 1200 --script res://tests/test_pc_play_display.gd
 run_check pc_tactical_hud ./tools/godot.sh --headless --quit-after 1200 --script res://tests/test_pc_tactical_hud.gd
+run_check field_endurance ./tools/godot.sh --headless --audio-driver Dummy --quit-after 600 --script res://tests/test_field_endurance.gd
+run_check surface_bounce ./tools/godot.sh --headless --audio-driver Dummy --quit-after 300 --script res://tests/test_surface_bounce.gd
 run_check pc_tactical_effects ./tools/godot.sh --headless --quit-after 1200 --script res://tests/test_pc_tactical_effects.gd
 run_check pc_tactical_world ./tools/godot.sh --headless --quit-after 1200 --script res://tests/test_pc_tactical_world.gd
 run_check pc_tactical_trees ./tools/godot.sh --headless --script res://tests/test_pc_tactical_trees.gd
@@ -426,8 +432,14 @@ run_check pc_reference_search ./tools/godot.sh --headless --audio-driver Dummy -
 run_check portable_setup ./tools/godot.sh --headless --audio-driver Dummy --script res://tests/test_portable_setup.gd
 run_check pc_graphics_modes ./tools/godot.sh --headless --script res://tests/test_pc_graphics_modes.gd
 run_check pc_draw_pass ./tools/godot.sh --headless --script res://tests/test_pc_draw_pass.gd
+if [ "$LIST" = 1 ] || [ -f local-art/pc-modern/source-shapes.json ]; then
+  run_check pc_mapping_memory ./tools/godot.sh --headless --audio-driver Dummy --quit-after 300 --script res://tests/test_pc_mapping_memory.gd
+else
+  echo 'NOT RUN mapping memory: player-derived Modern registry is absent' >> "$OUT/results.txt"
+fi
 run_check pc_modern ./tools/godot.sh --headless --quit-after 3000 --script res://tests/test_pc_modern.gd
 if [ "$LIST" = 1 ] || [ -f local-art/pc-tactical-roster-v1/manifest.json ]; then
+  run_check pc_tactical_mesh_finish ./tools/godot.sh --headless --audio-driver Dummy --quit-after 1200 --script res://tests/test_pc_tactical_mesh_finish.gd
   run_check pc_ground_crews ./tools/godot.sh --headless --audio-driver Dummy --script res://tests/test_pc_ground_crews.gd -- --output "$(fresh ground-crews)"
   # Fixed complete inventory: common/pair, four malformed rosters, maps/size,
   # all three scene mutations and legacy compatibility. Scene-3 subcases each
@@ -648,6 +660,7 @@ if [ "${VALIDATE_LIVE:-0}" = 1 ] || [ "$LIST" = 1 ]; then
   run_check pc_tactical_light ./tools/godot.sh --audio-driver Dummy --script res://tests/test_pc_tactical_light.gd -- --fixture "$ROOT/artifacts/pc-all-scenarios-trace-01/report.json" --output "$(fresh live/tactical-light)" --capture --no-audio --play --graphics tactical
   run_check pc_conveniences ./tools/godot.sh --script res://tests/test_pc_conveniences.gd -- --trace --play --frame-audit --capture --output "$(fresh live/conveniences)"
   run_check pc_mix_bridge ./tools/godot.sh --script res://tests/test_pc_mix_bridge.gd -- --play --trace --capture --capture-station gunner --interactive-clock --replay-controls --frame-audit --output "$(fresh live/mix)"
+  run_check range_convergence ./tools/godot.sh --audio-driver Dummy --rendering-method gl_compatibility --script res://tests/test_range_convergence.gd -- --play --boot --graphics tactical --output "$(fresh live/range-convergence)"
   run_check pc_frontdoor_live ./tools/godot.sh --script res://tests/test_pc_frontdoor_live.gd -- --play --boot --no-audio --output "$(fresh live/frontdoor)"
   for mode in normal early-close invalid-frame; do
     run_check "pc_startup_viewer_$(printf '%s' "$mode" | tr - _)" ./tools/godot.sh --script res://tests/test_pc_startup_viewer.gd -- --play --boot --no-audio --output "$(fresh "live/startup-$mode")" --startup-test "$mode"

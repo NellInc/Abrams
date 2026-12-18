@@ -338,6 +338,41 @@ test('every pre-commit restore failure keeps the session and terminates the prep
   }
 });
 
+test('a failed transaction start preserves the storage error even if abort fails', async () => {
+  const {ctx, storage} = restoreContext();
+  let aborted = 0;
+  storage.db.transaction = () => ({
+    objectStore() { throw Error('open failed'); },
+    abort() { aborted++; throw Error('already closed'); },
+  });
+  await assert.rejects(ctx.self.state({op: 'save_state', id: 1, slot: 1}), /open failed/);
+  assert.equal(aborted, 1);
+  assert.equal(storage.writes.length, 0);
+});
+
+test('cleanup errors cannot mask a failed undo write or undo a committed load', async () => {
+  for (const writeFail of [true, false]) {
+    const {ctx, observers, cores, storage} = restoreContext({writeFail});
+    const active = ctx.self.inspect();
+    const retiring = writeFail ? 1 : 0;
+    const transaction = storage.db.transaction.bind(storage.db);
+    storage.db.transaction = (...args) => {
+      if (observers.length === 2) {
+        observers[retiring].destroy = function () { this.destroyed++; throw Error('observer cleanup'); };
+        cores[retiring].terminate = function () { this.terminated++; throw Error('core cleanup'); };
+      }
+      return transaction(...args);
+    };
+    const load = ctx.self.state({op: 'load_state', id: 1, slot: 1});
+    if (writeFail) await assert.rejects(load, /quota/);
+    else await load;
+    assert.equal(ctx.self.inspect().core === active.core, writeFail);
+    assert.equal(observers[retiring].destroyed, 1);
+    assert.equal(cores[retiring].terminated, 1);
+    assert.equal(cores[1 - retiring].terminated, 0);
+  }
+});
+
 test('successful loads retire the old core and observer, so repeated loads stay bounded', async () => {
   const {ctx, storage, cores, seeded, observers} = restoreContext();
   for (let load = 1; load <= 5; load++) {

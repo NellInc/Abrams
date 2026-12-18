@@ -64,7 +64,15 @@ def boundary_guard():
             if digest(data) == pinned[name]:
                 return
             raise ValueError(f'Boundary violation in {kind} kit member {name}: modified pinned original')
-        problem = boundary.inspect_blob(data, known, name)
+        # Native installation members are not Git blobs. The reviewed revision
+        # 97 catalogue is also the renderer's exact streaming/mesh-finish pin.
+        # Keep scanning its full contents, including the final 240,931 bytes.
+        limit = boundary.MAX_BYTES
+        if (kind in ('standalone', 'portable') and name == boundary.ROSTER_CATALOG
+                and limit < len(data) <= boundary.MAX_ROSTER_CATALOG_BYTES
+                and digest(data) == 'cc8abcae5a61373674ab612ba3d1b8bc8b9ee0ab04fdad433e5fa8065beb04d5'):
+            limit = boundary.MAX_ROSTER_CATALOG_BYTES
+        problem = boundary.inspect_blob(data, known, name, max_bytes=limit)
         if problem:
             raise ValueError(f'Boundary violation in {kind} kit member {name}: {problem}')
     return check

@@ -15,6 +15,30 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class PackagingTests(unittest.TestCase):
+    def test_native_roster_limit_is_path_digest_and_target_specific(self):
+        # Exercise the two limits without allocating a 100 MB fixture.
+        boundary = package.git_boundary()
+        pin = 'cc8abcae5a61373674ab612ba3d1b8bc8b9ee0ab04fdad433e5fa8065beb04d5'
+        self.assertIn(pin, (ROOT / 'godot/scripts/pc_tactical_mesh_finish.gd').read_text())
+        roster = boundary.ROSTER_CATALOG
+        guard = package.boundary_guard()
+        data = b'fixture' * 5
+        with patch.object(boundary, 'MAX_BYTES', 32), patch.object(boundary, 'MAX_ROSTER_CATALOG_BYTES', 40):
+            with self.assertRaisesRegex(ValueError, 'file exceeds'):
+                guard(roster, data, 'standalone')
+            with patch.object(package, 'digest', return_value=pin):
+                for target in ('standalone', 'portable'):
+                    guard(roster, data, target)
+                    for path, blob in [(roster + '.old', data), (roster, data + b'123456')]:
+                        with self.assertRaisesRegex(ValueError, 'file exceeds'):
+                            guard(path, blob, target)
+                    with patch.object(boundary, 'secret_match', return_value=True):
+                        with self.assertRaisesRegex(ValueError, 'credential signature'):
+                            guard(roster, data, target)
+                for target in ('source', 'private'):
+                    with self.assertRaisesRegex(ValueError, 'file exceeds'):
+                        guard(roster, data, target)
+
     def test_first_launch_imports_are_serialized(self):
         import configparser
         config = configparser.ConfigParser(strict=False)

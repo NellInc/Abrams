@@ -10,6 +10,18 @@ const STRIDE := 16
 var plants: Array[MultiMeshInstance3D] = []
 var material: ShaderMaterial
 var instance_count := 0
+var field_clock := 0.0
+var last_breeze := 0.0
+
+func advance_field(delta: float) -> bool:
+	if instance_count == 0 or delta <= 0.0 or not is_finite(delta): return false
+	field_clock += minf(delta,0.1)
+	# Bound additional redraws of the retained world between guest frames.
+	if field_clock-last_breeze < 1.0/24.0: return false
+	last_breeze = field_clock
+	material.set_shader_parameter("field_clock",field_clock)
+	return true
+
 var _grid_centers: Array[Vector2i] = [Vector2i.ZERO,Vector2i.ZERO]
 var _grid_ready: Array[bool] = [false,false]
 # Pre-allocated toroidal 2D cell tables per layer: O(perimeter) zero-copy updates
@@ -701,6 +713,7 @@ func prepare(data: Dictionary, mapping: Dictionary, ownership: Texture2D, ground
 	material.set_shader_parameter("source_focal",focal)
 	material.set_shader_parameter("camera_to_local",inv_basis)
 	material.set_shader_parameter("source_eye_height",origin_z)
+	material.set_shader_parameter("field_origin",Vector2(origin.x,origin.y))
 	material.set_shader_parameter("horizon",Vector3(-delta.y,delta.x,delta.y*a.x-delta.x*a.y)/delta.length())
 	var ox := origin.x
 	var oy := origin.y

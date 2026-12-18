@@ -5,6 +5,7 @@ const VehicleShader=preload("res://scripts/pc_tactical_vehicles.gdshader")
 const Commands=preload("res://scripts/pc_modern_source_commands.gd")
 var instances:Array[MeshInstance3D]=[]
 var active_count:=0
+var visible_tosses:Array[Node3D]=[]
 var covered:Dictionary={}
 var group_count:=0
 var head_count:=0
@@ -14,9 +15,37 @@ var flat_admitted:Dictionary={}
 var pose_admitted:Dictionary={}
 var _cow_submissions:Array[Dictionary]=[]
 var _cow_generation:=0
+var pasture_seconds:=0.0
+const HindCrew = preload("res://scripts/hind_crew.gd")
+var cabins: Dictionary = {}
+
+func advance_pasture(delta: float) -> bool:
+	if not _cow_submissions.is_empty() and is_finite(delta) and delta>0.0:
+		pasture_seconds=fposmod(pasture_seconds+minf(delta,0.1),16.0)
+		for row: Dictionary in _cow_submissions:
+			row.node.material_override.set_shader_parameter("pasture_seconds",pasture_seconds)
+		return true
+	return false
+
+func advance_crew(delta: float) -> bool:
+	var changed := false
+	if cabins.is_empty(): return false
+	for key in cabins.keys():
+		var crew: HindCrew = cabins[key]
+		if crew.materials.is_empty():
+			cabins.erase(key)
+			continue
+		crew.advance(delta)
+		changed = true
+	return changed
 
 func clear() -> void:
+	# Rebuilds can swap the rotor mesh and reorder the material pool.
+	for crew: HindCrew in cabins.values(): crew.materials.clear()
 	_cow_generation+=1;_cow_submissions.clear()
+	for child in visible_tosses:
+		if is_instance_valid(child):child.hide()
+	visible_tosses.clear()
 	for instance in instances:instance.visible=false
 	active_count=0
 	group_count=0
@@ -251,7 +280,18 @@ func prepare_object(assets:RefCounted,object:Dictionary,frame:Dictionary,owner:i
 		material.set_shader_parameter("source_group",true)
 		material.set_shader_parameter("source_group_basis",fit.basis);material.set_shader_parameter("source_group_origin",fit.origin)
 		bind_material(material,assets,shape,owner,ownership,basis)
-		if shape==157:_cow_submissions.append({"owner":owner,"node":instance,"mesh":instance.mesh})
+		if group.get("has_cabin",false):
+			var key := int(object.get("pointer",-owner))
+			if not cabins.has(key): cabins[key] = HindCrew.new()
+			var crew: HindCrew = cabins[key]
+			if crew.materials.is_empty():
+				var group_basis: Basis = fit.basis
+				var group_origin: Vector3 = fit.origin
+				crew.observe(-(group_basis.inverse()*group_origin)-HindCrew.pivot(shape))
+			crew.bind(material)
+		if shape==157:
+			material.set_shader_parameter("pasture_seconds",pasture_seconds)
+			_cow_submissions.append({"owner":owner,"node":instance,"mesh":instance.mesh})
 		for primitive in group.primitives:covered[Vector2i(owner,int(primitive))]=true
 		assets.max_anchor_error=maxf(assets.max_anchor_error,float(fit.error))
 		group_count+=1;count+=int(group.triangles)
@@ -418,6 +458,9 @@ func acquire() -> MeshInstance3D:
 	var instance:MeshInstance3D=instances[active_count];active_count+=1
 	instance.visible=true
 	var material:ShaderMaterial=instance.material_override
+	material.set_shader_parameter("fire_glow",Vector4.ZERO)
+	material.set_shader_parameter("travel",Vector2.ZERO)
+	material.set_shader_parameter("startle",0.0)
 	for flag in ["source_round","source_group","source_piecewise"]:material.set_shader_parameter(flag,false)
 	return instance
 
@@ -457,6 +500,8 @@ func bind_material(material:ShaderMaterial,assets:RefCounted,shape:int,owner:int
 	if deck:material.set_shader_parameter("bridge_count",0)
 	material.render_priority=0
 	material.set_shader_parameter("source_round",false)
+	material.set_shader_parameter("hind_skin",shape in [163,164])
+	assets.bind_finish(material,shape)
 	material.set_shader_parameter("strict_source_coverage",shape not in assets.ROSTER_SHAPES)
 	material.set_shader_parameter("instance_owner",float(owner))
 	material.set_shader_parameter("source_ownership",ownership)

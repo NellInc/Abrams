@@ -588,15 +588,19 @@ func _bar(box: Rect2, gauge: Dictionary) -> void:
 		var lit_seg: bool=i<gauge.lit
 		var colour: Color=_state_colour(gauge.colors[i]) if lit_seg else Color("13241a")
 		var segment: Rect2=segments[i]
-		if lit_seg:
-			_ink.draw_rect(segment.grow(2.2),Color(colour,0.20))
-			_ink.draw_rect(segment,colour)
-			var core:=Rect2(segment.position+Vector2(segment.size.x*0.14,segment.size.y*0.18),Vector2(segment.size.x*0.72,segment.size.y*0.42))
-			if core.has_area(): _ink.draw_rect(core,colour.lightened(0.34))
-			_ink.draw_line(segment.position,segment.position+Vector2(segment.size.x,0),colour.lightened(0.46),_diagram_stroke(1),true)
-		else:
-			_ink.draw_rect(segment,colour)
-			_ink.draw_line(segment.position,segment.position+Vector2(segment.size.x,0),Color(0.22,0.36,0.27,0.35),_diagram_stroke(0.8),true)
+		paint_segment(_ink,segment,colour,lit_seg,_diagram_stroke(1),_diagram_stroke(0.8))
+
+# The caller owns the reading and coverage. Only the LED optics are shared.
+static func paint_segment(ink: CanvasItem, segment: Rect2, colour: Color, lit_seg: bool, stroke: float, edge: float) -> void:
+	if lit_seg:
+		ink.draw_rect(segment.grow(2.2),Color(colour,0.20))
+		ink.draw_rect(segment,colour)
+		var core:=Rect2(segment.position+Vector2(segment.size.x*0.14,segment.size.y*0.18),Vector2(segment.size.x*0.72,segment.size.y*0.42))
+		if core.has_area(): ink.draw_rect(core,colour.lightened(0.34))
+		ink.draw_line(segment.position,segment.position+Vector2(segment.size.x,0),colour.lightened(0.46),stroke,true)
+	else:
+		ink.draw_rect(segment,colour)
+		ink.draw_line(segment.position,segment.position+Vector2(segment.size.x,0),Color(0.22,0.36,0.27,0.35),edge,true)
 
 func _navigation_layout(box: Rect2, source_size: Vector2) -> Dictionary:
 	var target:=Rect2(box.position+Vector2(12,8),Vector2(maxf(0.0,box.size.x-24.0),maxf(0.0,box.size.y-40.0)))

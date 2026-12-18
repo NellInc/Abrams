@@ -1,6 +1,6 @@
 extends Control
 ## Exact visible PC pixels select the newspaper. No score or campaign inference.
-const CATALOG_SHA := "9513a1c78ae1e150e95ff0e948378344409e6aae4f79f267a502cf8e73013875"
+const CATALOG_SHA := "69d41e59882a94606ec33563b5bf3327f16ef758ace257ca7d8ca5d33480ef35"
 var entries: Array = []
 var images: Dictionary = {}
 var active: Dictionary = {}

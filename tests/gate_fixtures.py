@@ -120,7 +120,7 @@ def problems(root: Path = ROOT, manifest: Path = MANIFEST, live: bool = False) -
 
 
 def write(root: Path = ROOT, manifest: Path = MANIFEST, live: bool = False) -> None:
-    from tools.source_guard import inside_source
+    from tools.source_guard import inside_source, write_metadata
     if inside_source(manifest, root):
         raise ValueError(f'refusing to write inside original sources: {manifest}')
     key, fixtures = SETS[live]
@@ -131,15 +131,26 @@ def write(root: Path = ROOT, manifest: Path = MANIFEST, live: bool = False) -> N
         if actual is None:
             raise FileNotFoundError(f'fixture missing: {name}; restore it before pinning')
         rows[name] = actual | {'read_by': readers}
+    # Serialize the two pin sets across the entire read/modify/replace.
+    lock = manifest.with_name('.' + manifest.name + '.lock')
+    lock.mkdir()
     try:
-        kept = json.loads(manifest.read_text()).get(other, {})
-    except FileNotFoundError:
-        kept = {}
-    except ValueError as error:
-        raise ValueError(f'fixture manifest unreadable: {manifest}; repair it before pinning') from error
-    manifest.write_text(json.dumps({'schema': 1, 'scope': 'Local gate inputs under gitignored artifacts/; '
-                                    'pinned so a cleared or regenerated capture fails before any Godot check.',
-                                    key: rows, other: kept}, indent=1, sort_keys=True) + '\n')
+        try:
+            current = json.loads(manifest.read_text())
+            if (not isinstance(current, dict) or current.get('schema') != 1
+                    or not isinstance(current.get(other, {}), dict)):
+                raise ValueError('invalid fixture pin set')
+            kept = current.get(other, {})
+        except FileNotFoundError:
+            kept = {}
+        except ValueError as error:
+            raise ValueError(f'fixture manifest unreadable: {manifest}; repair it before pinning') from error
+        payload = {'schema': 1, 'scope': 'Local gate inputs under gitignored artifacts/; '
+                   'pinned so a cleared or regenerated capture fails before any Godot check.',
+                   key: rows, other: kept}
+        write_metadata(manifest, json.dumps(payload, indent=1, sort_keys=True) + '\n', root)
+    finally:
+        lock.rmdir()
 
 
 def main(argv: list[str]) -> int:

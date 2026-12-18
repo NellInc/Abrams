@@ -407,7 +407,7 @@ class StateStore:
             raise ValueError(payload)
         try:
             manifest, _ = self.read(slot, previous=previous)
-        except Exception as error:
+        except ValueError as error:
             message = str(error) or type(error).__name__
             self._slot_cache[path] = (signature, 'error', message)
             raise

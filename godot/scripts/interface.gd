@@ -1,5 +1,7 @@
 extends Control
 ## Resolution-independent instrument panel; actual buttons retain keyboard focus.
+const FieldPanel = preload("res://scripts/pc_tactical_panel.gd")
+const Chrome = preload("res://scripts/pc_tactical_chrome.gd")
 const HeadingFont = preload("res://assets/fonts/BarlowCondensed-SemiBold.ttf")
 const MonoFont = preload("res://assets/fonts/IBMPlexMono-Regular.ttf")
 var main: Node3D
@@ -74,20 +76,22 @@ func rect(r: Rect2, color: Color, outline := false) -> void:
 		draw_rect(r,color)
 
 func rebuild_buttons(focus_index: int = 0) -> void:
-	texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS if main.screen in ["menu","extras"] else TEXTURE_FILTER_PARENT_NODE
+	var tactical: bool = main.screen == "range" and not main.reference_range
+	muted = Chrome.MUTED if tactical else Color("9aa592")
+	green = Chrome.TacticalInstruments.GREEN if tactical else Color("c5e1ac")
+	texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS if tactical or main.screen in ["menu","extras"] else TEXTURE_FILTER_PARENT_NODE
 	for entry in buttons:
 		remove_child(entry.node)
 		entry.node.queue_free()
 	buttons.clear()
 	if main.screen == "menu" and main.embedded:
-		# The original game's three destinations, in its own menu order. Extras
-		# never advances the original game, so M1-Info belongs here.
-		button("SCENARIO",Rect2(90,515,420,50),func(): main.game_selected.emit("scenario"))
-		button("CAMPAIGN",Rect2(90,573,420,50),func(): main.game_selected.emit("campaign"))
-		button("M1-INFO",Rect2(90,631,420,50),func(): main.game_selected.emit("info"))
-		button("SETTINGS",Rect2(90,689,420,50),func(): main.settings_selected.emit())
-		button("EXTRAS",Rect2(90,747,420,50),func(): main.set_screen("extras"))
-		button("QUIT",Rect2(90,805,420,50),main.request_quit)
+		button("SCENARIO",Rect2(90,515,420,44),func(): main.game_selected.emit("scenario"))
+		button("CAMPAIGN",Rect2(90,565,420,44),func(): main.game_selected.emit("campaign"))
+		button("PRACTICE RANGE",Rect2(90,615,420,44),main.start_range)
+		button("M1-INFO",Rect2(90,665,420,44),func(): main.game_selected.emit("info"))
+		button("SETTINGS",Rect2(90,715,420,44),func(): main.settings_selected.emit())
+		button("EXTRAS",Rect2(90,765,420,44),func(): main.set_screen("extras"))
+		button("QUIT",Rect2(90,815,420,44),main.request_quit)
 	elif main.screen == "extras" and main.embedded:
 		button("COMPARE ARTWORK",Rect2(90,573,420,54),main.open_artwork)
 		button("MISSION GUIDE",Rect2(90,635,420,54),main.open_mission_guide)
@@ -114,7 +118,7 @@ func rebuild_buttons(focus_index: int = 0) -> void:
 		button("RESTORE RANGE STATE",Rect2(556,356,488,50),main.load_range)
 		button("VOICE: " + ("ON" if main.sound.voice_enabled else "OFF"),Rect2(556,416,238,48),func(): main.sound.voice_enabled = not main.sound.voice_enabled; main.sound.voice.stop(); rebuild_buttons(3))
 		button("CAPTIONS: " + ("ON" if main.subtitles else "OFF"),Rect2(806,416,238,48),func(): main.subtitles = not main.subtitles; rebuild_buttons(4))
-		button("CAMERA MOTION: " + ("OFF" if main.reduced_motion else "ON"),Rect2(556,474,488,48),func(): main.reduced_motion = not main.reduced_motion; rebuild_buttons(5))
+		button("CAMERA MOTION: " + ("OFF" if main.reduced_motion else "ON"),Rect2(556,474,488,48),_toggle_motion)
 		button("SOUND: " + ("OFF" if main.sound.muted else "ON"),Rect2(556,532,488,48),func(): main.sound.muted = not main.sound.muted; main.sound.stop_all(); rebuild_buttons(6))
 		if main.embedded:
 			button("EXTRAS",Rect2(556,608,238,52),func(): main.set_screen("extras"))
@@ -455,6 +459,23 @@ func _record() -> void:
 		text(Vector2(592,y),"LOADOUT",15,amber)
 		_wrapped_text(Vector2(592,y+26),str(entry.loadout),880.0,14,muted,22.0)
 
+func _toggle_motion() -> void:
+	if main.embedded: main.motion_requested.emit(not main.reduced_motion)
+	else: main.reduced_motion = not main.reduced_motion
+	rebuild_buttons(5)
+
+func _range_housing(station: int) -> void:
+	# PC chrome IDs start at one. Keep range readings inside their own wells.
+	FieldPanel.optic(self,Rect2(52,88,1496,642))
+	if station == 2: FieldPanel.region(self,"cupola",Rect2(0,0,1600,68),Rect2(0,34,1672,77))
+	if station == 3: FieldPanel.region(self,"driver",Rect2(0,0,1600,68),Rect2(0,35,1672,86))
+	FieldPanel.plate(self,Rect2(0,743,1600,108))
+	for box in [Rect2(58,749,268,89),Rect2(342,749,292,89),Rect2(650,749,342,89),Rect2(1008,749,272,89),Rect2(1296,749,246,89)]:
+		FieldPanel.recess(self,box)
+	FieldPanel.footer(self,station+1)
+	FieldPanel.side_rail(self,Rect2(0,743,51,108))
+	FieldPanel.side_rail(self,Rect2(1549,743,51,108))
+
 func _instruments() -> void:
 	var sim = main.sim
 	var optic: bool = sim.station <= 1
@@ -468,6 +489,7 @@ func _instruments() -> void:
 	rect(Rect2(1548,88,52,642),panel)
 	line(Vector2(52,88),Vector2(1548,88),muted)
 	line(Vector2(52,730),Vector2(1548,730),muted)
+	if not main.reference_range: _range_housing(sim.station)
 	text(Vector2(80,39),"M1A1  /  " + STATIONS[sim.station],23,cream,true)
 	text(Vector2(80,66),"PRACTICE RANGE",13,amber)
 	text(Vector2(1134,52),"%02d:%02d" % [sim.elapsed_ticks/3600,(sim.elapsed_ticks/60)%60],24,cream)
@@ -480,6 +502,10 @@ func _instruments() -> void:
 		rect(Rect2(52,575,1496,155),panel)
 		rect(Rect2(490,278,26,298),panel)
 		rect(Rect2(1084,278,26,298),panel)
+		if not main.reference_range:
+			FieldPanel.region(self,"driver",Rect2(52,575,1496,155),Rect2(0,760,1672,134))
+			for pane in [Rect2(52,278,438,297),Rect2(516,278,568,297),Rect2(1110,278,438,297)]:
+				FieldPanel.bezel(self,pane,12)
 		text(Vector2(80,689),"DRIVER PERISCOPE   /   HULL BEARING",17,muted)
 	else:
 		text(Vector2(85,122),"CUPOLA   /   OBSERVATION",15,muted)
@@ -515,16 +541,31 @@ func _instruments() -> void:
 	var main_loaded := reload_fraction(sim.reload_ticks)
 	var loaded := 1.0 - clampf(float(sim.mg_cooldown_ticks)/float(sim.rules.reload_ticks[3]),0,1) if sim.weapon == 3 else main_loaded
 	if empty: loaded = 0.0
-	rect(Rect2(805,816,153,3),Color("3b4536"))
-	rect(Rect2(805,816,153*loaded,3),green)
+	if main.reference_range:
+		rect(Rect2(805,816,153,3),Color("3b4536"))
+		rect(Rect2(805,816,153*loaded,3),green)
+	else:
+		var stroke := maxf(1.0,1600.0/maxf(size.x,1.0))
+		for i in 15:
+			var lit := i < floori(loaded*15.0)
+			Chrome.TacticalInstruments.paint_segment(self,Rect2(805+i*10,815,7,7),green if lit else Color("13241a"),lit,stroke,stroke)
 	text(Vector2(1028,766),"SYSTEMS",13,muted)
 	text(Vector2(1028,799),"FUEL   %03d GAL" % int(sim.fuel),16,cream)
 	text(Vector2(1028,823),"HULL   %03d %%" % int(sim.hull),16,cream)
 	text(Vector2(1318,766),"M240 / SMOKE",13,muted)
 	text(Vector2(1318,814),"%02d / %d" % [sim.ammo[3],sim.smoke_count],36,cream,true)
 	line(Vector2(80,846),Vector2(1520,846))
-	text(Vector2(80,879),"F1 GUNNER    F2 COMMANDER    F3 CUPOLA    F4 DRIVER",13,muted)
-	text(Vector2(929,879),"ENTER SELECT   L LOCK   SPACE FIRE   Z ZOOM",13,amber)
+	if main.reference_range:
+		text(Vector2(80,879),"F1 GUNNER    F2 COMMANDER    F3 CUPOLA    F4 DRIVER",13,muted)
+		text(Vector2(929,879),"ENTER SELECT   L LOCK   SPACE FIRE   Z ZOOM",13,amber)
+	else:
+		var scale_factor := maxf(0.01,minf(size.x/1600.0,size.y/900.0))
+		var x := 72.0
+		for i in STATIONS.size():
+			x += Chrome.keycap(self,mono,Vector2(x,881),"F"+str(i+1),STATIONS[i],sim.station==i,17,false,scale_factor)
+		x = 968.0
+		for item in Chrome.COMMANDS[sim.station+1]:
+			x += Chrome.keycap(self,mono,Vector2(x,881),item[0],item[1],false,16,true,scale_factor)
 	if sim.station == 1:
 		_commander_map()
 	if main.subtitles and main.subtitle_time > 0:
@@ -596,8 +637,18 @@ func halo_for(tint: Color) -> Color:
 	return Color(0.94,0.93,0.84,0.42) if tint.get_luminance() < 0.5 else Color(0.02,0.04,0.02,0.5)
 
 func optic_line(a: Vector2, b: Vector2, tint: Color) -> void:
-	line(a,b,halo_for(tint),3.0)
-	line(a,b,tint)
+	if main.reference_range:
+		line(a,b,halo_for(tint),3.0)
+		line(a,b,tint)
+		return
+	# A one-unit line straddling two pixels nearly vanishes at compact sizes.
+	# Size across the stroke only, keeping the endpoints and sight gap fixed.
+	var scale_across := size.x/1600.0 if a.x==b.x else size.y/900.0
+	var core := maxf(1.35,1.8/scale_across)
+	var edge := halo_for(tint)
+	edge.a = 0.76
+	line(a,b,edge,core+maxf(2.0,2.0/scale_across))
+	line(a,b,tint,core)
 
 func optic_text(at: Vector2, value: String, font_size: int, tint: Color) -> void:
 	draw_string_outline(mono,at,value,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size,3,halo_for(tint))

@@ -76,6 +76,37 @@ const ANCHOR_TOLERANCE := 0.25
 # every face of the previous pass survives one generation turnover.
 const POSITION_CACHE_LIMIT := 8192
 var revision := 0
+# Only the live CPU mapper opts in. Mesh compilers and catalogue diagnostics
+# still need the authored vertices, material descriptors and index lists.
+var mapping_only := false
+
+# A face owns one set of dense columns instead of a dictionary per corner
+# and triangle. Retain doubles for shader tags and the original colour/UV
+# arrays. Only moving corners need their raw coordinates after compilation.
+class FaceMap:
+	var positions := PackedInt32Array()
+	var extras: Array[Array] = []
+	var motion: Dictionary = {}
+	var indices: Array[Vector3i] = []
+	var colours: Array[Array] = []
+	var still := PackedFloat64Array()
+	var moving := PackedFloat64Array()
+
+	func _init(face: Dictionary) -> void:
+		const EMPTY := []
+		for corner: Dictionary in face.corners:
+			if corner.motion_mark != 0:
+				motion[positions.size()] = corner
+			positions.append(corner.position)
+			extras.append(EMPTY if corner.extras.is_empty() else corner.extras)
+		for triangle: Dictionary in face.triangles:
+			var ids: PackedInt32Array = triangle.corner_indices
+			indices.append(Vector3i(ids[0],ids[1],ids[2]))
+			colours.append(triangle.color)
+			still.append(triangle.structure_kind)
+			moving.append(triangle.moving_kind)
+
+
 var models: Dictionary = {}
 var terrain_shapes: Dictionary = {}
 var material_textures: Dictionary = {}
@@ -516,7 +547,8 @@ func configure(data: Dictionary) -> bool:
 			var corners: Array = []
 			var positions := PackedVector3Array()
 			var vent_center: Variant = null
-			for triangle: Dictionary in face.triangles:
+			for slot in face.triangles.size():
+				var triangle: Dictionary = face.triangles[slot]
 				if vent_center == null and float(triangle.structure_kind) == EQUIPMENT_VENT:
 					var pt := Vector3.ZERO
 					for raw_v: Array in triangle.vertices: pt += vec(raw_v) / 3.0
@@ -529,7 +561,7 @@ func configure(data: Dictionary) -> bool:
 					if point not in unique:
 						unique[point] = positions.size()
 						positions.append(point)
-					indices.append(unique[point])
+					if not mapping_only: indices.append(unique[point])
 					# Include every attribute input. Shared positions with distinct
 					# paint axes or wheel/track metadata remain distinct corners.
 					var authored_uv: Array=triangle.uvs[vertex_index] if not triangle.uvs.is_empty() else []
@@ -539,15 +571,27 @@ func configure(data: Dictionary) -> bool:
 						# Static surface coordinates are catalogue invariants. Only
 						# wheel/track marks depend on the paired motion anchor.
 						var motion_kind := str(triangle.motion.get("kind",""))
-						corners.append({"raw":raw,"position":unique[point],"kind":triangle.structure_kind,
-							"axis":triangle.structure_axis,"motion":triangle.motion,
+						var corner := {"position":unique[point],
 							"extras":authored_uv if not authored_uv.is_empty() else surface_extras(triangle.structure_kind,raw,triangle.structure_axis,triangle.motion,NAN),
-							"motion_mark":1 if motion_kind=="wheel" else 2 if motion_kind=="track" else 0,
-							"wheel_center":vec(triangle.motion.center) if motion_kind=="wheel" else Vector3.ZERO,
-							"wheel_radius":float(triangle.motion.radius) if motion_kind=="wheel" else 1.0})
+							"motion_mark":1 if motion_kind=="wheel" else 2 if motion_kind=="track" else 0}
+						if not mapping_only or corner.motion_mark != 0:
+							corner.raw = raw
+						if not mapping_only or motion_kind == "wheel":
+							corner.wheel_center = vec(triangle.motion.center) if motion_kind=="wheel" else Vector3.ZERO
+							corner.wheel_radius = float(triangle.motion.radius) if motion_kind=="wheel" else 1.0
+						if not mapping_only:
+							corner.kind = triangle.structure_kind
+							corner.axis = triangle.structure_axis
+							corner.motion = triangle.motion
+						corners.append(corner)
 					corner_indices.append(unique_corners[key])
-				triangle.position_indices = indices
-				triangle.corner_indices = corner_indices
+				if mapping_only:
+					# The vent anchor and every attributed corner are now complete.
+					face.triangles[slot] = {"corner_indices":corner_indices,"color":triangle.color,
+						"structure_kind":triangle.structure_kind,"moving_kind":triangle.moving_kind}
+				else:
+					triangle.position_indices = indices
+					triangle.corner_indices = corner_indices
 			face.positions = positions
 			face.corners = corners
 			face.position_coefficients = compile_position_coefficients(face.source,positions)
@@ -572,6 +616,10 @@ func configure(data: Dictionary) -> bool:
 					colour_indices[key]=rgbs.size()
 					rgbs.append(triangle.color)
 				colour_packed_indices[(int(triangle.color[0])<<16)|(int(triangle.color[1])<<8)|int(triangle.color[2])]=colour_indices[key]
+			if mapping_only:
+				face.compiled = FaceMap.new(face)
+				face.erase("corners")
+				face.erase("triangles")
 	var compatible := RenderingServer.get_current_rendering_method()=="gl_compatibility"
 	var image := Image.create(rgbs.size(),1,false,Image.FORMAT_RGBAF if compatible else Image.FORMAT_RGBA8)
 	for i in rgbs.size(): image.set_pixel(i,0,Colour.input_color(rgbs[i],compatible))
@@ -878,21 +926,31 @@ func mapping(object: Dictionary, polygon: Dictionary, frame: Dictionary, palette
 	var cx := float(frame.center[0]) if not primitive_gate else 0.0
 	var cy := float(frame.center[1]) if not primitive_gate else 0.0
 	var focal := float(frame.focal_pixels)
-	for corner: Dictionary in face.corners:
-		var point: Vector3 = positions[corner.position]
+	var compiled: FaceMap = face.get("compiled")
+	var source_corners: Array = [] if compiled else face.corners
+	var count: int = compiled.positions.size() if compiled else source_corners.size()
+	for i in count:
+		var corner: Variant = null
+		var point: Vector3
+		if compiled:
+			point = positions[compiled.positions[i]]
+			if moving and compiled.motion.has(i): corner = compiled.motion[i]
+		else:
+			corner = source_corners[i]
+			point = positions[corner.position]
 		var vertex: Array=[point.x,point.y,point.z]
-		var mark: int = corner.motion_mark if moving else 0
+		var mark: int = corner.motion_mark if moving and corner != null else 0
 		if mark==1: vertex.append_array(wheel_mark(corner.raw,corner.wheel_center,corner.wheel_radius,motion_anchor))
 		elif mark==2: vertex.append_array([(float(corner.raw[1])+motion_anchor)/12.0,0.0])
-		else: vertex.append_array(corner.extras)
+		else: vertex.append_array(compiled.extras[i] if compiled else corner.extras)
 		mapped_corners.append(vertex)
 		if not primitive_gate:
 			projected_corners.append(Geometry.project(vertex,frame) if point.y>=near_y else Vector2.ZERO)
-	var triangles: Array = face.triangles
+	var triangles: Array = compiled.indices if compiled else face.triangles
 	var depths := PackedFloat64Array()
 	depths.resize(triangles.size())
 	for i in triangles.size():
-		var corners: PackedInt32Array = triangles[i].corner_indices
+		var corners: Variant = triangles[i] if compiled else triangles[i].corner_indices
 		var depth := 0.0
 		depth += float(mapped_corners[corners[0]][1]); depth += float(mapped_corners[corners[1]][1]); depth += float(mapped_corners[corners[2]][1])
 		depths[i] = depth
@@ -903,8 +961,7 @@ func mapping(object: Dictionary, polygon: Dictionary, frame: Dictionary, palette
 	var result: Array = []
 	var screen := PackedVector2Array([Vector2.ZERO,Vector2.ZERO,Vector2.ZERO])
 	for slot in order:
-		var triangle: Dictionary = triangles[slot]
-		var corners: PackedInt32Array = triangle.corner_indices
+		var corners: Variant = triangles[slot] if compiled else triangles[slot].corner_indices
 		var a: Array = mapped_corners[corners[0]]
 		var b: Array = mapped_corners[corners[1]]
 		var c: Array = mapped_corners[corners[2]]
@@ -931,7 +988,12 @@ func mapping(object: Dictionary, polygon: Dictionary, frame: Dictionary, palette
 				for index in Geometry2D.triangulate_polygon(screen): clipped.append(mapped_corners[corners[index]])
 		else:
 			clipped = Geometry.triangle_vertices([a,b,c],frame)
-		if not clipped.is_empty(): result.append({"points":clipped,"color":triangle.color,"depth":depth,"kind":triangle.moving_kind if moving else triangle.structure_kind})
+		if clipped.is_empty(): continue
+		if compiled:
+			result.append({"points":clipped,"color":compiled.colours[slot],"depth":depth,"kind":compiled.moving[slot] if moving else compiled.still[slot]})
+		else:
+			var triangle: Dictionary = triangles[slot]
+			result.append({"points":clipped,"color":triangle.color,"depth":depth,"kind":triangle.moving_kind if moving else triangle.structure_kind})
 	last_reason = "" if not result.is_empty() else "fully clipped source face"
 	return result
 

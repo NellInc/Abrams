@@ -2,6 +2,8 @@ extends Node3D
 ## Presentation-only range landscape. Seed isolated from gameplay state.
 
 var materials: Array[StandardMaterial3D] = []
+var terrain_atlas: Texture2D
+var canopy:Array[Vector3]=[]
 var grass_material: ShaderMaterial
 var grass_sway_time := 0.0
 
@@ -53,6 +55,7 @@ func shader_material(code: String) -> ShaderMaterial:
 func _ready() -> void:
 	# Meadow: broad lush and dry patches, mid-scale clumping and fine speckle; the rut term draws the lane.
 	var ground_mat := shader_material("""shader_type spatial;
+#include "res://scripts/pc_tactical_materials.gdshaderinc"
 varying vec3 ground;
 """ + FILTERED_NOISE + """
 void vertex(){ground=VERTEX;}
@@ -73,9 +76,17 @@ void fragment(){
  float packed=1.0-smoothstep(0.12,0.53+blur,across);
  vec3 earth=mix(vec3(0.24,0.19,0.12),vec3(0.145,0.115,0.080),packed);
  ALBEDO=range_colour(mix(grass,earth*(0.60+patch*0.74+shoulder*0.25),rut));
+ vec2 turf_uv=ground.xz*16.0/realism_period(8.0);
+ vec2 dx=dFdx(turf_uv), dy=dFdy(turf_uv);
+ if(tactical_realism_ready){
+  ALBEDO*=realism_gain(turf_uv,dx,dy,rut>0.5 ? 10.0 : 8.0,length(VERTEX)*16.0);
+ }
  ROUGHNESS=0.97;
  SPECULAR=0.15;
 }""")
+	if terrain_atlas:
+		ground_mat.set_shader_parameter("tactical_realism_atlas",terrain_atlas)
+		ground_mat.set_shader_parameter("tactical_realism_ready",true)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var rng := RandomNumberGenerator.new()
@@ -121,6 +132,8 @@ void fragment(){
 			conifer.append(at)
 		else:
 			broadleaf.append(at)
+	canopy.append_array(broadleaf)
+	canopy.append_array(conifer)
 	var broadleaf_scales: Array[float] = []
 	var broadleaf_yaws: Array[float] = []
 	for i in range(broadleaf.size()):
@@ -169,6 +182,14 @@ void fragment(){
 	foliage.set_shader_parameter("shade_color",Vector3(0.10,0.15,0.06))
 	foliage.set_shader_parameter("light_color",Vector3(0.27,0.33,0.12))
 	_instances_fixed(_broadleaf_crown(),foliage,broadleaf,Vector3(0,7.0,0),broadleaf_scales,broadleaf_yaws)
+	# Orchard beyond the rear boundary. Separate streams leave all earlier
+	# vegetation, scales and rotations unchanged.
+	var orchard:Array[Vector3]=[Vector3(17,0,323),Vector3(20,0,336),Vector3(36,0,339),Vector3(54,0,321)]
+	var sizes:Array[float]=[0.87,1.1,0.9,1.2]
+	var yaw:Array[float]=[1.1,0.5,2.8,1.6]
+	canopy.append_array(orchard)
+	_instances_fixed(trunk,mat(Color("2f2a20")),orchard,Vector3(0,2.5,0),sizes,yaw)
+	_instances_fixed(_broadleaf_crown(),foliage,orchard,Vector3(0,7,0),sizes,yaw)
 	# Near-field meadow: swaying grass clumps covering both cover (z = 0) and range spawn (z = 180).
 	var grass_positions: Array[Vector3] = []
 	for i in range(30000):
@@ -184,6 +205,7 @@ void fragment(){
 		grass_positions.append(p)
 	var grass := shader_material("""shader_type spatial;
 render_mode cull_disabled;
+#include "res://scripts/field_wind.gdshaderinc"
 uniform float sway_time = 0.0;
 varying float tip;
 varying float dryness;
@@ -192,8 +214,8 @@ varying float shade;
 void vertex(){
  vec3 origin=MODEL_MATRIX[3].xyz;
  tip=UV.y;
- float gust=sin(sway_time*1.3+origin.x*0.09+origin.z*0.05)*0.5+0.5;
- float sway=sin(sway_time*2.1+origin.x*0.43+origin.z*0.31)*(0.5+gust);
+ VERTEX.y*=field_standing(origin.xz);
+ float sway=field_wind(origin.xz,sway_time);
  VERTEX.xz+=vec2(0.03,0.016)*sway*tip*tip;
  // Light grass as a canopy so blade backsides never read as black slivers.
  NORMAL=vec3(0.0,1.0,0.0);
@@ -209,6 +231,13 @@ void fragment(){
  ROUGHNESS=0.85;
  SPECULAR=0.25;
 }""")
+	var field_rng:=RandomNumberGenerator.new()
+	field_rng.seed=24681357
+	var barley:Array[Vector3]=[]
+	for i in 1700:
+		var stalk:=Vector3(8+(i%65)*0.33+field_rng.randf()*0.17,-0.05,299+floorf(i/65.0)*0.42+field_rng.randf()*0.15)
+		barley.append(stalk)
+	instances(_grass_clump(),grass,barley,Vector3.ZERO,field_rng)
 	grass_material = grass
 	instances(_grass_clump(),grass,grass_positions,Vector3.ZERO,rng)
 	var needles := foliage.duplicate()

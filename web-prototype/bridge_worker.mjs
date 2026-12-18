@@ -295,13 +295,18 @@ class CoreWorker {
   }
 }
 
+function releaseCore(instance) {
+  try { instance?.terminate(); }
+  catch { console.warn('Checkpoint worker cleanup failed'); }
+}
+
 async function spawnCore() {
   const instance = await CoreWorker.spawn();
   try {
     await instance.call('start', {zip, catalog});
     return instance;
   } catch (error) {
-    instance.terminate();
+    releaseCore(instance);
     throw error;
   }
 }
@@ -644,7 +649,7 @@ async function state(message) {
     if (previous) await storedSlot('put', 0, previous);
   } catch (error) {
     try { freshObserver?.destroy(); } catch {}
-    fresh?.terminate();
+    releaseCore(fresh);
     throw error;
   }
   if (previous) storedSlots.set(0, slotMeta(previous));
@@ -665,7 +670,7 @@ async function state(message) {
   finally {
     // The load is committed: retiring the old core can never turn it into a failure.
     try { retiredObserver.destroy(); } catch {}
-    try { retiredCore.terminate(); } catch {}
+    releaseCore(retiredCore);
   }
 }
 

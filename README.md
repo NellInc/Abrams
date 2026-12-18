@@ -53,7 +53,7 @@ The two run in tandem: the original PC executables run inside DOSBox Pure, while
 
 ## Features
 
-* Tank-cover main menu with **Scenario**, **Campaign**, **M1-Info**, **Settings**, **Extras** and **Quit**. Extras contains Compare Artwork and the Mission Guide; the separate calibration range opens with `Calibration Range.command`.
+* Tank-cover main menu with **Scenario**, **Campaign**, **Practice Range**, **M1-Info**, **Settings**, **Extras** and **Quit**. Extras contains Compare Artwork and the Mission Guide; the range also opens with `Calibration Range.command`.
 * High-resolution cockpits, portraits, briefings, information screens and ending newspapers, retaining the original visual style.
 * Reconstructed typefaces, animated intro credits and a memorial dedication.
 * Instant switching between six graphics modes: **EGA**, **EGA Upscaled**, **Genesis**, **Genesis Upscaled**, and the experimental **Modern** and **Tactical**, with an independent **HUD Style** (Restored or Tactical).
@@ -108,7 +108,7 @@ From an equipped checkout:
 ./tools/validate.sh
 ```
 
-`Play.command` runs the original game. The Godot editor's default scene is a separate development range. Checkout saves default to `artifacts/pc-boot-viewer/saves/`; preserve them when clearing test output.
+`Play.command` runs the original game. Practice Range freezes the original guest and uses its own save. The editor opens the same exercise standalone. Use `--range-reference` after Godot’s `--` for the earlier range presentation. Checkout saves default to `artifacts/pc-boot-viewer/saves/`; preserve them when clearing test output.
 
 * `godot/`: presentation, audio, controls and rendering tests.
 * `tools/`: emulation bridge, resource extraction and packaging.

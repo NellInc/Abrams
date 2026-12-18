@@ -19,10 +19,10 @@ import urllib.request
 import wave
 
 try:
-    from tools.source_guard import inside_source
+    from tools.source_guard import inside_source, write_metadata
 except ModuleNotFoundError as error:
     if error.name != 'tools': raise
-    from source_guard import inside_source
+    from source_guard import inside_source, write_metadata
 
 ROOT = Path(__file__).resolve().parents[1]
 PREFERRED = "gemini-3.8-flash-tts"
@@ -161,9 +161,9 @@ def generate(args):
                 "processing": "Original dry generated WAV, no audio processing",
                 "status": "dry-run" if args.dry_run else "in-progress", "voices": {}}
     receipt = args.output / "manifest.json"
-    receipt.write_text(json.dumps(manifest, indent=2) + "\n")
+    write_metadata(receipt, json.dumps(manifest, indent=2) + "\n")
     for name, cue, role, url, body, performed_text in prepared:
-        (args.output / f"{name}.request.json").write_text(json.dumps(body, indent=2) + "\n")
+        write_metadata(args.output / f"{name}.request.json", json.dumps(body, indent=2) + "\n")
         if args.dry_run:
             continue
         secret = keychain_secret(args.keychain_service, args.keychain_account)
@@ -183,10 +183,10 @@ def generate(args):
                                     "text": cue["caption"], "performed_text": performed_text,
                                     "direction": role["style"] + " " + cue["direction"],
                                     "generator": args.model, **metrics}
-        receipt.write_text(json.dumps(manifest, indent=2) + "\n")
+        write_metadata(receipt, json.dumps(manifest, indent=2) + "\n")
         print(f"Generated {name}: {metrics['duration_seconds']:.2f}s, {metrics['sample_rate']} Hz", flush=True)
     manifest["status"] = "dry-run" if args.dry_run else "generated, listening review pending"
-    receipt.write_text(json.dumps(manifest, indent=2) + "\n")
+    write_metadata(receipt, json.dumps(manifest, indent=2) + "\n")
 
 
 def main():

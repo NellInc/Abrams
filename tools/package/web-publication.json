@@ -8,7 +8,7 @@
  "files": {
   "branding/abrams-cover-remastered.png": {
    "set": "common",
-   "sha256": "12f1c55af86a46aa7ffc28637a28279eb2db5788f156f782f63d718d06e7eeae"
+   "sha256": "111c6fd833ded4cabc9bc3f8afc6453039ee2275e5d1455a6f065a89a84d7c49"
   },
   "docs/player-reference/credits.json": {
    "set": "common",
@@ -20,35 +20,35 @@
   },
   "docs/player-reference/manual-map-convoy.png": {
    "set": "common",
-   "sha256": "5b5a4b07d7f87c8a8e9ea21a0a3c97ea9710c595dc6274cb2f89370263935cc6"
+   "sha256": "7293dfe7783f32fb9d497d73c427b781985fb6c2cbb3a47eb72ef2e18c4f0b0f"
   },
   "docs/player-reference/manual-map-hannover-push.png": {
    "set": "common",
-   "sha256": "7a3f6d52eefc16c2d92774234d2b85e00897a230b82148df45d0c71f4fc70a9c"
+   "sha256": "e4276c279332cac50799dfa387707f8544eb019df1c30115142a4ad98f615f90"
   },
   "docs/player-reference/manual-map-mass-destruction.png": {
    "set": "common",
-   "sha256": "02058bcbda153d797947179413a2dc0d4386aa8e5e23c64253b17e132c682e8e"
+   "sha256": "bd83db0430534abb6c31ea84fca217f4751c1148cca9a94ab3b8b0e172eb9fbf"
   },
   "docs/player-reference/manual-map-nuremberg-highway.png": {
    "set": "common",
-   "sha256": "6fb807333de87426dd93553f55a80219982be45aafc89c922a56551cc7933af3"
+   "sha256": "aced4365a64b3c9639001e5db506493ec5643ad61c8eb40eec45ba179db83fe1"
   },
   "docs/player-reference/manual-map-siegen-infiltration.png": {
    "set": "common",
-   "sha256": "11e8e7f80d6b44124f798f00cb038db1a1a2473fbdb248f7bcb0107977d2ce4d"
+   "sha256": "77d401b301698dbbe973af10984532a83752b4655f192ea712b8e2585c15e089"
   },
   "docs/player-reference/manual-map-the-mossel-defense.png": {
    "set": "common",
-   "sha256": "c12045bb2985854396164e839821cd6e7abb37c0463af82bc4394a1b343761cb"
+   "sha256": "6a4b5d33e17802515179adfa74b6f947ff2a89729bd469e5d1593bb21a907427"
   },
   "docs/player-reference/manual-map-the-mossel-intercept.png": {
    "set": "common",
-   "sha256": "7524d46cde786025f8ec599d2d55216842c8b874816a6a1586f6f74ab9c5a3a3"
+   "sha256": "1795ca0d3724bd56fa35e53f7b5ab9e4e3edbe8d6d122351b0e4c1c7d7279fd8"
   },
   "docs/player-reference/manual-map-the-road-to-bonn.png": {
    "set": "common",
-   "sha256": "b7bfbfa70694c071b5c21be38371a2ca6b92a3256621d16a09f84dedef00da79"
+   "sha256": "9fcbf1b737638ee049b975f5c12a0507c0dc671c002a3f1942e6ed1ae0c94cf6"
   },
   "docs/player-reference/scenario-convoy.png": {
    "set": "common",
@@ -184,99 +184,99 @@
   },
   "docs/player-reference/wireframe-acrv-2.png": {
    "set": "common",
-   "sha256": "158692065fa701a6f584e4cdedcb4fbd89c428d5d07651f81908890e08d03338"
+   "sha256": "36050a6f327acc92f071cd0e865ff5acc6b65ef472581067e401565a7b8ae661"
   },
   "docs/player-reference/wireframe-bmp-1.png": {
    "set": "common",
-   "sha256": "663b786964d21712b9e768e0a19804ca1a42ae387f4a28abe8e2a651901b3ce9"
+   "sha256": "19cd90fd9aa70963ae2c5249c54d3c9ed2028c15b0045047c96061e0e06892bb"
   },
   "docs/player-reference/wireframe-bmp-2.png": {
    "set": "common",
-   "sha256": "3aee1e03e44a7a15402b7553e2f57b39bb48b659dbb6afaedd3e0d895403980c"
+   "sha256": "8703e651f56685156312dece88b2b050fd704ea1106405e6a4c64f985743725b"
   },
   "docs/player-reference/wireframe-brdm-2.png": {
    "set": "common",
-   "sha256": "782462f5071db570a591c709d9e5e90dd00dea2e636d643ba5c7bad383e74eae"
+   "sha256": "cbc83c6eef30f33bdeac48a214b6ff690e70c961f6bdbbe4b7eee3172884af80"
   },
   "docs/player-reference/wireframe-btr.png": {
    "set": "common",
-   "sha256": "c42d50085d00a799ac161b371c2ef852c78a3c2e7dec104a7f3749cec60e988f"
+   "sha256": "98f80b4000a51e1ad5b1fe6050d2de55dbc384c3f1da9743802460276152c60a"
   },
   "docs/player-reference/wireframe-m113.png": {
    "set": "common",
-   "sha256": "c2edc60c5d8d408cfbf66e0c2eaae98822e55da0ad7f74420bf04edcb7981eba"
+   "sha256": "ebae68ed4828dc3cd8bb861b3db7615738a2f9082a76e183800950c70c591752"
   },
   "docs/player-reference/wireframe-m1a1-abrams.png": {
    "set": "common",
-   "sha256": "15b9d6648bf65ac2c870d6c84dac55bf1e84a83eb898f178a948b7aa322763ec"
+   "sha256": "451c6d6ca6cd91315ca0db971a4034246c17796bd1873af9ca2d8bb6ffbccf99"
   },
   "docs/player-reference/wireframe-m2-bradley.png": {
    "set": "common",
-   "sha256": "9db5471a9b42d4c4804efee0a81df3f2bcab4cb5feacca22ead13eac22cf1f91"
+   "sha256": "db2b78121775db3397f72d162c691b4430e15cda6c7debdd654a092ebd18e0ff"
   },
   "docs/player-reference/wireframe-m60a3.png": {
    "set": "common",
-   "sha256": "b1d14333d67d289fbd4c1020f5698e303789c597a2ea5de8b2730634878c7ee1"
+   "sha256": "c92432fd44ca77bf1b164d6912ad47210d7e806b88881dc1524369f6974c0fc3"
   },
   "docs/player-reference/wireframe-mi-24-hind.png": {
    "set": "common",
-   "sha256": "829fbcfac79578167c55f25738a639b0c7c55bf6d07c4a43145d519921ade915"
+   "sha256": "8c4af9c120106813227baba4e74da07485801517cc6f21f81a388a19ed7c7de8"
   },
   "docs/player-reference/wireframe-t-62.png": {
    "set": "common",
-   "sha256": "2a5861b45f79a108574b2ce7f085a9dab0c6894e9966949d6e70bcc1bcd5aeea"
+   "sha256": "1759b267998697dbdbe53d4b0468b5301563fcbbae4215a5a387d31d2731d660"
   },
   "docs/player-reference/wireframe-t-64.png": {
    "set": "common",
-   "sha256": "6e43b77d3c1ccfb939b35b7988f0f1ae1a020a8cf538cdf50a8177374e56d982"
+   "sha256": "49a3f725cd708ba02559d2e5cd55278cabc9d51cef254e230d1f9af2072d0075"
   },
   "docs/player-reference/wireframe-t-72.png": {
    "set": "common",
-   "sha256": "58ef7bc6ec8b9c2c201090226d664a2631fe5bbb243b82cb6ba8c5db22d6914e"
+   "sha256": "f3ab350221dd9a2fe7d4a52c5d9b0c5ecf609d1827df4b716d068d1fb487dde6"
   },
   "docs/player-reference/wireframe-t-80.png": {
    "set": "common",
-   "sha256": "e9841a52dc1bb14ce13456a1dbadc8e0957991631a7e75b1febcf25351d819c8"
+   "sha256": "35318e08f691cfcfc337a2c821305bbe9a97f7a35712f33c783d09aecf2e3dad"
   },
   "local-art/genesis/cockpit-v2/commander-genesis-v1.png": {
    "set": "genesis",
-   "sha256": "4182083afd976950281f1bb3d303311b783e3ee68148858c7fb5b2a19227e180"
+   "sha256": "08c66d2202b7c2e697d9e1d1b6a2f1f8517fe8d51b468daafdbf39bb566b53ab"
   },
   "local-art/genesis/cockpit-v2/cupola-genesis-v1.png": {
    "set": "genesis",
-   "sha256": "6daec85d79914aedbb28233c021beeaa2f478ea0db643b71625dc6bc3314ab0b"
+   "sha256": "eb8fd1be41934a93b5a2486e7736d479077e7f7fa4e9cb873168ff52e193ce54"
   },
   "local-art/genesis/cockpit-v2/driver-genesis-v1.png": {
    "set": "genesis",
-   "sha256": "7429042e9b42eb89e340cf87e80632894d6d9f7a83a37c1bde99041190ecf1b2"
+   "sha256": "3ddb34cc51c0cd566afad23ebad783f2db28c0e6f9f8ec871c57e4eeca59d988"
   },
   "local-art/genesis/cockpit-v2/gunner-genesis-v1.png": {
    "set": "genesis",
-   "sha256": "f396cd9ade02fb6a6e6aeb7d13cd2e72dde0eabb79bf1a77f218c979d507f41a"
+   "sha256": "ce336414d0984a073a7da83d1d7bb661f24c57d39b4ded1abbbc5e1f9ca2a59f"
   },
   "local-art/genesis/cockpit-v2/systems-status-genesis-v1.png": {
    "set": "genesis",
-   "sha256": "b14de0de38209c593f2fcb59463428729ccd51f4af8ba9ccfd5c288307f93d83"
+   "sha256": "e52f76863d3a60681af1e8b6bdf9dfb789b62f456676096ce39c2fd6f01d6fa3"
   },
   "local-art/genesis/remastered/aftermath-v1/scene1-v1.png": {
    "set": "common",
-   "sha256": "b8657bd73d0fb120bd3e08fa16796de7c1dc5e0c1a2acbd2ef59394428813080"
+   "sha256": "efd96c5151cf4efe638a23dcce6bfe4e73d53cbdb485b8969f48173c2028dd05"
   },
   "local-art/genesis/remastered/aftermath-v1/scene2-v1.png": {
    "set": "common",
-   "sha256": "8cc39ddc46ba346c6a72288de15a69ac73507aa4c996466b67e25d26277df00d"
+   "sha256": "98354499e1e3ec7c439059903dd9233f38ff646df206bebef913f0c6fb134bbe"
   },
   "local-art/genesis/remastered/armament-v1/weapon-cannon-v2.png": {
    "set": "common",
-   "sha256": "86ddcf38945ca233a274831c95e682681a0ce7401e71a69b150403c540ca675b"
+   "sha256": "9834bee08b681c7278473328418dbe81f4b060b0ba151d7360dd63a6521be6a8"
   },
   "local-art/genesis/remastered/armament-v1/weapon-coax-v2.png": {
    "set": "common",
-   "sha256": "9e6c58a91b33167d94b8d9ffe0bfdf53aef103312218fb60f7695faf2e9855c0"
+   "sha256": "419ba3a32200917c49eabefc6cc806367526cae6458bf1b3cd0f8acd57ce2615"
   },
   "local-art/genesis/remastered/armament-v1/weapon-smoke-v2.png": {
    "set": "common",
-   "sha256": "e0997fb64f6862381e55144d461ee26c073f33b50faa3d22f6f8bf20aa1f036c"
+   "sha256": "f8de0e24ba761923df3d7f9bccab97d50a21490394230dae004d3c1142e8a6a9"
   },
   "local-art/genesis/remastered/crew-diagram-v1/crew-diagram-v2.png": {
    "set": "common",
@@ -284,39 +284,39 @@
   },
   "local-art/genesis/remastered/crew-v1/commander-v1.png": {
    "set": "common",
-   "sha256": "5f16b256d211dbdbf4dd6a49bf81e8dedd9000444901e691c7081baa77efbbd6"
+   "sha256": "60ccf539216a4cdc1d5ba139e08efb404498b187b02b1b5e39036534086f0284"
   },
   "local-art/genesis/remastered/crew-v1/driver-v2.png": {
    "set": "common",
-   "sha256": "fff88ec76c9455500b6564b1c78be5495b3009e4cee728d582b3fd557db548d1"
+   "sha256": "af63c57a15b0c26a55f3a133cb3b8447379492d09f05f86fbe6f3365077b670e"
   },
   "local-art/genesis/remastered/crew-v1/gunner-v2.png": {
    "set": "common",
-   "sha256": "60428eddc7c59fbdde2bc0f13693f1c2e2c7e8f3fc0dc6f70774b4c3d8be8e96"
+   "sha256": "1cdb961c6547efe6f9dae91652bb562f00622826655a8690d92045aca1b41ce6"
   },
   "local-art/genesis/remastered/crew-v1/loader-v1.png": {
    "set": "common",
-   "sha256": "a392fe5714d04c05098eddb17d468f0c41bbdb4d851d67d2ad61742a8819e919"
+   "sha256": "998192a509c1ef335dc30dbf7eb49b631d74c14c7d3033e91471dfa03fe87ce9"
   },
   "local-art/genesis/remastered/effects-v1/impact-15-native-candidate.png": {
    "set": "common",
-   "sha256": "b931d8f463483d3ff901203351cf553b4fdaa8d0df231f03ae28e9819b4fc7d4"
+   "sha256": "7b74f5e897a2b0e207c786c489885b154be602721ccb58f79441591528c5f6a3"
   },
   "local-art/genesis/remastered/effects-v1/impact-16-native-candidate.png": {
    "set": "common",
-   "sha256": "15e46c62fc8b894b483c46129b9182e8d965284772e18f5f1520571ee79c3a85"
+   "sha256": "d1efe6e54c5ba57dd8902df0fed992b0845760de7370d58e830ca4221261ce94"
   },
   "local-art/genesis/remastered/effects-v1/smoke-17-candidate-03.png": {
    "set": "common",
-   "sha256": "943bd58dddc59ebd8ed97363de1e545a96226f91d0b5d6bdc46b0511780211f4"
+   "sha256": "3737fcf01168274143b2a347fff1813c72df8c3e06343d34fe76b9ac593a5827"
   },
   "local-art/genesis/remastered/effects-v2/effect-00.png": {
    "set": "common",
-   "sha256": "cb40e4da46bba54b257ad55f75209a706cce2a3cc8dae595435725f1a6a8f3c5"
+   "sha256": "f9b46783d86e51491965c9d06cb5637010efe517371b3b5614befee921775fb0"
   },
   "local-art/genesis/remastered/effects-v2/effect-01.png": {
    "set": "common",
-   "sha256": "49dc990138bcdf1c3731e1e0d342e6291ccd84bc3766ff09a3ed8bea2f5a69a5"
+   "sha256": "bcf9f7538a0ccd4bc184040ad9fcae2b1fcbe5e6f5f7102888d007a93b4423cd"
   },
   "local-art/genesis/remastered/effects-v2/effect-02.png": {
    "set": "common",
@@ -324,27 +324,27 @@
   },
   "local-art/genesis/remastered/effects-v2/effect-03.png": {
    "set": "common",
-   "sha256": "f9114d6e2cd4d87609ed7edede0ab94706e802b41eededb1f4b4402b0ef382f9"
+   "sha256": "ae60dab552011fdedc5333a93d2b4f9e962c6e508f5f833e26739047e33204e1"
   },
   "local-art/genesis/remastered/effects-v2/effect-04.png": {
    "set": "common",
-   "sha256": "8193532a6c21cd255f1e70109d0900e894c3dd1dd59db98986ad1754049787bc"
+   "sha256": "b497cda14e0385030d019f5e5f647817434d46562da41d5c188068e27ac77a89"
   },
   "local-art/genesis/remastered/effects-v2/effect-05.png": {
    "set": "common",
-   "sha256": "d82d2157d6fd6f5bd75df5fe24c49fb62efa6f33ee150057ad581b8d3341b124"
+   "sha256": "22d1b2ff20cae01caf75a8efb02abc3b4e74fe2e346303a6609f6d2e439f5116"
   },
   "local-art/genesis/remastered/effects-v2/effect-06.png": {
    "set": "common",
-   "sha256": "c0f34771fd639818479a300c787aabed34e1f28c9b796358dc9c2b3cd09e69a6"
+   "sha256": "18f1d9220e9f963dd991bb1ca9a509790f653516280042c9fca2ec386a4988ab"
   },
   "local-art/genesis/remastered/effects-v2/effect-07.png": {
    "set": "common",
-   "sha256": "940656c0fef93451ad9f875d6ef4338327e8a42e765bdfd52c08c5886f756757"
+   "sha256": "5aaa47eb5804b6c7daa617e8e24defdacb97c81ceaf288be9c6b187c70c6a4a9"
   },
   "local-art/genesis/remastered/effects-v2/effect-08.png": {
    "set": "common",
-   "sha256": "d3d8eb51cc13fde9f455d54c5f1985761f7cc24d4a0741981c9ab761f6ad450c"
+   "sha256": "ea3bfccfe184b6a8f52fa5ce90089f7464e6ca961d1b2353aeca4518e02f7a8a"
   },
   "local-art/genesis/remastered/effects-v2/effect-09-r2.png": {
    "set": "common",
@@ -356,15 +356,15 @@
   },
   "local-art/genesis/remastered/effects-v2/effect-11.png": {
    "set": "common",
-   "sha256": "5a10086527ff0158ecae6110f78d6742651958c29e6011b5ccdc4d2391796d48"
+   "sha256": "5231e84f8442721e35e47804e34816cd7163c3839788928ea460e93b2bb13d2a"
   },
   "local-art/genesis/remastered/effects-v2/effect-12-r2.png": {
    "set": "common",
-   "sha256": "4138dca29c239913334c9bf93fb132569f55792e633399dc41f477da88c30b3d"
+   "sha256": "2181664e167edd68e2a44a8a6d98619440e5e7810c9baa4fbc8eefc88bda5a20"
   },
   "local-art/genesis/remastered/effects-v2/effect-13.png": {
    "set": "common",
-   "sha256": "dd3ac354ed7068180717d2357df88bd34ca5a3074ad2c716b25c2a980ebebe2c"
+   "sha256": "60367b6387d511dcca74ce54f068db3f7d07bec81de8101af4ad1f8daf00b170"
   },
   "local-art/genesis/remastered/effects-v2/effect-14.png": {
    "set": "common",
@@ -380,15 +380,15 @@
   },
   "local-art/genesis/remastered/info-v1/ammo-ax-v2.png": {
    "set": "common",
-   "sha256": "663b49625119b175515be1f7a94506fe030df7a6193f20d271681cce6a46368b"
+   "sha256": "6b21a90dbb93deb79f70d5698f93c5b41a563ac615d244b8d22ad14d0a0232a8"
   },
   "local-art/genesis/remastered/info-v1/ammo-heat-v2.png": {
    "set": "common",
-   "sha256": "c0ec2cefdf6198971281c05384b3fb4c2b51a91c920eededba672e5914f40337"
+   "sha256": "9e28a3bd9121947b4c616801074d871e94c7a5307044e9c64da75a4e12cee966"
   },
   "local-art/genesis/remastered/info-v1/ammo-sabot-v2.png": {
    "set": "common",
-   "sha256": "cf125f9b32da589217ea9c802803ed710198088abcc21e7e92e6218ac6c7fbb6"
+   "sha256": "ac492585413db0cd52966b7e6918d49c0a9e7170fe361a698bfc4023756ad952"
   },
   "local-art/genesis/remastered/information-completion-v1/abrams-caption-v1.ttf": {
    "set": "common",
@@ -396,11 +396,11 @@
   },
   "local-art/genesis/remastered/information-completion-v1/cannon-topdown-v1.png": {
    "set": "common",
-   "sha256": "359f5884e71f9c081a1073a5935b0b55f6e4e08d7bce95d4c929a304d59000cf"
+   "sha256": "234888c98bf68120207fa42db54ec5e177d7880e94f8be96a492cb364ecbee11"
   },
   "local-art/genesis/remastered/information-completion-v1/coax-topdown-v1.png": {
    "set": "common",
-   "sha256": "15539f2be5ab2aaeb8acd8e0e8ab73517c7df69161d2d1d66c8ff9e285135a9e"
+   "sha256": "3a36f71179d05b5df453938b6dc3e5d64bd6752b7c323d4d48e075c06b52aea9"
   },
   "local-art/genesis/remastered/information-completion-v1/m1a1-caption-v1.ttf": {
    "set": "common",
@@ -412,31 +412,31 @@
   },
   "local-art/genesis/remastered/information-completion-v1/smoke-topdown-v1.png": {
    "set": "common",
-   "sha256": "a3c472ac85d3b724ae0e5f26151abb4bbd2fa677f16c674ecd3b873becbbd4d4"
+   "sha256": "4f97c92b09cf9c1e2a2881d9c035fc451f71f48d961fe2a70093b61ccf2d4446"
   },
   "local-art/genesis/remastered/intro-v1/flash-atlas-v1.png": {
    "set": "common",
-   "sha256": "df55f12daf04a9e9dc44663b399c88041665699b699139d863c6e779d517d05c"
+   "sha256": "8f483698cac520092912182dd03e5a3df6e512dc7ebe2fe683e324b116e01add"
   },
   "local-art/genesis/remastered/motor-pool-v2.png": {
    "set": "common",
-   "sha256": "3fb46798b867ca528f96e8bc0a70d6f3a9e7a1016ca87f3e8549562469019c76"
+   "sha256": "d32baa65a71d8b3d2f2a0de2f0d93e6e7298a7de8247c696873bfabeff3b84fb"
   },
   "local-art/genesis/remastered/newspapers-v1/defeat-v1.png": {
    "set": "common",
-   "sha256": "debf3917aabf2de39ffdddd3949501843f175a27ce08abfb6320c51c9afc404b"
+   "sha256": "9cd30e7391b1701bebe859e4fb12f7b74bddf868da7af50766719065f82cc780"
   },
   "local-art/genesis/remastered/newspapers-v1/stalemate-v1.png": {
    "set": "common",
-   "sha256": "5ff53ddb2b5af4d7f357140759611692ef8f1810581a1712d6d3cb56e1156fbe"
+   "sha256": "3c506f70debc5c6dc21ade74a5cf9e75110338a4222f0d013ea47450f15300f6"
   },
   "local-art/genesis/remastered/newspapers-v1/victory-v1.png": {
    "set": "common",
-   "sha256": "1260b4c525036b6daaa8d615d7a4c272e202be0b5ce559149598f09ab84d26ed"
+   "sha256": "081e54021fd4a9b80b8d66a4ade48639ca130e5003660f378658dadb6063b39c"
   },
   "local-art/genesis/remastered/office-background-v1.png": {
    "set": "common",
-   "sha256": "6aebd32959fca4eb45dca58bc16532b2df1e5d85634a997f46cff8b8695b628c"
+   "sha256": "70c023b37fe97fe92b2f924ef47bbf33f35bae2c6e15e1d9608365fe9d1cfa45"
   },
   "local-art/genesis/remastered/terrain-v1/hill.png": {
    "set": "common",
@@ -448,23 +448,23 @@
   },
   "local-art/genesis/remastered/wilson-completion-v1/wilson-arm-lowered-v1.png": {
    "set": "common",
-   "sha256": "83393d91fae4da04a4a93c1e8ecf49b82d50f5cba02d87910475785b40842df1"
+   "sha256": "c730c76091be09e179b1972b6c3eeafdf8e46c427858ccc5253d057e58ad4c79"
   },
   "local-art/genesis/remastered/wilson-completion-v1/wilson-pistol-raised-v1.png": {
    "set": "common",
-   "sha256": "346582a43794c511b9d9f200de14cb373aec2e990ac4e818dbc6e45871f112cf"
+   "sha256": "7a28413ea2d3e1855061d7d6518a6ac099f1567f5f334c0ddee855ff910bc0f4"
   },
   "local-art/genesis/remastered/wilson-completion-v1/wilson-thumbs-up-v1.png": {
    "set": "common",
-   "sha256": "a4175825bff39baa9d446619a1244a4e293673c9405955c958c68d6df8a8c41c"
+   "sha256": "6f32746349ecdc758a39cc9977ef0423fbf35a4ba36f63e7f4887262be9fd4cc"
   },
   "local-art/genesis/remastered/wilson-facepalm-v1.png": {
    "set": "common",
-   "sha256": "11a3b80e2cd92d39c5c6193c4d8534d0f0274243c99dc3dbdb5a91fc8a7209c9"
+   "sha256": "21e54559ec2d835c1e0c36eaa039f893c58d3ccdae51f9f5953f66b64f0293a2"
   },
   "local-art/genesis/remastered/wilson-gesture-v2.png": {
    "set": "common",
-   "sha256": "9a433788ab13858718794eb8617d240f2e6a3b94887bb0cfb997f451f5889e81"
+   "sha256": "8aa4938664da45c53a1c69461e74fcac049f9aa99f706cdb3c6702ba616a77dc"
   },
   "local-art/genesis/remastered/wilson-v1.png": {
    "set": "common",
@@ -472,23 +472,23 @@
   },
   "local-art/genesis/status-damage-v1/damage-0.png": {
    "set": "genesis",
-   "sha256": "c9296f2155e2489ab812f648f961f2de32f4661de37d52823525cf0cdddbf450"
+   "sha256": "297a5870a9a9b9787db0b2cdcc78352ba8bb34699ddc815115ac01f65c4ca05b"
   },
   "local-art/genesis/status-damage-v1/damage-1.png": {
    "set": "genesis",
-   "sha256": "fb5370727d8e4be035fe80037f16acf827eac60439ba07ee7822d5933a34526b"
+   "sha256": "65b3f1826509a8bd4200471a6c1b5dc7ecabf05e75407f38c27b4e58715ff1e0"
   },
   "local-art/genesis/status-damage-v1/damage-2.png": {
    "set": "genesis",
-   "sha256": "130117d2f52e5705186ac25fb05c682d01eb4b69d68c2235c6294b5e4700dcdf"
+   "sha256": "0351748ba827f4c7220a8e58c87bc185b238b1f6cec7384f2d4c7f985ea86ff7"
   },
   "local-art/genesis/status-damage-v1/damage-3.png": {
    "set": "genesis",
-   "sha256": "3eb8b1dce942c227c6d2374c729e87449688510bfa8f6f709c87bf2d227d3280"
+   "sha256": "b03cfe13a86ab157115c73e7f8eaf868a55c2b0009fe52666d8fe62c4ead5e35"
   },
   "local-art/genesis/status-damage-v1/damage-4.png": {
    "set": "genesis",
-   "sha256": "728ea760bc985a49d0cd638bf15294db51f6b5949e9115d39b29d9180d5a4060"
+   "sha256": "3c0179c1aef0df8d9f45cedf184b2c6ce14ccff94f44180f3448a9e43d1aec16"
   },
   "local-art/genesis/status-damage-v1/difference-0.png": {
    "set": "genesis",
@@ -512,7 +512,7 @@
   },
   "local-art/genesis/status-damage-v1/manifest.json": {
    "set": "genesis",
-   "sha256": "6ee3afc545bb75c91e8ff1e24f4410f238b337f98834905327e672be185d22d9"
+   "sha256": "39e5da49393ab82d35600b9ddde8fecde9f47c2a2519a648d817b532e821653a"
   },
   "local-art/pc-frontend-v1/office.json": {
    "set": "common",
@@ -520,19 +520,19 @@
   },
   "local-art/pc-graphics-native-v1/graphics.json": {
    "set": "common",
-   "sha256": "c35a2628fa44e91ea716a0522290efe3a3307a010ca96eb189ae7078bd006cc1"
+   "sha256": "a0f95eccd7acef1a5d928d7ca3c9522c28b7f43f5895e4efa8eaada66d21aaec"
   },
   "local-art/pc-information-completion-v1/information.json": {
    "set": "common",
-   "sha256": "65da8be43af5d62ff6fd77e374393c6621effacea556ad02e120a4f80e35c769"
+   "sha256": "f534f0454ed4e5b8b3f2fd6959776e182cf6eb10ad7bceafa9404381fa3ed26d"
   },
   "local-art/pc-information-v3/information.json": {
    "set": "common",
-   "sha256": "835ef4cc94a560f35a3ba74a928e39a533833300866c6b8692ffd12de8d0b203"
+   "sha256": "358e52aed05074bf217746cf16e9cdc2c4cc843836f47cbb3f6db7921dcd68aa"
   },
   "local-art/pc-intro-v2/intro.json": {
    "set": "common",
-   "sha256": "302bf7dae0d9aa7605aaf3b849074f986ea7212bb3d9ec29bb09956b505f437f"
+   "sha256": "c015d9c4b1d3ba395ce58fed80536f42a4722bd2547e3344d317cc58c7a11d98"
   },
   "local-art/pc-map-frame-v1/frame.json": {
    "set": "common",
@@ -552,7 +552,7 @@
   },
   "local-art/pc-newspapers-v1/newspapers.json": {
    "set": "common",
-   "sha256": "9513a1c78ae1e150e95ff0e948378344409e6aae4f79f267a502cf8e73013875"
+   "sha256": "69d41e59882a94606ec33563b5bf3327f16ef758ace257ca7d8ca5d33480ef35"
   },
   "local-art/pc-outline-fonts-v5/6x6.ttf": {
    "set": "common",
@@ -576,7 +576,7 @@
   },
   "local-art/pc-splash-aftermath-v1/catalog.json": {
    "set": "common",
-   "sha256": "233d9c5c44c22ae4f66923dd4df1ce7a47dbfba8b35b14ecb6b89df71e9a9cd4"
+   "sha256": "952314b670a44f556daf1c90e9341eff9b0e1f3113ade65166ad29903fa9852a"
   },
   "local-art/pc-splash-aftermath-v1/publisher-v1.png": {
    "set": "common",
@@ -644,11 +644,11 @@
   },
   "local-art/pc-ui-remastered/gunner-plate-v2.png": {
    "set": "genesis",
-   "sha256": "d559a238fd34878ba7e22ffdfc84343e6a99f66cfe68fb23d038880ff7edc6d2"
+   "sha256": "7fdfcc7cb3be8c7e17fa198a203071f72638b2f331eafe8b1af07ec24a482e3f"
   },
   "local-art/pc-wilson-completion-v1/office.json": {
    "set": "common",
-   "sha256": "496ebda60cee99c10f386bd49588239b0bb26118947b997e4f8f1e3df73b137a"
+   "sha256": "a720a6909db14630f7e75ef0e33528e52df1b2bb70a6c90a65d9ec648e5b77e6"
   },
   "local-audio/frontend-music-v1/briefing.wav": {
    "set": "genesis",
