@@ -1,0 +1,2476 @@
+{
+  "schema": 1,
+  "scope": "Complete Col. Wilson briefing and debriefing dialogue lines from original BRIEF.EXE and END.EXE, performed in dual Classic (White) and EGA (Black) Colonel voices via Gemini 3.1 Flash TTS.",
+  "model": "gemini-3.1-flash-tts-preview",
+  "voices": {
+    "classic": {
+      "voice": "Alnilam",
+      "style": "A weathered, gruff, authoritative late-50s white American U.S. Army Armored Colonel speaking directly across his office desk during a 1989 Cold War briefing or debriefing. Dry close office microphone, crisp diction, zero background music or radio static. Speak only the supplied transcript verbatim."
+    },
+    "ega": {
+      "voice": "Algieba",
+      "style": "A commanding, deep, resonant late-50s Black American U.S. Army Armored Colonel speaking directly across his office desk during a 1989 Cold War briefing or debriefing. Dry close office microphone, rich authoritative baritone diction, zero background music or radio static. Speak only the supplied transcript verbatim."
+    }
+  },
+  "cues": {
+    "wilson_001": {
+      "id": "wilson_001",
+      "sources": [
+        "BRIEF",
+        "END"
+      ],
+      "match_texts": [
+        "\"A Soviet interdiction force has cut off resupply to our front line base.\""
+      ],
+      "spoken_text": "A Soviet interdiction force has cut off resupply to our front line base.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_002": {
+      "id": "wilson_002",
+      "sources": [
+        "BRIEF",
+        "END"
+      ],
+      "match_texts": [
+        "\"The last supply convoy I sent was wiped out. And that...\""
+      ],
+      "spoken_text": "The last supply convoy I sent was wiped out. And that...",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_003": {
+      "id": "wilson_003",
+      "sources": [
+        "BRIEF",
+        "END"
+      ],
+      "match_texts": [
+        "\"Makes me mad!\""
+      ],
+      "spoken_text": "Makes me mad!",
+      "emotion": "stern",
+      "direction": "Harsh, gruff, clipped, disgusted military reprimand with sharp dry bite."
+    },
+    "wilson_004": {
+      "id": "wilson_004",
+      "sources": [
+        "BRIEF",
+        "END"
+      ],
+      "match_texts": [
+        "\"You know what to do Soldier.\""
+      ],
+      "spoken_text": "You know what to do Soldier.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_005": {
+      "id": "wilson_005",
+      "sources": [
+        "BRIEF",
+        "END"
+      ],
+      "match_texts": [
+        "\"Soldier, this one could get ugly.\""
+      ],
+      "spoken_text": "Soldier, this one could get ugly.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_006": {
+      "id": "wilson_006",
+      "sources": [
+        "BRIEF",
+        "END"
+      ],
+      "match_texts": [
+        "\"Your orders are simple.\""
+      ],
+      "spoken_text": "Your orders are simple.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_007": {
+      "id": "wilson_007",
+      "sources": [
+        "BRIEF",
+        "END"
+      ],
+      "match_texts": [
+        "\"Shoot first, interrogate later.\""
+      ],
+      "spoken_text": "Shoot first, interrogate later.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_008": {
+      "id": "wilson_008",
+      "sources": [
+        "BRIEF",
+        "END"
+      ],
+      "match_texts": [
+        "\"Now get out there and take out those bases!\""
+      ],
+      "spoken_text": "Now get out there and take out those bases!",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_009": {
+      "id": "wilson_009",
+      "sources": [
+        "BRIEF",
+        "END"
+      ],
+      "match_texts": [
+        "\"The security of the Rhineland and the city of Bonn is resting upon you and your men.\""
+      ],
+      "spoken_text": "The security of the Rhineland and the city of Bonn is resting upon you and your men.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_010": {
+      "id": "wilson_010",
+      "sources": [
+        "BRIEF",
+        "END"
+      ],
+      "match_texts": [
+        "\"Stay alert and watch your butt out there!\""
+      ],
+      "spoken_text": "Stay alert and watch your butt out there!",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_011": {
+      "id": "wilson_011",
+      "sources": [
+        "BRIEF",
+        "END"
+      ],
+      "match_texts": [
+        "\"Take out that base Soldier. The Safety of Cologne is riding on your shoulders.\"",
+        "\"Take out that base Soldier. The safety of Cologne is riding on your shoulders.\""
+      ],
+      "spoken_text": "Take out that base Soldier. The Safety of Cologne is riding on your shoulders.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_012": {
+      "id": "wilson_012",
+      "sources": [
+        "BRIEF",
+        "END"
+      ],
+      "match_texts": [
+        "\"And watch yourself out there. We've had reports of enemy emplacements positioned on the hilltops.\""
+      ],
+      "spoken_text": "And watch yourselves out there. We've had reports of enemy emplacements positioned on the hilltops.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_013": {
+      "id": "wilson_013",
+      "sources": [
+        "BRIEF",
+        "END"
+      ],
+      "match_texts": [
+        "\"Good luck!\""
+      ],
+      "spoken_text": "Good luck!",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_014": {
+      "id": "wilson_014",
+      "sources": [
+        "BRIEF",
+        "END"
+      ],
+      "match_texts": [
+        "\"Soldier, while acting as a babysitter for five trucks may seem trivial, let me assure you that hundreds of lives depend upon the success of this mission.\""
+      ],
+      "spoken_text": "Soldier, while acting as a babysitter for five trucks may seem trivial, let me assure you that hundreds of lives depend upon the success of this mission.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_015": {
+      "id": "wilson_015",
+      "sources": [
+        "BRIEF",
+        "END"
+      ],
+      "match_texts": [
+        "\"Those supplies must get through! Good luck.\""
+      ],
+      "spoken_text": "Those supplies must get through! Good luck.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_016": {
+      "id": "wilson_016",
+      "sources": [
+        "BRIEF",
+        "END"
+      ],
+      "match_texts": [
+        "\"Soldier, this a mission that depends solely on your ability to get to those stranded vehicles before the Soviets.\"",
+        "\"Soldier, this is a mission that depends solely on your ability to get to those stranded vehicles before the Soviets.\""
+      ],
+      "spoken_text": "Soldier, this is a mission that depends solely on your ability to get to those stranded vehicles before the Soviets.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_017": {
+      "id": "wilson_017",
+      "sources": [
+        "BRIEF",
+        "END"
+      ],
+      "match_texts": [
+        "\"If they arrive first, there won't be anything left for you to escort.\""
+      ],
+      "spoken_text": "If they arrive first, there won't be anything left for you to escort.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_018": {
+      "id": "wilson_018",
+      "sources": [
+        "BRIEF",
+        "END"
+      ],
+      "match_texts": [
+        "\"Good luck.\""
+      ],
+      "spoken_text": "Good luck.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_019": {
+      "id": "wilson_019",
+      "sources": [
+        "BRIEF",
+        "END"
+      ],
+      "match_texts": [
+        "\"What can I say...the odds look like twenty to one and we aren't the favorites.\""
+      ],
+      "spoken_text": "What can I say...the odds look like twenty to one and we aren't the favorites.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_020": {
+      "id": "wilson_020",
+      "sources": [
+        "BRIEF",
+        "END"
+      ],
+      "match_texts": [
+        "\"If we're gonna go down, lets do it right! Go out there and kick some major butt!\""
+      ],
+      "spoken_text": "If we're gonna go down, let's do it right! Go out there and kick some major butt!",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_021": {
+      "id": "wilson_021",
+      "sources": [
+        "BRIEF",
+        "END"
+      ],
+      "match_texts": [
+        "\"You know the mission and you know the dangers. I just want to say 'good luck'. Your team is one of my best and I know if anyone can pull this mission off you're the ones to do it.\""
+      ],
+      "spoken_text": "You know the mission and you know the dangers. I just want to say 'good luck'. Your team is one of my best and I know if anyone can pull this mission off you're the ones to do it.",
+      "emotion": "proud",
+      "direction": "Warm, booming, genuinely proud and jovial gruff military praise, grinning with satisfaction."
+    },
+    "wilson_022": {
+      "id": "wilson_022",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"First of all, I just want to know if you are in the habit of leaving multi-million dollar tanks lying around in the middle of Soviet occupied territory?\""
+      ],
+      "spoken_text": "First of all, I just want to know if you are in the habit of leaving multi-million dollar tanks lying around in the middle of Soviet occupied territory?",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_023": {
+      "id": "wilson_023",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Anyway, as for your mission...\""
+      ],
+      "spoken_text": "Anyway, as for your mission...",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_024": {
+      "id": "wilson_024",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Oh, by the way, there's just one more thing.\""
+      ],
+      "spoken_text": "Oh, by the way, there's just one more thing.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_025": {
+      "id": "wilson_025",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"While you were busy making the world safe for democracy, it seems that you made one little mistake...\""
+      ],
+      "spoken_text": "While you were busy making the world safe for democracy, it seems that you made one little mistake...",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_026": {
+      "id": "wilson_026",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"You blew away the wrong side.\""
+      ],
+      "spoken_text": "You blew away the wrong side.",
+      "emotion": "angry",
+      "direction": "Furious, barking, biting sarcasm and cold military rage from a commanding officer dressing down a subordinate."
+    },
+    "wilson_027": {
+      "id": "wilson_027",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"I'll put this simply... Good guys help other good guys. They don't blast them into the ground with heat rounds.\""
+      ],
+      "spoken_text": "I'll put this simply... Good guys help other good guys. They don't blast them into the ground with heat rounds.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_028": {
+      "id": "wilson_028",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Your career is over. Good day.\""
+      ],
+      "spoken_text": "Your career is over. Good day.",
+      "emotion": "angry",
+      "direction": "Furious, barking, biting sarcasm and cold military rage from a commanding officer dressing down a subordinate."
+    },
+    "wilson_029": {
+      "id": "wilson_029",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"A very complete job Soldier. The road has been cleared and the resupply teams are on their way.\""
+      ],
+      "spoken_text": "A very complete job Soldier. The road has been cleared and the resupply teams are on their way.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_030": {
+      "id": "wilson_030",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Good work!\""
+      ],
+      "spoken_text": "Good work!",
+      "emotion": "proud",
+      "direction": "Warm, booming, genuinely proud and jovial gruff military praise, grinning with satisfaction."
+    },
+    "wilson_031": {
+      "id": "wilson_031",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"The road has been completely cleared and the resupply teams are on their way.\""
+      ],
+      "spoken_text": "The road has been completely cleared and the resupply teams are on their way.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_032": {
+      "id": "wilson_032",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"You've demonstrated superior skill in the execution of this mission. You should be proud.\""
+      ],
+      "spoken_text": "You've demonstrated superior skill in the execution of this mission. You should be proud.",
+      "emotion": "proud",
+      "direction": "Warm, booming, genuinely proud and jovial gruff military praise, grinning with satisfaction."
+    },
+    "wilson_033": {
+      "id": "wilson_033",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"You've completed your mission with great success. The road is cleared and the base resupplied.\""
+      ],
+      "spoken_text": "You've completed your mission with great success. The road is cleared and the base resupplied.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_034": {
+      "id": "wilson_034",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"That's what I like to see in my people!\""
+      ],
+      "spoken_text": "That's what I like to see in my people!",
+      "emotion": "proud",
+      "direction": "Warm, booming, genuinely proud and jovial gruff military praise, grinning with satisfaction."
+    },
+    "wilson_035": {
+      "id": "wilson_035",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"If there's on thing I hate more than a complete failure...\""
+      ],
+      "spoken_text": "If there's one thing I hate more than a complete failure...",
+      "emotion": "stern",
+      "direction": "Harsh, gruff, clipped, disgusted military reprimand with sharp dry bite."
+    },
+    "wilson_036": {
+      "id": "wilson_036",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"It's partial success!\""
+      ],
+      "spoken_text": "It's partial success!",
+      "emotion": "stern",
+      "direction": "Harsh, gruff, clipped, disgusted military reprimand with sharp dry bite."
+    },
+    "wilson_037": {
+      "id": "wilson_037",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Next time finish the job.\""
+      ],
+      "spoken_text": "Next time finish the job.",
+      "emotion": "stern",
+      "direction": "Harsh, gruff, clipped, disgusted military reprimand with sharp dry bite."
+    },
+    "wilson_038": {
+      "id": "wilson_038",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"You are dismissed.\""
+      ],
+      "spoken_text": "You are dismissed.",
+      "emotion": "stern",
+      "direction": "Harsh, gruff, clipped, disgusted military reprimand with sharp dry bite."
+    },
+    "wilson_039": {
+      "id": "wilson_039",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Soldier, this war isn't going to be won by doing things only halfway.\""
+      ],
+      "spoken_text": "Soldier, this war isn't going to be won by doing things only halfway.",
+      "emotion": "stern",
+      "direction": "Harsh, gruff, clipped, disgusted military reprimand with sharp dry bite."
+    },
+    "wilson_040": {
+      "id": "wilson_040",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"You took out quite a few of the Soviet forces but you didn't get them all and that's the name of this game...\""
+      ],
+      "spoken_text": "You took out quite a few of the Soviet forces but you didn't get them all and that's the name of this game...",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_041": {
+      "id": "wilson_041",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Next time finish what you start.\""
+      ],
+      "spoken_text": "Next time finish what you start.",
+      "emotion": "stern",
+      "direction": "Harsh, gruff, clipped, disgusted military reprimand with sharp dry bite."
+    },
+    "wilson_042": {
+      "id": "wilson_042",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"What are you doing back at base? The road isn't cleared. Your mission isn't complete. The base is still cut off from resupply!\""
+      ],
+      "spoken_text": "What are you doing back at base? The road isn't cleared. Your mission isn't complete. The base is still cut off from resupply!",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_043": {
+      "id": "wilson_043",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"If you're trying to ruin my day you've succeeded!\""
+      ],
+      "spoken_text": "If you're trying to ruin my day you've succeeded!",
+      "emotion": "stern",
+      "direction": "Harsh, gruff, clipped, disgusted military reprimand with sharp dry bite."
+    },
+    "wilson_044": {
+      "id": "wilson_044",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"You blew up the bridge and permanently cut off the base from resupply!\""
+      ],
+      "spoken_text": "You blew up the bridge and permanently cut off the base from resupply!",
+      "emotion": "angry",
+      "direction": "Furious, barking, biting sarcasm and cold military rage from a commanding officer dressing down a subordinate."
+    },
+    "wilson_045": {
+      "id": "wilson_045",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"What were you thinking?\""
+      ],
+      "spoken_text": "What were you thinking?",
+      "emotion": "stern",
+      "direction": "Harsh, gruff, clipped, disgusted military reprimand with sharp dry bite."
+    },
+    "wilson_046": {
+      "id": "wilson_046",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Soldier, I think you must have missed one vitally important element of this mission.\""
+      ],
+      "spoken_text": "Soldier, I think you must have missed one vitally important element of this mission.",
+      "emotion": "stern",
+      "direction": "Harsh, gruff, clipped, disgusted military reprimand with sharp dry bite."
+    },
+    "wilson_047": {
+      "id": "wilson_047",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"We are supposed to be opening up the road...\""
+      ],
+      "spoken_text": "We are supposed to be opening up the road...",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_048": {
+      "id": "wilson_048",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Not blowing away the only access to it!\""
+      ],
+      "spoken_text": "Not blowing away the only access to it!",
+      "emotion": "stern",
+      "direction": "Harsh, gruff, clipped, disgusted military reprimand with sharp dry bite."
+    },
+    "wilson_049": {
+      "id": "wilson_049",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Next time you decide to blow up a bridge, do me a favor...\""
+      ],
+      "spoken_text": "Next time you decide to blow up a bridge, do me a favor...",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_050": {
+      "id": "wilson_050",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Make sure that you're standing on it when it goes!\""
+      ],
+      "spoken_text": "Make sure that you're standing on it when it goes!",
+      "emotion": "stern",
+      "direction": "Harsh, gruff, clipped, disgusted military reprimand with sharp dry bite."
+    },
+    "wilson_051": {
+      "id": "wilson_051",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"What are you..an idiot?\""
+      ],
+      "spoken_text": "What are you... an idiot?",
+      "emotion": "angry",
+      "direction": "Furious, barking, biting sarcasm and cold military rage from a commanding officer dressing down a subordinate."
+    },
+    "wilson_052": {
+      "id": "wilson_052",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"You blew up the bridge! The bridge that leads to the base!\""
+      ],
+      "spoken_text": "You blew up the bridge! The bridge that leads to the base!",
+      "emotion": "angry",
+      "direction": "Furious, barking, biting sarcasm and cold military rage from a commanding officer dressing down a subordinate."
+    },
+    "wilson_053": {
+      "id": "wilson_053",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"What's wrong with this picture?\""
+      ],
+      "spoken_text": "What's wrong with this picture?",
+      "emotion": "stern",
+      "direction": "Harsh, gruff, clipped, disgusted military reprimand with sharp dry bite."
+    },
+    "wilson_054": {
+      "id": "wilson_054",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Get out of my office.\""
+      ],
+      "spoken_text": "Get out of my office.",
+      "emotion": "stern",
+      "direction": "Harsh, gruff, clipped, disgusted military reprimand with sharp dry bite."
+    },
+    "wilson_055": {
+      "id": "wilson_055",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"The mission was a complete failure!\""
+      ],
+      "spoken_text": "The mission was a complete failure!",
+      "emotion": "stern",
+      "direction": "Harsh, gruff, clipped, disgusted military reprimand with sharp dry bite."
+    },
+    "wilson_056": {
+      "id": "wilson_056",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Next time do the job.\""
+      ],
+      "spoken_text": "Next time do the job.",
+      "emotion": "stern",
+      "direction": "Harsh, gruff, clipped, disgusted military reprimand with sharp dry bite."
+    },
+    "wilson_057": {
+      "id": "wilson_057",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Soldier, this war isn't going to be won if we just stand around looking at our navels.\""
+      ],
+      "spoken_text": "Soldier, this war isn't going to be won if we just stand around looking at our navels.",
+      "emotion": "stern",
+      "direction": "Harsh, gruff, clipped, disgusted military reprimand with sharp dry bite."
+    },
+    "wilson_058": {
+      "id": "wilson_058",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"You failed to take out a single one of the Soviet forces!\""
+      ],
+      "spoken_text": "You failed to take out a single one of the Soviet forces!",
+      "emotion": "stern",
+      "direction": "Harsh, gruff, clipped, disgusted military reprimand with sharp dry bite."
+    },
+    "wilson_059": {
+      "id": "wilson_059",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Next time do better or you'll be peeling potatoes.\""
+      ],
+      "spoken_text": "Next time do better or you'll be peeling potatoes.",
+      "emotion": "stern",
+      "direction": "Harsh, gruff, clipped, disgusted military reprimand with sharp dry bite."
+    },
+    "wilson_060": {
+      "id": "wilson_060",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"You've taken out all of the Soviet bases and a good number of their troops.\""
+      ],
+      "spoken_text": "You've taken out all of the Soviet bases and a good number of their troops.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_061": {
+      "id": "wilson_061",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"You've saved the base and made it home in one piece.\""
+      ],
+      "spoken_text": "You've saved the base and made it home in one piece.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_062": {
+      "id": "wilson_062",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"A damn good piece of work Soldier!\""
+      ],
+      "spoken_text": "A damn good piece of work Soldier!",
+      "emotion": "proud",
+      "direction": "Warm, booming, genuinely proud and jovial gruff military praise, grinning with satisfaction."
+    },
+    "wilson_063": {
+      "id": "wilson_063",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Way to go Soldier! You took out all all three bases and made it back alive!\""
+      ],
+      "spoken_text": "Way to go Soldier! You took out all three bases and made it back alive!",
+      "emotion": "proud",
+      "direction": "Warm, booming, genuinely proud and jovial gruff military praise, grinning with satisfaction."
+    },
+    "wilson_064": {
+      "id": "wilson_064",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"I just might let you buy me a drink!\""
+      ],
+      "spoken_text": "I just might let you buy me a drink!",
+      "emotion": "proud",
+      "direction": "Warm, booming, genuinely proud and jovial gruff military praise, grinning with satisfaction."
+    },
+    "wilson_065": {
+      "id": "wilson_065",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Soldier, I didn't think it could be done but you seem to have done it. All three bases have been taken out along with quite a few Soviet troops.\""
+      ],
+      "spoken_text": "Soldier, I didn't think it could be done but you seem to have done it. All three bases have been taken out along with quite a few Soviet troops.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_066": {
+      "id": "wilson_066",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Not a bad piece of work for one afternoon!\""
+      ],
+      "spoken_text": "Not a bad piece of work for one afternoon!",
+      "emotion": "proud",
+      "direction": "Warm, booming, genuinely proud and jovial gruff military praise, grinning with satisfaction."
+    },
+    "wilson_067": {
+      "id": "wilson_067",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"You got two of the bases and that sure slowed 'em down.\""
+      ],
+      "spoken_text": "You got two of the bases and that sure slowed 'em down.",
+      "emotion": "warm",
+      "direction": "Measured, gravelly, understanding military assessment \u2014 firm but appreciative."
+    },
+    "wilson_068": {
+      "id": "wilson_068",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"You made it back alive and the base is still in one piece...Nice job.\""
+      ],
+      "spoken_text": "You made it back alive and the base is still in one piece...Nice job.",
+      "emotion": "proud",
+      "direction": "Warm, booming, genuinely proud and jovial gruff military praise, grinning with satisfaction."
+    },
+    "wilson_069": {
+      "id": "wilson_069",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Soldier, you did nice work. Two of the bases have been destroyed and the area is safe for the time being.\""
+      ],
+      "spoken_text": "Soldier, you did nice work. Two of the bases have been destroyed and the area is safe for the time being.",
+      "emotion": "proud",
+      "direction": "Warm, booming, genuinely proud and jovial gruff military praise, grinning with satisfaction."
+    },
+    "wilson_070": {
+      "id": "wilson_070",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"You should be proud of yourself.\""
+      ],
+      "spoken_text": "You should be proud of yourselves.",
+      "emotion": "proud",
+      "direction": "Warm, booming, genuinely proud and jovial gruff military praise, grinning with satisfaction."
+    },
+    "wilson_071": {
+      "id": "wilson_071",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"You took out two bases and made it back alive.\""
+      ],
+      "spoken_text": "You took out two bases and made it back alive.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_072": {
+      "id": "wilson_072",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"You sure surprised me! I thought you'd be dead before you even made the first base! Good work!\""
+      ],
+      "spoken_text": "You sure surprised me! I thought you'd be dead before you even made the first base! Good work!",
+      "emotion": "proud",
+      "direction": "Warm, booming, genuinely proud and jovial gruff military praise, grinning with satisfaction."
+    },
+    "wilson_073": {
+      "id": "wilson_073",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"You took out one base. One out of three. That leaves two.\""
+      ],
+      "spoken_text": "You took out one base. One out of three. That leaves two.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_074": {
+      "id": "wilson_074",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Not really anything to be proud of Soldier.\""
+      ],
+      "spoken_text": "Not really anything to be proud of Soldier.",
+      "emotion": "stern",
+      "direction": "Harsh, gruff, clipped, disgusted military reprimand with sharp dry bite."
+    },
+    "wilson_075": {
+      "id": "wilson_075",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Well, you took out one of the three bases.\""
+      ],
+      "spoken_text": "Well, you took out one of the three bases.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_076": {
+      "id": "wilson_076",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Just between you and me, that isn't something to alert the media about.\""
+      ],
+      "spoken_text": "Just between you and me, that isn't something to alert the media about.",
+      "emotion": "stern",
+      "direction": "Harsh, gruff, clipped, disgusted military reprimand with sharp dry bite."
+    },
+    "wilson_077": {
+      "id": "wilson_077",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"What say we do a little better before we find ourself peeling spuds in the mess hall.\""
+      ],
+      "spoken_text": "What say we do a little better before we find ourselves peeling spuds in the mess hall.",
+      "emotion": "stern",
+      "direction": "Harsh, gruff, clipped, disgusted military reprimand with sharp dry bite."
+    },
+    "wilson_078": {
+      "id": "wilson_078",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Well, you made it back. Have a good time? Meet any old friends?\""
+      ],
+      "spoken_text": "Well, you made it back. Have a good time? Meet any old friends?",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_079": {
+      "id": "wilson_079",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Stop for lunch at Burger King?! You must have been busy doing SOMETHING because you sure weren't taking out those bases like you were supposed to be doing!\""
+      ],
+      "spoken_text": "Stop for lunch at Burger King?! You must have been busy doing SOMETHING because you sure weren't taking out those bases like you were supposed to be doing!",
+      "emotion": "stern",
+      "direction": "Harsh, gruff, clipped, disgusted military reprimand with sharp dry bite."
+    },
+    "wilson_080": {
+      "id": "wilson_080",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"It's amazing that you have a base to return to!\""
+      ],
+      "spoken_text": "It's amazing that you have a base to return to!",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_081": {
+      "id": "wilson_081",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"I can't believe that I'm in command of such a complete and utter failure.\""
+      ],
+      "spoken_text": "I can't believe that I'm in command of such a complete and utter failure.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_082": {
+      "id": "wilson_082",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Hey! You missed all three bases! We're all going to die! Ha! Ha!\""
+      ],
+      "spoken_text": "Hey! You missed all three bases! We're all going to die! Ha! Ha!",
+      "emotion": "stern",
+      "direction": "Harsh, gruff, clipped, disgusted military reprimand with sharp dry bite."
+    },
+    "wilson_083": {
+      "id": "wilson_083",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Isn't that just a scream!\""
+      ],
+      "spoken_text": "Isn't that just a scream!",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_084": {
+      "id": "wilson_084",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"The bridge is destroyed, Bonn and the Rhineland are safe and we did some serious butt kicking on the Soviets!\""
+      ],
+      "spoken_text": "The bridge is destroyed, Bonn and the Rhineland are safe and we did some serious butt kicking on the Soviets!",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_085": {
+      "id": "wilson_085",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Nice job!\""
+      ],
+      "spoken_text": "Nice job!",
+      "emotion": "proud",
+      "direction": "Warm, booming, genuinely proud and jovial gruff military praise, grinning with satisfaction."
+    },
+    "wilson_086": {
+      "id": "wilson_086",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Soldier, the way that you handled this mission was A-1, top notch.\""
+      ],
+      "spoken_text": "Soldier, the way that you handled this mission was A-one, top notch.",
+      "emotion": "proud",
+      "direction": "Warm, booming, genuinely proud and jovial gruff military praise, grinning with satisfaction."
+    },
+    "wilson_087": {
+      "id": "wilson_087",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"The bridge was destroyed and the city of Bonn is safe.\""
+      ],
+      "spoken_text": "The bridge was destroyed and the city of Bonn is safe.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_088": {
+      "id": "wilson_088",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Nice work!\""
+      ],
+      "spoken_text": "Nice work!",
+      "emotion": "proud",
+      "direction": "Warm, booming, genuinely proud and jovial gruff military praise, grinning with satisfaction."
+    },
+    "wilson_089": {
+      "id": "wilson_089",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"The bridge was taken out. Bonn is safe and those communists will think twice before messing around with this area again.\""
+      ],
+      "spoken_text": "The bridge was taken out. Bonn is safe and those communists will think twice before messing around with this area again.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_090": {
+      "id": "wilson_090",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Have a beer and some R & R Soldier. You've earned it!\""
+      ],
+      "spoken_text": "Have a beer and some R and R Soldier. You've earned it!",
+      "emotion": "proud",
+      "direction": "Warm, booming, genuinely proud and jovial gruff military praise, grinning with satisfaction."
+    },
+    "wilson_091": {
+      "id": "wilson_091",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"The Soviets took the bridge, marched to a take over in Bonn and gained control of the Northern Rhine Valley.\""
+      ],
+      "spoken_text": "The Soviets took the bridge, marched to a take over in Bonn and gained control of the Northern Rhine Valley.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_092": {
+      "id": "wilson_092",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"What the hell were you doing out there?\""
+      ],
+      "spoken_text": "What the hell were you doing out there?",
+      "emotion": "stern",
+      "direction": "Harsh, gruff, clipped, disgusted military reprimand with sharp dry bite."
+    },
+    "wilson_093": {
+      "id": "wilson_093",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Soldier, you screwed up and it's gonna cost some lives.\""
+      ],
+      "spoken_text": "Soldier, you screwed up and it's gonna cost some lives.",
+      "emotion": "stern",
+      "direction": "Harsh, gruff, clipped, disgusted military reprimand with sharp dry bite."
+    },
+    "wilson_094": {
+      "id": "wilson_094",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"The Soviets are at this very moment marching into Bonn. All because you didn't destroy the bridge.\""
+      ],
+      "spoken_text": "The Soviets are at this very moment marching into Bonn. All because you didn't destroy the bridge.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_095": {
+      "id": "wilson_095",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"I hope that you can live with that.\""
+      ],
+      "spoken_text": "I hope that you can live with that.",
+      "emotion": "stern",
+      "direction": "Harsh, gruff, clipped, disgusted military reprimand with sharp dry bite."
+    },
+    "wilson_096": {
+      "id": "wilson_096",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"You left the bridge intact.\""
+      ],
+      "spoken_text": "You left the bridge intact.",
+      "emotion": "stern",
+      "direction": "Harsh, gruff, clipped, disgusted military reprimand with sharp dry bite."
+    },
+    "wilson_097": {
+      "id": "wilson_097",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"You know what that means. I know what that means... and the citizens of Bonn know what that means.\""
+      ],
+      "spoken_text": "You know what that means. I know what that means... and the citizens of Bonn know what that means.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_098": {
+      "id": "wilson_098",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"That will be all...\""
+      ],
+      "spoken_text": "That will be all...",
+      "emotion": "stern",
+      "direction": "Harsh, gruff, clipped, disgusted military reprimand with sharp dry bite."
+    },
+    "wilson_099": {
+      "id": "wilson_099",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"The base was destroyed and Cologne is safe for the time being.\""
+      ],
+      "spoken_text": "The base was destroyed and Cologne is safe for the time being.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_100": {
+      "id": "wilson_100",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Even though the communications fort was left intact the immediate threat has been eliminated. Good job Soldier!\""
+      ],
+      "spoken_text": "Even though the communications fort was left intact the immediate threat has been eliminated. Good job Soldier!",
+      "emotion": "proud",
+      "direction": "Warm, booming, genuinely proud and jovial gruff military praise, grinning with satisfaction."
+    },
+    "wilson_101": {
+      "id": "wilson_101",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"You didn't destroy the communications fort.\""
+      ],
+      "spoken_text": "You didn't destroy the communications fort.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_102": {
+      "id": "wilson_102",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"But, since you took out the base and saved Cologne I guess I can let it go.\""
+      ],
+      "spoken_text": "But, since you took out the base and saved Cologne I guess I can let it go.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_103": {
+      "id": "wilson_103",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Cologne is in tact and the Soviet base isn't.\""
+      ],
+      "spoken_text": "Cologne is intact and the Soviet base isn't.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_104": {
+      "id": "wilson_104",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Good job!\""
+      ],
+      "spoken_text": "Good job!",
+      "emotion": "proud",
+      "direction": "Warm, booming, genuinely proud and jovial gruff military praise, grinning with satisfaction."
+    },
+    "wilson_105": {
+      "id": "wilson_105",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Congratulations! You were completely successful in destroying the communcations fort.\""
+      ],
+      "spoken_text": "Congratulations! You were completely successful in destroying the communications fort.",
+      "emotion": "proud",
+      "direction": "Warm, booming, genuinely proud and jovial gruff military praise, grinning with satisfaction."
+    },
+    "wilson_106": {
+      "id": "wilson_106",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Sure, you left the Soviet base intact but why let that ruin your party.\""
+      ],
+      "spoken_text": "Sure, you left the Soviet base intact but why let that ruin your party.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_107": {
+      "id": "wilson_107",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"The people of Cologne would be here to help you celebrate if they weren't dead.\""
+      ],
+      "spoken_text": "The people of Cologne would be here to help you celebrate if they weren't dead.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_108": {
+      "id": "wilson_108",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"They were killed when the base forces invaded their city.\""
+      ],
+      "spoken_text": "They were killed when the base forces invaded their city.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_109": {
+      "id": "wilson_109",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"You took out the communications fort but left the Soviet base intact. They swept into Cologne destroying the city and killing hundreds.\""
+      ],
+      "spoken_text": "You took out the communications fort but left the Soviet base intact. They swept into Cologne destroying the city and killing hundreds.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_110": {
+      "id": "wilson_110",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"So tell me Soldier, was today a good day or are you always this stupid?\""
+      ],
+      "spoken_text": "So tell me Soldier, was today a good day or are you always this stupid?",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_111": {
+      "id": "wilson_111",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Welcome back Soldier. Sit down. Take a load off and tell me...\""
+      ],
+      "spoken_text": "Welcome back Soldier. Sit down. Take a load off and tell me...",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_112": {
+      "id": "wilson_112",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Just what the hell did you think you were doing when you destroyed the communications fort and not the Soviet base?\""
+      ],
+      "spoken_text": "Just what the hell did you think you were doing when you destroyed the communications fort and not the Soviet base?",
+      "emotion": "stern",
+      "direction": "Harsh, gruff, clipped, disgusted military reprimand with sharp dry bite."
+    },
+    "wilson_113": {
+      "id": "wilson_113",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Thanks to your stupidity Cologne is now in ruin.\""
+      ],
+      "spoken_text": "Thanks to your stupidity Cologne is now in ruin.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_114": {
+      "id": "wilson_114",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Why do I always get stuck with such idiots?\""
+      ],
+      "spoken_text": "Why do I always get stuck with such idiots?",
+      "emotion": "angry",
+      "direction": "Furious, barking, biting sarcasm and cold military rage from a commanding officer dressing down a subordinate."
+    },
+    "wilson_115": {
+      "id": "wilson_115",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"You failed to destroy either the base or the communications fort.\""
+      ],
+      "spoken_text": "You failed to destroy either the base or the communications fort.",
+      "emotion": "stern",
+      "direction": "Harsh, gruff, clipped, disgusted military reprimand with sharp dry bite."
+    },
+    "wilson_116": {
+      "id": "wilson_116",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"You allowed a full scale coordinated attack upon the city of Cologne.\""
+      ],
+      "spoken_text": "You allowed a full scale coordinated attack upon the city of Cologne.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_117": {
+      "id": "wilson_117",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Your mission was a complete failure, our front line forces have been devastated and Cologne has been invaded.\""
+      ],
+      "spoken_text": "Your mission was a complete failure, our front line forces have been devastated and Cologne has been invaded.",
+      "emotion": "stern",
+      "direction": "Harsh, gruff, clipped, disgusted military reprimand with sharp dry bite."
+    },
+    "wilson_118": {
+      "id": "wilson_118",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Is that about it or do you have a few more little surprises to brighten up my day?\""
+      ],
+      "spoken_text": "Is that about it or do you have a few more little surprises to brighten up my day?",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_119": {
+      "id": "wilson_119",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Soldier, I have just one thing to say to you.\""
+      ],
+      "spoken_text": "Soldier, I have just one thing to say to you.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_120": {
+      "id": "wilson_120",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"You are a complete and utter screw up! What were you thinking out there?\""
+      ],
+      "spoken_text": "You are a complete and utter screw up! What were you thinking out there?",
+      "emotion": "angry",
+      "direction": "Furious, barking, biting sarcasm and cold military rage from a commanding officer dressing down a subordinate."
+    },
+    "wilson_121": {
+      "id": "wilson_121",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Cologne is destroyed and the Allies have been pushed back so far that we may never regain all of the ground that was lost!\""
+      ],
+      "spoken_text": "Cologne is destroyed and the Allies have been pushed back so far that we may never regain all of the ground that was lost!",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_122": {
+      "id": "wilson_122",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"I should just blow you away right now.\""
+      ],
+      "spoken_text": "I should just blow you away right now.",
+      "emotion": "angry",
+      "direction": "Furious, barking, biting sarcasm and cold military rage from a commanding officer dressing down a subordinate."
+    },
+    "wilson_123": {
+      "id": "wilson_123",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Cologne is destroyed and both the Soviet base and the communications fort are still standing.\""
+      ],
+      "spoken_text": "Cologne is destroyed and both the Soviet base and the communications fort are still standing.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_124": {
+      "id": "wilson_124",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Your incompetence is overwhelming.\""
+      ],
+      "spoken_text": "Your incompetence is overwhelming.",
+      "emotion": "angry",
+      "direction": "Furious, barking, biting sarcasm and cold military rage from a commanding officer dressing down a subordinate."
+    },
+    "wilson_125": {
+      "id": "wilson_125",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"The base is destroyed. The communications fort is disabled and the Soviet front line communications have been destroyed.\""
+      ],
+      "spoken_text": "The base is destroyed. The communications fort is disabled and the Soviet front line communications have been destroyed.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_126": {
+      "id": "wilson_126",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Your mission is a complete success and you've done the Allied forces a great service!\""
+      ],
+      "spoken_text": "Your mission is a complete success and you've done the Allied forces a great service!",
+      "emotion": "proud",
+      "direction": "Warm, booming, genuinely proud and jovial gruff military praise, grinning with satisfaction."
+    },
+    "wilson_127": {
+      "id": "wilson_127",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"You've made me proud!\""
+      ],
+      "spoken_text": "You've made me proud!",
+      "emotion": "proud",
+      "direction": "Warm, booming, genuinely proud and jovial gruff military praise, grinning with satisfaction."
+    },
+    "wilson_128": {
+      "id": "wilson_128",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Way to kick butt Soldier! You took out both the communications fort and the base.\""
+      ],
+      "spoken_text": "Way to kick butt Soldier! You took out both the communications fort and the base.",
+      "emotion": "proud",
+      "direction": "Warm, booming, genuinely proud and jovial gruff military praise, grinning with satisfaction."
+    },
+    "wilson_129": {
+      "id": "wilson_129",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"This is a major victory for the Allied forces!\""
+      ],
+      "spoken_text": "This is a major victory for the Allied forces!",
+      "emotion": "proud",
+      "direction": "Warm, booming, genuinely proud and jovial gruff military praise, grinning with satisfaction."
+    },
+    "wilson_130": {
+      "id": "wilson_130",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Welcome back and congratulations! You were completely successful in your assigned mission and the city of Cologne is safe.\""
+      ],
+      "spoken_text": "Welcome back and congratulations! You were completely successful in your assigned mission and the city of Cologne is safe.",
+      "emotion": "proud",
+      "direction": "Warm, booming, genuinely proud and jovial gruff military praise, grinning with satisfaction."
+    },
+    "wilson_131": {
+      "id": "wilson_131",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"This war could use more men like you. Job well done Soldier!\""
+      ],
+      "spoken_text": "This war could use more men like you. Job well done Soldier!",
+      "emotion": "proud",
+      "direction": "Warm, booming, genuinely proud and jovial gruff military praise, grinning with satisfaction."
+    },
+    "wilson_132": {
+      "id": "wilson_132",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Soldier, you managed to get all five supply trucks to the Weller base despite some serious Soviet interference.\""
+      ],
+      "spoken_text": "Soldier, you managed to get all five supply trucks to the Weller base despite some serious Soviet interference.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_133": {
+      "id": "wilson_133",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Speaking for myself and the lives of those who have been saved by the food that you protected...\""
+      ],
+      "spoken_text": "Speaking for myself and the lives of those who have been saved by the food that you protected...",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_134": {
+      "id": "wilson_134",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Outstanding work! The drinks are on me!\""
+      ],
+      "spoken_text": "Outstanding work! The drinks are on me!",
+      "emotion": "proud",
+      "direction": "Warm, booming, genuinely proud and jovial gruff military praise, grinning with satisfaction."
+    },
+    "wilson_135": {
+      "id": "wilson_135",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"We just heard from the citizens that they recieved the food and they would like to thank you for getting those five trucks through.\""
+      ],
+      "spoken_text": "We just heard from the citizens that they received the food and they would like to thank you for getting those five trucks through.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_136": {
+      "id": "wilson_136",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"I would like to add my commendation to their thanks. You performed extraordinarily under very difficult conditions and you should be darned proud of yourself!\""
+      ],
+      "spoken_text": "I would like to add my commendation to their thanks. You performed extraordinarily under very difficult conditions and you should be darned proud of yourselves!",
+      "emotion": "proud",
+      "direction": "Warm, booming, genuinely proud and jovial gruff military praise, grinning with satisfaction."
+    },
+    "wilson_137": {
+      "id": "wilson_137",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"You got all five of them through and saved the lives of hundreds of starving people!\""
+      ],
+      "spoken_text": "You got all five of them through and saved the lives of hundreds of starving people!",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_138": {
+      "id": "wilson_138",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Great job! Those commie pigs will think twice before messing with my men again!\""
+      ],
+      "spoken_text": "Great job! Those commie pigs will think twice before messing with my men again!",
+      "emotion": "proud",
+      "direction": "Warm, booming, genuinely proud and jovial gruff military praise, grinning with satisfaction."
+    },
+    "wilson_139": {
+      "id": "wilson_139",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Well, you lost part of the convoy but at least some supplies made it through. That food won't be enough to solve the shortage but it will keep those people from starving.\""
+      ],
+      "spoken_text": "Well, you lost part of the convoy but at least some supplies made it through. That food won't be enough to solve the shortage but it will keep those people from starving.",
+      "emotion": "warm",
+      "direction": "Measured, gravelly, understanding military assessment \u2014 firm but appreciative."
+    },
+    "wilson_140": {
+      "id": "wilson_140",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Soldier, I know that it got messy out there. You didn't get all of the trucks safely to Weller but I know that you did your best.\""
+      ],
+      "spoken_text": "Soldier, I know that it got messy out there. You didn't get all of the trucks safely to Weller but I know that you did your best.",
+      "emotion": "warm",
+      "direction": "Measured, gravelly, understanding military assessment \u2014 firm but appreciative."
+    },
+    "wilson_141": {
+      "id": "wilson_141",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"The food that got through isn't enough but it will keep those poor people from starving.\""
+      ],
+      "spoken_text": "The food that got through isn't enough but it will keep those poor people from starving.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_142": {
+      "id": "wilson_142",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Damnit! That food is for innocent people! Don't those green blooded communists have any feeling?\""
+      ],
+      "spoken_text": "Dammit! That food is for innocent people! Don't those green blooded communists have any feeling?",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_143": {
+      "id": "wilson_143",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"You did good work Soldier. At least some of the food made it through.\""
+      ],
+      "spoken_text": "You did good work Soldier. At least some of the food made it through.",
+      "emotion": "proud",
+      "direction": "Warm, booming, genuinely proud and jovial gruff military praise, grinning with satisfaction."
+    },
+    "wilson_144": {
+      "id": "wilson_144",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Maybe we should just drop the bomb on 'em! They'd know they'd been messed with then!\""
+      ],
+      "spoken_text": "Maybe we should just drop the bomb on 'em! They'd know they'd been messed with then!",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_145": {
+      "id": "wilson_145",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Soldier, your mission is a complete failure. You know that this condemns hundreds of people to death. Without that food they'll starve.\""
+      ],
+      "spoken_text": "Soldier, your mission is a complete failure. You know that this condemns hundreds of people to death. Without that food they'll starve.",
+      "emotion": "stern",
+      "direction": "Harsh, gruff, clipped, disgusted military reprimand with sharp dry bite."
+    },
+    "wilson_146": {
+      "id": "wilson_146",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"You failed to get even one truck through!\""
+      ],
+      "spoken_text": "You failed to get even one truck through!",
+      "emotion": "stern",
+      "direction": "Harsh, gruff, clipped, disgusted military reprimand with sharp dry bite."
+    },
+    "wilson_147": {
+      "id": "wilson_147",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"While you were out screwing around, the food for hundreds of starving people was being blown away by the commie horde.\""
+      ],
+      "spoken_text": "While you were out screwing around, the food for hundreds of starving people was being blown away by the commie horde.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_148": {
+      "id": "wilson_148",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Your failure is inexcusable.\""
+      ],
+      "spoken_text": "Your failure is inexcusable.",
+      "emotion": "angry",
+      "direction": "Furious, barking, biting sarcasm and cold military rage from a commanding officer dressing down a subordinate."
+    },
+    "wilson_149": {
+      "id": "wilson_149",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"What were you doing out there? I can see getting in a jam and losing one or two trucks but ALL FIVE? Did you miss the fact that hundreds of starving people were depending on you?\""
+      ],
+      "spoken_text": "What were you doing out there? I can see getting in a jam and losing one or two trucks but ALL FIVE? Did you miss the fact that hundreds of starving people were depending on you?",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_150": {
+      "id": "wilson_150",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Get out of my sight.\""
+      ],
+      "spoken_text": "Get out of my sight.",
+      "emotion": "stern",
+      "direction": "Harsh, gruff, clipped, disgusted military reprimand with sharp dry bite."
+    },
+    "wilson_151": {
+      "id": "wilson_151",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"You brought them all home safely. Now that's what I call a damn good job!\""
+      ],
+      "spoken_text": "You brought them all home safely. Now that's what I call a damn good job!",
+      "emotion": "proud",
+      "direction": "Warm, booming, genuinely proud and jovial gruff military praise, grinning with satisfaction."
+    },
+    "wilson_152": {
+      "id": "wilson_152",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"I knew you were more than just another ugly face!\""
+      ],
+      "spoken_text": "I knew you were more than just another ugly face!",
+      "emotion": "proud",
+      "direction": "Warm, booming, genuinely proud and jovial gruff military praise, grinning with satisfaction."
+    },
+    "wilson_153": {
+      "id": "wilson_153",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"All of the vehicles are safe and sound and your mission was a complete success!\""
+      ],
+      "spoken_text": "All of the vehicles are safe and sound and your mission was a complete success!",
+      "emotion": "proud",
+      "direction": "Warm, booming, genuinely proud and jovial gruff military praise, grinning with satisfaction."
+    },
+    "wilson_154": {
+      "id": "wilson_154",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"A nice day's work Soldier! You should be proud of yourself!\""
+      ],
+      "spoken_text": "A nice day's work Soldier! You should be proud of yourselves!",
+      "emotion": "proud",
+      "direction": "Warm, booming, genuinely proud and jovial gruff military praise, grinning with satisfaction."
+    },
+    "wilson_155": {
+      "id": "wilson_155",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Yes! Way to pull through and show up them commies! All vehicles safe and sound...your mission is a complete success.\""
+      ],
+      "spoken_text": "Yes! Way to pull through and show up them commies! All vehicles safe and sound...your mission is a complete success.",
+      "emotion": "proud",
+      "direction": "Warm, booming, genuinely proud and jovial gruff military praise, grinning with satisfaction."
+    },
+    "wilson_156": {
+      "id": "wilson_156",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"You've made me proud.\""
+      ],
+      "spoken_text": "You've made me proud.",
+      "emotion": "proud",
+      "direction": "Warm, booming, genuinely proud and jovial gruff military praise, grinning with satisfaction."
+    },
+    "wilson_157": {
+      "id": "wilson_157",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Well, you didn't make it back with all of the vehicles but you at least saved part of the stranded party. You've done a fine job!\""
+      ],
+      "spoken_text": "Well, you didn't make it back with all of the vehicles but you at least saved part of the stranded party. You've done a fine job!",
+      "emotion": "proud",
+      "direction": "Warm, booming, genuinely proud and jovial gruff military praise, grinning with satisfaction."
+    },
+    "wilson_158": {
+      "id": "wilson_158",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"I heard that it got a little messy out there. Even though you didn't make it back with all of the patrol intact, you still handled yourself professionally in a potentially deadly situation.\""
+      ],
+      "spoken_text": "I heard that it got a little messy out there. Even though you didn't make it back with all of the patrol intact, you still handled yourselves professionally in a potentially deadly situation.",
+      "emotion": "warm",
+      "direction": "Measured, gravelly, understanding military assessment \u2014 firm but appreciative."
+    },
+    "wilson_159": {
+      "id": "wilson_159",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Nice work.\""
+      ],
+      "spoken_text": "Nice work.",
+      "emotion": "proud",
+      "direction": "Warm, booming, genuinely proud and jovial gruff military praise, grinning with satisfaction."
+    },
+    "wilson_160": {
+      "id": "wilson_160",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"I understand that it got a little hairy out there and you lost part of the patrol. While partial success isn't one of my favorite categories, you have no reason to feel bad about this mission.\""
+      ],
+      "spoken_text": "I understand that it got a little hairy out there and you lost part of the patrol. While partial success isn't one of my favorite categories, you have no reason to feel bad about this mission.",
+      "emotion": "stern",
+      "direction": "Harsh, gruff, clipped, disgusted military reprimand with sharp dry bite."
+    },
+    "wilson_161": {
+      "id": "wilson_161",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"You rescued as much of the stranded patrol as you could and managed to make it home alive. That type of completion is nothing to be ashamed of.\""
+      ],
+      "spoken_text": "You rescued as much of the stranded patrol as you could and managed to make it home alive. That type of completion is nothing to be ashamed of.",
+      "emotion": "warm",
+      "direction": "Measured, gravelly, understanding military assessment \u2014 firm but appreciative."
+    },
+    "wilson_162": {
+      "id": "wilson_162",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Welcome back Soldier. I see that you have returned unharmed from your mission.\""
+      ],
+      "spoken_text": "Welcome back Soldier. I see that you have returned unharmed from your mission.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_163": {
+      "id": "wilson_163",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"But, aren't you missing something? Something like...\""
+      ],
+      "spoken_text": "But, aren't you missing something? Something like...",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_164": {
+      "id": "wilson_164",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"the stranded party that you were supposed to rescue! What happened out there? You weren't able to defend at least one of them? You are a compelete failure! A disgrace to the Allied cause!\""
+      ],
+      "spoken_text": "the stranded party that you were supposed to rescue! What happened out there? You weren't able to defend at least one of them? You are a complete failure! A disgrace to the Allied cause!",
+      "emotion": "angry",
+      "direction": "Furious, barking, biting sarcasm and cold military rage from a commanding officer dressing down a subordinate."
+    },
+    "wilson_165": {
+      "id": "wilson_165",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"You are dismissed!\""
+      ],
+      "spoken_text": "You are dismissed!",
+      "emotion": "stern",
+      "direction": "Harsh, gruff, clipped, disgusted military reprimand with sharp dry bite."
+    },
+    "wilson_166": {
+      "id": "wilson_166",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"So what you are trying to tell me is that you let the Soviets destroy every one of those stranded vehicles. Is that right?\""
+      ],
+      "spoken_text": "So what you are trying to tell me is that you let the Soviets destroy every one of those stranded vehicles. Is that right?",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_167": {
+      "id": "wilson_167",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Did you just set up a picnic table and have lunch while they used our people for target practice?\""
+      ],
+      "spoken_text": "Did you just set up a picnic table and have lunch while they used our people for target practice?",
+      "emotion": "stern",
+      "direction": "Harsh, gruff, clipped, disgusted military reprimand with sharp dry bite."
+    },
+    "wilson_168": {
+      "id": "wilson_168",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Or did you just get out there and forget what you were supposed to be doing?\""
+      ],
+      "spoken_text": "Or did you just get out there and forget what you were supposed to be doing?",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_169": {
+      "id": "wilson_169",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"I hear that happens sometimes to those few individuals who qualify as completely brain dead!\""
+      ],
+      "spoken_text": "I hear that happens sometimes to those few individuals who qualify as completely brain dead!",
+      "emotion": "angry",
+      "direction": "Furious, barking, biting sarcasm and cold military rage from a commanding officer dressing down a subordinate."
+    },
+    "wilson_170": {
+      "id": "wilson_170",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"You let them destroy every vehicle in the patrol. Every one...\""
+      ],
+      "spoken_text": "You let them destroy every vehicle in the patrol. Every one...",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_171": {
+      "id": "wilson_171",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"You let those communists blow away every vehicle in the patrol!\""
+      ],
+      "spoken_text": "You let those communists blow away every vehicle in the patrol!",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_172": {
+      "id": "wilson_172",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Every one!\""
+      ],
+      "spoken_text": "Every one!",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_173": {
+      "id": "wilson_173",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Every one of them...\""
+      ],
+      "spoken_text": "Every one of them...",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_174": {
+      "id": "wilson_174",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"every single one...\""
+      ],
+      "spoken_text": "every single one...",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_175": {
+      "id": "wilson_175",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"I can not believe what has just happened!\""
+      ],
+      "spoken_text": "I can not believe what has just happened!",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_176": {
+      "id": "wilson_176",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"You did it! You actually did it! You took out all of those scum sucking Soviets!\""
+      ],
+      "spoken_text": "You did it! You actually did it! You took out all of those scum sucking Soviets!",
+      "emotion": "proud",
+      "direction": "Warm, booming, genuinely proud and jovial gruff military praise, grinning with satisfaction."
+    },
+    "wilson_177": {
+      "id": "wilson_177",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Damnit Soldier! I'm buyin' drinks and dinner! Great job!\""
+      ],
+      "spoken_text": "Dammit Soldier! I'm buyin' drinks and dinner! Great job!",
+      "emotion": "proud",
+      "direction": "Warm, booming, genuinely proud and jovial gruff military praise, grinning with satisfaction."
+    },
+    "wilson_178": {
+      "id": "wilson_178",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Son of a gun! You actually pulled it off! You took 'em all out!\""
+      ],
+      "spoken_text": "Son of a gun! You actually pulled it off! You took 'em all out!",
+      "emotion": "proud",
+      "direction": "Warm, booming, genuinely proud and jovial gruff military praise, grinning with satisfaction."
+    },
+    "wilson_179": {
+      "id": "wilson_179",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Soldier, you not only get a commendation but I'm buyin' drinks and dinner! Great work!\""
+      ],
+      "spoken_text": "Soldier, you not only get a commendation but I'm buyin' drinks and dinner! Great work!",
+      "emotion": "proud",
+      "direction": "Warm, booming, genuinely proud and jovial gruff military praise, grinning with satisfaction."
+    },
+    "wilson_180": {
+      "id": "wilson_180",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Are we still alive...?\""
+      ],
+      "spoken_text": "Are we still alive...?",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_181": {
+      "id": "wilson_181",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"You did it! I can't believe it! You kicked their butts all the way back to Red Square! Damnit Soldier! Great work! Drinks are on me!\""
+      ],
+      "spoken_text": "You did it! I can't believe it! You kicked their butts all the way back to Red Square! Dammit Soldier! Great work! Drinks are on me!",
+      "emotion": "proud",
+      "direction": "Warm, booming, genuinely proud and jovial gruff military praise, grinning with satisfaction."
+    },
+    "wilson_182": {
+      "id": "wilson_182",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Don't bother explaining. I don't care why you abandoned your mission before it was completed. We're all dead meat now anyway.\""
+      ],
+      "spoken_text": "Don't bother explaining. I don't care why you abandoned your mission before it was completed. We're all dead meat now anyway.",
+      "emotion": "angry",
+      "direction": "Furious, barking, biting sarcasm and cold military rage from a commanding officer dressing down a subordinate."
+    },
+    "wilson_183": {
+      "id": "wilson_183",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"What the hell are you doing back here? The place is crawling with commies and you decide to go for a potty break? If we weren't all going to die soon, I'd kill you myself!\""
+      ],
+      "spoken_text": "What the hell are you doing back here? The place is crawling with commies and you decide to go for a potty break? If we weren't all going to die soon, I'd kill you myself!",
+      "emotion": "angry",
+      "direction": "Furious, barking, biting sarcasm and cold military rage from a commanding officer dressing down a subordinate."
+    },
+    "wilson_184": {
+      "id": "wilson_184",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"You abandoned your mission. The base is crawling with Soviets. We are all going to die...\""
+      ],
+      "spoken_text": "You abandoned your mission. The base is crawling with Soviets. We are all going to die...",
+      "emotion": "stern",
+      "direction": "Harsh, gruff, clipped, disgusted military reprimand with sharp dry bite."
+    },
+    "wilson_185": {
+      "id": "wilson_185",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"But you are going to die sooner than the rest of us!\""
+      ],
+      "spoken_text": "But you are going to die sooner than the rest of us!",
+      "emotion": "angry",
+      "direction": "Furious, barking, biting sarcasm and cold military rage from a commanding officer dressing down a subordinate."
+    },
+    "wilson_186": {
+      "id": "wilson_186",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"I knew I could count on you Soldier! You took out both the bases and stopped those damn communists from taking out our supply convoys!\""
+      ],
+      "spoken_text": "I knew I could count on you Soldier! You took out both the bases and stopped those damn communists from taking out our supply convoys!",
+      "emotion": "proud",
+      "direction": "Warm, booming, genuinely proud and jovial gruff military praise, grinning with satisfaction."
+    },
+    "wilson_187": {
+      "id": "wilson_187",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"You did good. Don't let it go to your head.\""
+      ],
+      "spoken_text": "You did good. Don't let it go to your head.",
+      "emotion": "warm",
+      "direction": "Measured, gravelly, understanding military assessment \u2014 firm but appreciative."
+    },
+    "wilson_188": {
+      "id": "wilson_188",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"I told them that my men could get the job done! Soldier, you can be proud of yourself. Two bases in one day is quite a boast! Great work!\""
+      ],
+      "spoken_text": "I told them that my men could get the job done! Soldier, you can be proud of yourselves. Two bases in one day is quite a boast! Great work!",
+      "emotion": "proud",
+      "direction": "Warm, booming, genuinely proud and jovial gruff military praise, grinning with satisfaction."
+    },
+    "wilson_189": {
+      "id": "wilson_189",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"So, you took out two Soviet bases and quite a few fighting vehicles. You think that's something to brag about?\""
+      ],
+      "spoken_text": "So, you took out two Soviet bases and quite a few fighting vehicles. You think that's something to brag about?",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_190": {
+      "id": "wilson_190",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Damn right it is! Great work Soldier.\""
+      ],
+      "spoken_text": "Damn right it is! Great work Soldier.",
+      "emotion": "proud",
+      "direction": "Warm, booming, genuinely proud and jovial gruff military praise, grinning with satisfaction."
+    },
+    "wilson_191": {
+      "id": "wilson_191",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Soldier, you took out one of the Soviet bases but the last supply convoy that we sent out was destroyed and we must assume that there was a second Soviet base that you missed.\""
+      ],
+      "spoken_text": "Soldier, you took out one of the Soviet bases but the last supply convoy that we sent out was destroyed and we must assume that there was a second Soviet base that you missed.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_192": {
+      "id": "wilson_192",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"The job wasn't complete Soldier but you still have nothing to be embarrassed about. Nice work.\""
+      ],
+      "spoken_text": "The job wasn't complete Soldier but you still have nothing to be embarrassed about. Nice work.",
+      "emotion": "proud",
+      "direction": "Warm, booming, genuinely proud and jovial gruff military praise, grinning with satisfaction."
+    },
+    "wilson_193": {
+      "id": "wilson_193",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"You got one of the Soviet bases but it now appears that there were two. The last supply convoy that we sent out was destroyed before it ever reached its second checkpoint.\""
+      ],
+      "spoken_text": "You got one of the Soviet bases but it now appears that there were two. The last supply convoy that we sent out was destroyed before it ever reached its second checkpoint.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_194": {
+      "id": "wilson_194",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"I hate communists...\""
+      ],
+      "spoken_text": "I hate communists...",
+      "emotion": "stern",
+      "direction": "Harsh, gruff, clipped, disgusted military reprimand with sharp dry bite."
+    },
+    "wilson_195": {
+      "id": "wilson_195",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"I'm sorry to tell you that even though you took out one Soviet base there is still one left. The last supply convoy that we sent out was destroyed before it reached its second checkpoint.\""
+      ],
+      "spoken_text": "I'm sorry to tell you that even though you took out one Soviet base there is still one left. The last supply convoy that we sent out was destroyed before it reached its second checkpoint.",
+      "emotion": "warm",
+      "direction": "Measured, gravelly, understanding military assessment \u2014 firm but appreciative."
+    },
+    "wilson_196": {
+      "id": "wilson_196",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"You have nothing to be ashamed about though, Soldier. You put in fine day's work.\""
+      ],
+      "spoken_text": "You have nothing to be ashamed about though, Soldier. You put in fine day's work.",
+      "emotion": "warm",
+      "direction": "Measured, gravelly, understanding military assessment \u2014 firm but appreciative."
+    },
+    "wilson_197": {
+      "id": "wilson_197",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"What are you doing back here? You haven't met any of the goals of your mission!\""
+      ],
+      "spoken_text": "What are you doing back here? You haven't met any of the goals of your mission!",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_198": {
+      "id": "wilson_198",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Did you miss your mommy? Or are you just terminally stupid?!\""
+      ],
+      "spoken_text": "Did you miss your mommy? Or are you just terminally stupid?!",
+      "emotion": "angry",
+      "direction": "Furious, barking, biting sarcasm and cold military rage from a commanding officer dressing down a subordinate."
+    },
+    "wilson_199": {
+      "id": "wilson_199",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Both bases are still intact. The last convoy we sent through was blown to bits. My superiors are screaming down my neck and I have to look at your ugly face!\""
+      ],
+      "spoken_text": "Both bases are still intact. The last convoy we sent through was blown to bits. My superiors are screaming down my neck and I have to look at your ugly face!",
+      "emotion": "angry",
+      "direction": "Furious, barking, biting sarcasm and cold military rage from a commanding officer dressing down a subordinate."
+    },
+    "wilson_200": {
+      "id": "wilson_200",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"You enjoy doing this to me don't you?\""
+      ],
+      "spoken_text": "You enjoy doing this to me don't you?",
+      "emotion": "stern",
+      "direction": "Harsh, gruff, clipped, disgusted military reprimand with sharp dry bite."
+    },
+    "wilson_201": {
+      "id": "wilson_201",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Well, I think that you set some kind of record on this one.\""
+      ],
+      "spoken_text": "Well, I think that you set some kind of record on this one.",
+      "emotion": "stern",
+      "direction": "Harsh, gruff, clipped, disgusted military reprimand with sharp dry bite."
+    },
+    "wilson_202": {
+      "id": "wilson_202",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Both Soviet bases are still standing. The latest supply convoy was blown to bits by a Soviet attack force and you and your men made it back all safe and dry.\""
+      ],
+      "spoken_text": "Both Soviet bases are still standing. The latest supply convoy was blown to bits by a Soviet attack force and you and your men made it back all safe and dry.",
+      "emotion": "firm",
+      "direction": "Crisp, gravelly, authoritative Cold War U.S. Army Armored Colonel delivering a tactical mission briefing across his desk."
+    },
+    "wilson_203": {
+      "id": "wilson_203",
+      "sources": [
+        "END"
+      ],
+      "match_texts": [
+        "\"Soldier, you are in SERIOUS trouble!!\""
+      ],
+      "spoken_text": "Soldier, you are in SERIOUS trouble!!",
+      "emotion": "angry",
+      "direction": "Furious, barking, biting sarcasm and cold military rage from a commanding officer dressing down a subordinate."
+    }
+  }
+}

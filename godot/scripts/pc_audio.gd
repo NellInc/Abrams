@@ -17,6 +17,22 @@ var crew_catalogue: Dictionary = {}
 var last_crew_message := 0
 var last_radio_message := 0
 var radio_catalogue: Dictionary = {}
+var active_voice_cue := ""
+var active_voice_speaker := -1
+var active_voice_text := ""
+var last_combat_impulse_kind := ""
+var last_combat_impulse_ms := -1
+var last_combat_impulse_strength := 0.0
+var wilson_directory := PrivateAudio.bank_directory(private_audio_root, "pc-wilson-voices-v1")
+var wilson_manifest: Dictionary = {}
+var wilson_lookup: Dictionary = {} # canonical_text -> cue_id
+var wilson_prefixes: Array[Dictionary] = [] # [{id, canon}]
+var wilson_streams: Dictionary = {} # "style:cue_id" -> AudioStreamWAV
+var wilson_player: AudioStreamPlayer
+var active_wilson_cue := ""
+var active_wilson_style := ""
+var active_wilson_text := ""
+var last_wilson_spoken_key := ""
 var turret: AudioStreamPlayer
 var loop_transitions: Array[Dictionary] = []
 var loop_states := {"engine":false,"turret":false}
@@ -140,8 +156,9 @@ func _create_presentation_bus() -> void:
 	limiter.pre_gain_db=0.0
 	limiter.release=0.1
 	AudioServer.add_bus_effect(index,limiter)
-	for player in [engine,voice,turret,music,music_tail]+effects:
-		player.bus=presentation_bus
+	for player in [engine,voice,turret,music,music_tail,wilson_player]+effects:
+		if is_instance_valid(player):
+			player.bus=presentation_bus
 
 func _exit_tree() -> void:
 	super._exit_tree()
@@ -169,9 +186,12 @@ func set_mix(settings: Dictionary) -> bool:
 	# changing the original mute gate, frame sequence, source channels or clocks.
 	refresh_effect_gains()
 	voice.volume_db=linear_to_db(maxf(0.00001,volume*voice_volume*0.8))
+	if is_instance_valid(wilson_player):
+		wilson_player.volume_db=linear_to_db(maxf(0.00001,volume*voice_volume*0.85))
 	if volume*voice_volume==0:
 		_remember_playback(voice)
 		voice.stop()
+		stop_wilson()
 	_sync_loops(current_loops)
 	_sync_music()
 	world_audio.refresh()
@@ -202,6 +222,9 @@ func _ready() -> void:
 	music.finished.connect(func(): music_completed=true)
 	music_tail=AudioStreamPlayer.new()
 	add_child(music_tail)
+	wilson_player=AudioStreamPlayer.new()
+	add_child(wilson_player)
+	_load_wilson_bank()
 	_create_presentation_bus()
 	world_audio.setup(self)
 	supplemental.setup(self)
@@ -219,6 +242,10 @@ func _ready() -> void:
 func _stop_source_audio() -> void:
 	world_audio.stop()
 	supplemental.stop()
+	active_voice_cue=""
+	active_voice_speaker=-1
+	active_voice_text=""
+	stop_wilson()
 	super.stop_all()
 	if is_instance_valid(turret):
 		_remember_playback(turret)
@@ -368,7 +395,7 @@ func _process(delta: float) -> void:
 	var step := minf(delta,0.05)
 	music_transition=maxf(0.0,music_transition-step)
 	if music_transition==0.0 and music_tail.playing: music_tail.stop()
-	var speaking := voice.playing and volume*voice_volume>0.0
+	var speaking := (voice.playing or (is_instance_valid(wilson_player) and wilson_player.playing)) and volume*voice_volume>0.0
 	var duck_target := 0.32 if speaking else 1.0
 	var rate := (1.0-0.32)/(MUSIC_DUCK_ATTACK if speaking else MUSIC_DUCK_RELEASE)
 	_music_duck_gain=move_toward(_music_duck_gain,duck_target,rate*maxf(delta,0.0))
@@ -407,6 +434,11 @@ func reset_timeline() -> void:
 	last_crew_message=0
 	last_radio_message=0
 	last_voice=""
+	active_voice_cue=""
+	active_voice_speaker=-1
+	active_voice_text=""
+	stop_wilson()
+	last_wilson_spoken_key=""
 	delivered=0
 	suppressed=0
 	receipts.clear()
@@ -452,14 +484,231 @@ func continue_timeline() -> void:
 	else: world_audio.reset_source_timeline()
 
 func play(cue: String, override_stream: AudioStream = null) -> void:
-	if not transport_muted and not focus_muted and not source_paused: super.play(cue,override_stream)
+	if not transport_muted and not focus_muted and not source_paused:
+		var low := cue.to_lower()
+		if low in ["cannon", "maingun", "fire", "sabot", "heat", "rocketlaunch"]:
+			last_combat_impulse_kind = "cannon"
+			last_combat_impulse_ms = Time.get_ticks_msec()
+			last_combat_impulse_strength = 1.0
+		elif "hit" in low or "explo" in low or "impact" in low or "damage" in low or "boom" in low:
+			last_combat_impulse_kind = "hit"
+			last_combat_impulse_ms = Time.get_ticks_msec()
+			last_combat_impulse_strength = 1.15
+		elif "mg" in low or "coax" in low or "machine" in low:
+			last_combat_impulse_kind = "mg"
+			last_combat_impulse_ms = Time.get_ticks_msec()
+			last_combat_impulse_strength = 0.85
+		super.play(cue,override_stream)
 
 func effect_gain(cue: String) -> float:
 	if cue=="rocketlaunch": return volume*effects_volume*0.6*float(mix.get("missileflight",100))/100.0
 	return super.effect_gain(cue)
 
 func speak(cue: String) -> void:
-	if not transport_muted and not focus_muted and not source_paused: super.speak(cue)
+	if not transport_muted and not focus_muted and not source_paused:
+		active_voice_cue=cue
+		active_voice_speaker=-1
+		active_voice_text=""
+		super.speak(cue)
+
+func speak_attributed(cue: String, speaker: int, text: String = "") -> void:
+	if not transport_muted and not focus_muted and not source_paused:
+		active_voice_cue=cue
+		active_voice_speaker=speaker
+		active_voice_text=text
+		var low := cue.to_lower()
+		var now_ms := Time.get_ticks_msec()
+		var recent_hit := last_combat_impulse_ms >= 0 and (now_ms - last_combat_impulse_ms) < 350 and last_combat_impulse_kind == "hit"
+		if not recent_hit:
+			if low.begins_with("pc_hit_") or low == "hit":
+				last_combat_impulse_kind = "hit"
+				last_combat_impulse_ms = now_ms
+				last_combat_impulse_strength = 1.15
+			elif "damaged" in low or "destroyed" in low or "really_bad" in low or "overheat" in low or "inoperable" in low:
+				if not low.begins_with("pc_destroyed_") and not low.begins_with("pc_convoy_"):
+					last_combat_impulse_kind = "damage"
+					last_combat_impulse_ms = now_ms
+					last_combat_impulse_strength = 0.95
+		super.speak(cue)
+
+func active_combat_impulse() -> Dictionary:
+	if last_combat_impulse_ms < 0 or last_combat_impulse_kind.is_empty():
+		return {}
+	var age := float(Time.get_ticks_msec() - last_combat_impulse_ms) * 0.001
+	if age < 0.0 or age > 0.60:
+		return {}
+	return {"kind": last_combat_impulse_kind, "age": age, "strength": last_combat_impulse_strength}
+
+func active_engine_motion() -> Dictionary:
+	var eng: Dictionary = current_loops.get("engine", {})
+	if eng.is_empty():
+		return {}
+	var active_e := bool(eng.get("active", false))
+	var amp_ref := maxf(1.0, float(eng.get("amplitude_reference", 1.0)))
+	var lvl := clampf(float(eng.get("amplitude", 0.0)) / amp_ref, 0.0, 1.0) if active_e else 0.0
+	return {"engine_active": active_e, "engine_level": lvl}
+
+func active_voice_state() -> Dictionary:
+	var c_imp := active_combat_impulse()
+	var eng_m := active_engine_motion()
+	var playing := not muted and voice_enabled and not transport_muted and not focus_muted and not source_paused and volume * voice_volume > 0.0 and is_instance_valid(voice) and voice.playing
+	if not playing:
+		return {"playing": false, "cue": "", "position": 0.0, "duration": 0.0, "speaker": -1, "text": "", "combat_impulse": c_imp, "engine_motion": eng_m}
+	var dur := voice.stream.get_length() if voice.stream != null else 0.0
+	return {
+		"playing": true,
+		"cue": active_voice_cue if not active_voice_cue.is_empty() else last_voice,
+		"position": voice.get_playback_position(),
+		"duration": dur,
+		"speaker": active_voice_speaker,
+		"text": active_voice_text,
+		"combat_impulse": c_imp,
+		"engine_motion": eng_m,
+	}
+
+static func _canonical_wilson_text(text: String) -> String:
+	var s := text.strip_edges()
+	while s.begins_with("\""): s = s.substr(1).strip_edges()
+	while s.ends_with("\""): s = s.substr(0, s.length() - 1).strip_edges()
+	var parts := s.split(" ", false)
+	s = " ".join(parts).to_lower()
+	s = s.replace("all all three", "all three")
+	s = s.replace("this a mission", "this is a mission")
+	s = s.replace("communcations", "communications")
+	s = s.replace("compelete", "complete")
+	s = s.replace("recieved", "received")
+	s = s.replace("in tact", "intact")
+	s = s.replace("there's on thing", "there's one thing")
+	s = s.replace("what are you..an idiot", "what are you... an idiot")
+	return s
+
+func _load_wilson_bank() -> void:
+	wilson_manifest.clear()
+	wilson_lookup.clear()
+	wilson_prefixes.clear()
+	if OS.has_feature("web") or wilson_directory.is_empty(): return
+	var mpath := wilson_directory.path_join("manifest.json")
+	if not FileAccess.file_exists(mpath): return
+	var parsed = JSON.parse_string(FileAccess.get_file_as_string(mpath))
+	if not parsed is Dictionary or int(parsed.get("schema", 0)) != 1 or not parsed.get("banks") is Dictionary:
+		return
+	wilson_manifest = parsed
+	var classic_bank: Dictionary = parsed.banks.get("classic", {})
+	var seen_canon := {}
+	for cue_id: String in classic_bank:
+		var entry: Dictionary = classic_bank[cue_id]
+		var texts: Array = entry.get("match_texts", [])
+		for raw_t in texts:
+			var canon := _canonical_wilson_text(str(raw_t))
+			if canon.is_empty(): continue
+			wilson_lookup[canon] = cue_id
+			if not seen_canon.has(canon):
+				seen_canon[canon] = true
+				wilson_prefixes.append({"id": cue_id, "canon": canon})
+
+func wilson_cue_for_dialogue(dialogue: String) -> String:
+	if wilson_manifest.is_empty(): return ""
+	var canon := _canonical_wilson_text(dialogue)
+	if canon.is_empty(): return ""
+	if wilson_lookup.has(canon):
+		return str(wilson_lookup[canon])
+	if canon.length() < 14:
+		return ""
+	var matched_id := ""
+	for row in wilson_prefixes:
+		if str(row.canon).begins_with(canon):
+			var cid := str(row.id)
+			if matched_id.is_empty():
+				matched_id = cid
+			elif matched_id != cid:
+				return ""
+	return matched_id
+
+func _get_wilson_stream(cue_id: String, style: String) -> AudioStreamWAV:
+	var bank_name := "ega" if style == "ega" else "classic"
+	var cache_key := bank_name + ":" + cue_id
+	if wilson_streams.has(cache_key):
+		return wilson_streams[cache_key]
+	if wilson_directory.is_empty() or wilson_manifest.is_empty(): return null
+	var bank: Dictionary = wilson_manifest.get("banks", {}).get(bank_name, {})
+	if not bank.has(cue_id): return null
+	var entry: Dictionary = bank[cue_id]
+	var rel := str(entry.get("file", ""))
+	if rel.is_empty() or ".." in rel: return null
+	var full_path := wilson_directory.path_join(rel)
+	if not FileAccess.file_exists(full_path): return null
+	var expected_sha := str(entry.get("sha256", ""))
+	if not expected_sha.is_empty() and FileAccess.get_sha256(full_path) != expected_sha:
+		return null
+	var stream := AudioStreamWAV.load_from_file(full_path)
+	if stream == null: return null
+	if wilson_streams.size() >= 24:
+		wilson_streams.erase(wilson_streams.keys()[0])
+	wilson_streams[cache_key] = stream
+	return stream
+
+func speak_wilson(cue_id: String, style: String) -> bool:
+	if cue_id.is_empty() or not is_instance_valid(wilson_player): return false
+	if transport_muted or focus_muted or source_paused or not voice_enabled or volume * voice_volume <= 0.0:
+		return false
+	var bank_name := "ega" if style == "ega" else "classic"
+	var stream := _get_wilson_stream(cue_id, bank_name)
+	if stream == null: return false
+	var bank: Dictionary = wilson_manifest.get("banks", {}).get(bank_name, {})
+	var spoken_text := str(bank.get(cue_id, {}).get("spoken_text", ""))
+	wilson_player.stop()
+	wilson_player.stream = stream
+	var bank_gain := 1.08 if bank_name == "ega" else 1.00
+	wilson_player.volume_db = linear_to_db(maxf(0.00001, volume * voice_volume * bank_gain))
+	wilson_player.play()
+	_remember_playback(wilson_player)
+	active_wilson_cue = cue_id
+	active_wilson_style = bank_name
+	active_wilson_text = spoken_text
+	return true
+
+func stop_wilson() -> void:
+	if is_instance_valid(wilson_player) and wilson_player.playing:
+		_remember_playback(wilson_player)
+		wilson_player.stop()
+	active_wilson_cue = ""
+	active_wilson_style = ""
+	active_wilson_text = ""
+
+func sync_wilson_dialogue(dialogue: String, style: String, pose: int) -> void:
+	if pose == 2:
+		stop_wilson()
+		return
+	var cue_id := wilson_cue_for_dialogue(dialogue)
+	if cue_id.is_empty():
+		return
+	var bank_name := "ega" if style == "ega" else "classic"
+	var trigger_key := bank_name + ":" + cue_id
+	if trigger_key == last_wilson_spoken_key:
+		return
+	last_wilson_spoken_key = trigger_key
+	speak_wilson(cue_id, bank_name)
+
+func clear_wilson_dialogue() -> void:
+	stop_wilson()
+	last_wilson_spoken_key = ""
+
+func active_wilson_voice_state() -> Dictionary:
+	var playing := voice_enabled and not transport_muted and not focus_muted and not source_paused and volume * voice_volume > 0.0 and is_instance_valid(wilson_player) and wilson_player.playing
+	if not playing or active_wilson_cue.is_empty():
+		return {"playing": false, "cue": "", "position": 0.0, "duration": 0.0, "speaker": -1, "text": ""}
+	var dur := wilson_player.stream.get_length() if wilson_player.stream != null else 0.0
+	var timing_key := "wilson_%s_%s" % [active_wilson_style, active_wilson_cue.trim_prefix("wilson_")]
+	return {
+		"playing": true,
+		"cue": timing_key,
+		"cue_id": active_wilson_cue,
+		"style": active_wilson_style,
+		"position": wilson_player.get_playback_position(),
+		"duration": dur,
+		"speaker": 99,
+		"text": active_wilson_text,
+	}
 
 func release_streams() -> void:
 	world_audio.release()
@@ -475,6 +724,9 @@ func release_streams() -> void:
 	music_track=""
 	music_bank.streams.clear()
 	recorded_effect_streams.clear()
+	stop_wilson()
+	if is_instance_valid(wilson_player): wilson_player.stream=null
+	wilson_streams.clear()
 
 func _valid_loops(loops) -> bool:
 	if not loops is Dictionary: return false
@@ -702,7 +954,16 @@ func apply_audio(packet: Dictionary) -> bool:
 		if reason.is_empty():
 			if rocket!=null: play("rocketlaunch",rocket)
 			elif event.get("sample") != null: play(event.sample)
-			if event.get("voice") != null: speak(event.voice)
+			if event.get("voice") != null:
+				var voice_speaker := -1
+				if event.kind == "crew_visible": voice_speaker = int(event.get("speaker", -1))
+				elif event.kind == "radio_visible": voice_speaker = -2
+				elif event.kind == "readiness_visible": voice_speaker = 3
+				elif event.kind == "sound":
+					var sname := str(event.get("sample", ""))
+					if sname == "cannon": voice_speaker = 1
+					elif sname == "smoke": voice_speaker = 0
+				speak_attributed(event.voice, voice_speaker, str(event.get("text", "")))
 			supplemental.observe_event(event)
 			delivered += 1
 		else:

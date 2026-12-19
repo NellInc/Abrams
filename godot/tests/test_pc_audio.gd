@@ -335,7 +335,7 @@ func run() -> void:
 		var entry: Dictionary = pc_receipt.voices[cue]
 		check(stream != null and stream.mix_rate == int(entry.sample_rate) and not stream.stereo and not stream.data.is_empty(),"crew imported format "+cue)
 		check(absf(stream.get_length()-float(entry.duration_seconds)) < 0.001,"crew imported duration "+cue)
-		check(entry.text == pc_script.cues[cue].caption and entry.generator == "gemini-3.8-flash-tts","crew caption/provider "+cue)
+		check(entry.text == pc_script.cues[cue].caption and entry.generator in ["gemini-3.8-flash-tts", "gemini-3.1-flash-tts-preview"],"crew caption/provider "+cue)
 	await recorded_bank_contract()
 	print("PC_AUDIO: %d checks, %d failures" % [checks,failures.size()])
 	for failure in failures: printerr(failure)

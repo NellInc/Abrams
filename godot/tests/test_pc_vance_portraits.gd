@@ -1,0 +1,598 @@
+extends SceneTree
+## Verifies VANCE v26.3 living portraits + speech-to-emotion mapping for
+## Commander, Gunner, Driver, Loader, and Col. Wilson (Classic & EGA/Black).
+## Runs headless checks by default; pass `-- --native [--output DIR]` for GPU
+## rendering verification and visual QA contact sheets.
+
+const Portraits = preload("res://scripts/pc_portrait_art.gd")
+const Frontend = preload("res://scripts/pc_frontend_art.gd")
+const PcAudio = preload("res://scripts/pc_audio.gd")
+const VanceEngine = preload("res://scripts/pc_vance_engine.gd")
+const VancePhonetics = preload("res://scripts/pc_vance_phonetics.gd")
+const BridgeViewer = preload("res://scripts/pc_bridge_viewer.gd")
+
+var checks := 0
+var errors: Array[String] = []
+var native := false
+var output := ""
+
+func check(ok: bool, reason: String) -> void:
+	checks += 1
+	if not ok and errors.size() < 40:
+		errors.append(reason)
+
+func _initialize() -> void:
+	create_timer(120.0).timeout.connect(func():
+		printerr("FAIL: VANCE portrait test deadline exceeded")
+		quit(2)
+	)
+	run.call_deferred()
+
+func _arg_value(args: PackedStringArray, flag: String) -> String:
+	var idx := args.find(flag)
+	if idx < 0 or idx + 1 >= args.size():
+		return ""
+	return args[idx + 1]
+
+func _paint_crew(source: Image, item: Dictionary, at: Vector2i) -> void:
+	source.fill(Color8(40, 48, 44))
+	for point in item.points:
+		source.set_pixelv(at + point.at, Color.hex(point.rgb))
+
+func _make_wilson_source(root_path: String, pose: int) -> Image:
+	var dir := root_path.path_join("local-art/pc-frontend-v1")
+	var comp_dir := root_path.path_join("local-art/pc-wilson-completion-v1")
+	var cat_path := dir.path_join("office.json")
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(cat_path))
+	var comp_path := comp_dir.path_join("office.json")
+	if FileAccess.file_exists(comp_path):
+		var comp: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(comp_path))
+		data.templates.append_array(comp.templates)
+	var item: Dictionary = data.templates[pose]
+	var fixture_rel := str(item.get("fixture", ""))
+	var base := dir if pose < 3 else comp_dir
+	var img_path := base.path_join(fixture_rel)
+	if not FileAccess.file_exists(img_path):
+		# Fall back to searching known fixture image fields
+		for k in ["source_png", "preview", "image", "png"]:
+			if item.has(k) and FileAccess.file_exists(base.path_join(str(item[k]))):
+				img_path = base.path_join(str(item[k]))
+				break
+	if FileAccess.file_exists(img_path):
+		var img := Image.load_from_file(img_path)
+		if img != null:
+			img.convert(Image.FORMAT_RGB8)
+			return img
+	return null
+
+func _with_dialogue_box(source: Image, height: int) -> Image:
+	var result: Image = source.duplicate()
+	if height >= 200:
+		return result
+	result.fill_rect(Rect2i(0, height, 320, 200 - height), Color(0.0, 0.0, 0.66))
+	result.fill_rect(Rect2i(0, height, 320, 1), Color.WHITE)
+	result.set_pixel(1, height + 1, Color8(85, 85, 255))
+	result.set_pixel(318, height + 1, Color8(85, 85, 255))
+	for y in range(height + 3, 200, 5):
+		for x in range(3, 317, 7):
+			result.set_pixel(x, y, Color8((x * 3) % 256, (y * 5) % 256, 91))
+	return result
+
+func _mean_abs_diff(a: Image, b: Image, region: Rect2i) -> float:
+	var total := 0.0
+	var count := 0
+	for y in range(region.position.y, region.end.y):
+		for x in range(region.position.x, region.end.x):
+			var ca := a.get_pixel(x, y)
+			var cb := b.get_pixel(x, y)
+			total += absf(ca.r - cb.r) + absf(ca.g - cb.g) + absf(ca.b - cb.b)
+			count += 3
+	return total / maxf(float(count), 1.0)
+
+func _build_strip(tiles: Array[Image]) -> Image:
+	if tiles.is_empty():
+		return Image.create_empty(1, 1, false, Image.FORMAT_RGB8)
+	var tw := tiles[0].get_width()
+	var th := tiles[0].get_height()
+	var pad := 4
+	var strip := Image.create_empty(tw * tiles.size() + pad * (tiles.size() - 1), th, false, Image.FORMAT_RGB8)
+	strip.fill(Color8(18, 22, 20))
+	for i in tiles.size():
+		var t: Image = tiles[i].duplicate()
+		t.convert(Image.FORMAT_RGB8)
+		strip.blit_rect(t, Rect2i(0, 0, tw, th), Vector2i(i * (tw + pad), 0))
+	return strip
+
+func run() -> void:
+	var root_path := ProjectSettings.globalize_path("res://").trim_suffix("/").get_base_dir()
+	var args := OS.get_cmdline_user_args()
+	native = "--native" in args
+	output = root_path.path_join("artifacts/pc-vance-native-qa")
+	if "--output" in args:
+		var v := _arg_value(args, "--output")
+		if not v.is_empty():
+			output = v
+	if native:
+		check(DirAccess.make_dir_recursive_absolute(output) == OK, "QA output directory created")
+
+	# 1. Verify phonetics & JALI performance curves
+	var ph := VancePhonetics.new()
+	var prosodic: Array = VancePhonetics.text_to_prosodic_phones("T-72 at twelve o'clock! Fire sabot!")
+	check(prosodic.size() >= 10, "military text produces prosodic phoneme timeline")
+	var phs: Array = VancePhonetics.word_to_phones("sabot")
+	check(phs.size() >= 3 and "S" in phs and "OW" in phs, "military dictionary maps sabot accurately")
+	var ph_t72: Array = VancePhonetics.word_to_phones("seventy")
+	check(ph_t72.size() >= 4, "dictionary/G2P maps spoken vehicle numerals cleanly")
+
+	# Test vowel vs bilabial vs labiodental JALI outputs
+	var p_open := ph.eval_performance("test_open", "Aah! Fire!", 1.2, 0.14, [], 0.0)
+	var p_press := ph.eval_performance("test_mbp", "Boom! Bump!", 1.2, 0.05, [], 0.0)
+	var p_fv := ph.eval_performance("test_fv", "Five! Fire!", 1.2, 0.05, [], 0.0)
+	check(float(p_open[0]) > 0.35, "open vowel drives strong JALI jaw opening (got %.3f)" % float(p_open[0]))
+	check(float(p_press[5]) > 0.35 or float(p_press[0]) < float(p_open[0]), "bilabial consonant drives lip press / lower jaw")
+	check(float(p_fv[4]) > 0.20, "labiodental F/V drives lip tuck (got %.3f)" % float(p_fv[4]))
+
+	var p_q := ph.eval_performance("test_q", "Are we clear?", 1.4, 1.10, [], 0.0)
+	var p_neg := ph.eval_performance("test_neg", "We cannot leave!", 1.4, 0.50, [], 0.0)
+	check(float(p_q[12]) > 0.0, "question phrasing lifts brows (got %.3f)" % float(p_q[12]))
+	check(float(p_neg[12]) < 0.0, "negation phrasing furrows brows (got %.3f)" % float(p_neg[12]))
+
+	# Test direct 11-viseme comic coarticulation (M/B/P, F/V, TH/L, AA, OO, proud variants, and rest=0)
+	var seen_vis := {}
+	for sample_pair in [
+		["c_mbp", "Boom! Bump!", 1.0, false],
+		["c_fv", "Five! Fire!", 1.0, false],
+		["c_th", "The! That!", 1.0, false],
+		["c_aa", "Aah! Target!", 1.0, false],
+		["c_oo", "Two! Move!", 1.0, false],
+		["c_sh", "Shot! Shell! Right!", 1.0, false],
+		["c_ae", "Bad! Tank! That!", 1.0, false],
+		["c_kg", "Target! Smoke! Getting!", 1.0, false],
+		["c_proud", "Aah! Mission five! Better! All of them!", 1.5, true],
+	]:
+		for si in 24:
+			var t_s := 0.04 + float(si) * 0.05
+			var vr := ph.eval_comic_visemes(sample_pair[0], sample_pair[1], sample_pair[2], t_s, [], 0.0, sample_pair[3], true)
+			seen_vis[int(vr.a)] = true
+			seen_vis[int(vr.b)] = true
+	check(seen_vis.has(1), "comic visemes hit M/B/P bilabial tile (1)")
+	check(seen_vis.has(2), "comic visemes hit F/V labiodental tile (2)")
+	check(seen_vis.has(8), "comic visemes hit TH/L dental/liquid tile (8)")
+	check(seen_vis.has(5), "comic visemes hit AA open vowel tile (5)")
+	check(seen_vis.has(7), "comic visemes hit OO/W rounded tile (7)")
+	check(seen_vis.has(12), "comic visemes hit SH/CH/R flared tile (12)")
+	check(seen_vis.has(14), "comic visemes hit AE stretched tile (14)")
+	check(seen_vis.has(15), "comic visemes hit K/G/NG velar tile (15)")
+	check(seen_vis.has(16), "comic visemes hit proud_mid tile (16) in proud mood")
+	check(seen_vis.has(17), "comic visemes hit proud_mbp smiling consonant tile (17) in proud mood")
+	check(seen_vis.has(18), "comic visemes hit proud_fv smiling consonant tile (18) in proud mood")
+	check(seen_vis.has(19), "comic visemes hit proud_th_l smiling consonant tile (19) in proud mood")
+	check(seen_vis.has(10), "comic visemes hit proud_open tile (10) in proud mood")
+	var v_sil := ph.eval_comic_visemes("c_sil", "Boom!", 1.0, 2.5, [], 0.0, false, true)
+	check(int(v_sil.a) == 0 and int(v_sil.b) == 0, "silence rests on natural expression plate (0), not pursed mbp")
+
+	# Verify 12-channel continuous weight distribution sums cleanly to 1.0 across active speech
+	var cw_res := ph.eval_comic_weights("c_w", "Fire sabot! Target destroyed!", 1.8, 0.35, [], 0.0, false)
+	var cw_sum := 0.0
+	for wv in cw_res.weights: cw_sum += float(wv)
+	check(absf(cw_sum - 1.0) < 0.002, "12-channel comic weights sum to 1.0 (got %.4f)" % cw_sum)
+
+	# 2. Verify speech-to-emotion mapping
+	check(VanceEngine.classify_text_emotion("T-72 destroyed!", "firm") == "proud", "enemy kill maps to proud")
+	check(VanceEngine.classify_text_emotion("Main gun destroyed!", "firm") == "worried", "own system destroyed maps to worried")
+	check(VanceEngine.classify_text_emotion("Engine overheating!", "firm") == "anxious", "overheating maps to anxious")
+	check(VanceEngine.classify_text_emotion("That's all three!", "firm") == "excited", "all three kills maps to excited")
+	check(VanceEngine.classify_text_emotion("We cannot leave the assigned area", "firm") == "stern", "boundary order maps to stern")
+	check(VanceEngine.classify_text_emotion("Congratulations on an outstanding mission!", "firm", 1) == "excited", "Wilson praise maps to excited")
+	check(VanceEngine.classify_text_emotion("Mission failed, Lieutenant.", "firm", 2) == "frustrated", "Wilson facepalm pose maps to frustrated")
+	check(VanceEngine.classify_text_emotion("You lost the entire convoy!", "firm", 4) == "angry", "Wilson pistol reprimand maps to angry")
+	check(VanceEngine.classify_text_emotion("Good work, soldier.", "firm", 5) == "proud", "Wilson thumbs-up pose maps to proud")
+
+	# Reduced motion CLI/preference helper
+	check(BridgeViewer.portrait_motion_allowed([], false), "portrait motion enabled by default")
+	check(not BridgeViewer.portrait_motion_allowed([], true), "Reduced Motion disables portrait motion")
+	check(not BridgeViewer.portrait_motion_allowed(["--no-portrait-motion"], false), "--no-portrait-motion flag disables portrait motion")
+
+	# 3. Verify Comic-Native VANCE asset pack (all 16 portraits + 14 comic viseme/blink atlases + 20 locked expressions)
+	var engine = VanceEngine.new()
+	check(engine.load_sources(root_path), "VANCE asset pack loaded from local-art/pc-vance-v1")
+	check(engine.comic_atlases.size() >= 14, "all 14 non-occluded portraits have hand-inked NB3 comic atlases (got %d)" % engine.comic_atlases.size())
+	check(engine.speech_timings.size() >= 450, "all crew WAV speech timings loaded (got %d)" % engine.speech_timings.size())
+	var sample_info: Dictionary = engine.cue_info("pc_right_tread_is_getting_really_bad")
+	check(sample_info.get("energy") is Array and (sample_info.get("energy") as Array).size() >= 20, "WAV 25Hz acoustic energy envelope loaded for voiced cues")
+	check(sample_info.get("words") is Array and (sample_info.get("words") as Array).size() >= 5, "exact whisper word-level timestamps loaded for voiced cues")
+	check(bool(engine.catalog["crew:commander"].get("has_cheek_grit_tile", false)), "Commander 5x5 atlas includes cheek_grit lower-face acting tile")
+	check(bool(engine.catalog["crew:gunner"].get("has_half_blink_tile", false)), "Gunner 5x5 atlas includes hand-inked half_blink 4-stage cel")
+	check(bool(engine.catalog["wilson:classic:0"].get("has_half_blink_tile", false)), "Classic Wilson 5x5 atlas includes hand-inked half_blink 4-stage cel")
+	check(bool(engine.catalog["wilson:ega:0"].get("has_half_blink_tile", false)), "EGA Wilson 5x5 atlas includes hand-inked half_blink 4-stage cel")
+	check(bool(engine.catalog["crew:gunner"].get("has_acting_tiles", false)), "Gunner 5x4 atlas includes hand-inked brow_up, squint & glare acting tiles")
+	check(bool(engine.catalog["crew:driver"].get("has_glare_tile", false)), "Driver 5x4 atlas includes brow_up & glare acting tiles above aviators")
+	check(bool(engine.catalog["wilson:classic:0"].get("has_glare_tile", false)), "Classic Wilson 5x4 atlas includes brow_up, squint & glare acting tiles")
+	check(bool(engine.catalog["wilson:ega:0"].get("has_glare_tile", false)), "EGA Wilson 5x4 atlas includes brow_up, squint & glare acting tiles")
+	for ck in ["crew:commander", "crew:gunner", "crew:driver", "crew:loader"]:
+		check(engine.bg_textures.has(ck), "bespoke M1 Abrams cockpit background loaded: " + ck)
+	var expected_keys := [
+		"crew:commander", "crew:gunner", "crew:driver", "crew:loader",
+		"wilson:classic:0", "wilson:classic:1", "wilson:classic:2", "wilson:classic:3", "wilson:classic:4", "wilson:classic:5",
+		"wilson:ega:0", "wilson:ega:1", "wilson:ega:2", "wilson:ega:3", "wilson:ega:4", "wilson:ega:5",
+	]
+	for k in expected_keys:
+		check(engine.has_portrait(k), "VANCE catalog & maps present: " + k)
+		if not bool(engine.catalog[k].get("face_occluded", false)):
+			check(engine.comic_atlases.has(k), "hand-inked comic viseme atlas present: " + k)
+	for ck in ["crew:commander", "crew:gunner", "crew:driver", "crew:loader"]:
+		var ce: Dictionary = engine.expr_textures.get(ck, {})
+		check(ce.has("proud") and ce.has("alarmed") and ce.has("stern"), "3 locked expression plates loaded: " + ck)
+	for wk in ["wilson:classic:0", "wilson:classic:1", "wilson:ega:0", "wilson:ega:1"]:
+		var we: Dictionary = engine.expr_textures.get(wk, {})
+		check(we.has("proud") and we.has("stern"), "Wilson proud/stern expression plates loaded: " + wk)
+	check(bool(engine.catalog["wilson:classic:2"].get("face_occluded", false)), "Classic Wilson facepalm marked face_occluded")
+	check(bool(engine.catalog["wilson:ega:2"].get("face_occluded", false)), "EGA Wilson facepalm marked face_occluded")
+	check(not bool(engine.catalog["crew:commander"].get("blink_enabled", true)), "Commander dark sunglasses disable eye blink")
+	check(not bool(engine.catalog["crew:driver"].get("blink_enabled", true)), "Driver aviator sunglasses disable eye blink")
+	check(bool(engine.catalog["crew:gunner"].get("blink_enabled", false)), "Gunner clear eyes enable curved blink")
+	check(bool(engine.catalog["crew:loader"].get("blink_enabled", false)), "Loader clear eyes enable curved blink")
+	check(engine.catalog["crew:driver"].get("exclusion") is Array, "Driver carries boom-mic hard exclusion box")
+
+	# Verify Gunner NEVER defaults to a smiling plate during combat/firm cues
+	check(VanceEngine.emotion_to_expr_slot("firm", "gunner") == "stern", "Gunner firm combat lines avoid smiling base plate")
+	check(VanceEngine.emotion_to_expr_slot("confident", "gunner") == "stern", "Gunner confident combat callouts avoid smiling base plate")
+	check(VanceEngine.emotion_to_expr_slot("proud", "gunner") == "proud", "Gunner victory/proud lines use proud plate")
+	engine = null
+
+	# Verify alphanumeric military designations & bearings expand to full phoneme arrays (for Whisper digit tokens)
+	var ph_m113: Array = VancePhonetics.word_to_phones("M113")
+	var ph_048: Array = VancePhonetics.word_to_phones("048")
+	check(ph_m113.size() >= 8, "M113 expands to multi-phoneme sequence (got %d)" % ph_m113.size())
+	check(ph_048.size() >= 8, "bearing 048 expands to multi-phoneme sequence (got %d)" % ph_048.size())
+
+	# 4. Verify pc_audio attribution telemetry + damage/hit jostle trigger + Wilson dual-voice lookup
+	var audio = PcAudio.new()
+	root.add_child(audio)
+	var idle_vs: Dictionary = audio.active_voice_state()
+	check(not bool(idle_vs.get("playing", true)), "idle audio reports playing=false")
+	audio.speak_attributed("on_the_way", 1, "On the way!")
+	check(audio.active_voice_cue == "on_the_way" and audio.active_voice_speaker == 1, "attributed voice stores cue and speaker")
+	audio.speak_attributed("pc_right_tread_is_getting_really_bad", 3, "Right tread is getting really bad.")
+	check(audio.last_combat_impulse_kind == "damage", "damage voice alert triggers crew jostle impulse (got %s)" % audio.last_combat_impulse_kind)
+	audio.speak_attributed("pc_hit_048", 0, "We've been hit, bearing 048!")
+	check(audio.last_combat_impulse_kind == "hit", "hit voice callout triggers hit jostle impulse (got %s)" % audio.last_combat_impulse_kind)
+	if not audio.wilson_manifest.is_empty():
+		var w_cue: String = audio.wilson_cue_for_dialogue('"A Soviet interdiction force has cut off resupply to our front line base."')
+		check(w_cue == "wilson_001", "Wilson exact briefing line resolves to wilson_001 (got %s)" % w_cue)
+		var w_pref: String = audio.wilson_cue_for_dialogue('"A Soviet interdiction force')
+		check(w_pref == "wilson_001", "Wilson unique typewriter prefix resolves early to wilson_001 (got %s)" % w_pref)
+		var w_ambig: String = audio.wilson_cue_for_dialogue('"Soldier, this war isn\'t going to be')
+		check(w_ambig == "", "Wilson ambiguous typewriter prefix waits instead of guessing (got %s)" % w_ambig)
+	audio.reset_timeline()
+	check(audio.active_voice_cue == "" and audio.active_voice_speaker == -1, "reset_timeline clears voice attribution")
+	audio.queue_free()
+
+	# 5. Crew portrait integration (headless + native GPU QA)
+	var crew_view := SubViewport.new()
+	crew_view.size = Vector2i(1280, 800)
+	crew_view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	root.add_child(crew_view)
+	var crew_bg := TextureRect.new()
+	crew_bg.size = crew_view.size
+	crew_bg.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	crew_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	crew_view.add_child(crew_bg)
+	var portraits = Portraits.new()
+	portraits.size = crew_view.size
+	crew_view.add_child(portraits)
+	check(portraits.load_sources(root_path), "pc_portrait_art loaded with VANCE")
+	check(portraits.vance.loaded, "pc_portrait_art VANCE engine active")
+
+	var source := Image.create_empty(320, 200, false, Image.FORMAT_RGB8)
+	var ui := Image.create_empty(320, 200, false, Image.FORMAT_L8)
+	ui.fill(Color.WHITE)
+	var at := Vector2i(37, 59)
+
+	var crew_test_lines := [
+		{"cue": "pc_assigned_area", "text": "We cannot leave the assigned area!", "emo": "stern"},
+		{"cue": "on_the_way", "text": "On the way! Good hit!", "emo": "confident"},
+		{"cue": "pc_engine_overheat", "text": "Engine overheating! Watch out!", "emo": "anxious"},
+		{"cue": "loaded", "text": "Sabot up! T-72 destroyed!", "emo": "proud"},
+	]
+
+	for id in 4:
+		var item: Dictionary = portraits.templates[id]
+		_paint_crew(source, item, at)
+		portraits.motion_enabled = false
+		portraits.set_frame(source, ui, {})
+		check(portraits.active.get("id") == id, "crew matched: " + item.name)
+		check(not bool(portraits.material.get_shader_parameter("vance_enabled")), "static mode keeps vance_enabled=false: " + item.name)
+
+		var static_img: Image = null
+		if native:
+			crew_bg.texture = ImageTexture.create_from_image(source)
+			await process_frame
+			RenderingServer.force_draw(false)
+			RenderingServer.force_sync()
+			static_img = crew_view.get_texture().get_image()
+
+		# Enable VANCE motion and verify live speech across ALL 3 authored emotional expressions!
+		portraits.motion_enabled = true
+		var spec: Dictionary = crew_test_lines[id]
+		var voice_live := {
+			"playing": true,
+			"cue": spec.cue,
+			"position": 0.25,
+			"duration": 1.8,
+			"speaker": id,
+			"text": spec.text,
+		}
+		var max_jaw := 0.0
+		var max_rig := 0.0
+		var saw_blink := false
+		for step in 45:
+			voice_live.position = 0.04 + float(step) * 0.025
+			check(portraits.advance(1.0 / 30.0, voice_live, spec.text), "crew advance returns true: " + item.name)
+			max_jaw = maxf(max_jaw, float(portraits.vance_state.get("jaw", 0.0)))
+			max_rig = maxf(max_rig, absf(float(portraits.vance_state.get("rig_dx", 0.0))) + absf(float(portraits.vance_state.get("rig_dy", 0.0))) + absf(float(portraits.vance_state.get("rig_roll", 0.0))))
+			if float(portraits.vance_state.get("blink", 0.0)) > 0.15:
+				saw_blink = true
+
+		# Verify zero 1-frame VANCE flicker when incoming DOSBox frame repeats same active portrait
+		portraits.set_frame(source, ui, {})
+		check(bool(portraits.material.get_shader_parameter("vance_enabled")), "no 1-frame VANCE flicker on repeated crew frame: " + item.name)
+
+		check(max_jaw > 0.12, "crew JALI jaw articulates during live voice: %s (max=%.3f)" % [item.name, max_jaw])
+		check(max_rig > 0.004 and max_rig < 0.06, "crew rigid-body tank wobble/judder active & bounded: %s (max=%.4f)" % [item.name, max_rig])
+		if id in [0, 2]:
+			check(not saw_blink, "sunglasses crew never blink: " + item.name)
+
+		# Verify speaking tank crew visibly jostles when the tank is hit!
+		var voice_hit := voice_live.duplicate()
+		voice_hit["combat_impulse"] = {"kind": "hit", "age": 0.06, "strength": 1.2}
+		portraits.advance(1.0 / 30.0, voice_hit, spec.text, {"engine_active": true, "engine_level": 0.8, "speed": 14.0, "hull_shift": Vector2(0.2, 0.8)})
+		var hit_rig := absf(float(portraits.vance_state.get("rig_dx", 0.0))) + absf(float(portraits.vance_state.get("rig_dy", 0.0))) + absf(float(portraits.vance_state.get("rig_roll", 0.0)))
+		check(hit_rig > 0.015 and hit_rig < 0.12, "speaking crew visibly jostles on tank hit: %s (hit_rig=%.4f)" % [item.name, hit_rig])
+
+		# HQ radio (-2) must NOT puppet crew lips
+		var radio_voice := {"playing": true, "cue": "pc_radio_complete", "position": 0.3, "duration": 2.0, "speaker": -2, "text": "The mission is complete!"}
+		portraits.advance(1.0 / 30.0, radio_voice, "")
+		check(not bool(portraits.vance_state.get("speaking", true)), "HQ radio does not puppet crew lips: " + item.name)
+
+		# Render side-by-side 4-panel native QA strip: [STATIC] | [PROUD+SPEAK] | [ALARMED+SPEAK] | [STERN+SPEAK]
+		var expr_cases := [
+			{"slot": "proud", "cue": "pc_mission_d", "text": "That's all three of them Sir! Outstanding!"},
+			{"slot": "alarmed", "cue": "pc_engine_overheating", "text": "Engine is overheating! We've been hit!"},
+			{"slot": "stern", "cue": "pc_assigned_area", "text": "We cannot leave the assigned area!"},
+		]
+		var strip_tiles: Array[Image] = []
+		var face_rect := Rect2i(at.x * 4, at.y * 4, item.size.x * 4, item.size.y * 4)
+		if native and static_img != null:
+			strip_tiles.append(static_img.get_region(face_rect))
+		for ec in expr_cases:
+			var v_case := {"playing": true, "cue": ec.cue, "position": 0.20, "duration": 2.0, "speaker": id, "text": ec.text}
+			for st in 24:
+				v_case.position = 0.08 + float(st) * 0.022
+				portraits.advance(1.0 / 30.0, v_case, ec.text)
+			check(str(portraits.vance_state.get("expr_slot", "")) == ec.slot, "crew %s switches to %s expression plate (got %s)" % [item.name, ec.slot, str(portraits.vance_state.get("expr_slot", ""))])
+			check(float(portraits.vance_state.get("expr_mix", 0.0)) > 0.92, "crew %s expression mix converges cleanly without ghosting (%.2f)" % [item.name, float(portraits.vance_state.get("expr_mix", 0.0))])
+			if native and static_img != null:
+				await process_frame
+				RenderingServer.force_draw(false)
+				RenderingServer.force_sync()
+				var snap := crew_view.get_texture().get_image()
+				strip_tiles.append(snap.get_region(face_rect))
+				if ec.slot == "proud":
+					# Verify ZERO pixel bleed outside original_coverage mask!
+					var allowed := Image.create_empty(320, 200, false, Image.FORMAT_L8)
+					allowed.fill(Color.BLACK)
+					for pt in item.points:
+						allowed.set_pixelv(at + pt.at, Color.WHITE)
+					var outside_bleed := 0
+					for y in range(220, 440, 2):
+						for x in range(130, 360, 2):
+							if allowed.get_pixel(x / 4, y / 4).r == 0:
+								if snap.get_pixel(x, y).to_rgba32() != source.get_pixel(x / 4, y / 4).to_rgba32():
+									outside_bleed += 1
+					check(outside_bleed == 0, "zero VANCE bleed outside original_coverage: %s (%d)" % [item.name, outside_bleed])
+					var diff_open := _mean_abs_diff(static_img, snap, face_rect)
+					check(diff_open > 0.004, "native VANCE crew visibly animates & emotes vs static: %s (diff=%.4f)" % [item.name, diff_open])
+					# Verify central matte olive helmet/cap crown stays crisp (excluding outer corners now showing tank interior!)
+					var helmet_rect := Rect2i(face_rect.position.x + int(face_rect.size.x * 0.30), face_rect.position.y + int(face_rect.size.y * 0.04), int(face_rect.size.x * 0.40), int(face_rect.size.y * 0.14))
+					var diff_helmet := _mean_abs_diff(static_img, snap, helmet_rect)
+					check(diff_helmet < 0.14, "crew helmet/cap rigid cel wobble stays crisp with zero washout: %s (diff=%.5f)" % [item.name, diff_helmet])
+
+		if native and strip_tiles.size() == 4:
+			var strip := _build_strip(strip_tiles)
+			check(strip.save_png(output.path_join("crew-%s-qa.png" % item.name)) == OK, "saved 4-state crew QA strip: " + item.name)
+
+		# Reduced motion revert
+		portraits.motion_enabled = false
+		check(portraits.advance(1.0 / 30.0, voice_live, spec.text), "turning off motion_enabled signals viewport refresh")
+		check(not bool(portraits.material.get_shader_parameter("vance_enabled")), "Reduced Motion disables vance_enabled immediately: " + item.name)
+		portraits.reset_motion()
+
+	crew_view.queue_free()
+	portraits = null
+
+	# 6. Col. Wilson Classic & EGA/Black integration (headless + native GPU QA)
+	var w_view := SubViewport.new()
+	w_view.size = Vector2i(640, 400)
+	w_view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	root.add_child(w_view)
+	var w_bg := TextureRect.new()
+	w_bg.size = w_view.size
+	w_bg.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	w_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	w_view.add_child(w_bg)
+	var frontend = Frontend.new()
+	frontend.size = w_view.size
+	w_view.add_child(frontend)
+	check(frontend.load_sources(root_path), "pc_frontend_art loaded with VANCE")
+	check(frontend.vance.loaded, "pc_frontend_art VANCE engine active")
+
+	var wilson_dialogues := {
+		0: "Your orders are clear, Lieutenant. Move out at dawn.",
+		1: "Welcome to Fulda Gap! You must destroy the armored column before it reaches the bridge!",
+		2: "Unacceptable! You lost the entire convoy and failed the objective!",
+		3: "Listen carefully. Enemy T-80s are advancing from the east.",
+		4: "You disobeyed direct orders! Are you trying to get court martialed?!",
+		5: "Outstanding work, Lieutenant! Congratulations on a complete victory!",
+	}
+
+	# Load real Wilson source fixtures for ALL 6 poses:
+	# - poses 0, 1, 2 from artifacts/pc-live-type-lifecycle-01/report.json (real DOSBox captures with dialogue)
+	# - poses 3, 4, 5 from local-art/pc-wilson-completion-v1/source/office-co-0{3,4,5}.png
+	var fixture_map := {} # pose -> {"image": Image, "program": String}
+	var lifecycle_path := root_path.path_join("artifacts/pc-live-type-lifecycle-01/report.json")
+	if FileAccess.file_exists(lifecycle_path):
+		var lc = JSON.parse_string(FileAccess.get_file_as_string(lifecycle_path))
+		if lc is Dictionary and lc.get("samples") is Array:
+			for entry in lc.samples:
+				var p := lifecycle_path.get_base_dir().path_join(str(entry.get("image", "")))
+				var img := Image.load_from_file(p)
+				if img == null or img.get_size() != Vector2i(320, 200): continue
+				img.convert(Image.FORMAT_RGB8)
+				var prog: Dictionary = entry.program if entry.get("program") is Dictionary else {"name": "BRIEF"}
+				if frontend.set_frame(img, prog) and frontend.active.get("scene") == "office":
+					var pid := int(frontend.active.pose)
+					if not fixture_map.has(pid):
+						fixture_map[pid] = {"image": img, "program": str(prog.get("name", "BRIEF"))}
+	for pid in [3, 4, 5]:
+		var p := root_path.path_join("local-art/pc-wilson-completion-v1/source/office-co-%02d.png" % pid)
+		if FileAccess.file_exists(p):
+			var base_img := Image.load_from_file(p)
+			if base_img != null and base_img.get_size() == Vector2i(320, 200):
+				base_img.convert(Image.FORMAT_RGB8)
+				fixture_map[pid] = {"image": _with_dialogue_box(base_img, 147), "program": "BRIEF"}
+
+	check(fixture_map.size() >= 3, "located Wilson office fixtures (found %d)" % fixture_map.size())
+
+	for style in ["classic", "ega"]:
+		if style == "ega" and not frontend.black_wilson_available:
+			continue
+		check(frontend.set_wilson_style(style), "Wilson style set: " + style)
+		for pose in [0, 1, 2, 3, 4, 5]:
+			if not fixture_map.has(pose):
+				continue
+			var entry: Dictionary = fixture_map[pose]
+			var office_src: Image = entry.image
+			var prog_name: String = entry.program
+			frontend.motion_enabled = false
+			check(frontend.set_frame(office_src, {"name": prog_name}), "Wilson frame matched: %s pose %d" % [style, pose])
+			check(frontend.active.get("scene") == "office" and int(frontend.active.get("pose", -1)) == pose, "Wilson pose exact: %s %d" % [style, pose])
+
+			var w_static: Image = null
+			if native:
+				w_bg.texture = ImageTexture.create_from_image(office_src)
+				await process_frame
+				RenderingServer.force_draw(false)
+				RenderingServer.force_sync()
+				w_static = w_view.get_texture().get_image()
+
+			frontend.motion_enabled = true
+			var dlg: String = wilson_dialogues[pose]
+			var w_max_jaw := 0.0
+			var w_max_step := 0.0
+			var w_prev_rig := Vector3.ZERO
+			var w_anim: Image = null
+			var w_proud_img: Image = null
+			var w_stern_img: Image = null
+
+			# Verify progressive typewriter extension NEVER resets _wilson_clock to 0!
+			if pose == 0:
+				frontend.advance(0.10, {}, "Your orders")
+				var c1: float = frontend._wilson_clock
+				frontend.advance(0.10, {}, "Your orders are simple.")
+				check(frontend._wilson_clock > c1, "Wilson typewriter prefix extension advances speech clock smoothly without resetting")
+				frontend.reset_motion()
+				frontend.motion_enabled = true
+
+			for step in 35:
+				check(frontend.advance(1.0 / 30.0, {}, dlg), "Wilson advance true: %s pose %d" % [style, pose])
+				w_max_jaw = maxf(w_max_jaw, float(frontend.vance_state.get("jaw", 0.0)))
+				var cur_rig := Vector3(
+					float(frontend.vance_state.get("rig_dx", 0.0)),
+					float(frontend.vance_state.get("rig_dy", 0.0)),
+					float(frontend.vance_state.get("rig_roll", 0.0))
+				)
+				if step > 1:
+					w_max_step = maxf(w_max_step, (cur_rig - w_prev_rig).length())
+				w_prev_rig = cur_rig
+				if native and step == 14:
+					await process_frame
+					RenderingServer.force_draw(false)
+					RenderingServer.force_sync()
+					w_anim = w_view.get_texture().get_image()
+			check(w_max_step < 0.0014, "Wilson %s pose %d movement stays slow and C2-smooth (max_step=%.5f)" % [style, pose, w_max_step])
+
+			# Verify zero 1-frame flicker on repeated office frame while motion_enabled=true
+			frontend.set_frame(office_src, {"name": prog_name})
+			check(bool(frontend.material.get_shader_parameter("vance_enabled")), "no 1-frame VANCE flicker on repeated Wilson office frame: %s %d" % [style, pose])
+
+			# On poses 0 & 1 (which have proud & stern locked expression plates), render BOTH emotional plates!
+			if pose in [0, 1]:
+				for s_p in 24:
+					frontend.advance(1.0 / 30.0, {}, "Congratulations! You've completed your mission! Your team is one of my finest!")
+				check(str(frontend.vance_state.get("expr_slot", "")) == "proud", "Wilson %s pose %d engages proud plate" % [style, pose])
+				if native:
+					await process_frame
+					RenderingServer.force_draw(false)
+					RenderingServer.force_sync()
+					w_proud_img = w_view.get_texture().get_image()
+				for s_s in 24:
+					frontend.advance(1.0 / 30.0, {}, "Your career is over! The mission was a complete failure!")
+				check(str(frontend.vance_state.get("expr_slot", "")) == "stern", "Wilson %s pose %d engages stern plate" % [style, pose])
+				if native:
+					await process_frame
+					RenderingServer.force_draw(false)
+					RenderingServer.force_sync()
+					w_stern_img = w_view.get_texture().get_image()
+
+			if pose == 2:
+				check(w_max_jaw == 0.0, "Wilson facepalm keeps jaw locked at 0.0: " + style)
+				check(frontend.vance_state.get("emotion") == "frustrated", "Wilson facepalm emotion is frustrated: " + style)
+			else:
+				check(w_max_jaw > 0.12, "Wilson pose %d (%s) articulates JALI jaw (max=%.3f)" % [pose, style, w_max_jaw])
+
+			if native and w_static != null and w_anim != null:
+				# Verify EVERY dialogue-box byte below restored_height stays 100% original!
+				var h := int(frontend.active.get("height", 146))
+				var s_rgb := w_static.duplicate(); s_rgb.convert(Image.FORMAT_RGB8)
+				var a_rgb := w_anim.duplicate(); a_rgb.convert(Image.FORMAT_RGB8)
+				var tail_same: bool = s_rgb.get_data().slice(h * 2 * 640 * 3) == a_rgb.get_data().slice(h * 2 * 640 * 3)
+				check(tail_same, "Wilson dialogue box bytes 100%% preserved under VANCE: %s pose %d" % [style, pose])
+
+				var r: Array = frontend.catalog.templates[pose].portrait_rect
+				var crop := Rect2i(int(r[0] * 2), int(r[1] * 2), int(r[2] * 2), mini(int(r[3] * 2), h * 2 - int(r[1] * 2)))
+				var w_diff := _mean_abs_diff(s_rgb, a_rgb, crop)
+				if pose == 2:
+					# Facepalm pose has no face animation (hands cover entire face)
+					check(w_diff < 0.015, "Wilson %s facepalm keeps hands/face clean (diff=%.4f)" % [style, w_diff])
+				else:
+					check(w_diff > 0.0005, "Wilson %s pose %d visibly animates (diff=%.4f)" % [style, pose, w_diff])
+				# Verify shoulders/uniform/chair below neck stay dignified & anchored (subtle office breathing only, zero tank judder!)
+				var torso_crop := Rect2i(crop.position.x, crop.position.y + int(crop.size.y * 0.52), crop.size.x, int(crop.size.y * 0.36))
+				var torso_diff := _mean_abs_diff(s_rgb, a_rgb, torso_crop)
+				check(torso_diff < 0.025, "Wilson %s pose %d shoulders/uniform stay dignified (diff=%.5f)" % [style, pose, torso_diff])
+				var w_tiles: Array[Image] = [s_rgb.get_region(crop)]
+				if w_proud_img != null and w_stern_img != null:
+					var p_rgb := w_proud_img.duplicate(); p_rgb.convert(Image.FORMAT_RGB8)
+					var st_rgb := w_stern_img.duplicate(); st_rgb.convert(Image.FORMAT_RGB8)
+					w_tiles.append(p_rgb.get_region(crop))
+					w_tiles.append(st_rgb.get_region(crop))
+				else:
+					w_tiles.append(a_rgb.get_region(crop))
+				var w_strip := _build_strip(w_tiles)
+				check(w_strip.save_png(output.path_join("wilson-%s-pose%d-qa.png" % [style, pose])) == OK, "saved Wilson QA strip: %s %d" % [style, pose])
+
+			# Reduced motion revert
+			frontend.motion_enabled = false
+			check(frontend.advance(1.0 / 30.0, {}, dlg), "Wilson Reduced Motion triggers refresh")
+			check(not bool(frontend.material.get_shader_parameter("vance_enabled")), "Wilson Reduced Motion clears vance_enabled")
+			frontend.reset_motion()
+
+	w_view.queue_free()
+	finish()
+
+func finish() -> void:
+	for err in errors:
+		printerr("FAIL: " + err)
+	print("PC_VANCE_PORTRAITS: %d checks, %d errors" % [checks, errors.size()])
+	quit(0 if errors.is_empty() else 1)

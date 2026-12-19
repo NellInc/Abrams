@@ -164,7 +164,7 @@ receipt_for() {
     pc_tactical_trees) echo '^PC_TACTICAL_TREES: [1-9][0-9]* checks, 0 errors(; atlas absent)?$' ;;
     audio_shutdown) echo '^AUDIO_SHUTDOWN: three live playback instances released before teardown$' ;;
     runtime) echo '^RUNTIME_SMOKE_PASS:' ;;
-    pc_portrait_art|pc_cockpit_mask_reuse|pc_gunner_trim|pc_cockpit_refinement|pc_commander_trim|pc_instrument_damage|pc_instrument_status|pc_instrument_lock|pc_reticle_target|pc_newspapers|pc_wilson_completion|pc_map_art|pc_dynamic_map|pc_audio_limiter|pc_tactical_hud|pc_tactical_effects|pc_tactical_world|pc_tactical_dynamics|pc_frontend_completeness|pc_frontdoor|pc_frontdoor_live|pc_draw_pass|pc_optional_genesis|pc_play_menu|pc_render_quality|pc_play_shortcuts|pc_bridge_transport|pc_reference_search|pc_genesis_cockpits|pc_portrait_coverage|pc_rocket_audio|pc_audio_mix|pc_audio_polish|pc_frontend_music|pc_remaining_audio)
+    pc_portrait_art|pc_vance_portraits|pc_cockpit_mask_reuse|pc_gunner_trim|pc_cockpit_refinement|pc_commander_trim|pc_instrument_damage|pc_instrument_status|pc_instrument_lock|pc_reticle_target|pc_newspapers|pc_wilson_completion|pc_map_art|pc_dynamic_map|pc_audio_limiter|pc_tactical_hud|pc_tactical_effects|pc_tactical_world|pc_tactical_dynamics|pc_frontend_completeness|pc_frontdoor|pc_frontdoor_live|pc_draw_pass|pc_optional_genesis|pc_play_menu|pc_render_quality|pc_play_shortcuts|pc_bridge_transport|pc_reference_search|pc_genesis_cockpits|pc_portrait_coverage|pc_rocket_audio|pc_audio_mix|pc_audio_polish|pc_frontend_music|pc_remaining_audio)
       counted "$1" ;;
     # Native tier.
     pc_modern_native) echo '^PC_MODERN: PASS; [1-9][0-9]* checks; native=true$' ;;
@@ -491,6 +491,7 @@ run_check pc_reticle_target ./tools/godot.sh --headless --script res://tests/tes
 run_check pc_gauges ./tools/godot.sh --headless --quit-after 1200 --script res://tests/test_pc_gauges.gd
 run_check pc_portrait_coverage ./tools/godot.sh --headless --script res://tests/test_pc_portrait_coverage.gd
 run_check pc_portrait_art ./tools/godot.sh --headless --script res://tests/test_pc_portrait_art.gd
+run_check pc_vance_portraits ./tools/godot.sh --headless --quit-after 300 --script res://tests/test_pc_vance_portraits.gd
 run_check pc_frontend_art ./tools/godot.sh --headless --quit-after 300 --script res://tests/test_pc_frontend_art.gd
 run_check pc_frontend_completeness ./tools/godot.sh --headless --script res://tests/test_pc_frontend_completeness.gd -- --fixture "$ROOT/artifacts/pc-live-type-lifecycle-01/report.json"
 run_check pc_frontend_scene ./tools/godot.sh --headless --audio-driver Dummy --script res://tests/test_pc_frontend_scene.gd -- --fixture "$ROOT/artifacts/intro-menu-20260930/trace/report.json"
@@ -622,6 +623,7 @@ if [ "${VALIDATE_NATIVE:-0}" = 1 ] || [ "$LIST" = 1 ]; then
   run_check pc_play_display_native ./tools/godot.sh $NATIVE --script res://tests/test_pc_play_display.gd -- --native --output "$(fresh native/pc-play-display)"
   run_check pc_portrait_art_native ./tools/godot.sh $NATIVE --script res://tests/test_pc_portrait_art.gd -- --native --output "$(fresh native/pc-portrait-art)"
   run_check pc_portrait_coverage_native ./tools/godot.sh $NATIVE --script res://tests/test_pc_portrait_coverage.gd -- --native --output "$(fresh native/pc-portrait-coverage)"
+  run_check pc_vance_portraits_native ./tools/godot.sh $NATIVE --script res://tests/test_pc_vance_portraits.gd -- --native --output "$(fresh native/pc-vance-portraits)"
   run_check pc_presentation_reuse_native ./tools/godot.sh $NATIVE --script res://tests/test_pc_presentation_reuse.gd -- --native --output "$(fresh native/pc-presentation-reuse)"
   run_check pc_render_quality_native ./tools/godot.sh $NATIVE --script res://tests/test_pc_render_quality.gd -- --native --output "$(fresh native/pc-render-quality)"
   run_check pc_sprites_native ./tools/godot.sh $NATIVE --script res://tests/test_pc_sprites.gd -- --native --output "$(fresh native/pc-sprites)"

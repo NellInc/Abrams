@@ -438,6 +438,9 @@ func _complete_startup(directory: String, args: Array, paint_first: bool) -> voi
 		if not tandem_frame.frontend_art.set_wilson_style(audio_menu.wilson_style):
 			audio_menu.wilson_style=tandem_frame.frontend_art.wilson_style
 		tandem_frame.frontend_art.splash_aftermath_art.motion_enabled=ending_motion_allowed(OS.get_cmdline_user_args(),reduced_motion_preferred)
+		var portrait_motion := portrait_motion_allowed(OS.get_cmdline_user_args(),reduced_motion_preferred)
+		tandem_frame.portrait_art.motion_enabled=portrait_motion
+		tandem_frame.frontend_art.motion_enabled=portrait_motion
 		tandem_frame.gunner_trim.set_hud_style(audio_menu.hud_style)
 		# Offer Genesis only when its native pack actually loaded (hash-checked).
 		audio_menu.genesis_available=not pc_only and tandem_frame.native_graphics.loaded
@@ -638,6 +641,10 @@ func _set_reduced_motion(enabled: bool) -> void:
 			tandem_frame.set_tactical_dynamics(Vector2.ZERO)
 	if tandem_frame and tandem_frame.frontend_art:
 		tandem_frame.frontend_art.splash_aftermath_art.motion_enabled=ending_motion_allowed(OS.get_cmdline_user_args(),enabled)
+		var portrait_motion := portrait_motion_allowed(OS.get_cmdline_user_args(),enabled)
+		tandem_frame.frontend_art.motion_enabled=portrait_motion
+		if tandem_frame.portrait_art:
+			tandem_frame.portrait_art.motion_enabled=portrait_motion
 	if frontdoor and is_instance_valid(frontdoor.main):
 		frontdoor.main.reduced_motion=enabled
 
@@ -1433,6 +1440,7 @@ func _process_frame(delta: float) -> bool:
 		bridge.failure = "capture deadline"
 		_close()
 	_animate_ending(delta)
+	_animate_portraits(delta)
 	if not _frontdoor_blocked():
 		_animate_water(delta)
 		_animate_tactical_dynamics(delta)
@@ -1440,6 +1448,9 @@ func _process_frame(delta: float) -> bool:
 
 static func ending_motion_allowed(args: Array, reduced_motion: bool) -> bool:
 	return "--no-ending-motion" not in args and not reduced_motion
+
+static func portrait_motion_allowed(args: Array, reduced_motion: bool) -> bool:
+	return "--no-portrait-motion" not in args and not reduced_motion
 
 ## The OS or browser reduced-motion preference. Read once at Play start.
 static func system_reduced_motion() -> bool:
@@ -1468,6 +1479,49 @@ func _animate_ending(delta: float) -> void:
 	if _frontdoor_blocked() or capture or closing or state_control_pending or not pending_state_command.is_empty() or not play_mode or tandem_frame==null: return
 	if audio_menu and (not audio_menu.window_focused or not audio_menu.open_menus.is_empty()): return
 	if tandem_frame.frontend_art.visible and tandem_frame.frontend_art.splash_aftermath_art.advance(delta):
+		play_display.tandem_viewport.render_target_update_mode=SubViewport.UPDATE_ONCE
+
+func _visible_crew_caption() -> String:
+	if tandem_frame == null or tandem_frame.typography == null: return ""
+	var primary := ""
+	var secondary := ""
+	var extra: PackedStringArray = []
+	for run in tandem_frame.typography.runs:
+		var k := str(run.get("kind", ""))
+		if k == "crew_primary": primary = str(run.get("text", ""))
+		elif k == "crew_secondary": secondary = str(run.get("text", ""))
+		elif k.begins_with("crew"): extra.append(str(run.get("text", "")).strip_edges())
+	if not primary.is_empty() or not secondary.is_empty():
+		return (primary + secondary).strip_edges()
+	return " ".join(extra).strip_edges()
+
+func _animate_portraits(delta: float) -> void:
+	if _frontdoor_blocked() or capture or closing or state_control_pending or not pending_state_command.is_empty() or not play_mode or tandem_frame==null or play_display==null: return
+	if audio_menu and (not audio_menu.window_focused or not audio_menu.open_menus.is_empty()): return
+	if fast_forward>1: return
+	var voice_state: Dictionary = pc_audio.active_voice_state() if pc_audio and pc_audio.has_method("active_voice_state") else {}
+	var changed := false
+	if tandem_frame.portrait_art and tandem_frame.portrait_art.visible and not tactical_dynamics.paused:
+		var t_motion := {}
+		var eng_m = voice_state.get("engine_motion", {})
+		if eng_m is Dictionary and not eng_m.is_empty():
+			t_motion = eng_m.duplicate()
+		if tactical_dynamics.enabled:
+			t_motion["hull_shift"] = tactical_dynamics.shift
+			t_motion["speed"] = tactical_dynamics._speed
+		if tandem_frame.portrait_art.advance(delta, voice_state, _visible_crew_caption(), t_motion):
+			changed = true
+	if tandem_frame.frontend_art and tandem_frame.frontend_art.visible and tandem_frame.frontend_art.active.get("scene") == "office":
+		var w_dialogue: String = tandem_frame.frontend_art._wilson_visible_dialogue()
+		var w_pose: int = int(tandem_frame.frontend_art.active.get("pose", 0))
+		if pc_audio and pc_audio.has_method("sync_wilson_dialogue"):
+			pc_audio.sync_wilson_dialogue(w_dialogue, tandem_frame.frontend_art.wilson_style, w_pose)
+		var w_voice: Dictionary = pc_audio.active_wilson_voice_state() if pc_audio and pc_audio.has_method("active_wilson_voice_state") else {}
+		if tandem_frame.frontend_art.advance(delta, w_voice):
+			changed = true
+	elif pc_audio and pc_audio.has_method("clear_wilson_dialogue") and not pc_audio.last_wilson_spoken_key.is_empty():
+		pc_audio.clear_wilson_dialogue()
+	if changed:
 		play_display.tandem_viewport.render_target_update_mode=SubViewport.UPDATE_ONCE
 
 func _animate_water(delta: float) -> void:
@@ -1518,6 +1572,8 @@ func _animate_tactical_dynamics(delta: float) -> void:
 ## A load (or a restarted save worker) presents a new timeline.
 func _reset_timeline_presentation() -> void:
 	if tandem_frame:
+		tandem_frame.portrait_art.reset_motion()
+		tandem_frame.frontend_art.reset_motion()
 		tandem_frame.frontend_art.splash_aftermath_art.reset_motion()
 		tandem_frame.frontend_art.intro_art.reset_shot()
 	invalidate_presentation_cache()
