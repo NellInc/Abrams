@@ -229,10 +229,10 @@
   "media": [
     {
       "file": "dist/assets/video/abrams-fan-remaster-trailer.mp4",
-      "source": "artifacts/promo-20261218-v20/abrams-promo.mp4",
-      "output_sha256": "1d938fd5fa4faf6a35af3819da678f9a2da7deb5e873055196c99c9143b56776",
-      "origin": "V20 trailer rebuilt on 18 December 2026 with Nano Banana 3 painted crew portraits, aged Colonel Wilson with 1980s AR 670-1 collar insignia (silver Colonel Eagle and gold Armor M26 Pershing tank over crossed sabers), graphic-novel wall portrait and properly layered leather desk blotter, updated remastered cover art, latest Tactical 3D models (NATO 3-colour camo M1A1 Abrams, transparent-canopy Mi-24D/V Hind with visible seated crew and 5-blade rotor, sculpted AT-4 Spigot tripod crew, and US Base Compound with 336mm mesh detail callout), native Tactical gameplay captures, and unified 30 fps motion graphics (luminous brass wipes, 3-style visual showcase, live audio-reactive crew intercom meters, illuminated tandem model stages, animated save/quick-load and 2x/4x/8x fast-forward rails, and animated memorial endcard with enlarged Stencil AbramsRemastered.com lettering). Approved 58.5-second timing, closing legal notice, and accepted AAC soundtrack retained byte-for-byte. H.264/AAC, 1920x1080, 30 fps.",
-      "source_sha256": "1d938fd5fa4faf6a35af3819da678f9a2da7deb5e873055196c99c9143b56776",
+      "source": "artifacts/promo-20261219-v23/Abrams-v23.mp4",
+      "output_sha256": "a382ddf2c2af6bfef4d2c3eb86ec747e7bd2660ae98518f9d99bd5ef6617d01e",
+      "origin": "V23 with the v21 Wilson office sequence, fixed Hind sweep guides, revised dedication card, VANCE crew performances and tank interiors. Original PC turntables alongside full-resolution Tripo models with animated Hind rotors, cockpit crew and a farm with the MillOS cow. Original v21 narration, music, mechanical effects and illustrative Omni Flash hatch closure. H.264/AAC, 1920x1080, 30 fps.",
+      "source_sha256": "a382ddf2c2af6bfef4d2c3eb86ec747e7bd2660ae98518f9d99bd5ef6617d01e",
       "duration_seconds": 58.5,
       "captions_burned_in": true
     },
