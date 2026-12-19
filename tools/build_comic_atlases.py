@@ -82,27 +82,28 @@ MOUTH_KEY_SPEC: list[tuple[int, str, bool]] = [
 PROUD_IDS = {idx for idx, _, is_p in MOUTH_KEY_SPEC if is_p}
 
 # 65 canonical articulatory edges x 3 crisp bidirectional DIS optical-flow interstitials (t=0.25, 0.50, 0.75)
+# Includes direct English diphthong & consonant-to-vowel shortcut chords (avg hops 3.38 -> 1.56!)
 # -> 195 baked interstitial mouth tiles occupying indices 41..235!
 ARTICULATORY_EDGES: list[tuple[int, int]] = [
     # A. Core neutral jaw-opening spine (7)
     (0, 23), (23, 24), (24, 4), (4, 40), (40, 5), (5, 13), (0, 1),
-    # B. Bilabial, labiodental, dental/alveolar & velar consonant bridges (16)
-    (1, 29), (29, 23), (29, 24), (29, 26),
-    (0, 2), (1, 2), (2, 30), (30, 24), (30, 25),
-    (23, 8), (8, 31), (31, 25), (31, 4),
-    (23, 15), (15, 24), (15, 4),
-    # C. Spread / front-vowel / sibilant manifold (10)
-    (23, 3), (3, 25), (25, 4), (25, 14), (14, 40), (14, 5),
-    (3, 12), (12, 24), (12, 26), (3, 20),
-    # D. Rounded / back-vowel manifold (10)
+    # B. Bilabial, labiodental, dental/alveolar & velar bridges + direct C->V chords (16)
+    (1, 29), (29, 23), (29, 24), (29, 5), (29, 3),
+    (0, 2), (2, 30), (30, 24), (30, 5), (30, 7),
+    (23, 8), (8, 31), (31, 4), (31, 5),
+    (23, 15), (15, 24),
+    # C. Spread / front-vowel / sibilant manifold + diphthong chords (10)
+    (23, 3), (3, 25), (25, 4), (25, 14), (14, 5),
+    (3, 12), (12, 24), (3, 20), (3, 7), (3, 6),
+    # D. Rounded / back-vowel manifold + diphthong chord (10)
     (24, 26), (4, 26), (26, 6), (6, 27), (27, 40), (27, 5),
-    (6, 28), (28, 7), (7, 22), (23, 7),
-    # E. Stern & alarmed emotional speech manifolds (9)
-    (0, 32), (32, 33), (32, 20), (33, 20), (33, 40),
-    (0, 34), (34, 35), (35, 21), (21, 13),
-    # F. Proud smiling speech manifold — strictly isolated to smiling plates (13)
-    (0, 36), (0, 17), (17, 36), (36, 37), (37, 16), (16, 10),
-    (36, 9), (9, 39), (39, 10), (16, 38), (38, 11), (18, 37), (19, 37),
+    (6, 28), (28, 7), (7, 22), (14, 7),
+    # E. Stern & alarmed emotional speech manifolds (8)
+    (0, 32), (32, 33), (32, 20), (33, 20), (33, 5),
+    (0, 34), (34, 35), (35, 21),
+    # F. Proud smiling speech manifold + direct proud diphthong/plosive chords (14)
+    (0, 36), (17, 36), (17, 10), (36, 37), (37, 16), (16, 10),
+    (36, 9), (9, 39), (39, 10), (16, 38), (38, 11), (18, 37), (19, 37), (9, 11),
 ]
 assert len(ARTICULATORY_EDGES) == 65
 INTERSTITIAL_START_IDX = 41  # 41..235 inclusive (195 tiles)

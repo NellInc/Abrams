@@ -208,6 +208,13 @@ func run() -> void:
 	check(sample_info.get("words") is Array and (sample_info.get("words") as Array).size() >= 5, "exact whisper word-level timestamps loaded for voiced cues")
 	check(sample_info.get("sib") is Array and (sample_info.get("sib") as Array).size() >= 20, "WAV 25Hz spectral sibilant array loaded for voiced cues")
 	check(sample_info.get("tilt") is Array and (sample_info.get("tilt") as Array).size() >= 20, "WAV 25Hz spectral formant-tilt array loaded for voiced cues")
+	check(sample_info.get("pitch") is Array and (sample_info.get("pitch") as Array).size() >= 20, "WAV 25Hz F0 vocal pitch contour array loaded for voiced cues")
+	var p_sample: Vector2 = VanceEngine._sample_pitch(sample_info.get("pitch", []), 0.5)
+	check(p_sample.x >= 0.0 and p_sample.x <= 1.0, "F0 pitch sampler returns normalized contour (got %.3f)" % p_sample.x)
+	var diph_path: Array = engine._plan_interstitial_path(3, 7, false)
+	check(diph_path.size() == 4, "direct diphthong chord ee->round takes 1 hop + 3 optical-flow interstitials (len=%d)" % diph_path.size())
+	var proud_diph: Array = engine._plan_interstitial_path(9, 11, true)
+	check(proud_diph.size() == 4, "direct proud diphthong chord proud_ee->proud_round takes 1 hop + 3 interstitials (len=%d)" % proud_diph.size())
 	check(engine.atlas_mouth_positions >= 200, "16x16 dense comic atlas provides >=200 mouth positions (got %d)" % engine.atlas_mouth_positions)
 	check(engine._edge_tiles.size() >= 120, "bidirectional optical-flow interstitial graph loaded (%d directed edges)" % engine._edge_tiles.size())
 	var open_path: Array = engine._plan_interstitial_path(0, 5, false)
@@ -251,6 +258,14 @@ func run() -> void:
 		engine._ensure_portrait_loaded(wk)
 		var we: Dictionary = engine.expr_textures.get(wk, {})
 		check(we.has("proud") and we.has("stern"), "Wilson proud/stern expression plates loaded: " + wk)
+	for wk34 in ["wilson:classic:3", "wilson:classic:4", "wilson:ega:3", "wilson:ega:4"]:
+		engine._ensure_portrait_loaded(wk34)
+		var we34: Dictionary = engine.expr_textures.get(wk34, {})
+		check(we34.has("stern"), "Wilson climax stern expression plate loaded: " + wk34)
+	for wk5 in ["wilson:classic:5", "wilson:ega:5"]:
+		engine._ensure_portrait_loaded(wk5)
+		var we5: Dictionary = engine.expr_textures.get(wk5, {})
+		check(we5.has("proud"), "Wilson climax proud victory expression plate loaded: " + wk5)
 	check(bool(engine.catalog["wilson:classic:2"].get("face_occluded", false)), "Classic Wilson facepalm marked face_occluded")
 	check(bool(engine.catalog["wilson:ega:2"].get("face_occluded", false)), "EGA Wilson facepalm marked face_occluded")
 	check(not bool(engine.catalog["crew:commander"].get("blink_enabled", true)), "Commander dark sunglasses disable eye blink")
@@ -402,6 +417,8 @@ func run() -> void:
 			check(moust_u.y > 0.5, "Commander enables mustache/upper-lip micro-lift shader uniform")
 		else:
 			check(moust_u.y < 0.5, "non-moustached crew disables mustache micro-lift: " + item.name)
+		var cheek_u: Vector4 = portraits.material.get_shader_parameter("u_comic_cheek")
+		check(absf(cheek_u.x) <= 1.01 and cheek_u.y >= 0.0 and cheek_u.w >= 0.0, "whole-lower-face cheek/nasolabial/chin-AO shader uniform bound cleanly: " + item.name)
 
 		# Verify post-speech lip-seal settle + anti-flapping closure when speech ends cleanly
 		var end_voice := {"playing": false, "cue": "", "position": 0.0, "duration": 0.0, "speaker": -1, "text": ""}

@@ -47,6 +47,7 @@ uniform vec4 u_comic_gesture = vec4(0.24, 0.65, 0.15, 0.0);
 uniform vec4 u_comic_micro = vec4(0.0, 0.0, 0.0, 0.0);
 uniform vec4 u_comic_excl = vec4(0.0, 0.0, 0.0, 0.0);
 uniform vec4 u_comic_moust = vec4(0.0, 0.0, 0.0, 0.0); // x=lift [-1..1], y=has_moust [0/1], z=moust_y, w=moust_rx
+uniform vec4 u_comic_cheek = vec4(0.0, 0.0, 0.0, 0.0); // x=mouth_w [-1..1], y=openness [0..1], z=wry_asym [-1..1], w=jaw_ao [0..1]
 uniform vec4 u_comic_tint = vec4(1.0, 1.0, 1.0, 0.0);
 
 uniform vec4 u_v3d_eye_l = vec4(0.43, 0.36, 0.02, 0.012);
@@ -207,7 +208,24 @@ vec4 vance_evaluate_portrait(sampler2D src_tex, vec2 uv, bool premul_src) {
 		moust_off_y = clamp(u_comic_moust.x, -1.0, 1.0) * (0.0014 * face_scale) * w_moust;
 	}
 
-	vec2 uv_face = clamp(uv_clamped - gaze_shift + brow_shift + vec2(0.0, jaw_off_y + cheek_off_y + moust_off_y), vec2(0.001), vec2(0.999));
+	// Whole-lower-face cheek & nasolabial-fold micro-coupling (<= 1.4px, strictly guarded off boom mic & spectacles!)
+	// Wide mouth_w (+1: EE/AE/grit/proud) draws outer cheeks outward/upward; pursed (-1: OO/W) draws cheeks gently inward!
+	vec2 nl_r = max(u_comic_mouth_rect.zw * vec2(0.32, 0.36), vec2(0.010));
+	vec2 nll_c = vec2(m_ctr.x - u_comic_mouth_rect.z * 0.36, m_ctr.y - u_comic_mouth_rect.w * 0.06);
+	vec2 nlr_c = vec2(m_ctr.x + u_comic_mouth_rect.z * 0.36, m_ctr.y - u_comic_mouth_rect.w * 0.06);
+	vec2 nll_d = (uv_clamped - nll_c) / nl_r;
+	vec2 nlr_d = (uv_clamped - nlr_c) / nl_r;
+	float w_nll = exp(-dot(nll_d, nll_d) * 1.95) * face_act_pre * (1.0 - boom_guard);
+	float w_nlr = exp(-dot(nlr_d, nlr_d) * 1.95) * face_act_pre * (1.0 - boom_guard);
+	float mw_c = clamp(u_comic_cheek.x, -1.0, 1.0);
+	float wry_c = clamp(u_comic_cheek.z, -1.0, 1.0);
+	// Sampling at uv - off moves image toward +off; wide (+mw) pushes left cheek left (-x) and right cheek right (+x)
+	vec2 nl_off = vec2(
+		(w_nll - w_nlr) * mw_c * (0.0014 * face_scale),
+		(w_nll + w_nlr) * max(mw_c, 0.0) * (0.0008 * face_scale) + (w_nlr - w_nll) * wry_c * (0.0009 * face_scale)
+	);
+
+	vec2 uv_face = clamp(uv_clamped - gaze_shift + brow_shift + vec2(0.0, jaw_off_y + cheek_off_y + moust_off_y) + nl_off, vec2(0.001), vec2(0.999));
 
 	// Uniform-flow portrait + expression + 16x16 dense comic mouth + multi-stage upper-face/blink cels
 	vec4 base_rig = texture(src_tex, uv_face, -0.35);
@@ -312,6 +330,17 @@ vec4 vance_evaluate_portrait(sampler2D src_tex, vec2 uv, bool premul_src) {
 		vec2 cr_d = (er_d - gl_off) / vec2(0.22, 0.26);
 		float glint = (exp(-dot(cl_d, cl_d) * 4.2) + exp(-dot(cr_d, cr_d) * 4.2)) * eye_open * u_comic_eye_state.w * 0.16;
 		rgb = clamp(rgb + vec3(1.0, 0.99, 0.95) * glint, vec3(0.0), vec3(1.0));
+	}
+
+	// 6b. Subtle Dynamic Chin-to-Neck AO Shadow (<= 2.5% under-chin depth when jaw drops on wide vowels, ink-protected!)
+	float jaw_ao = clamp(u_comic_cheek.w, 0.0, 1.0);
+	if (jaw_ao > 0.02) {
+		vec2 neck_sh_c = vec2(m_ctr.x, u_comic_mouth_rect.y + u_comic_mouth_rect.w * 1.06);
+		vec2 neck_sh_d = (uv_clamped - neck_sh_c) / max(u_comic_mouth_rect.zw * vec2(0.50, 0.24), vec2(0.01));
+		float neck_sh_w = exp(-dot(neck_sh_d, neck_sh_d) * 1.8) * smoothstep(u_comic_mouth_rect.y + u_comic_mouth_rect.w * 0.88, u_comic_mouth_rect.y + u_comic_mouth_rect.w * 1.04, uv_clamped.y) * (1.0 - boom_guard);
+		float luma_c = dot(rgb, vec3(0.299, 0.587, 0.114));
+		float ink_p_c = smoothstep(0.08, 0.24, luma_c);
+		rgb *= (1.0 - neck_sh_w * jaw_ao * 0.032 * ink_p_c);
 	}
 
 	// 7. QuasiRay-Inspired Steady Surface-Cached Cockpit GI on Crew Silhouette (ZERO surging lights!)

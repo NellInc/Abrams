@@ -667,6 +667,7 @@ func advance(delta: float, voice_state: Dictionary = {}, dialogue_override: Stri
 			"energy": info.get("energy", []),
 			"sib": info.get("sib", []),
 			"tilt": info.get("tilt", []),
+			"pitch": info.get("pitch", []),
 			"emotion": v_emo,
 			"expr_slot": VanceEngine.emotion_to_expr_slot(v_emo, "wilson"),
 			"edge_lock": false,
