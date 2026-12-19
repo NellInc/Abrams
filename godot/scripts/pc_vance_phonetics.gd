@@ -1112,20 +1112,19 @@ func eval_performance(line_id: String, text: String, duration: float, position: 
 	]
 
 
-## Direct ARPAbet phoneme -> 16-viseme comic atlas base classes (0..11)
-## Mapped in eval_comic_visemes to atlas slots 0..16:
-##   0=rest, 1=mbp, 2=fv, 3=ee, 4=mid, 5=open, 6=oh, 7=round, 8=th_l,
-##   9=proud_ee, 10=proud_open, 11=proud_round, 12=sh_ch, 13=wide_aa,
-##   14=ae_smile, 15=k_g_n, 16=proud_mid
+## Direct ARPAbet phoneme -> 18-class comic manifold (0..17), expanded across 40 hand-inked
+## NB3 mouth key tiles + 195 optical-flow interstitials in eval_comic_visemes().
 const PHONE_TO_COMIC := {
 	"SIL": 0,
 	"P": 1, "B": 1, "M": 1,
 	"F": 2, "V": 2,
-	"IY": 3, "IH": 3, "S": 3, "Z": 3, "T": 3, "D": 3, "N": 3, "Y": 3, "PAL": 3,
-	"EH": 4, "AH": 4, "ER": 4,
-	"AA": 5, "AO": 5,
+	"IY": 3, "S": 3, "Z": 3, "Y": 3, "PAL": 3,
+	"IH": 13, "T": 13, "D": 13, "N": 13,
+	"EH": 4, "AH": 4,
+	"ER": 14, "UH": 14,
+	"AA": 5,
+	"AO": 15,
 	"OW": 6,
-	"UH": 7,
 	"UW": 12, "W": 12,
 	"TH": 8, "DH": 8, "L": 8,
 	"SH": 9, "ZH": 9, "CH": 9, "JH": 9, "R": 9,
@@ -1133,22 +1132,36 @@ const PHONE_TO_COMIC := {
 	"K": 11, "G": 11, "NG": 11, "HH": 11,
 }
 
-## Evaluate smooth Cohen & Massaro coarticulated comic viseme pair (vis_a, vis_b, blend_t)
-## across all 22 hand-inked comic visemes (incl. proud consonants, stern grit_ee, alarmed_aa, and tight_oo).
-func eval_comic_visemes(line_id: String, text: String, duration: float, position: float, cues: Array = [], lead_seconds: float = 0.041, is_proud: bool = false, _has_closed_tile: bool = false, words: Array = [], energy: Array = [], mood_class: String = "") -> Dictionary:
-	# Always rest on 0 (the active expression plate's natural resting mouth); reserve tile 1 (mbp) for actual M/B/P bilabials!
+static func _sample_25hz(arr: Array, pos: float, fallback: float) -> float:
+	if arr.is_empty() or pos < 0.0:
+		return fallback
+	var n := arr.size()
+	var fidx := pos * 25.0
+	var i0 := clampi(int(floorf(fidx)), 0, n - 1)
+	var i1 := clampi(i0 + 1, 0, n - 1)
+	var frac := clampf(fidx - float(i0), 0.0, 1.0)
+	return lerpf(float(arr[i0]), float(arr[i1]), frac) * 0.01
+
+
+## Evaluate smooth Cohen & Massaro coarticulated comic viseme key target (vis_a, vis_b, blend_t)
+## across all 40 hand-inked NB3 comic mouth keys with 25Hz spectral sibilant + formant-tilt alignment!
+func eval_comic_visemes(line_id: String, text: String, duration: float, position: float, cues: Array = [], lead_seconds: float = 0.041, is_proud: bool = false, _has_closed_tile: bool = false, words: Array = [], energy: Array = [], mood_class: String = "", sib: Array = [], tilt: Array = []) -> Dictionary:
 	var rest_idx := 0
 	var tl := build_timeline(line_id, text, duration, cues, words, energy)
 	var events: Array = tl.events
 	if events.is_empty():
-		return {"a": rest_idx, "b": rest_idx, "t": 0.0, "activity": 0.0, "openness": 0.0}
+		return {"a": rest_idx, "b": rest_idx, "t": 0.0, "activity": 0.0, "openness": 0.0, "sib": 0.0, "tilt": 0.5}
 	var centers: PackedFloat32Array = tl.centers
 	var t := position + lead_seconds
 	if t < centers[0] - 0.22 or t > centers[centers.size() - 1] + 0.18:
-		return {"a": rest_idx, "b": rest_idx, "t": 0.0, "activity": 0.0, "openness": 0.0}
+		return {"a": rest_idx, "b": rest_idx, "t": 0.0, "activity": 0.0, "openness": 0.0, "sib": 0.0, "tilt": 0.5}
 
-	# Accumulate temporal dominance weights across 13 base classes (0..11 + 12=tight_oo)
-	var w := [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+	# Sample real 25Hz spectral sibilant burst & formant brightness at t
+	var ac_sib := _sample_25hz(sib, t, -1.0)
+	var ac_tilt := _sample_25hz(tilt, t, 0.5)
+
+	# Accumulate temporal dominance weights across 16 base phonetic classes (0..15)
+	var w := [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 	var active_sum := 0.0
 	var sil_sum := 0.0
 	for i in events.size():
@@ -1164,15 +1177,31 @@ func eval_comic_visemes(line_id: String, text: String, duration: float, position
 		var vid := int(PHONE_TO_COMIC.get(ph, 4))
 		# Boost visually salient consonants & vowels so every shape reads crisply
 		var sal := 1.0
-		if vid == 1: sal = 1.60
-		elif vid == 2: sal = 1.50
-		elif vid == 9: sal = 1.45
+		if vid == 1: sal = 1.62
+		elif vid == 2: sal = 1.52
+		elif vid == 9: sal = 1.46
 		elif vid == 10: sal = 1.38
-		elif vid == 12: sal = 1.42
-		elif vid == 8: sal = 1.32
-		elif vid == 11: sal = 1.25
-		elif vid in [5, 6, 7]: sal = 1.24
+		elif vid == 12: sal = 1.44
+		elif vid == 8: sal = 1.34
+		elif vid == 11: sal = 1.24
+		elif vid in [5, 6, 7, 15]: sal = 1.26
+		elif vid in [13, 14]: sal = 1.18
 		elif vid == 0: sal = 1.30 if float(ev.br) < 0.1 else 0.35
+
+		# Real 25Hz spectral acoustic snapping:
+		# - Sibilant hiss (> 3.2 kHz) boosts local S/Z/SH/CH/F/V phonemes precisely onto the real burst!
+		# - Dark low-F2 formant tilt boosts rounded OH/OO/W; bright high-F1/F2 tilt boosts AA/AE/EE!
+		if ac_sib >= 0.0:
+			if ac_sib > 0.45 and vid in [2, 3, 9]:
+				sal *= (1.0 + (ac_sib - 0.45) * 1.45)
+			elif ac_sib < 0.14 and vid in [2, 9]:
+				sal *= 0.78
+		if not tilt.is_empty():
+			if ac_tilt < 0.34 and vid in [6, 7, 12, 14, 15]:
+				sal *= (1.0 + (0.34 - ac_tilt) * 1.15)
+			elif ac_tilt > 0.68 and vid in [3, 5, 10, 13]:
+				sal *= (1.0 + (ac_tilt - 0.68) * 1.10)
+
 		w[vid] += k * sal
 		if ev.sil and float(ev.br) < 0.1:
 			sil_sum += k * 1.4
@@ -1181,12 +1210,12 @@ func eval_comic_visemes(line_id: String, text: String, duration: float, position
 
 	var activity := clampf(active_sum / maxf(active_sum + sil_sum, 1e-4), 0.0, 1.0)
 	if activity < 0.14:
-		return {"a": rest_idx, "b": rest_idx, "t": 0.0, "activity": activity, "openness": 0.0}
+		return {"a": rest_idx, "b": rest_idx, "t": 0.0, "activity": activity, "openness": 0.0, "sib": maxf(0.0, ac_sib), "tilt": ac_tilt}
 
-	# Pick primary (a) and runner-up (b) visemes
+	# Pick primary (a) and runner-up (b) classes
 	var best_i := 0; var best_w := -1.0
 	var sec_i := 0; var sec_w := -1.0
-	for idx in 13:
+	for idx in 16:
 		var wi := float(w[idx])
 		if wi > best_w:
 			sec_w = best_w; sec_i = best_i
@@ -1202,23 +1231,32 @@ func eval_comic_visemes(line_id: String, text: String, duration: float, position
 	var is_stern := mood_class in ["stern", "angry", "frustrated"]
 	var is_alarmed := mood_class in ["alarmed", "anxious", "worried", "concerned"]
 
-	# Remap to full 22-tile emotion-colored comic ladder!
+	# Remap to full 40-key emotion-colored hand-inked NB3 mouth ladder!
 	var map_vis := func(v: int) -> int:
 		if v == 0: return rest_idx
 		if is_proud:
-			if v == 1: return 17          # proud_mbp (smile stays up on M/B/P!)
-			if v == 2: return 18          # proud_fv (smile stays up on F/V!)
-			if v == 8: return 19          # proud_th_l (smile stays up on TH/L!)
-			if v in [3, 11]: return 9     # proud_ee
-			if v in [4, 10]: return 16    # proud_mid
-			if v == 5: return 10          # proud_open
-			if v in [6, 7, 9, 12]: return 11 # proud_round
-		if v == 12: return 22             # tight_oo (pursed UW/W)
-		if is_stern and v == 3: return 20 # grit_ee (tense bared-teeth stern/angry EE/S/T)
-		if is_alarmed and v == 5: return 21 # alarmed_aa (downturned urgent open vowel)
-		if v == 9: return 12              # sh_ch
-		if v == 10: return 14             # ae_smile
-		if v == 11: return 15             # k_g_n
+			if v == 1: return 17             # proud_mbp
+			if v == 2: return 18             # proud_fv
+			if v == 8: return 19             # proud_th_l
+			if v == 3: return 9              # proud_ee
+			if v == 13: return 37            # proud_part_2 (IH/T/D/N)
+			if v == 11: return 36            # proud_part_1 (velar/soft)
+			if v == 4: return 16             # proud_mid
+			if v == 10: return 39            # proud_wide (AE/AY)
+			if v == 5: return 10             # proud_open
+			if v in [6, 14, 15]: return 38   # proud_oh (AW/OH/ER)
+			if v in [7, 9, 12]: return 11    # proud_round
+		if v == 12: return 22                # tight_oo (pursed UW/W)
+		if is_stern and v == 3: return 20    # grit_ee (controlled stern EE/S)
+		if is_stern and v == 4: return 33    # stern_mid (firm commanding mid)
+		if is_alarmed and v == 5: return 21  # alarmed_aa (downturned urgent AA)
+		if is_alarmed and v == 4: return 35  # alarmed_mid (tense urgent mid)
+		if v == 9: return 12                 # sh_ch
+		if v == 10: return 14                # ae_smile
+		if v == 11: return 15                # k_g_n
+		if v == 13: return 25                # mid_wide (IH/T/D/N)
+		if v == 14: return 26                # mid_round (ER/UH)
+		if v == 15: return 27                # oh_open (AO/AW)
 		return v
 
 	var va: int = map_vis.call(best_i)
@@ -1226,9 +1264,9 @@ func eval_comic_visemes(line_id: String, text: String, duration: float, position
 	if va == vb:
 		blend_t = 0.0
 
-	var open_map := [0.0, 0.05, 0.25, 0.35, 0.55, 0.90, 0.70, 0.45, 0.40, 0.38, 0.64, 0.28, 0.36]
+	var open_map := [0.0, 0.05, 0.24, 0.34, 0.54, 0.88, 0.66, 0.44, 0.40, 0.38, 0.64, 0.28, 0.36, 0.42, 0.48, 0.74]
 	var openness := clampf(float(open_map[best_i]) * (1.0 - blend_t) + float(open_map[sec_i]) * blend_t, 0.0, 1.0)
-	return {"a": va, "b": vb, "t": blend_t, "activity": activity, "openness": openness}
+	return {"a": va, "b": vb, "t": blend_t, "activity": activity, "openness": openness, "sib": maxf(0.0, ac_sib), "tilt": ac_tilt}
 
 
 ## Evaluate continuous 12-channel Cohen & Massaro comic viseme weight distribution (sum = 1.0).
@@ -1261,6 +1299,9 @@ func eval_comic_weights(line_id: String, text: String, duration: float, position
 		var ph := str(ev.get("ph", "SIL"))
 		var vid := int(PHONE_TO_COMIC.get(ph, 4))
 		if vid == 12: vid = 7
+		elif vid == 13: vid = 3
+		elif vid == 14: vid = 4
+		elif vid == 15: vid = 6
 		var sal := 1.0
 		if vid == 1: sal = 1.65
 		elif vid == 2: sal = 1.55

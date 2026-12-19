@@ -166,7 +166,8 @@ def phoneme_prompts(note: str, under_moustache: bool = False) -> list[tuple[str,
         ("proud_mbp", "proud", (
             f"Edit ONLY {where} of this smiling comic-book portrait so he is closing his lips on an 'M', 'B', or 'P' consonant WHILE STILL SMILING: "
             f"lips pressed gently together with upturned smiling mouth corners and raised warm cheeks, ZERO teeth visible, keeping his cheerful smile intact. "
-            f"Everything above the mouth stays pixel-identical. {note} {STYLE_LOCK}"
+            + ("CRITICAL: keep his FULL, thick dark moustache 100% intact and untouched above the closed lips — do NOT thin, fade, or erase any moustache hair! " if under_moustache else "")
+            + f"Everything above the mouth stays pixel-identical. {note} {STYLE_LOCK}"
         )),
         ("proud_fv", "proud", (
             f"Edit ONLY {where} of this smiling comic-book portrait so he is pronouncing an 'F' or 'V' consonant WHILE STILL SMILING: "
@@ -179,8 +180,8 @@ def phoneme_prompts(note: str, under_moustache: bool = False) -> list[tuple[str,
             f"Everything above the mouth stays pixel-identical. {note} {STYLE_LOCK}"
         )),
         ("grit_ee", "base", (
-            f"Edit ONLY {where} of this comic-book portrait so he is shouting a fierce, stern, tense 'EE' / 'S' / 'T' consonant with grit teeth: "
-            f"mouth corners pulled back tightly and slightly downward in an intense commanding snarl, showing crisp clenched simplified comic upper and lower teeth nearly touching with taut jaw muscles. "
+            f"Edit ONLY {where} of this comic-book portrait so he is speaking a firm, tense, resolute military 'EE' / 'S' / 'T' syllable: "
+            f"lips drawn slightly taut and flat with a narrow restrained crisp opening showing just a clean modest edge of clenched simplified comic teeth (NO exaggerated cartoon snarl, NO oversized teeth). "
             f"Everything above the mouth stays pixel-identical. {note} {STYLE_LOCK}"
         )),
         ("alarmed_aa", "base", (
@@ -192,6 +193,101 @@ def phoneme_prompts(note: str, under_moustache: bool = False) -> list[tuple[str,
             f"Edit ONLY {where} of this comic-book portrait so his lips are pursed tightly forward into a very small, narrow circular 'OO' / 'UW' / 'W' protrusion (like 'move', 'two', or 'fuel'): "
             f"crisp hand-inked protruding rounded comic lips with a tight small dark circular center and ZERO visible teeth. "
             f"Everything above the mouth stays pixel-identical. {note} {STYLE_LOCK}"
+        )),
+        # v12 Fluid Half-Way Key Plates (18 new intermediate shapes per actor for zero-staccato 10x interstitials!)
+        ("part_1", "base", (
+            f"Edit ONLY {where} of this comic-book portrait into a barely-parted speaking transition (12% open, just beginning to speak): "
+            f"lips relaxed and separated by a very thin dark comic shadow slit (~2-3mm), ZERO visible teeth, completely natural neutral jaw. "
+            f"Everything above the mouth stays pixel-identical. {note} {STYLE_LOCK}"
+        )),
+        ("part_2", "base", (
+            f"Edit ONLY {where} of this comic-book portrait into a relaxed quarter-open conversational speaking shape (30% open): "
+            f"lips parted softly with a clean narrow dark comic interior and only the subtlest hint of the upper tooth edge, natural unforced jaw. "
+            f"Everything above the mouth stays pixel-identical. {note} {STYLE_LOCK}"
+        )),
+        ("open_mid", "base", (
+            f"Edit ONLY {where} and lower jaw of this comic-book portrait into a three-quarter open conversational vowel (68% open, half-way between mid and wide open): "
+            f"clean dark comic mouth interior, crisp simplified comic upper teeth edge and subtle lower lip drop, restrained natural comic proportions. "
+            f"Everything above the mouth stays pixel-identical. {note} {STYLE_LOCK}"
+        )),
+        ("mid_wide", "base", (
+            f"Edit ONLY {where} of this comic-book portrait into a relaxed half-wide front vowel ('IH' / 'EH', halfway between 'ee' and 'mid'): "
+            f"mouth corners gently wide with a modest relaxed opening showing a clean subtle simplified comic upper tooth edge and dark interior. "
+            f"Everything above the mouth stays pixel-identical. {note} {STYLE_LOCK}"
+        )),
+        ("mid_round", "base", (
+            f"Edit ONLY {where} of this comic-book portrait into a soft half-rounded conversational vowel ('UH' / 'ER' / 'AO', halfway between 'mid' and 'oh'): "
+            f"lips gently drawn inward into a relaxed soft rounded oval with a moderate dark comic opening, minimal teeth visible. "
+            f"Everything above the mouth stays pixel-identical. {note} {STYLE_LOCK}"
+        )),
+        ("oh_open", "base", (
+            f"Edit ONLY {where} and lower jaw of this comic-book portrait into a tall open rounded vowel ('AW' / 'O', halfway between 'open' and 'oh'): "
+            f"tall vertical-oval comic mouth with gently rounded lips, clean dark interior, subtle simplified upper tooth edge, slightly lowered jaw. "
+            f"Everything above the mouth stays pixel-identical. {note} {STYLE_LOCK}"
+        )),
+        ("oo_mid", "base", (
+            f"Edit ONLY {where} of this comic-book portrait into a medium rounded lip shape (halfway between 'oh' and 'round'): "
+            f"lips moderately rounded forward around a compact clean dark oval opening, ZERO visible teeth. "
+            f"Everything above the mouth stays pixel-identical. {note} {STYLE_LOCK}"
+        )),
+        ("mbp_release", "base", (
+            f"Edit ONLY {where} of this comic-book portrait at the exact instant a 'B' or 'P' consonant releases into a vowel: "
+            f"lips just barely separating at the center with slight forward puff, tiny narrow dark slit at the center while corners stay closed, ZERO teeth. "
+            f"Everything above the mouth stays pixel-identical. {note} {STYLE_LOCK}"
+        )),
+        ("fv_open", "base", (
+            f"Edit ONLY {where} of this comic-book portrait as an 'F' or 'V' consonant softly releases into speech: "
+            f"lower lip relaxing slightly down from beneath a clean crisp edge of simplified comic upper teeth, narrow clean gap. "
+            f"Everything above the mouth stays pixel-identical. {note} {STYLE_LOCK}"
+        )),
+        ("th_open", "base", (
+            f"Edit ONLY {where} of this comic-book portrait as a 'TH' or 'L' sound softly transitions into a vowel: "
+            f"lips comfortably parted with a subtle comic tongue tip just pulling back behind the clean upper comic teeth. "
+            f"Everything above the mouth stays pixel-identical. {note} {STYLE_LOCK}"
+        )),
+        ("stern_part", "base", (
+            f"Edit ONLY {where} of this comic-book portrait into a barely-parted stern, resolute speaking transition (15% open): "
+            f"firm flat horizontal lips separated by a narrow dark comic slit, resolute composed military jaw, NO smile, ZERO teeth. "
+            f"Everything above the mouth stays pixel-identical. {note} {STYLE_LOCK}"
+        )),
+        ("stern_mid", "base", (
+            f"Edit ONLY {where} and lower jaw of this comic-book portrait into a firm medium-open commanding stern mouth (50% open): "
+            f"taut resolute jaw with clean dark comic interior and subtle simplified upper teeth edge, flat commanding mouth corners (NO smile). "
+            f"Everything above the mouth stays pixel-identical. {note} {STYLE_LOCK}"
+        )),
+        ("alarmed_part", "base", (
+            f"Edit ONLY {where} of this comic-book portrait into a barely-parted tense, worried transition (18% open): "
+            f"lips slightly parted with outer corners subtly turned downward in tense concern (NO smile), narrow dark slit, minimal teeth. "
+            f"Everything above the mouth stays pixel-identical. {note} {STYLE_LOCK}"
+        )),
+        ("alarmed_mid", "base", (
+            f"Edit ONLY {where} and lower jaw of this comic-book portrait into a medium-open urgent alarmed mouth (58% open, halfway to wide alarmed shout): "
+            f"outer mouth corners pulled slightly downward in tense concern (NO smile), clean dark comic interior and crisp simplified upper tooth edge. "
+            f"Everything above the mouth stays pixel-identical. {note} {STYLE_LOCK}"
+        )),
+        ("proud_part_1", "proud", (
+            f"Edit ONLY {where} of this smiling comic-book portrait into a barely-parted warm smiling speaking transition (14% open): "
+            f"upturned smiling corners with lips just barely parted in a thin warm shadow slit, minimal teeth edge, keeping his warm raised cheeks intact. "
+            + ("CRITICAL: keep his FULL thick dark moustache 100% intact above the lips! " if under_moustache else "")
+            + f"Everything above the mouth stays pixel-identical. {note} {STYLE_LOCK}"
+        )),
+        ("proud_part_2", "proud", (
+            f"Edit ONLY {where} of this smiling comic-book portrait into a cheerful quarter-open speaking mouth (32% open): "
+            f"upturned smiling corners with mouth softly parted showing clean modest comic upper teeth and warm dark interior, keeping his warm smile. "
+            + ("CRITICAL: keep his FULL thick dark moustache 100% intact above the lips! " if under_moustache else "")
+            + f"Everything above the mouth stays pixel-identical. {note} {STYLE_LOCK}"
+        )),
+        ("proud_oh", "proud", (
+            f"Edit ONLY {where} of this smiling comic-book portrait into a warm cheerful medium-rounded 'OH' / 'AW' vowel (halfway between proud_open and proud_round): "
+            f"raised smiling cheeks with softly rounded tall oval comic lips and clean dark interior. "
+            + ("CRITICAL: keep his FULL thick dark moustache 100% intact above the lips! " if under_moustache else "")
+            + f"Everything above the mouth stays pixel-identical. {note} {STYLE_LOCK}"
+        )),
+        ("proud_wide", "proud", (
+            f"Edit ONLY {where} and lower jaw of this smiling comic-book portrait into a cheerful stretched 'AE' / 'AY' speaking smile (between proud_ee and proud_open): "
+            f"upturned wide smiling corners with moderate joyful opening showing clean simplified comic upper teeth and dark interior. "
+            + ("CRITICAL: keep his FULL thick dark moustache 100% intact above the lips! " if under_moustache else "")
+            + f"Everything above the mouth stays pixel-identical. {note} {STYLE_LOCK}"
         )),
     ]
 

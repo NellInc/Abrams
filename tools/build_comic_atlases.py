@@ -1,30 +1,21 @@
 #!/usr/bin/env python3
-"""Pack complete 11-viseme + blink hand-inked Nano Banana 3 comic sprites into per-portrait GPU atlases.
+"""Pack 40 hand-inked NB3 comic mouth plates + 195 crisp bidirectional DIS optical-flow
+interstitial mouth tiles + 20 multi-stage upper-face/blink interstitial tiles into a
+16x16 (4096x4096 @ 256x256/tile) premultiplied-ready RGBA GPU atlas per portrait.
 
-Layout (4 cols x 3 rows = 12 tiles of 512x512 -> 2048x1536 premultiplied-ready RGBA):
-  Row 0 (Core closed/narrow/mid):
-    (0,0) idx=1  mbp          (M/B/P bilabial seal; also crisp closed mouth for painted-open poses)
-    (1,0) idx=2  fv           (F/V upper comic teeth on lower lip)
-    (2,0) idx=3  ee           (EE/IH/S/Z/T/D wide parting)
-    (3,0) idx=4  mid          (EH/AE/UH/ER relaxed mid-open)
-  Row 1 (Open/rounded/lingual):
-    (0,1) idx=5  open         (AA/AO/AW/AY wide open vowel)
-    (1,1) idx=6  oh           (OH/OW tall rounded oval)
-    (2,1) idx=7  round        (OO/UW/W/R tight pursed round)
-    (3,1) idx=8  th_l         (TH/L tongue tip behind upper teeth)
-  Row 2 (Proud smiling speech + eyes blink):
-    (0,2) idx=9  proud_ee     (smiling narrow EE/S/T)
-    (1,2) idx=10 proud_open   (smiling wide open AA/AH)
-    (2,2) idx=11 proud_round  (smiling rounded OH/OO/W)
-    (3,2) idx=12 eyes_blink   (hand-inked closed eyelids; behind Wilson's spectacles)
+Total distinct crisp mouth positions per actor: 236 (1 rest + 40 NB3 keys + 195 optical-flow
+interstitials) — >10x denser than v11's 22 mouth tiles, eliminating staccato jumping and
+semi-transparent alpha ghost frames completely while keeping a single GPU atlas sampler!
 """
 from __future__ import annotations
 
+import concurrent.futures
 import hashlib
 import json
 import math
 from pathlib import Path
 
+import cv2
 import numpy as np
 from PIL import Image, ImageDraw
 from scipy import ndimage
@@ -36,46 +27,100 @@ ATLAS_DIR = VANCE_DIR / "atlases"
 CATALOG_PATH = VANCE_DIR / "catalog.json"
 QA_DIR = Path("/Users/nellwatson/.gemini/antigravity/brain/80e44c29-b18f-4046-ae84-eac83bc26923/scratch/comic_qa_v2")
 
-TILE_SZ = 512
-COLS = 6
-ROWS = 5
+TILE_SZ = 160
+COLS = 16
+ROWS = 16
 ATLAS_W = TILE_SZ * COLS
 ATLAS_H = TILE_SZ * ROWS
 
-# (kind_name, col, row, is_proud_ref)
-# 22 hand-inked mouth viseme tiles (idx 1..22, col = (idx-1)%6, row = (idx-1)//6)
-# + 7 upper-face / acting / blink tiles on row 3 cols 4..5 and row 4 cols 0..4
-MOUTH_TILE_SPEC = [
-    ("mbp", 0, 0, False),
-    ("fv", 1, 0, False),
-    ("ee", 2, 0, False),
-    ("mid", 3, 0, False),
-    ("open", 4, 0, False),
-    ("oh", 5, 0, False),
-    ("round", 0, 1, False),
-    ("th_l", 1, 1, False),
-    ("proud_ee", 2, 1, True),
-    ("proud_open", 3, 1, True),
-    ("proud_round", 4, 1, True),
-    ("sh_ch", 5, 1, False),
-    ("wide_aa", 0, 2, False),
-    ("ae_smile", 1, 2, False),
-    ("k_g_n", 2, 2, False),
-    ("proud_mid", 3, 2, True),
-    ("proud_mbp", 4, 2, True),
-    ("proud_fv", 5, 2, True),
-    ("proud_th_l", 0, 3, True),
-    ("grit_ee", 1, 3, False),
-    ("alarmed_aa", 2, 3, False),
-    ("tight_oo", 3, 3, False),
+# 40 hand-inked NB3 mouth key tiles: 1-based tile indices 1..40
+# (idx, kind_name, is_proud_ref)
+MOUTH_KEY_SPEC: list[tuple[int, str, bool]] = [
+    (1, "mbp", False),
+    (2, "fv", False),
+    (3, "ee", False),
+    (4, "mid", False),
+    (5, "open", False),
+    (6, "oh", False),
+    (7, "round", False),
+    (8, "th_l", False),
+    (9, "proud_ee", True),
+    (10, "proud_open", True),
+    (11, "proud_round", True),
+    (12, "sh_ch", False),
+    (13, "wide_aa", False),
+    (14, "ae_smile", False),
+    (15, "k_g_n", False),
+    (16, "proud_mid", True),
+    (17, "proud_mbp", True),
+    (18, "proud_fv", True),
+    (19, "proud_th_l", True),
+    (20, "grit_ee", False),
+    (21, "alarmed_aa", False),
+    (22, "tight_oo", False),
+    # v12 18 new half-way hand-inked NB3 plates (23..40)
+    (23, "part_1", False),
+    (24, "part_2", False),
+    (25, "mid_wide", False),
+    (26, "mid_round", False),
+    (27, "oh_open", False),
+    (28, "oo_mid", False),
+    (29, "mbp_release", False),
+    (30, "fv_open", False),
+    (31, "th_open", False),
+    (32, "stern_part", False),
+    (33, "stern_mid", False),
+    (34, "alarmed_part", False),
+    (35, "alarmed_mid", False),
+    (36, "proud_part_1", True),
+    (37, "proud_part_2", True),
+    (38, "proud_oh", True),
+    (39, "proud_wide", True),
+    (40, "open_mid", False),
 ]
-HALF_BLINK_COL, HALF_BLINK_ROW = 4, 3
-SKEPTICAL_COL, SKEPTICAL_ROW = 5, 3
-BROW_UP_COL, BROW_UP_ROW = 0, 4
-SQUINT_COL, SQUINT_ROW = 1, 4
-GLARE_COL, GLARE_ROW = 2, 4
-BLINK_COL, BLINK_ROW = 3, 4
-CHEEK_GRIT_COL, CHEEK_GRIT_ROW = 4, 4
+
+PROUD_IDS = {idx for idx, _, is_p in MOUTH_KEY_SPEC if is_p}
+
+# 65 canonical articulatory edges x 3 crisp bidirectional DIS optical-flow interstitials (t=0.25, 0.50, 0.75)
+# -> 195 baked interstitial mouth tiles occupying indices 41..235!
+ARTICULATORY_EDGES: list[tuple[int, int]] = [
+    # A. Core neutral jaw-opening spine (7)
+    (0, 23), (23, 24), (24, 4), (4, 40), (40, 5), (5, 13), (0, 1),
+    # B. Bilabial, labiodental, dental/alveolar & velar consonant bridges (16)
+    (1, 29), (29, 23), (29, 24), (29, 26),
+    (0, 2), (1, 2), (2, 30), (30, 24), (30, 25),
+    (23, 8), (8, 31), (31, 25), (31, 4),
+    (23, 15), (15, 24), (15, 4),
+    # C. Spread / front-vowel / sibilant manifold (10)
+    (23, 3), (3, 25), (25, 4), (25, 14), (14, 40), (14, 5),
+    (3, 12), (12, 24), (12, 26), (3, 20),
+    # D. Rounded / back-vowel manifold (10)
+    (24, 26), (4, 26), (26, 6), (6, 27), (27, 40), (27, 5),
+    (6, 28), (28, 7), (7, 22), (23, 7),
+    # E. Stern & alarmed emotional speech manifolds (9)
+    (0, 32), (32, 33), (32, 20), (33, 20), (33, 40),
+    (0, 34), (34, 35), (35, 21), (21, 13),
+    # F. Proud smiling speech manifold — strictly isolated to smiling plates (13)
+    (0, 36), (0, 17), (17, 36), (36, 37), (37, 16), (16, 10),
+    (36, 9), (9, 39), (39, 10), (16, 38), (38, 11), (18, 37), (19, 37),
+]
+assert len(ARTICULATORY_EDGES) == 65
+INTERSTITIAL_START_IDX = 41  # 41..235 inclusive (195 tiles)
+
+# Upper-face & blink multi-stage optical-flow cel slots (indices 236..255, 1-based)
+BLINK_SLOTS = [236, 237, 238, 239, 240]        # 5-stage fluid cel blink (20%, 40%, 55% NB3 half_blink, 80%, 100% NB3 blink)
+BROW_UP_SLOTS = [241, 242, 243]                # 3-stage smooth brow_up (33%, 67%, 100%)
+SQUINT_SLOTS = [244, 245, 246]                 # 3-stage smooth squint (33%, 67%, 100%)
+GLARE_SLOTS = [247, 248, 249]                  # 3-stage smooth glare (33%, 67%, 100%)
+SKEPTICAL_SLOTS = [250, 251, 252]              # 3-stage smooth skeptical_brow (33%, 67%, 100%)
+CHEEK_GRIT_SLOTS = [253, 254, 255]             # 3-stage smooth Commander cheek_grit (33%, 67%, 100%)
+
+
+def idx_to_xy(tile_idx_1based: int) -> tuple[int, int]:
+    k = tile_idx_1based - 1
+    col = k % COLS
+    row = k // COLS
+    return col * TILE_SZ, row * TILE_SZ
 
 
 def sha256_file(path: Path) -> str:
@@ -87,47 +132,27 @@ def sha256_file(path: Path) -> str:
 
 
 def phase_align(ref_rgb: np.ndarray, mov_rgb: np.ndarray, mask: np.ndarray, max_shift: int = 12) -> tuple[np.ndarray, tuple[float, float]]:
-    ref_g = (0.299 * ref_rgb[..., 0] + 0.587 * ref_rgb[..., 1] + 0.114 * ref_rgb[..., 2]).astype(np.float32)
-    mov_g = (0.299 * mov_rgb[..., 0] + 0.587 * mov_rgb[..., 1] + 0.114 * mov_rgb[..., 2]).astype(np.float32)
+    ref_g = cv2.cvtColor(ref_rgb, cv2.COLOR_RGB2GRAY).astype(np.float32)
+    mov_g = cv2.cvtColor(mov_rgb, cv2.COLOR_RGB2GRAY).astype(np.float32)
     w = mask.astype(np.float32)
-    if w.sum() < 200:
+    ws = float(w.sum())
+    if ws < 200:
         return mov_rgb, (0.0, 0.0)
-    ref_m = (ref_g - (ref_g * w).sum() / w.sum()) * w
-    mov_m = (mov_g - (mov_g * w).sum() / w.sum()) * w
-    r2 = ref_m[::2, ::2]
-    m2 = mov_m[::2, ::2]
-    best_score = -1e18
-    best_dy, best_dx = 0, 0
-    rad = max_shift // 2
-    H2, W2 = r2.shape
-    for dy in range(-rad, rad + 1):
-        for dx in range(-rad, rad + 1):
-            y0r, y1r = max(0, dy), min(H2, H2 + dy)
-            x0r, x1r = max(0, dx), min(W2, W2 + dx)
-            y0m, y1m = max(0, -dy), min(H2, H2 - dy)
-            x0m, x1m = max(0, -dx), min(W2, W2 - dx)
-            sc = float((r2[y0r:y1r, x0r:x1r] * m2[y0m:y1m, x0m:x1m]).sum())
-            if sc > best_score:
-                best_score = sc
-                best_dy, best_dx = dy * 2, dx * 2
+    ref_m = (ref_g - float((ref_g * w).sum()) / ws) * w
+    mov_m = (mov_g - float((mov_g * w).sum()) / ws) * w
     H, W = ref_m.shape
-    best_score = -1e18
-    f_dy, f_dx = best_dy, best_dx
-    for dy in range(best_dy - 2, best_dy + 3):
-        for dx in range(best_dx - 2, best_dx + 3):
-            y0r, y1r = max(0, dy), min(H, H + dy)
-            x0r, x1r = max(0, dx), min(W, W + dx)
-            y0m, y1m = max(0, -dy), min(H, H - dy)
-            x0m, x1m = max(0, -dx), min(W, W - dx)
-            sc = float((ref_m[y0r:y1r, x0r:x1r] * mov_m[y0m:y1m, x0m:x1m]).sum())
-            if sc > best_score:
-                best_score = sc
-                f_dy, f_dx = dy, dx
+    pad = min(max_shift, H // 4, W // 4)
+    if pad < 1:
+        return mov_rgb, (0.0, 0.0)
+    tpl = mov_m[pad : H - pad, pad : W - pad]
+    res = cv2.matchTemplate(ref_m, tpl, cv2.TM_CCORR)
+    _, _, _, max_loc = cv2.minMaxLoc(res)
+    f_dx = int(max_loc[0] - pad)
+    f_dy = int(max_loc[1] - pad)
     if f_dy == 0 and f_dx == 0:
         return mov_rgb, (0.0, 0.0)
-    shifted = np.empty_like(mov_rgb)
-    for c in range(3):
-        shifted[..., c] = ndimage.shift(mov_rgb[..., c], shift=(f_dy, f_dx), order=1, mode="nearest")
+    M = np.array([[1.0, 0.0, float(f_dx)], [0.0, 1.0, float(f_dy)]], dtype=np.float32)
+    shifted = cv2.warpAffine(mov_rgb, M, (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
     return shifted, (float(f_dx), float(f_dy))
 
 
@@ -216,7 +241,6 @@ def build_eye_mask(h: int, w: int, eye_l: list[float], eye_r: list[float],
 def build_brow_mask(h: int, w: int, eye_l: list[float], eye_r: list[float],
                     glasses_spec: dict | None, donor_rgb: np.ndarray, orig_w: int, orig_h: int,
                     rect_px: tuple[int, int, int, int]) -> np.ndarray:
-    """Clean forehead & eyebrow mask covering old+raised eyebrows cleanly down to spectacle rims."""
     x0, y0, x1, y1 = rect_px
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
     ux = (x0 + xx) / float(orig_w)
@@ -248,7 +272,6 @@ def build_brow_mask(h: int, w: int, eye_l: list[float], eye_r: list[float],
     alpha = 1.0 - smoothstep(0.65, 1.0, r)
     alpha *= 1.0 - smoothstep(cut_y - 0.006, cut_y + 0.004, uy)
     if glasses_spec is not None:
-        # Preserve crisp dark black spectacles/aviator top rim pixels cleanly
         luma = (0.299 * donor_rgb[..., 0] + 0.587 * donor_rgb[..., 1] + 0.114 * donor_rgb[..., 2]) / 255.0
         rim_zone = smoothstep(rim_top - 0.006, rim_top + 0.003, uy)
         dark_rim = (1.0 - smoothstep(0.14, 0.26, luma)) * rim_zone
@@ -269,31 +292,127 @@ def detect_driver_boom_mic(donor_rgb: np.ndarray, excl: list[float]) -> np.ndarr
     return ndimage.gaussian_filter(mic_dil, sigma=1.8).clip(0.0, 1.0)
 
 
-def make_tile(ref_rgb: np.ndarray, raw_rgb: np.ndarray, alpha_full: np.ndarray,
-              rect_px: tuple[int, int, int, int], anchor_mask: np.ndarray) -> Image.Image:
+def create_dis_flow():
+    dis = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM)
+    dis.setFinestScale(1)
+    dis.setPatchSize(8)
+    dis.setPatchStride(4)
+    dis.setGradientDescentIterations(14)
+    dis.setVariationalRefinementIterations(3)
+    return dis
+
+
+def synthesize_flow_interstitials(
+    rgb_a: np.ndarray,
+    rgb_b: np.ndarray,
+    alpha_mask: np.ndarray,
+    fracs: tuple[float, ...],
+    dis,
+) -> list[Image.Image]:
+    """Synthesize crisp ink-preserving comic interstitial tiles between phase-aligned crops A and B.
+
+    Uses dense bidirectional DIS optical flow with 2-step fixed-point backward inversion so black ink
+    contours, lip edges, and teeth slide smoothly along real motion paths, plus occlusion-aware
+    sharp blending (eliminating semi-transparent double-teeth ghosting) and subtle ink sharpening.
+    """
+    H, W = rgb_a.shape[:2]
+    # Work at <= 256px resolution for fast, razor-clean flow that matches final TILE_SZ
+    a_s = cv2.resize(rgb_a, (TILE_SZ, TILE_SZ), interpolation=cv2.INTER_AREA) if (W != TILE_SZ or H != TILE_SZ) else rgb_a
+    b_s = cv2.resize(rgb_b, (TILE_SZ, TILE_SZ), interpolation=cv2.INTER_AREA) if (W != TILE_SZ or H != TILE_SZ) else rgb_b
+    alp_s = cv2.resize(alpha_mask.astype(np.float32), (TILE_SZ, TILE_SZ), interpolation=cv2.INTER_AREA) if (W != TILE_SZ or H != TILE_SZ) else alpha_mask.astype(np.float32)
+
+    ga = cv2.cvtColor(a_s, cv2.COLOR_RGB2GRAY)
+    gb = cv2.cvtColor(b_s, cv2.COLOR_RGB2GRAY)
+    flow_ab = dis.calc(ga, gb, None).astype(np.float32)
+    flow_ba = dis.calc(gb, ga, None).astype(np.float32)
+
+    # Gate motion gently inside active region and smooth slightly so comic ink curves move coherently
+    gate = np.clip(alp_s * 1.35, 0.0, 1.0)[..., None]
+    flow_ab = cv2.GaussianBlur(flow_ab, (5, 5), 1.1) * gate
+    flow_ba = cv2.GaussianBlur(flow_ba, (5, 5), 1.1) * gate
+    max_disp = TILE_SZ * 0.14
+    flow_ab = np.clip(flow_ab, -max_disp, max_disp)
+    flow_ba = np.clip(flow_ba, -max_disp, max_disp)
+
+    grid_y, grid_x = np.mgrid[0:TILE_SZ, 0:TILE_SZ].astype(np.float32)
+    a_f = a_s.astype(np.float32)
+    b_f = b_s.astype(np.float32)
+    alp_u8 = np.round(np.clip(alp_s, 0.0, 1.0) * 255.0).astype(np.uint8)
+
+    out_tiles: list[Image.Image] = []
+    for t in fracs:
+        # 2-iteration fixed-point backward inversion of forward flow t * flow_ab (and (1-t) * flow_ba)
+        mx_a = grid_x - t * flow_ab[..., 0]
+        my_a = grid_y - t * flow_ab[..., 1]
+        fx_a = cv2.remap(flow_ab[..., 0], mx_a, my_a, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        fy_a = cv2.remap(flow_ab[..., 1], mx_a, my_a, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        mx_a = grid_x - t * fx_a
+        my_a = grid_y - t * fy_a
+
+        u = 1.0 - t
+        mx_b = grid_x - u * flow_ba[..., 0]
+        my_b = grid_y - u * flow_ba[..., 1]
+        fx_b = cv2.remap(flow_ba[..., 0], mx_b, my_b, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        fy_b = cv2.remap(flow_ba[..., 1], mx_b, my_b, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        mx_b = grid_x - u * fx_b
+        my_b = grid_y - u * fy_b
+
+        warp_a = cv2.remap(a_f, mx_a, my_a, cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+        warp_b = cv2.remap(b_f, mx_b, my_b, cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+
+        # Occlusion-aware crisp ink blend: where warped endpoints disagree strongly (newly uncovered
+        # dark mouth interior or teeth edge), bias cleanly toward the closer endpoint to avoid double-image ghosting!
+        diff = np.mean(np.abs(warp_a - warp_b), axis=-1) / 255.0
+        disagree = np.clip((diff - 0.14) / 0.24, 0.0, 1.0)
+        hard_t = float(1.0 / (1.0 + math.exp(-(t - 0.5) * 14.0)))
+        w_b = (t * (1.0 - disagree) + hard_t * disagree)[..., None]
+        blended = warp_a * (1.0 - w_b) + warp_b * w_b
+
+        # Subtle ink-preserving unsharp pass to keep black comic lines 100% razor sharp
+        blur = cv2.GaussianBlur(blended, (3, 3), 0.75)
+        sharp = np.clip(blended + (blended - blur) * 0.32, 0.0, 255.0)
+        # Preserve jet-black comic ink density
+        luma = 0.299 * sharp[..., 0] + 0.587 * sharp[..., 1] + 0.114 * sharp[..., 2]
+        dark_ink = np.clip((48.0 - luma) / 30.0, 0.0, 1.0)[..., None]
+        sharp = np.clip(sharp * (1.0 - dark_ink * 0.14), 0.0, 255.0).astype(np.uint8)
+
+        rgba = np.empty((TILE_SZ, TILE_SZ, 4), dtype=np.uint8)
+        rgba[..., :3] = sharp
+        rgba[..., 3] = alp_u8
+        out_tiles.append(Image.fromarray(rgba, mode="RGBA"))
+    return out_tiles
+
+
+def align_and_match_crop(ref_rgb: np.ndarray, raw_rgb: np.ndarray, alpha_full: np.ndarray,
+                         rect_px: tuple[int, int, int, int], anchor_mask: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     x0, y0, x1, y1 = rect_px
     ref_crop = ref_rgb[y0:y1, x0:x1]
     raw_crop = raw_rgb[y0:y1, x0:x1]
     anc_crop = anchor_mask[y0:y1, x0:x1]
     alp_crop = alpha_full[y0:y1, x0:x1]
-
     aligned, _ = phase_align(ref_crop, raw_crop, anc_crop, max_shift=10)
     matched = match_perimeter_color(ref_crop, aligned, alp_crop)
+    return matched, alp_crop
 
-    rgba = np.zeros((ref_crop.shape[0], ref_crop.shape[1], 4), dtype=np.uint8)
-    rgba[..., :3] = matched
-    rgba[..., 3] = np.round(alp_crop * 255.0).astype(np.uint8)
+
+def crop_to_tile(matched_rgb: np.ndarray, alp_crop: np.ndarray) -> Image.Image:
+    rgba = np.zeros((matched_rgb.shape[0], matched_rgb.shape[1], 4), dtype=np.uint8)
+    rgba[..., :3] = matched_rgb
+    rgba[..., 3] = np.round(np.clip(alp_crop, 0.0, 1.0) * 255.0).astype(np.uint8)
     im = Image.fromarray(rgba, mode="RGBA")
     if im.size != (TILE_SZ, TILE_SZ):
         im = im.resize((TILE_SZ, TILE_SZ), Image.LANCZOS)
     return im
 
 
-def place_wilson_crop_on_canvas(crop_rgb: np.ndarray, crop_box: list[int],
-                                orig_rgba: np.ndarray) -> np.ndarray:
+def flatten_rgba_on_gray(orig_rgba: np.ndarray) -> np.ndarray:
     bg = np.full((orig_rgba.shape[0], orig_rgba.shape[1], 3), 152, dtype=np.float32)
     a = orig_rgba[..., 3:4].astype(np.float32) / 255.0
-    base_rgb = (orig_rgba[..., :3].astype(np.float32) * a + bg * (1.0 - a)).astype(np.uint8)
+    return (orig_rgba[..., :3].astype(np.float32) * a + bg * (1.0 - a)).astype(np.uint8)
+
+
+def place_wilson_crop_on_canvas(crop_rgb: np.ndarray, crop_box: list[int],
+                                base_rgb: np.ndarray) -> np.ndarray:
     out = base_rgb.copy()
     x0, y0, x1, y1 = crop_box
     out[y0:y1, x0:x1] = crop_rgb
@@ -326,15 +445,17 @@ def warp_wilson_pose0_to_target(src_rgb: np.ndarray, p0_entry: dict, tgt_entry: 
     return np.asarray(warped, dtype=np.uint8)
 
 
-def composite_qa_preview(base_rgb: np.ndarray, atlas_im: Image.Image, tile_col: int, tile_row: int,
+def composite_qa_preview(base_rgb: np.ndarray, atlas_im: Image.Image, tile_idx: int,
                          rect_uv: list[float]) -> np.ndarray:
+    if tile_idx <= 0:
+        return base_rgb.copy()
     H, W = base_rgb.shape[:2]
     x0 = int(round(rect_uv[0] * W))
     y0 = int(round(rect_uv[1] * H))
     rw = max(1, int(round(rect_uv[2] * W)))
     rh = max(1, int(round(rect_uv[3] * H)))
-    tile = atlas_im.crop((tile_col * TILE_SZ, tile_row * TILE_SZ, (tile_col + 1) * TILE_SZ, (tile_row + 1) * TILE_SZ))
-    tile = tile.resize((rw, rh), Image.LANCZOS)
+    tx, ty = idx_to_xy(tile_idx)
+    tile = atlas_im.crop((tx, ty, tx + TILE_SZ, ty + TILE_SZ)).resize((rw, rh), Image.LANCZOS)
     t_arr = np.asarray(tile, dtype=np.float32)
     a = t_arr[..., 3:4] / 255.0
     out = base_rgb.astype(np.float32).copy()
@@ -349,35 +470,36 @@ def main() -> int:
     catalog = json.loads(CATALOG_PATH.read_text())
     portraits = catalog["portraits"]
     wilson_crops = json.loads((RAW_DIR / "_crops/wilson_crops.json").read_text())
+    dis = create_dis_flow()
 
-    # Pre-embed all Wilson Pose 0 crops onto full canvases
+    # Build deterministic shared edge -> [t25, t50, t75] index map for catalog.json
+    edge_table: dict[str, list[int]] = {}
+    cur_slot = INTERSTITIAL_START_IDX
+    for a_id, b_id in ARTICULATORY_EDGES:
+        edge_table[f"{a_id}-{b_id}"] = [cur_slot, cur_slot + 1, cur_slot + 2]
+        cur_slot += 3
+    assert cur_slot == 236
+
+    # Pre-embed all Wilson Pose 0 crops onto full canvases (flatten base/proud ONCE per style!)
     wilson_p0_full: dict[str, dict[str, np.ndarray]] = {}
     for w_style in ("classic", "ega"):
         p0_key = f"wilson:{w_style}:0"
         p0_entry = portraits[p0_key]
-        p0_rgba = np.asarray(Image.open(ROOT / p0_entry["source_file"]).convert("RGBA"), dtype=np.uint8)
-        p0_proud_rgba = np.asarray(Image.open(VANCE_DIR / p0_entry["expressions"]["proud"]).convert("RGBA"), dtype=np.uint8)
+        p0_base_rgb = flatten_rgba_on_gray(np.asarray(Image.open(ROOT / p0_entry["source_file"]).convert("RGBA"), dtype=np.uint8))
+        p0_proud_rgb = flatten_rgba_on_gray(np.asarray(Image.open(VANCE_DIR / p0_entry["expressions"]["proud"]).convert("RGBA"), dtype=np.uint8))
         crop_box = wilson_crops[f"wilson_{w_style}"]["base"]["box"]
         d = {}
-        for kind, _, _, is_p in MOUTH_TILE_SPEC:
+        for _, kind, is_p in MOUTH_KEY_SPEC:
             raw_crop = np.asarray(Image.open(RAW_DIR / f"wilson_{w_style}_{kind}.png").convert("RGB"), dtype=np.uint8)
-            d[kind] = place_wilson_crop_on_canvas(raw_crop, crop_box, p0_proud_rgba if is_p else p0_rgba)
-        raw_blink = np.asarray(Image.open(RAW_DIR / f"wilson_{w_style}_blink.png").convert("RGB"), dtype=np.uint8)
-        d["blink"] = place_wilson_crop_on_canvas(raw_blink, crop_box, p0_rgba)
-        raw_hb = np.asarray(Image.open(RAW_DIR / f"wilson_{w_style}_half_blink.png").convert("RGB"), dtype=np.uint8)
-        d["half_blink"] = place_wilson_crop_on_canvas(raw_hb, crop_box, p0_rgba)
-        raw_brow = np.asarray(Image.open(RAW_DIR / f"wilson_{w_style}_brow_up.png").convert("RGB"), dtype=np.uint8)
-        d["brow_up"] = place_wilson_crop_on_canvas(raw_brow, crop_box, p0_rgba)
-        raw_squint = np.asarray(Image.open(RAW_DIR / f"wilson_{w_style}_squint.png").convert("RGB"), dtype=np.uint8)
-        d["squint"] = place_wilson_crop_on_canvas(raw_squint, crop_box, p0_rgba)
-        raw_glare = np.asarray(Image.open(RAW_DIR / f"wilson_{w_style}_glare.png").convert("RGB"), dtype=np.uint8)
-        d["glare"] = place_wilson_crop_on_canvas(raw_glare, crop_box, p0_rgba)
-        skep_p = RAW_DIR / f"wilson_{w_style}_skeptical_brow.png"
-        d["skeptical_brow"] = place_wilson_crop_on_canvas(np.asarray(Image.open(skep_p).convert("RGB"), dtype=np.uint8), crop_box, p0_rgba) if skep_p.is_file() else None
+            d[kind] = place_wilson_crop_on_canvas(raw_crop, crop_box, p0_proud_rgb if is_p else p0_base_rgb)
+        for uk in ("blink", "half_blink", "brow_up", "squint", "glare", "skeptical_brow"):
+            up = RAW_DIR / f"wilson_{w_style}_{uk}.png"
+            d[uk] = place_wilson_crop_on_canvas(np.asarray(Image.open(up).convert("RGB"), dtype=np.uint8), crop_box, p0_base_rgb) if up.is_file() else None
         wilson_p0_full[w_style] = d
+    print("Loaded Wilson pose-0 plates; starting 16x16 atlas baking...", flush=True)
 
-    qa_crew_rows = []
-    qa_wilson_rows = []
+    qa_new_nb3_rows = []
+    qa_inter_rows = []
 
     for key, entry in sorted(portraits.items()):
         if entry.get("face_occluded", False):
@@ -452,7 +574,7 @@ def main() -> int:
             if actor == "gunner":
                 base_ref = np.asarray(Image.open(VANCE_DIR / entry["expressions"]["stern"]).convert("RGB"), dtype=np.uint8)
             proud_ref = np.asarray(Image.open(VANCE_DIR / entry["expressions"]["proud"]).convert("RGB"), dtype=np.uint8)
-            for kind, _, _, _ in MOUTH_TILE_SPEC:
+            for _, kind, _ in MOUTH_KEY_SPEC:
                 raw_imgs[kind] = np.asarray(Image.open(RAW_DIR / f"crew_{actor}_{kind}.png").convert("RGB"), dtype=np.uint8)
             has_blink = bool(entry.get("blink_enabled", False))
             raw_blink = np.asarray(Image.open(RAW_DIR / f"crew_{actor}_blink.png").convert("RGB"), dtype=np.uint8) if has_blink else None
@@ -474,7 +596,7 @@ def main() -> int:
             p0_entry = portraits[f"wilson:{w_style}:0"]
             p0_w, p0_h = p0_entry["size"]
             p0_imgs = wilson_p0_full[w_style]
-            for kind, _, _, _ in MOUTH_TILE_SPEC:
+            for _, kind, _ in MOUTH_KEY_SPEC:
                 raw_imgs[kind] = p0_imgs[kind] if pose == 0 else warp_wilson_pose0_to_target(p0_imgs[kind], p0_entry, entry, W, H, p0_w, p0_h)
             raw_blink = p0_imgs["blink"] if pose == 0 else warp_wilson_pose0_to_target(p0_imgs["blink"], p0_entry, entry, W, H, p0_w, p0_h)
             raw_hb = p0_imgs["half_blink"] if pose == 0 else warp_wilson_pose0_to_target(p0_imgs["half_blink"], p0_entry, entry, W, H, p0_w, p0_h)
@@ -494,13 +616,39 @@ def main() -> int:
             has_closed_tile = pose in (1, 5)
 
         atlas = Image.new("RGBA", (ATLAS_W, ATLAS_H), (0, 0, 0, 0))
-        for kind, col, row, is_p in MOUTH_TILE_SPEC:
+
+        # 1. Align, match, and pack all 40 hand-inked NB3 mouth key tiles (indices 1..40)
+        aligned_mouth_crops: dict[int, np.ndarray] = {}
+        base_mouth_crop = base_ref[my0:my1, mx0:mx1]
+        proud_mouth_crop = proud_ref[my0:my1, mx0:mx1]
+        base_mouth_alp = mouth_alpha[my0:my1, mx0:mx1]
+        proud_mouth_alp = p_alpha[my0:my1, mx0:mx1]
+
+        for idx, kind, is_p in MOUTH_KEY_SPEC:
             ref_use = proud_ref if is_p else base_ref
             alp_use = p_alpha if is_p else mouth_alpha
             anc_use = p_anchor if is_p else mouth_anchor
-            tile = make_tile(ref_use, raw_imgs[kind], alp_use, mouth_rect_px, anc_use)
-            atlas.paste(tile, (col * TILE_SZ, row * TILE_SZ))
+            matched_c, alp_c = align_and_match_crop(ref_use, raw_imgs[kind], alp_use, mouth_rect_px, anc_use)
+            aligned_mouth_crops[idx] = matched_c
+            atlas.paste(crop_to_tile(matched_c, alp_c), idx_to_xy(idx))
 
+        # 2. Synthesize & pack 195 crisp bidirectional DIS optical-flow interstitial mouth tiles (indices 41..235)
+        def _synth_edge(edge_pair: tuple[int, int]) -> tuple[list[int], list[Image.Image]]:
+            a_id, b_id = edge_pair
+            edge_is_proud = (a_id in PROUD_IDS) or (b_id in PROUD_IDS)
+            crop_a = (proud_mouth_crop if edge_is_proud else base_mouth_crop) if a_id == 0 else aligned_mouth_crops[a_id]
+            crop_b = (proud_mouth_crop if edge_is_proud else base_mouth_crop) if b_id == 0 else aligned_mouth_crops[b_id]
+            alp_e = proud_mouth_alp if edge_is_proud else base_mouth_alp
+            local_dis = create_dis_flow()
+            tiles = synthesize_flow_interstitials(crop_a, crop_b, alp_e, (0.25, 0.50, 0.75), local_dis)
+            return edge_table[f"{a_id}-{b_id}"], tiles
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
+            for slots, inter_tiles in ex.map(_synth_edge, ARTICULATORY_EDGES):
+                for slot_idx, t_im in zip(slots, inter_tiles):
+                    atlas.paste(t_im, idx_to_xy(slot_idx))
+
+        # 3. Pack multi-stage upper-face acting & fluid 5-stage blink tiles (indices 236..255)
         has_acting_tiles = False
         has_glare_tile = False
         has_half_blink = False
@@ -512,38 +660,67 @@ def main() -> int:
         b_alpha_crop = build_brow_mask(ey1 - ey0, ex1 - ex0, el, er, entry.get("glasses"), e_crop_ref, W, H, eye_rect_px)
         b_anchor_crop = (b_alpha_crop < 0.15).astype(np.float32)
 
-        def pack_upper_tile(raw_src: np.ndarray, alpha_c: np.ndarray, anchor_c: np.ndarray) -> Image.Image:
+        def align_upper(raw_src: np.ndarray, alpha_c: np.ndarray, anchor_c: np.ndarray) -> np.ndarray:
             crop_raw = raw_src[ey0:ey1, ex0:ex1]
             aligned_u, _ = phase_align(e_crop_ref, crop_raw, anchor_c, max_shift=8)
-            matched_u = match_perimeter_color(e_crop_ref, aligned_u, alpha_c)
-            u_rgba = np.zeros((e_crop_ref.shape[0], e_crop_ref.shape[1], 4), dtype=np.uint8)
-            u_rgba[..., :3] = matched_u
-            u_rgba[..., 3] = np.round(alpha_c * 255.0).astype(np.uint8)
-            return Image.fromarray(u_rgba, mode="RGBA").resize((TILE_SZ, TILE_SZ), Image.LANCZOS)
+            return match_perimeter_color(e_crop_ref, aligned_u, alpha_c)
 
         if has_blink and raw_blink is not None:
-            atlas.paste(pack_upper_tile(raw_blink, e_alpha_crop, e_anchor_crop), (BLINK_COL * TILE_SZ, BLINK_ROW * TILE_SZ))
-        if has_blink and raw_hb is not None:
-            atlas.paste(pack_upper_tile(raw_hb, e_alpha_crop, e_anchor_crop), (HALF_BLINK_COL * TILE_SZ, HALF_BLINK_ROW * TILE_SZ))
-            has_half_blink = True
+            bl_full = align_upper(raw_blink, e_alpha_crop, e_anchor_crop)
+            if raw_hb is not None:
+                hb_full = align_upper(raw_hb, e_alpha_crop, e_anchor_crop)
+                # 5-stage fluid cel blink: 20%, 40% (flow open->half), 55% (NB3 half_blink), 80% (flow half->full), 100% (NB3 full blink)
+                bl_early = synthesize_flow_interstitials(e_crop_ref, hb_full, e_alpha_crop, (0.38, 0.72), dis)
+                bl_late = synthesize_flow_interstitials(hb_full, bl_full, e_alpha_crop, (0.50,), dis)
+                atlas.paste(bl_early[0], idx_to_xy(BLINK_SLOTS[0]))
+                atlas.paste(bl_early[1], idx_to_xy(BLINK_SLOTS[1]))
+                atlas.paste(crop_to_tile(hb_full, e_alpha_crop), idx_to_xy(BLINK_SLOTS[2]))
+                atlas.paste(bl_late[0], idx_to_xy(BLINK_SLOTS[3]))
+                atlas.paste(crop_to_tile(bl_full, e_alpha_crop), idx_to_xy(BLINK_SLOTS[4]))
+                has_half_blink = True
+            else:
+                bl_steps = synthesize_flow_interstitials(e_crop_ref, bl_full, e_alpha_crop, (0.20, 0.40, 0.60, 0.80), dis)
+                for si, t_im in enumerate(bl_steps):
+                    atlas.paste(t_im, idx_to_xy(BLINK_SLOTS[si]))
+                atlas.paste(crop_to_tile(bl_full, e_alpha_crop), idx_to_xy(BLINK_SLOTS[4]))
+
         if raw_brow is not None:
-            atlas.paste(pack_upper_tile(raw_brow, b_alpha_crop, b_anchor_crop), (BROW_UP_COL * TILE_SZ, BROW_UP_ROW * TILE_SZ))
+            br_full = align_upper(raw_brow, b_alpha_crop, b_anchor_crop)
+            br_steps = synthesize_flow_interstitials(e_crop_ref, br_full, b_alpha_crop, (0.34, 0.67), dis)
+            atlas.paste(br_steps[0], idx_to_xy(BROW_UP_SLOTS[0]))
+            atlas.paste(br_steps[1], idx_to_xy(BROW_UP_SLOTS[1]))
+            atlas.paste(crop_to_tile(br_full, b_alpha_crop), idx_to_xy(BROW_UP_SLOTS[2]))
             has_acting_tiles = True
-        if raw_skep is not None:
-            atlas.paste(pack_upper_tile(raw_skep, b_alpha_crop, b_anchor_crop), (SKEPTICAL_COL * TILE_SZ, SKEPTICAL_ROW * TILE_SZ))
-            has_acting_tiles = True
-            has_skeptical_tile = True
+
         if raw_squint is not None:
-            atlas.paste(pack_upper_tile(raw_squint, e_alpha_crop, e_anchor_crop), (SQUINT_COL * TILE_SZ, SQUINT_ROW * TILE_SZ))
+            sq_full = align_upper(raw_squint, e_alpha_crop, e_anchor_crop)
+            sq_steps = synthesize_flow_interstitials(e_crop_ref, sq_full, e_alpha_crop, (0.34, 0.67), dis)
+            atlas.paste(sq_steps[0], idx_to_xy(SQUINT_SLOTS[0]))
+            atlas.paste(sq_steps[1], idx_to_xy(SQUINT_SLOTS[1]))
+            atlas.paste(crop_to_tile(sq_full, e_alpha_crop), idx_to_xy(SQUINT_SLOTS[2]))
             has_acting_tiles = True
+
         if raw_glare is not None:
             g_alpha = np.maximum(b_alpha_crop, e_alpha_crop) if has_blink else b_alpha_crop
             g_anchor = (g_alpha < 0.15).astype(np.float32)
-            atlas.paste(pack_upper_tile(raw_glare, g_alpha, g_anchor), (GLARE_COL * TILE_SZ, GLARE_ROW * TILE_SZ))
+            gl_full = align_upper(raw_glare, g_alpha, g_anchor)
+            gl_steps = synthesize_flow_interstitials(e_crop_ref, gl_full, g_alpha, (0.34, 0.67), dis)
+            atlas.paste(gl_steps[0], idx_to_xy(GLARE_SLOTS[0]))
+            atlas.paste(gl_steps[1], idx_to_xy(GLARE_SLOTS[1]))
+            atlas.paste(crop_to_tile(gl_full, g_alpha), idx_to_xy(GLARE_SLOTS[2]))
             has_acting_tiles = True
             has_glare_tile = True
+
+        if raw_skep is not None:
+            sk_full = align_upper(raw_skep, b_alpha_crop, b_anchor_crop)
+            sk_steps = synthesize_flow_interstitials(e_crop_ref, sk_full, b_alpha_crop, (0.34, 0.67), dis)
+            atlas.paste(sk_steps[0], idx_to_xy(SKEPTICAL_SLOTS[0]))
+            atlas.paste(sk_steps[1], idx_to_xy(SKEPTICAL_SLOTS[1]))
+            atlas.paste(crop_to_tile(sk_full, b_alpha_crop), idx_to_xy(SKEPTICAL_SLOTS[2]))
+            has_acting_tiles = True
+            has_skeptical_tile = True
+
         if raw_grit is not None:
-            # Commander cheek_grit packed in mouth_rect UV space (strictly below sunglasses, cheeks + nose bridge!)
             yy_g, xx_g = np.mgrid[0:H, 0:W].astype(np.float32)
             gl_b = entry["glasses"]["l"][1] + entry["glasses"]["l"][3]
             gr_b = entry["glasses"]["r"][1] + entry["glasses"]["r"][3]
@@ -553,18 +730,25 @@ def main() -> int:
             g_cy = glass_bot + g_ry * 0.72
             gr_r = np.sqrt(((xx_g - lcx) / max(g_rx, 8.0)) ** 2 + ((yy_g - g_cy) / max(g_ry, 8.0)) ** 2)
             grit_alp = (1.0 - smoothstep(0.60, 1.0, gr_r)) * smoothstep(glass_bot - 4.0, glass_bot + 10.0, yy_g) * face_active
-            grit_alp *= (1.0 - smoothstep(lcy - lwh * 0.25, lcy + lwh * 0.05, yy_g))  # stay above lips/mouth!
+            grit_alp *= (1.0 - smoothstep(lcy - lwh * 0.25, lcy + lwh * 0.05, yy_g))
             grit_anc = ((grit_alp < 0.15) & (face_active > 0.35)).astype(np.float32)
-            t_grit = make_tile(base_ref, raw_grit, grit_alp.astype(np.float32), mouth_rect_px, grit_anc)
-            atlas.paste(t_grit, (CHEEK_GRIT_COL * TILE_SZ, CHEEK_GRIT_ROW * TILE_SZ))
+            gr_full, gr_ac = align_and_match_crop(base_ref, raw_grit, grit_alp.astype(np.float32), mouth_rect_px, grit_anc)
+            gr_steps = synthesize_flow_interstitials(base_mouth_crop, gr_full, gr_ac, (0.34, 0.67), dis)
+            atlas.paste(gr_steps[0], idx_to_xy(CHEEK_GRIT_SLOTS[0]))
+            atlas.paste(gr_steps[1], idx_to_xy(CHEEK_GRIT_SLOTS[1]))
+            atlas.paste(crop_to_tile(gr_full, gr_ac), idx_to_xy(CHEEK_GRIT_SLOTS[2]))
             has_cheek_grit = True
 
         safe_key = key.replace(":", "_")
         out_path = ATLAS_DIR / f"{safe_key}_comic_atlas.png"
-        atlas.save(out_path, compress_level=6)
+        tmp_path = ATLAS_DIR / f"{safe_key}_comic_atlas.tmp.png"
+        atlas_bgra = cv2.cvtColor(np.asarray(atlas, dtype=np.uint8), cv2.COLOR_RGBA2BGRA)
+        cv2.imwrite(str(tmp_path), atlas_bgra, [cv2.IMWRITE_PNG_COMPRESSION, 3])
+        tmp_path.replace(out_path)
         entry["comic_atlas"] = f"atlases/{safe_key}_comic_atlas.png"
         entry["comic_atlas_sha256"] = sha256_file(out_path)
         entry["comic_atlas_grid"] = [COLS, ROWS]
+        entry["comic_mouth_positions"] = 1 + len(MOUTH_KEY_SPEC) + len(ARTICULATORY_EDGES) * 3
         entry["mouth_rect"] = mouth_rect_uv
         entry["eye_rect"] = eye_rect_uv
         entry["has_blink_tile"] = has_blink
@@ -579,53 +763,77 @@ def main() -> int:
             if (VANCE_DIR / bg_rel).is_file():
                 entry["background"] = bg_rel
                 entry["background_sha256"] = sha256_file(VANCE_DIR / bg_rel)
-        print(f"Built 6x5 {out_path.name} (22 visemes + hb={has_half_blink} + skep={has_skeptical_tile} + grit={has_cheek_grit} + act={has_acting_tiles})")
+        print(f"Built 16x16 {out_path.name} (236 mouth pos + 20 upper/blink = 255 tiles)", flush=True)
 
-        if not is_wilson:
-            row = [
-                (f"{actor} grit_ee", composite_qa_preview(base_ref, atlas, 1, 3, mouth_rect_uv)),
-                (f"{actor} alarm_aa", composite_qa_preview(base_ref, atlas, 2, 3, mouth_rect_uv)),
-                (f"{actor} tight_oo", composite_qa_preview(base_ref, atlas, 3, 3, mouth_rect_uv)),
-                (f"{actor} wide_aa", composite_qa_preview(base_ref, atlas, 0, 2, mouth_rect_uv)),
-                (f"{actor} half_bl", composite_qa_preview(base_ref, atlas, HALF_BLINK_COL, HALF_BLINK_ROW, eye_rect_uv) if has_half_blink else (composite_qa_preview(base_ref, atlas, CHEEK_GRIT_COL, CHEEK_GRIT_ROW, mouth_rect_uv) if has_cheek_grit else base_ref)),
-            ]
-            qa_crew_rows.append(row)
-        elif int(key.split(":")[2]) == 0:
-            row = [
-                (f"{key} grit_ee", composite_qa_preview(base_ref, atlas, 1, 3, mouth_rect_uv)),
-                (f"{key} alarm_aa", composite_qa_preview(base_ref, atlas, 2, 3, mouth_rect_uv)),
-                (f"{key} tight_oo", composite_qa_preview(base_ref, atlas, 3, 3, mouth_rect_uv)),
-                (f"{key} skep_br", composite_qa_preview(base_ref, atlas, SKEPTICAL_COL, SKEPTICAL_ROW, eye_rect_uv)),
-                (f"{key} half_bl", composite_qa_preview(base_ref, atlas, HALF_BLINK_COL, HALF_BLINK_ROW, eye_rect_uv)),
-            ]
-            qa_wilson_rows.append((row, wilson_crops[f"wilson_{key.split(':')[1]}"]["base"]["box"]))
+        # Collect close-up QA rows for all 6 lead actors
+        if (not is_wilson) or int(key.split(":")[2]) == 0:
+            tag = entry["actor"] if not is_wilson else f"w_{key.split(':')[1]}"
+            cx = (mx0 + mx1) // 2
+            cy = my0 + int((my1 - my0) * 0.50)
+            half = max(mx1 - mx0, my1 - my0) // 2
+            mbox = (max(0, cx - half), max(0, cy - half), min(W, cx + half), min(H, cy + half))
 
-    catalog["engine"] = "vance_comic_nb3_v11_30tile_emotion"
+            # Row 1: Sample of new NB3 plates + retakes
+            nb3_picks = [
+                ("p_mbp*", 17, True), ("grit*", 20, False), ("part_1", 23, False), ("part_2", 24, False),
+                ("open_m", 40, False), ("mid_w", 25, False), ("mid_r", 26, False), ("oh_op", 27, False),
+                ("oo_m", 28, False), ("mbp_r", 29, False), ("st_p", 32, False), ("al_m", 35, False),
+                ("p_pt1", 36, True), ("p_oh", 38, True),
+            ]
+            row_n = []
+            for lbl, tid, is_p in nb3_picks:
+                comp = composite_qa_preview(proud_ref if is_p else base_ref, atlas, tid, mouth_rect_uv)
+                row_n.append((f"{tag}:{lbl}", Image.fromarray(comp).crop(mbox)))
+            qa_new_nb3_rows.append(row_n)
+
+            # Row 2: Dense optical-flow interstitial progression: rest -> part_1 -> part_2 -> mid -> open_mid -> open
+            # Sampled every 2 steps (13 frames across one smooth jaw opening!)
+            seq_ids = [
+                ("0", 0), ("0-p1.5", edge_table["0-23"][1]), ("p1", 23),
+                ("p1-2.5", edge_table["23-24"][1]), ("p2", 24),
+                ("p2-m.5", edge_table["24-4"][1]), ("mid", 4),
+                ("m-om.5", edge_table["4-40"][1]), ("om", 40),
+                ("om-o.5", edge_table["40-5"][1]), ("open", 5),
+                ("oh-oo.5", edge_table["6-28"][1]), ("oo-r.5", edge_table["28-7"][1]),
+                ("r-t.5", edge_table["7-22"][1]),
+            ]
+            row_i = []
+            for lbl, tid in seq_ids:
+                comp = composite_qa_preview(base_ref, atlas, tid, mouth_rect_uv)
+                row_i.append((f"{tag}:{lbl}", Image.fromarray(comp).crop(mbox)))
+            qa_inter_rows.append(row_i)
+
+    catalog["engine"] = "vance_comic_nb3_v12_256tile_interstitial"
+    catalog["atlas_layout"] = {
+        "grid": [COLS, ROWS],
+        "tile_size": TILE_SZ,
+        "mouth_keys": len(MOUTH_KEY_SPEC),
+        "mouth_interstitials": len(ARTICULATORY_EDGES) * 3,
+        "mouth_positions": 1 + len(MOUTH_KEY_SPEC) + len(ARTICULATORY_EDGES) * 3,
+        "blink_slots": BLINK_SLOTS,
+        "brow_up_slots": BROW_UP_SLOTS,
+        "squint_slots": SQUINT_SLOTS,
+        "glare_slots": GLARE_SLOTS,
+        "skeptical_slots": SKEPTICAL_SLOTS,
+        "cheek_grit_slots": CHEEK_GRIT_SLOTS,
+    }
+    catalog["interstitial_edges"] = edge_table
     CATALOG_PATH.write_text(json.dumps(catalog, indent=2, sort_keys=True) + "\n")
 
-    cell = 240
-    sheet_c = Image.new("RGB", (cell * 5, cell * len(qa_crew_rows)), (16, 18, 20))
-    dc = ImageDraw.Draw(sheet_c)
-    for r_i, row in enumerate(qa_crew_rows):
-        for c_i, (lbl, rgb) in enumerate(row):
-            im = Image.fromarray(rgb).resize((cell, cell), Image.LANCZOS)
-            sheet_c.paste(im, (c_i * cell, r_i * cell))
-            dc.rectangle((c_i * cell, r_i * cell, c_i * cell + 145, r_i * cell + 16), fill=(15, 15, 18))
-            dc.text((c_i * cell + 4, r_i * cell + 2), lbl, fill=(255, 255, 255))
-    sheet_c.save(QA_DIR / "_qa_v11_new_crew.png")
+    def save_grid(rows, out_p: Path, cell: int = 124):
+        ncols = len(rows[0])
+        sh = Image.new("RGB", (cell * ncols, cell * len(rows)), (16, 18, 20))
+        dr = ImageDraw.Draw(sh)
+        for ri, row in enumerate(rows):
+            for ci, (lbl, im) in enumerate(row):
+                sh.paste(im.resize((cell, cell), Image.LANCZOS), (ci * cell, ri * cell))
+                dr.rectangle((ci * cell, ri * cell, ci * cell + 82, ri * cell + 14), fill=(12, 12, 16))
+                dr.text((ci * cell + 2, ri * cell + 1), lbl, fill=(245, 245, 245))
+        sh.save(out_p)
+        print("Saved QA sheet:", out_p, sh.size, flush=True)
 
-    wcell = 260
-    sheet_w = Image.new("RGB", (wcell * 5, wcell * len(qa_wilson_rows)), (16, 18, 20))
-    dw = ImageDraw.Draw(sheet_w)
-    for r_i, (row, box) in enumerate(qa_wilson_rows):
-        x0, y0, x1, y1 = box
-        for c_i, (lbl, rgb) in enumerate(row):
-            im = Image.fromarray(rgb).crop((x0, y0, x1, y1)).resize((wcell, wcell), Image.LANCZOS)
-            sheet_w.paste(im, (c_i * wcell, r_i * wcell))
-            dw.rectangle((c_i * wcell, r_i * wcell, c_i * wcell + 155, r_i * wcell + 16), fill=(15, 15, 18))
-            dw.text((c_i * wcell + 4, r_i * wcell + 2), lbl, fill=(255, 255, 255))
-    sheet_w.save(QA_DIR / "_qa_v11_new_wilson.png")
-    print(f"Saved 5-column v11 QA sheets to {QA_DIR}")
+    save_grid(qa_new_nb3_rows, QA_DIR / "_qa_v12_new_nb3_plates.png")
+    save_grid(qa_inter_rows, QA_DIR / "_qa_v12_interstitial_strips.png")
     return 0
 
 

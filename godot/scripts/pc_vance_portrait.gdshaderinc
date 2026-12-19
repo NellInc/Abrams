@@ -1,19 +1,13 @@
-// Abrams Comic-Native Living Portrait Shader v9 (Godot 4).
-// Full 25-tile (5x5) Studio Comic Cel Animation + QuasiRay-Inspired Multi-Splat Cockpit GI!
+// Abrams Comic-Native Living Portrait Shader v12 (Godot 4).
+// 16x16 (4096x4096 @ 256x256/tile) Dense 256-Tile Comic + Optical-Flow Interstitial Atlas!
 //   - 100% static donor passthrough when vance_enabled == false (Reduced Motion + static parity).
-//   - 100% uniform-flow texture sampling (Apple Metal / OpenGL 4.1 / WebGL2 safe).
-//   - 5x5 (2560x2560) hand-inked NB3 comic atlas:
-//       * 19 mouth phoneme tiles (incl. smiling consonants proud_mbp, proud_fv, proud_th_l) + rest = 20 shapes!
-//       * True 4-stage hand-inked Disney cel blinks: open -> half_blink (4,3) -> blink (3,4) -> half_blink -> open!
-//       * 3 calm phrase-level upper-face acting cels: brow_up (0,4), squint (1,4), glare (2,4).
-//       * Commander lower-face cheek_grit cel (4,4) beneath sunglasses!
-//   - QuasiRay-inspired multi-lobe surface-cached cockpit GI on crew:
-//       * Wide-radius macro-curvature normal (zero waxy micro-bump!) receiving overhead dome/slit sky,
-//         live animated station console LED bounce, and combat muzzle-flash Gaussian irradiance splats.
-//       * 2-tap screen-space cast shadow onto the armored M1 Abrams turret bulkhead behind helmet/shoulders.
-//       * Subtle silhouette ambient edge-wrap + live animated cockpit LEDs / Driver vision-slit sky drift.
-//       * Dual-band moving cockpit reflection sweep across Commander & Driver sunglasses.
-//   - Two-part Col. Wilson desk/head rig + pose-specific hand/pistol/thumbs-up gesture emphasis!
+//   - 100% uniform-flow texture sampling (Apple Metal / OpenGL 4.1 / WebGL2 safe; 8 custom samplers max).
+//   - 236 distinct crisp mouth positions (1 rest + 40 NB3 keys + 195 bidirectional DIS optical-flow
+//     interstitials) rendered as 100% pure single ink tile per frame (ZERO alpha crossfade ghosting!).
+//   - 5-stage fluid optical-flow cel blink (236..240) + 3-stage smooth upper-face acting cels
+//     (brow_up 241..243, squint 244..246, glare 247..249, skeptical 250..252, cheek_grit 253..255).
+//   - Subtle <= 1.6px mustache/upper-lip micro-lift on Commander & both Col. Wilsons.
+//   - Steady QuasiRay-inspired ambient cockpit GI, 2-tap bulkhead shadow, and Wilson desk-pin.
 
 uniform bool vance_enabled = false;
 uniform sampler2D vance_pbr_packed : filter_linear, repeat_disable; // R=depth, G=face_active, B=mat_code, A=fg
@@ -52,6 +46,7 @@ uniform vec4 u_comic_parallax = vec4(0.0, 0.0, 0.0, 0.0);
 uniform vec4 u_comic_gesture = vec4(0.24, 0.65, 0.15, 0.0);
 uniform vec4 u_comic_micro = vec4(0.0, 0.0, 0.0, 0.0);
 uniform vec4 u_comic_excl = vec4(0.0, 0.0, 0.0, 0.0);
+uniform vec4 u_comic_moust = vec4(0.0, 0.0, 0.0, 0.0); // x=lift [-1..1], y=has_moust [0/1], z=moust_y, w=moust_rx
 uniform vec4 u_comic_tint = vec4(1.0, 1.0, 1.0, 0.0);
 
 uniform vec4 u_v3d_eye_l = vec4(0.43, 0.36, 0.02, 0.012);
@@ -61,16 +56,16 @@ uniform vec4 u_v8_glass_r = vec4(0.59, 0.35, 0.05, 0.04);
 uniform vec4 u_v8_glass_meta = vec4(2.8, 0.0, 0.0, 0.0); // x=p, y=roll, z=has_glasses, w=opaque_sunglasses
 
 vec2 _comic_tile_cr(float idx) {
-	float k = max(0.0, floor(idx + 0.5) - 1.0);
-	float row = floor(k / 6.0);
-	float col = k - row * 6.0;
+	float k = clamp(floor(idx + 0.5) - 1.0, 0.0, 255.0);
+	float row = floor(k / 16.0);
+	float col = k - row * 16.0;
 	return vec2(col, row);
 }
 
 vec4 _sample_comic_tile(vec2 local_uv, vec2 cr) {
-	vec2 clamped = clamp(local_uv, vec2(0.002), vec2(0.998));
-	vec2 atlas_uv = (cr + clamped) / vec2(6.0, 5.0);
-	return texture(vance_atlas, atlas_uv, -0.38);
+	vec2 clamped = clamp(local_uv, vec2(0.004), vec2(0.996));
+	vec2 atlas_uv = (cr + clamped) / vec2(16.0, 16.0);
+	return texture(vance_atlas, atlas_uv, -0.35);
 }
 
 vec4 vance_evaluate_portrait(sampler2D src_tex, vec2 uv, bool premul_src) {
@@ -201,9 +196,20 @@ vec4 vance_evaluate_portrait(sampler2D src_tex, vec2 uv, bool premul_src) {
 	float w_cheek = clamp(exp(-dot(ckl_d, ckl_d) * 1.8) + exp(-dot(ckr_d, ckr_d) * 1.8), 0.0, 1.0) * has_clear_eyes * eye_open * face_act_pre;
 	float cheek_off_y = clamp(u_comic_micro.y, 0.0, 1.0) * (0.0018 * face_scale) * w_cheek;
 
-	vec2 uv_face = clamp(uv_clamped - gaze_shift + brow_shift + vec2(0.0, jaw_off_y + cheek_off_y), vec2(0.001), vec2(0.999));
+	// Subtle mustache / upper-lip micro-lift (<= 1.6px on Commander & both Wilsons; lifts slightly on open/proud/grit, compresses on tight_oo)
+	float moust_off_y = 0.0;
+	if (u_comic_moust.y > 0.5) {
+		float m_cx = u_comic_mouth_rect.x + u_comic_mouth_rect.z * 0.50;
+		float m_cy = u_comic_moust.z;
+		vec2 md = (uv_clamped - vec2(m_cx, m_cy)) / max(vec2(u_comic_moust.w * 1.18, u_comic_moust.w * 0.38), vec2(0.006));
+		float w_moust = exp(-dot(md, md) * 1.85) * face_act_pre * (1.0 - boom_guard);
+		// Positive lift shifts sampled UV downward (image moves slightly UP <= 1.6px)
+		moust_off_y = clamp(u_comic_moust.x, -1.0, 1.0) * (0.0014 * face_scale) * w_moust;
+	}
 
-	// Uniform-flow portrait + expression + 6x5 comic mouth + cheek_grit + 6 upper-face acting/blink cels
+	vec2 uv_face = clamp(uv_clamped - gaze_shift + brow_shift + vec2(0.0, jaw_off_y + cheek_off_y + moust_off_y), vec2(0.001), vec2(0.999));
+
+	// Uniform-flow portrait + expression + 16x16 dense comic mouth + multi-stage upper-face/blink cels
 	vec4 base_rig = texture(src_tex, uv_face, -0.35);
 	vec4 expr_rig = texture(vance_expr_tex, uv_face, -0.35);
 
@@ -213,16 +219,37 @@ vec4 vance_evaluate_portrait(sampler2D src_tex, vec2 uv, bool premul_src) {
 	float vb = floor(u_comic_viseme.y + 0.5);
 	vec4 tile_a = _sample_comic_tile(m_local, _comic_tile_cr(max(va, 1.0)));
 	vec4 tile_b = _sample_comic_tile(m_local, _comic_tile_cr(max(vb, 1.0)));
-	vec4 grit_tile = _sample_comic_tile(m_local, vec2(4.0, 4.0));
 
+	// 3-stage smooth optical-flow Commander cheek_grit (253..255)
+	float grit_raw = clamp(u_comic_extra.y, 0.0, 1.0);
+	float grit_stage = floor(grit_raw * 3.0 + 0.35); // 0, 1, 2, 3
+	float grit_idx = clamp(252.0 + grit_stage, 253.0, 255.0);
+	vec4 grit_tile = _sample_comic_tile(m_local, _comic_tile_cr(grit_idx));
+
+	// 5-stage fluid optical-flow cel blink (236..240) + 3-stage smooth upper-face acting cels (241..252)
 	vec2 e_local = (uv_clamped - u_comic_eye_rect.xy) / max(u_comic_eye_rect.zw, vec2(1e-4));
 	float in_eye = step(0.0, e_local.x) * step(e_local.x, 1.0) * step(0.0, e_local.y) * step(e_local.y, 1.0);
-	vec4 half_blink_tile = _sample_comic_tile(e_local, vec2(4.0, 3.0));
-	vec4 skeptical_tile = _sample_comic_tile(e_local, vec2(5.0, 3.0));
-	vec4 brow_up_tile = _sample_comic_tile(e_local, vec2(0.0, 4.0));
-	vec4 squint_tile = _sample_comic_tile(e_local, vec2(1.0, 4.0));
-	vec4 glare_tile = _sample_comic_tile(e_local, vec2(2.0, 4.0));
-	vec4 blink_tile = _sample_comic_tile(e_local, vec2(3.0, 4.0));
+
+	float raw_bl = clamp(u_comic_eye_state.z, 0.0, 1.0);
+	float bl_stage = floor(raw_bl * 5.0 + 0.20); // 0=open, 1=20%, 2=40%, 3=55% half_blink, 4=80%, 5=100% closed
+	float bl_on = step(0.5, bl_stage);
+	vec4 blink_tile = _sample_comic_tile(e_local, _comic_tile_cr(clamp(235.0 + bl_stage, 236.0, 240.0)));
+
+	float bu_stage = floor(clamp(u_comic_upper.x, 0.0, 1.0) * 3.0 + 0.35);
+	float bu_on = step(0.5, bu_stage);
+	vec4 brow_up_tile = _sample_comic_tile(e_local, _comic_tile_cr(clamp(240.0 + bu_stage, 241.0, 243.0)));
+
+	float sq_stage = floor(clamp(u_comic_upper.y, 0.0, 1.0) * 3.0 + 0.35);
+	float sq_on = step(0.5, sq_stage);
+	vec4 squint_tile = _sample_comic_tile(e_local, _comic_tile_cr(clamp(243.0 + sq_stage, 244.0, 246.0)));
+
+	float gl_stage = floor(clamp(u_comic_upper.w, 0.0, 1.0) * 3.0 + 0.35);
+	float gl_on = step(0.5, gl_stage);
+	vec4 glare_tile = _sample_comic_tile(e_local, _comic_tile_cr(clamp(246.0 + gl_stage, 247.0, 249.0)));
+
+	float sk_stage = floor(clamp(u_comic_micro.z, 0.0, 1.0) * 3.0 + 0.35);
+	float sk_on = step(0.5, sk_stage);
+	vec4 skeptical_tile = _sample_comic_tile(e_local, _comic_tile_cr(clamp(249.0 + sk_stage, 250.0, 252.0)));
 
 	if (!vance_enabled) {
 		return orig_src;
@@ -246,7 +273,7 @@ vec4 vance_evaluate_portrait(sampler2D src_tex, vec2 uv, bool premul_src) {
 
 	float has_atlas = step(0.5, u_comic_viseme.w);
 
-	// 4. Crisp 19-Tile Hand-Inked Cel Mouth Composite + Commander Cheek-Grit Cel
+	// 4. Pure Single-Tile 236-Position Hand-Inked + Optical-Flow Cel Mouth Composite (ZERO ghosting!)
 	float m_gate = in_mouth * has_atlas * expr_gate;
 	float bt = clamp(u_comic_viseme.z, 0.0, 1.0);
 	vec3 m_a_rgb = tile_a.a > 0.002 ? clamp(tile_a.rgb / tile_a.a, vec3(0.0), vec3(1.0)) : rgb;
@@ -255,41 +282,28 @@ vec4 vance_evaluate_portrait(sampler2D src_tex, vec2 uv, bool premul_src) {
 	vec3 comp_b = mix(rgb, m_b_rgb, tile_b.a * step(0.5, vb) * m_gate);
 	rgb = mix(comp_a, comp_b, bt);
 
-	// Commander lower-face cheek_grit beneath sunglasses
-	float grit_w = clamp(u_comic_extra.y, 0.0, 1.0) * m_gate;
+	// Commander 3-stage discrete cheek_grit beneath sunglasses (zero semi-transparent ghost)
+	float grit_on = step(0.5, grit_stage) * m_gate;
 	vec3 grit_rgb = grit_tile.a > 0.002 ? clamp(grit_tile.rgb / grit_tile.a, vec3(0.0), vec3(1.0)) : rgb;
-	rgb = mix(rgb, grit_rgb, clamp(grit_tile.a, 0.0, 1.0) * grit_w);
+	rgb = mix(rgb, grit_rgb, clamp(grit_tile.a, 0.0, 1.0) * grit_on);
 
-	// 5. Calm Phrase-Level Upper-Face Acting Cels + True 4-Stage Hand-Inked Cel Blink!
+	// 5. Calm Phrase-Level Multi-Stage Upper-Face Acting Cels + 5-Stage Fluid Cel Blink (ZERO alpha ghosting!)
 	float has_act = step(0.5, u_comic_upper.z) * in_eye * has_atlas * expr_gate;
-	float raw_bl = clamp(u_comic_eye_state.z, 0.0, 1.0);
-	float hb_on = step(0.5, u_comic_extra.x);
-	// 4-stage crisp cel blink: open (0..0.16) -> half_blink (0.16..0.56) -> closed blink (0.56..1.0)
-	float hb_w = hb_on * smoothstep(0.12, 0.24, raw_bl) * (1.0 - smoothstep(0.48, 0.62, raw_bl));
-	float cl_w = hb_on > 0.5 ? smoothstep(0.48, 0.64, raw_bl) : smoothstep(0.28, 0.66, raw_bl);
-	float any_blink = clamp(hb_w + cl_w, 0.0, 1.0);
 
-	float bu_w = smoothstep(0.15, 0.65, clamp(u_comic_upper.x, 0.0, 1.0)) * has_act;
 	vec3 bu_rgb = brow_up_tile.a > 0.002 ? clamp(brow_up_tile.rgb / brow_up_tile.a, vec3(0.0), vec3(1.0)) : rgb;
-	rgb = mix(rgb, bu_rgb, clamp(brow_up_tile.a, 0.0, 1.0) * bu_w);
+	rgb = mix(rgb, bu_rgb, clamp(brow_up_tile.a, 0.0, 1.0) * bu_on * has_act);
 
-	float sk_w = smoothstep(0.15, 0.65, clamp(u_comic_micro.z, 0.0, 1.0)) * has_act;
 	vec3 sk_rgb = skeptical_tile.a > 0.002 ? clamp(skeptical_tile.rgb / skeptical_tile.a, vec3(0.0), vec3(1.0)) : rgb;
-	rgb = mix(rgb, sk_rgb, clamp(skeptical_tile.a, 0.0, 1.0) * sk_w);
+	rgb = mix(rgb, sk_rgb, clamp(skeptical_tile.a, 0.0, 1.0) * sk_on * has_act);
 
-	float sq_w = smoothstep(0.18, 0.65, clamp(u_comic_upper.y, 0.0, 1.0)) * has_act * (1.0 - any_blink);
 	vec3 sq_rgb = squint_tile.a > 0.002 ? clamp(squint_tile.rgb / squint_tile.a, vec3(0.0), vec3(1.0)) : rgb;
-	rgb = mix(rgb, sq_rgb, clamp(squint_tile.a, 0.0, 1.0) * sq_w);
+	rgb = mix(rgb, sq_rgb, clamp(squint_tile.a, 0.0, 1.0) * sq_on * has_act * (1.0 - bl_on));
 
-	float gl_w = smoothstep(0.15, 0.65, clamp(u_comic_upper.w, 0.0, 1.0)) * has_act * (1.0 - any_blink);
 	vec3 gl_rgb = glare_tile.a > 0.002 ? clamp(glare_tile.rgb / glare_tile.a, vec3(0.0), vec3(1.0)) : rgb;
-	rgb = mix(rgb, gl_rgb, clamp(glare_tile.a, 0.0, 1.0) * gl_w);
-
-	vec3 hb_rgb = half_blink_tile.a > 0.002 ? clamp(half_blink_tile.rgb / half_blink_tile.a, vec3(0.0), vec3(1.0)) : rgb;
-	rgb = mix(rgb, hb_rgb, clamp(half_blink_tile.a, 0.0, 1.0) * hb_w * in_eye * has_atlas * expr_gate);
+	rgb = mix(rgb, gl_rgb, clamp(glare_tile.a, 0.0, 1.0) * gl_on * has_act * (1.0 - bl_on));
 
 	vec3 b_rgb = blink_tile.a > 0.002 ? clamp(blink_tile.rgb / blink_tile.a, vec3(0.0), vec3(1.0)) : rgb;
-	rgb = mix(rgb, b_rgb, clamp(blink_tile.a, 0.0, 1.0) * cl_w * in_eye * has_atlas * expr_gate);
+	rgb = mix(rgb, b_rgb, clamp(blink_tile.a, 0.0, 1.0) * bl_on * in_eye * has_atlas * expr_gate);
 
 	// 6. Crisp Corneal Catchlight Glint on Clear Eyes (follows gaze, vanishes on blink)
 	if (has_clear_eyes > 0.5 && eye_open > 0.05) {

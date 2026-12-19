@@ -256,6 +256,8 @@ func advance(delta: float, voice_state: Dictionary = {}, caption_text: String = 
 			"cues": info.get("cues", []),
 			"words": info.get("words", []),
 			"energy": info.get("energy", []),
+			"sib": info.get("sib", []),
+			"tilt": info.get("tilt", []),
 			"combat_impulse": voice_state.get("combat_impulse", {}),
 			"tank_motion": tank_motion,
 			"emotion": emo,

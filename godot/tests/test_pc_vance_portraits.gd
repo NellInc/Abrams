@@ -193,14 +193,36 @@ func run() -> void:
 	check(not BridgeViewer.portrait_motion_allowed([], true), "Reduced Motion disables portrait motion")
 	check(not BridgeViewer.portrait_motion_allowed(["--no-portrait-motion"], false), "--no-portrait-motion flag disables portrait motion")
 
-	# 3. Verify Comic-Native VANCE asset pack (all 16 portraits + 14 comic viseme/blink atlases + 20 locked expressions)
+	# 3. Verify Comic-Native VANCE asset pack (all 16 portraits + 14 16x16 comic atlases + 20 locked expressions; lazy LRU!)
 	var engine = VanceEngine.new()
-	check(engine.load_sources(root_path), "VANCE asset pack loaded from local-art/pc-vance-v1")
-	check(engine.comic_atlases.size() >= 14, "all 14 non-occluded portraits have hand-inked NB3 comic atlases (got %d)" % engine.comic_atlases.size())
+	check(engine.load_sources(root_path, [], true), "VANCE asset pack loaded from local-art/pc-vance-v1")
+	var atlas_count := 0
+	for k in engine.catalog:
+		var rel = engine.catalog[k].get("comic_atlas", null)
+		if rel is String and not rel.is_empty() and FileAccess.file_exists(root_path.path_join("local-art/pc-vance-v1").path_join(rel)):
+			atlas_count += 1
+	check(atlas_count >= 14, "all 14 non-occluded portraits have hand-inked NB3 16x16 comic atlases (got %d)" % atlas_count)
 	check(engine.speech_timings.size() >= 450, "all crew WAV speech timings loaded (got %d)" % engine.speech_timings.size())
 	var sample_info: Dictionary = engine.cue_info("pc_right_tread_is_getting_really_bad")
 	check(sample_info.get("energy") is Array and (sample_info.get("energy") as Array).size() >= 20, "WAV 25Hz acoustic energy envelope loaded for voiced cues")
 	check(sample_info.get("words") is Array and (sample_info.get("words") as Array).size() >= 5, "exact whisper word-level timestamps loaded for voiced cues")
+	check(sample_info.get("sib") is Array and (sample_info.get("sib") as Array).size() >= 20, "WAV 25Hz spectral sibilant array loaded for voiced cues")
+	check(sample_info.get("tilt") is Array and (sample_info.get("tilt") as Array).size() >= 20, "WAV 25Hz spectral formant-tilt array loaded for voiced cues")
+	check(engine.atlas_mouth_positions >= 200, "16x16 dense comic atlas provides >=200 mouth positions (got %d)" % engine.atlas_mouth_positions)
+	check(engine._edge_tiles.size() >= 120, "bidirectional optical-flow interstitial graph loaded (%d directed edges)" % engine._edge_tiles.size())
+	var open_path: Array = engine._plan_interstitial_path(0, 5, false)
+	var saw_interstitial := false
+	for pt in open_path:
+		if int(pt) > 40:
+			saw_interstitial = true
+			break
+	check(open_path.size() >= 5 and saw_interstitial, "rest->open traverses multi-step optical-flow interstitials (len=%d)" % open_path.size())
+	var proud_path: Array = engine._plan_interstitial_path(0, 10, true)
+	var proud_clean := true
+	for pt in proud_path:
+		if int(pt) <= 40 and not (int(pt) in VanceEngine.PROUD_KEY_IDS):
+			proud_clean = false
+	check(proud_path.size() >= 4 and proud_clean, "proud speech interstitial path stays strictly inside smiling manifold (len=%d)" % proud_path.size())
 	check(bool(engine.catalog["crew:commander"].get("has_cheek_grit_tile", false)), "Commander 5x5 atlas includes cheek_grit lower-face acting tile")
 	check(bool(engine.catalog["crew:gunner"].get("has_half_blink_tile", false)), "Gunner 5x5 atlas includes hand-inked half_blink 4-stage cel")
 	check(bool(engine.catalog["wilson:classic:0"].get("has_half_blink_tile", false)), "Classic Wilson 5x5 atlas includes hand-inked half_blink 4-stage cel")
@@ -210,7 +232,7 @@ func run() -> void:
 	check(bool(engine.catalog["wilson:classic:0"].get("has_glare_tile", false)), "Classic Wilson 5x4 atlas includes brow_up, squint & glare acting tiles")
 	check(bool(engine.catalog["wilson:ega:0"].get("has_glare_tile", false)), "EGA Wilson 5x4 atlas includes brow_up, squint & glare acting tiles")
 	for ck in ["crew:commander", "crew:gunner", "crew:driver", "crew:loader"]:
-		check(engine.bg_textures.has(ck), "bespoke M1 Abrams cockpit background loaded: " + ck)
+		check(engine._ensure_portrait_loaded(ck) and engine.bg_textures.has(ck), "bespoke M1 Abrams cockpit background loaded: " + ck)
 	var expected_keys := [
 		"crew:commander", "crew:gunner", "crew:driver", "crew:loader",
 		"wilson:classic:0", "wilson:classic:1", "wilson:classic:2", "wilson:classic:3", "wilson:classic:4", "wilson:classic:5",
@@ -219,11 +241,14 @@ func run() -> void:
 	for k in expected_keys:
 		check(engine.has_portrait(k), "VANCE catalog & maps present: " + k)
 		if not bool(engine.catalog[k].get("face_occluded", false)):
-			check(engine.comic_atlases.has(k), "hand-inked comic viseme atlas present: " + k)
+			var arel = engine.catalog[k].get("comic_atlas", null)
+			check(arel is String and FileAccess.file_exists(root_path.path_join("local-art/pc-vance-v1").path_join(arel)), "hand-inked comic viseme atlas present: " + k)
 	for ck in ["crew:commander", "crew:gunner", "crew:driver", "crew:loader"]:
+		engine._ensure_portrait_loaded(ck)
 		var ce: Dictionary = engine.expr_textures.get(ck, {})
 		check(ce.has("proud") and ce.has("alarmed") and ce.has("stern"), "3 locked expression plates loaded: " + ck)
 	for wk in ["wilson:classic:0", "wilson:classic:1", "wilson:ega:0", "wilson:ega:1"]:
+		engine._ensure_portrait_loaded(wk)
 		var we: Dictionary = engine.expr_textures.get(wk, {})
 		check(we.has("proud") and we.has("stern"), "Wilson proud/stern expression plates loaded: " + wk)
 	check(bool(engine.catalog["wilson:classic:2"].get("face_occluded", false)), "Classic Wilson facepalm marked face_occluded")
@@ -240,7 +265,14 @@ func run() -> void:
 	check(VanceEngine.emotion_to_expr_slot("proud", "gunner") == "proud", "Gunner victory/proud lines use proud plate")
 	engine = null
 
-	# Verify 6x5 (22-viseme emotion-colored) phonetics + RMS peak snapping: stern grit_ee (20), alarmed_aa (21), tight_oo (22)
+	# Verify 25Hz spectral sibilant boost snaps S/SH cleanly during high-frequency bursts
+	var sib_hi := [85, 85, 85, 85, 85, 85, 85, 85, 85, 85]
+	var tilt_dark := [18, 18, 18, 18, 18, 18, 18, 18, 18, 18]
+	var v_sib: Dictionary = ph.eval_comic_visemes("t_sib", "smoke", 0.4, 0.06, [], 0.0, false, false, [[0.02, 0.36, "smoke"]], [40, 60, 75, 80, 70, 50, 40, 30, 20, 10], "", sib_hi, tilt_dark)
+	check(float(v_sib.get("sib", 0.0)) > 0.70, "25Hz spectral sibilant burst propagated to phonetic evaluator (got %.2f)" % float(v_sib.get("sib", 0.0)))
+	check(float(v_sib.get("tilt", 0.5)) < 0.25, "25Hz spectral formant tilt propagated to phonetic evaluator (got %.2f)" % float(v_sib.get("tilt", 0.5)))
+
+	# Verify 16x16 (40-key + 195-interstitial) phonetics + RMS peak snapping: stern grit_ee (20), alarmed_aa (21), tight_oo (22)
 	var hit_grit := false
 	var hit_alarm := false
 	var hit_oo := false
@@ -350,13 +382,35 @@ func run() -> void:
 		var max_jaw := 0.0
 		var max_rig := 0.0
 		var saw_blink := false
+		var saw_inter_tile := false
+		var max_vis_blend := 0.0
 		for step in 45:
 			voice_live.position = 0.04 + float(step) * 0.025
 			check(portraits.advance(1.0 / 30.0, voice_live, spec.text), "crew advance returns true: " + item.name)
 			max_jaw = maxf(max_jaw, float(portraits.vance_state.get("jaw", 0.0)))
 			max_rig = maxf(max_rig, absf(float(portraits.vance_state.get("rig_dx", 0.0))) + absf(float(portraits.vance_state.get("rig_dy", 0.0))) + absf(float(portraits.vance_state.get("rig_roll", 0.0))))
+			if int(portraits.vance_state.get("vis_a", 0)) > 40:
+				saw_inter_tile = true
+			max_vis_blend = maxf(max_vis_blend, float(portraits.vance_state.get("vis_blend", 0.0)))
 			if float(portraits.vance_state.get("blink", 0.0)) > 0.15:
 				saw_blink = true
+
+		check(saw_inter_tile, "crew %s renders real baked optical-flow interstitial tiles (>40) during live speech" % item.name)
+		check(max_vis_blend < 0.001, "crew %s renders 100%% pure single crisp tile per frame (zero alpha ghosting; blend=%.3f)" % [item.name, max_vis_blend])
+		var moust_u: Vector4 = portraits.material.get_shader_parameter("u_comic_moust")
+		if id == 0:
+			check(moust_u.y > 0.5, "Commander enables mustache/upper-lip micro-lift shader uniform")
+		else:
+			check(moust_u.y < 0.5, "non-moustached crew disables mustache micro-lift: " + item.name)
+
+		# Verify post-speech lip-seal settle + anti-flapping closure when speech ends cleanly
+		var end_voice := {"playing": false, "cue": "", "position": 0.0, "duration": 0.0, "speaker": -1, "text": ""}
+		var saw_settle_close := false
+		for ps_i in 12:
+			portraits.advance(1.0 / 30.0, end_voice, "")
+			if int(portraits.vance_state.get("vis_a", 0)) in [1, 17] or int(portraits.vance_state.get("vis_a", 0)) > 40:
+				saw_settle_close = true
+		check(saw_settle_close, "crew %s performs smooth post-speech lip-seal settle instead of abrupt chop-off" % item.name)
 
 		# Verify zero 1-frame VANCE flicker when incoming DOSBox frame repeats same active portrait
 		portraits.set_frame(source, ui, {})
