@@ -154,17 +154,13 @@ vec4 vance_evaluate_portrait(sampler2D src_tex, vec2 uv, bool premul_src) {
 	float face_act_pre = clamp(pck_rig.g / max(pck_rig.a, 0.008), 0.0, 1.0) * in_bounds;
 	vec2 uv_clamped = uv_base;
 
-	// 3. Calm, Iris-Core-Only Eye Glances (<= 1.5px strictly inside pupil/iris so painted eyelash ink NEVER stretches!)
+	// 3. Zero UV Eye-Stretching (hand-inked NB3 gaze tiles 248..251 replace UV iris distortion!)
 	float ipd_base = max(0.055, abs(u_v3d_eye_r.x - u_v3d_eye_l.x));
-	float face_scale = clamp(ipd_base / 0.22, 0.30, 1.25);
 	float eye_open = 1.0 - smoothstep(0.24, 0.60, u_comic_eye_state.z);
 	float has_clear_eyes = (1.0 - step(0.5, u_v8_glass_meta.w)) * step(0.05, u_comic_eye_state.w);
 
 	vec2 el_d = (uv_clamped - u_v3d_eye_l.xy) / max(u_v3d_eye_l.zw * vec2(0.88, 0.82), vec2(0.003));
 	vec2 er_d = (uv_clamped - u_v3d_eye_r.xy) / max(u_v3d_eye_r.zw * vec2(0.88, 0.82), vec2(0.003));
-	float w_eye_l = clamp(1.0 - smoothstep(0.08, 0.44, dot(el_d, el_d)), 0.0, 1.0);
-	float w_eye_r = clamp(1.0 - smoothstep(0.08, 0.44, dot(er_d, er_d)), 0.0, 1.0);
-	vec2 gaze_shift = u_comic_eye_state.xy * (0.0016 * face_scale) * (w_eye_l + w_eye_r) * eye_open * has_clear_eyes;
 
 	vec2 m_ctr = u_comic_mouth_rect.xy + u_comic_mouth_rect.zw * vec2(0.50, 0.62);
 	float boom_guard = 0.0;
@@ -173,8 +169,8 @@ vec4 vance_evaluate_portrait(sampler2D src_tex, vec2 uv, bool premul_src) {
 		boom_guard = 1.0 - smoothstep(0.65, 1.15, dot(bd, bd));
 	}
 
-	// Keep painted comic skin 100% solid (zero chin/cheek/mustache/brow rubber-stretching!)
-	vec2 uv_face = clamp(uv_clamped - gaze_shift, vec2(0.001), vec2(0.999));
+	// Keep painted comic skin & eyes 100% solid (ZERO UV stretching anywhere on the face!)
+	vec2 uv_face = uv_clamped;
 
 	// Uniform-flow portrait + expression + 16x16 dense comic mouth + crisp drawn upper-face/blink cels
 	vec4 base_rig = texture(src_tex, uv_face, -0.35);
@@ -187,31 +183,48 @@ vec4 vance_evaluate_portrait(sampler2D src_tex, vec2 uv, bool premul_src) {
 	vec4 tile_a = _sample_comic_tile(m_local, _comic_tile_cr(max(va, 1.0)));
 	vec4 tile_b = _sample_comic_tile(m_local, _comic_tile_cr(max(vb, 1.0)));
 
-	// Crisp 1989 anime drawn cels ONLY (ZERO optical-flow morph intermediates on eyes/brows/cheek!)
-	float grit_on_raw = step(0.45, clamp(u_comic_extra.y, 0.0, 1.0));
-	vec4 grit_tile = _sample_comic_tile(m_local, _comic_tile_cr(255.0));
+	// 8-Stage Pure Hand-Inked NB3 Commander Cheek Grit (240..247; ZERO flow, ZERO jumping!)
+	float grit_w_raw = clamp(u_comic_extra.y, 0.0, 1.0);
+	float grit_on_raw = step(0.06, grit_w_raw);
+	float grit_idx = 240.0 + clamp(floor(grit_w_raw * 8.0 - 0.001), 0.0, 7.0);
+	vec4 grit_tile = _sample_comic_tile(m_local, _comic_tile_cr(grit_idx));
 
-	// Classic 3-cel hand-drawn anime blink: open -> half_blink (238, 1f) -> full blink (240, 2f) -> half_blink (238, 1f) -> open!
+	// 8-Stage Pure Hand-Inked NB3 Anime Blink (200..207: 12/25/37/50/62/75/87/100; ZERO flow!)
 	vec2 e_local = (uv_clamped - u_comic_eye_rect.xy) / max(u_comic_eye_rect.zw, vec2(1e-4));
 	float in_eye = step(0.0, e_local.x) * step(e_local.x, 1.0) * step(0.0, e_local.y) * step(e_local.y, 1.0);
 
 	float raw_bl = clamp(u_comic_eye_state.z, 0.0, 1.0);
-	float bl_on = step(0.15, raw_bl);
-	float bl_idx = raw_bl >= 0.55 ? 240.0 : 238.0;
+	float bl_on = step(0.06, raw_bl);
+	float bl_idx = 200.0 + clamp(floor(raw_bl * 8.0 - 0.001), 0.0, 7.0);
 	vec4 blink_tile = _sample_comic_tile(e_local, _comic_tile_cr(bl_idx));
 
-	// Pure hand-drawn NB3 upper-face acting plates (243/246/249/252 — ZERO optical-flow morph smear!)
-	float bu_on = step(0.45, clamp(u_comic_upper.x, 0.0, 1.0));
-	vec4 brow_up_tile = _sample_comic_tile(e_local, _comic_tile_cr(243.0));
+	// 4-Stage Pure Hand-Inked NB3 Eye Gaze (248=l50, 249=l100, 250=r50, 251=r100; ZERO UV stretch!)
+	float gz_x = u_comic_eye_state.x;
+	float gz_abs = abs(gz_x);
+	float gz_on = step(0.22, gz_abs) * has_clear_eyes * (1.0 - bl_on);
+	float gz_idx = (gz_x < 0.0) ? (gz_abs >= 0.56 ? 249.0 : 248.0) : (gz_abs >= 0.56 ? 251.0 : 250.0);
+	vec4 gaze_tile = _sample_comic_tile(e_local, _comic_tile_cr(gz_idx));
 
-	float sq_on = step(0.45, clamp(u_comic_upper.y, 0.0, 1.0));
-	vec4 squint_tile = _sample_comic_tile(e_local, _comic_tile_cr(246.0));
+	// 8-Stage Pure Hand-Inked NB3 Upper-Face Acting Cels (ZERO jumping, ZERO flow!)
+	float bu_w = clamp(u_comic_upper.x, 0.0, 1.0);
+	float bu_on = step(0.06, bu_w);
+	float bu_idx = 208.0 + clamp(floor(bu_w * 8.0 - 0.001), 0.0, 7.0);
+	vec4 brow_up_tile = _sample_comic_tile(e_local, _comic_tile_cr(bu_idx));
 
-	float gl_on = step(0.45, clamp(u_comic_upper.w, 0.0, 1.0));
-	vec4 glare_tile = _sample_comic_tile(e_local, _comic_tile_cr(249.0));
+	float gl_w = clamp(u_comic_upper.w, 0.0, 1.0);
+	float gl_on = step(0.06, gl_w);
+	float gl_idx = 216.0 + clamp(floor(gl_w * 8.0 - 0.001), 0.0, 7.0);
+	vec4 glare_tile = _sample_comic_tile(e_local, _comic_tile_cr(gl_idx));
 
-	float sk_on = step(0.45, clamp(u_comic_micro.z, 0.0, 1.0));
-	vec4 skeptical_tile = _sample_comic_tile(e_local, _comic_tile_cr(252.0));
+	float sq_w = clamp(u_comic_upper.y, 0.0, 1.0);
+	float sq_on = step(0.06, sq_w);
+	float sq_idx = 224.0 + clamp(floor(sq_w * 8.0 - 0.001), 0.0, 7.0);
+	vec4 squint_tile = _sample_comic_tile(e_local, _comic_tile_cr(sq_idx));
+
+	float sk_w = clamp(u_comic_micro.z, 0.0, 1.0);
+	float sk_on = step(0.06, sk_w);
+	float sk_idx = 232.0 + clamp(floor(sk_w * 8.0 - 0.001), 0.0, 7.0);
+	vec4 skeptical_tile = _sample_comic_tile(e_local, _comic_tile_cr(sk_idx));
 
 	if (!vance_enabled) {
 		return orig_src;
@@ -249,8 +262,11 @@ vec4 vance_evaluate_portrait(sampler2D src_tex, vec2 uv, bool premul_src) {
 	vec3 grit_rgb = grit_tile.a > 0.002 ? clamp(grit_tile.rgb / grit_tile.a, vec3(0.0), vec3(1.0)) : rgb;
 	rgb = mix(rgb, grit_rgb, clamp(grit_tile.a, 0.0, 1.0) * grit_on);
 
-	// 5. Calm Phrase-Level Multi-Stage Upper-Face Acting Cels + 5-Stage Fluid Cel Blink (ZERO alpha ghosting!)
+	// 5. 8-Stage Pure Hand-Inked NB3 Upper-Face Acting + 4-Stage Drawn Gaze + 8-Stage Drawn Blink!
 	float has_act = step(0.5, u_comic_upper.z) * in_eye * has_atlas * expr_gate;
+
+	vec3 gz_rgb = gaze_tile.a > 0.002 ? clamp(gaze_tile.rgb / gaze_tile.a, vec3(0.0), vec3(1.0)) : rgb;
+	rgb = mix(rgb, gz_rgb, clamp(gaze_tile.a, 0.0, 1.0) * gz_on * in_eye * has_atlas * expr_gate * (1.0 - sq_on) * (1.0 - gl_on));
 
 	vec3 bu_rgb = brow_up_tile.a > 0.002 ? clamp(brow_up_tile.rgb / brow_up_tile.a, vec3(0.0), vec3(1.0)) : rgb;
 	rgb = mix(rgb, bu_rgb, clamp(brow_up_tile.a, 0.0, 1.0) * bu_on * has_act);

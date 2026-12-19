@@ -211,18 +211,18 @@ func run() -> void:
 	check(sample_info.get("pitch") is Array and (sample_info.get("pitch") as Array).size() >= 20, "WAV 25Hz F0 vocal pitch contour array loaded for voiced cues")
 	var p_sample: Vector2 = VanceEngine._sample_pitch(sample_info.get("pitch", []), 0.5)
 	check(p_sample.x >= 0.0 and p_sample.x <= 1.0, "F0 pitch sampler returns normalized contour (got %.3f)" % p_sample.x)
-	var diph_path: Array = engine._plan_interstitial_path(3, 7, false)
-	check(diph_path.size() == 4 and int(diph_path[0]) > 40 and int(diph_path[1]) > 40 and int(diph_path[2]) > 40 and int(diph_path[3]) == 7, "fluid 24fps diphthong ee->round glides through all 3 optical-flow cels + target (len=%d)" % diph_path.size())
-	var proud_diph: Array = engine._plan_interstitial_path(9, 11, true)
-	check(proud_diph.size() == 4 and int(proud_diph[0]) > 40 and int(proud_diph[1]) > 40 and int(proud_diph[2]) > 40 and int(proud_diph[3]) == 11, "fluid 24fps proud diphthong glides through all 3 optical-flow cels + target (len=%d)" % proud_diph.size())
-	var open_path: Array = engine._plan_interstitial_path(0, 5, false)
-	check(open_path.size() >= 4 and int(open_path[open_path.size() - 1]) == 5, "rest->open steps cleanly through hand-inked NB3 half-way plates (len=%d)" % open_path.size())
-	var proud_path: Array = engine._plan_interstitial_path(0, 10, true)
+	var diph_path: Array = engine._plan_anime_path(3, 7, false)
+	check(diph_path.size() >= 3 and int(diph_path[diph_path.size() - 1]) == 7, "100%% hand-inked anime diphthong ee->round uses multi-frame NB3 in-betweens (len=%d)" % diph_path.size())
+	var proud_diph: Array = engine._plan_anime_path(36, 11, true)
+	check(proud_diph.size() >= 3 and int(proud_diph[proud_diph.size() - 1]) == 11, "100%% hand-inked proud diphthong uses multi-frame NB3 in-betweens (len=%d)" % proud_diph.size())
+	var open_path: Array = engine._plan_anime_path(0, 5, false)
+	check(open_path.size() >= 4 and int(open_path[open_path.size() - 1]) == 5, "rest->open steps cleanly through hand-inked NB3 in-between plates (len=%d)" % open_path.size())
+	var proud_path: Array = engine._plan_anime_path(36, 10, true)
 	var proud_clean := true
 	for pt in proud_path:
 		if int(pt) <= 40 and not (int(pt) in VanceEngine.PROUD_KEY_IDS):
 			proud_clean = false
-	check(proud_path.size() >= 4 and proud_clean, "proud speech interstitial path stays strictly inside smiling manifold (len=%d)" % proud_path.size())
+	check(proud_path.size() >= 4 and proud_clean, "proud speech anime path stays strictly inside smiling manifold (len=%d)" % proud_path.size())
 	check(bool(engine.catalog["crew:commander"].get("has_cheek_grit_tile", false)), "Commander 5x5 atlas includes cheek_grit lower-face acting tile")
 	check(bool(engine.catalog["crew:gunner"].get("has_half_blink_tile", false)), "Gunner 5x5 atlas includes hand-inked half_blink 4-stage cel")
 	check(bool(engine.catalog["wilson:classic:0"].get("has_half_blink_tile", false)), "Classic Wilson 5x5 atlas includes hand-inked half_blink 4-stage cel")
@@ -285,6 +285,34 @@ func run() -> void:
 	w62_sil["snap_emotion"] = false
 	var st_sub: Dictionary = engine.apply_to_material(lock_mat, "wilson:classic:5", 1.0 / 60.0, w62_sil, true)
 	check(absf(float(st_sub.get("rig_dx", 0.0)) - float(st_sil0.get("rig_dx", 0.0))) < 1e-6 and int(st_sub.get("vis_a", -1)) == 36, "24fps clock lock holds exact frame across 60Hz sub-tick")
+
+	# Verify Col. Wilson pure hand-inked NB3 right-arm & facepalm cel atlases + pose transition + speaking beats
+	check(engine.wilson_arm_meta.has("classic") and engine.wilson_arm_meta.has("ega"), "Wilson Classic & EGA 5x4 hand/arm cel atlases registered in catalog.json")
+	for ws in ["classic", "ega"]:
+		var a_tex: Texture2D = engine._ensure_wilson_arm_atlas(ws)
+		check(a_tex != null and a_tex != engine.fallback_atlas, "Wilson %s 5x4 hand/arm cel atlas loads cleanly" % ws)
+		var fp_arr: Array = engine.get_wilson_facepalm_frames(ws)
+		check(fp_arr.size() >= 3, "Wilson %s 0<->2 facepalm transition frames present (got %d)" % [ws, fp_arr.size()])
+	var arm_mat := ShaderMaterial.new()
+	engine.reset_state("wilson:classic:1")
+	var w_tr_sp := {
+		"active": true, "line_id": "cue:wilson_classic_028", "text": "Your orders are simple.",
+		"duration": 2.5, "position": 0.4, "energy": [70, 75, 80, 75, 70, 65, 60, 70, 80, 85],
+		"emotion": "stern", "expr_slot": "stern", "pose_changed": true, "prev_pose": 0, "snap_emotion": true,
+	}
+	var st_arm0: Dictionary = engine.apply_to_material(arm_mat, "wilson:classic:1", 1.0 / 24.0, w_tr_sp, true)
+	check(int(st_arm0.get("arm_tile", 0)) == 1, "Wilson 0->1 pose transition starts on hand-inked arm cel #1 (got %d)" % int(st_arm0.get("arm_tile", 0)))
+	w_tr_sp["pose_changed"] = false
+	w_tr_sp["prev_pose"] = -1
+	w_tr_sp["snap_emotion"] = false
+	var saw_arm_seq: Array[int] = [int(st_arm0.get("arm_tile", 0))]
+	for af in 24:
+		w_tr_sp["position"] = 0.4 + float(af + 1) / 24.0
+		var st_af: Dictionary = engine.apply_to_material(arm_mat, "wilson:classic:1", 1.0 / 24.0, w_tr_sp, true)
+		var at_v := int(st_af.get("arm_tile", 0))
+		if not (at_v in saw_arm_seq):
+			saw_arm_seq.append(at_v)
+	check(saw_arm_seq.has(2) and saw_arm_seq.has(3) and saw_arm_seq.has(0), "Wilson 0->1 steps cleanly through arm cels 1->2->3->0 (saw %s)" % [str(saw_arm_seq)])
 	engine = null
 
 	# Verify 25Hz spectral sibilant boost snaps S/SH cleanly during high-frequency bursts & plosive P/B emits mbp_release (29)!
@@ -422,13 +450,13 @@ func run() -> void:
 			var va_live := int(portraits.vance_state.get("vis_a", 0))
 			if va_live > 0:
 				saw_drawn_motion = true
-			if va_live > 40 or (va_live in VanceEngine.ANIME_BANNED_KEYS):
+			if va_live > 74 or (va_live in VanceEngine.ANIME_BANNED_KEYS):
 				saw_banned_or_flow = true
 			max_vis_blend = maxf(max_vis_blend, float(portraits.vance_state.get("vis_blend", 0.0)))
 			if float(portraits.vance_state.get("blink", 0.0)) > 0.15:
 				saw_blink = true
 
-		check(saw_drawn_motion and not saw_banned_or_flow, "crew %s uses 100%% pure hand-drawn anime NB3 cels (zero optical-flow or banned plates)" % item.name)
+		check(saw_drawn_motion and not saw_banned_or_flow, "crew %s uses 100%% pure hand-drawn NB3 anime cels (1..74, zero optical-flow or banned plates)" % item.name)
 		check(max_vis_blend < 0.001, "crew %s renders 100%% pure single crisp anime cel per frame (blend=%.3f)" % [item.name, max_vis_blend])
 		var moust_u: Vector4 = portraits.material.get_shader_parameter("u_comic_moust")
 		if id == 0:
@@ -726,10 +754,10 @@ func run() -> void:
 					check(w_diff < 0.015, "Wilson %s facepalm keeps hands/face clean (diff=%.4f)" % [style, w_diff])
 				else:
 					check(w_diff > 0.0005, "Wilson %s pose %d visibly animates (diff=%.4f)" % [style, pose, w_diff])
-				# Verify shoulders/uniform/chair below neck stay dignified & anchored (subtle office breathing only, zero tank judder!)
-				var torso_crop := Rect2i(crop.position.x, crop.position.y + int(crop.size.y * 0.52), crop.size.x, int(crop.size.y * 0.36))
+				# Verify locked torso/ribbons/chair/left-arm stay dignified & anchored (right arm animates independently via NB3 arm cels!)
+				var torso_crop := Rect2i(crop.position.x + int(crop.size.x * 0.54), crop.position.y + int(crop.size.y * 0.52), int(crop.size.x * 0.44), int(crop.size.y * 0.36))
 				var torso_diff := _mean_abs_diff(a0_rgb, a_rgb, torso_crop)
-				check(torso_diff < 0.025, "Wilson %s pose %d shoulders/uniform stay dignified (diff=%.5f)" % [style, pose, torso_diff])
+				check(torso_diff < 0.025, "Wilson %s pose %d torso/chair/left-shoulder stay dignified (diff=%.5f)" % [style, pose, torso_diff])
 				var w_tiles: Array[Image] = [a0_rgb.get_region(crop)]
 				if w_proud_img != null and w_stern_img != null:
 					var p_rgb := w_proud_img.duplicate(); p_rgb.convert(Image.FORMAT_RGB8)

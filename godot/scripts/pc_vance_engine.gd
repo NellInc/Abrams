@@ -105,6 +105,9 @@ var pbr_textures: Dictionary = {}
 var comic_atlases: Dictionary = {}
 var expr_textures: Dictionary = {}
 var bg_textures: Dictionary = {}
+var wilson_arm_meta: Dictionary = {}
+var wilson_arm_atlases: Dictionary = {}
+var wilson_fp_textures: Dictionary = {}
 var fallback_atlas: Texture2D
 var fallback_expr: Texture2D
 var fallback_bg: Texture2D
@@ -117,18 +120,20 @@ var _loaded_order: Array[String] = []
 var _lazy_lru := false
 const MAX_CACHED_PORTRAITS := 4
 
-# Dense 16x16 interstitial transition graph (loaded from catalog.json)
-var _edge_tiles: Dictionary = {}     # "a-b" -> [t25, t50, t75] (both directions)
+# Dense 16x16 pure hand-inked NB3 anime atlas graph (loaded from catalog.json; ZERO optical flow!)
+var _edge_tiles: Dictionary = {}     # "a-b" -> [mid, mid, mid] (both directions)
+var _anime_mids: Dictionary = {}     # "a-b" -> pure hand-inked NB3 50% midpoint tile (41..74)
 var _adj: Dictionary = {}            # key_id -> Array[int]
-var _path_cache: Dictionary = {}     # "a|b|p" -> Array[int] (full tile sequence excluding start)
-var _tile_openness: Dictionary = {}  # tile_idx (0..235) -> float
-var _tile_width: Dictionary = {}     # tile_idx (0..235) -> float
-var _tile_nearest_key: Dictionary = {} # tile_idx (0..235) -> nearest key_id (0..40)
-var atlas_mouth_positions := 236
+var _path_cache: Dictionary = {}     # "a|b|p" -> Array[int]
+var _tile_openness: Dictionary = {}  # tile_idx (0..74) -> float
+var _tile_width: Dictionary = {}     # tile_idx (0..74) -> float
+var _tile_nearest_key: Dictionary = {} # tile_idx (0..74) -> nearest key_id (0..40)
+var atlas_mouth_positions := 75
 
 
-func _build_interstitial_graph(edges_raw: Dictionary) -> void:
+func _build_interstitial_graph(edges_raw: Dictionary, anime_mids_raw: Dictionary = {}) -> void:
 	_edge_tiles.clear()
+	_anime_mids.clear()
 	_adj.clear()
 	_path_cache.clear()
 	_tile_openness.clear()
@@ -138,6 +143,21 @@ func _build_interstitial_graph(edges_raw: Dictionary) -> void:
 		_tile_openness[ki] = float(VIS_OPENNESS[ki])
 		_tile_width[ki] = float(VIS_WIDTH[ki])
 		_tile_nearest_key[ki] = ki
+	for mk: String in anime_mids_raw:
+		var parts := mk.split("-")
+		if parts.size() != 2: continue
+		var a := int(parts[0])
+		var b := int(parts[1])
+		var tid := int(anime_mids_raw[mk])
+		_anime_mids["%d-%d" % [a, b]] = tid
+		_anime_mids["%d-%d" % [b, a]] = tid
+		var oa := float(VIS_OPENNESS[a]) if a < VIS_OPENNESS.size() else 0.0
+		var ob := float(VIS_OPENNESS[b]) if b < VIS_OPENNESS.size() else 0.0
+		var wa := float(VIS_WIDTH[a]) if a < VIS_WIDTH.size() else 0.0
+		var wb := float(VIS_WIDTH[b]) if b < VIS_WIDTH.size() else 0.0
+		_tile_openness[tid] = 0.5 * (oa + ob)
+		_tile_width[tid] = 0.5 * (wa + wb)
+		_tile_nearest_key[tid] = b
 	for ek: String in edges_raw:
 		var parts := ek.split("-")
 		if parts.size() != 2: continue
@@ -160,6 +180,7 @@ func _build_interstitial_graph(edges_raw: Dictionary) -> void:
 		var fracs := [0.25, 0.50, 0.75]
 		for si in 3:
 			var tid := int(fwd[si])
+			if _tile_openness.has(tid): continue
 			var f := float(fracs[si])
 			_tile_openness[tid] = lerpf(oa, ob, f)
 			_tile_width[tid] = lerpf(wa, wb, f)
@@ -264,7 +285,15 @@ func _plan_anime_path(from_key: int, to_key: int, is_proud: bool, mood_cls: Stri
 			if ob < 0.22 and a != 37:
 				seq.append(37)
 		seq.append(b)
-		return seq
+		var p_exp: Array = []
+		var p_prev := a
+		for p_nxt in seq:
+			var pmk := "%d-%d" % [p_prev, int(p_nxt)]
+			if _anime_mids.has(pmk) and p_exp.size() < 4:
+				p_exp.append(int(_anime_mids[pmk]))
+			p_exp.append(int(p_nxt))
+			p_prev = int(p_nxt)
+		return p_exp
 
 	# Neutral / Stern / Alarmed hand-drawn anime cel ladder (ZERO banned/grotesque tiles, ZERO optical-flow!)
 	var part_cel := 32 if mood_cls == "stern" else (34 if mood_cls == "alarmed" else 23)
@@ -305,7 +334,16 @@ func _plan_anime_path(from_key: int, to_key: int, is_proud: bool, mood_cls: Stri
 
 	if seq.is_empty() or int(seq[seq.size() - 1]) != b:
 		seq.append(b)
-	return seq
+	# Expand each adjacent key hop with our REAL hand-inked NB3 50% midpoint cel (slots 41..74, ZERO optical flow!)
+	var expanded: Array = []
+	var prev_k := a
+	for nxt_k in seq:
+		var mk := "%d-%d" % [prev_k, int(nxt_k)]
+		if _anime_mids.has(mk) and expanded.size() < 4:
+			expanded.append(int(_anime_mids[mk]))
+		expanded.append(int(nxt_k))
+		prev_k = int(nxt_k)
+	return expanded
 
 
 func _ensure_portrait_loaded(key: String) -> bool:
@@ -388,6 +426,9 @@ func load_sources(root_path: String, only_keys: Array = [], lazy: bool = false) 
 	comic_atlases.clear()
 	expr_textures.clear()
 	bg_textures.clear()
+	wilson_arm_meta.clear()
+	wilson_arm_atlases.clear()
+	wilson_fp_textures.clear()
 	_states.clear()
 	_available_keys.clear()
 	_loaded_order.clear()
@@ -409,11 +450,15 @@ func load_sources(root_path: String, only_keys: Array = [], lazy: bool = false) 
 	var portraits: Dictionary = cat_parsed.get("portraits", {})
 	catalog = portraits
 	var edges_raw = cat_parsed.get("interstitial_edges", {})
-	if edges_raw is Dictionary:
-		_build_interstitial_graph(edges_raw)
+	var anime_mids_raw = cat_parsed.get("anime_mouth_midpoints", {})
+	if edges_raw is Dictionary or anime_mids_raw is Dictionary:
+		_build_interstitial_graph(edges_raw if edges_raw is Dictionary else {}, anime_mids_raw if anime_mids_raw is Dictionary else {})
 	var layout_raw = cat_parsed.get("atlas_layout", {})
 	if layout_raw is Dictionary:
-		atlas_mouth_positions = int(layout_raw.get("mouth_positions", 236))
+		atlas_mouth_positions = int(layout_raw.get("mouth_positions", 75))
+	var war_raw = cat_parsed.get("wilson_arms", {})
+	if war_raw is Dictionary:
+		wilson_arm_meta = war_raw
 	var has_any_atlas := false
 	for key: String in portraits:
 		if not only_keys.is_empty() and not (key in only_keys):
@@ -441,6 +486,48 @@ func load_sources(root_path: String, only_keys: Array = [], lazy: bool = false) 
 
 func has_portrait(key: String) -> bool:
 	return loaded and catalog.has(key) and _available_keys.has(key)
+
+
+func _ensure_wilson_arm_atlas(style: String) -> Texture2D:
+	if wilson_arm_atlases.has(style):
+		return wilson_arm_atlases[style]
+	var meta: Dictionary = wilson_arm_meta.get(style, {})
+	var rel := str(meta.get("atlas", ""))
+	if rel.is_empty() or _base_dir.is_empty():
+		return fallback_atlas
+	var ap := _base_dir.path_join(rel)
+	if not FileAccess.file_exists(ap):
+		return fallback_atlas
+	var im := Image.load_from_file(ap)
+	if im == null:
+		return fallback_atlas
+	im.convert(Image.FORMAT_RGBA8)
+	im.generate_mipmaps()
+	var tex := ImageTexture.create_from_image(im)
+	wilson_arm_atlases[style] = tex
+	return tex
+
+
+func get_wilson_facepalm_frames(style: String) -> Array:
+	if wilson_fp_textures.has(style):
+		return wilson_fp_textures[style]
+	var out: Array = []
+	var meta: Dictionary = wilson_arm_meta.get(style, {})
+	var files = meta.get("facepalm_frames", [])
+	if files is Array and not _base_dir.is_empty():
+		for rel_v in files:
+			var fp := _base_dir.path_join(str(rel_v))
+			if not FileAccess.file_exists(fp):
+				continue
+			var im := Image.load_from_file(fp)
+			if im == null:
+				continue
+			im.convert(Image.FORMAT_RGBA8)
+			im.premultiply_alpha()
+			im.generate_mipmaps()
+			out.append(ImageTexture.create_from_image(im))
+	wilson_fp_textures[style] = out
+	return out
 
 
 func reset_state(key: String = "") -> void:
@@ -523,6 +610,13 @@ func _get_state(key: String) -> Dictionary:
 			"cel_queue": [],
 			"cel_step_t": 0.0,
 			"cel_lock_t": 0.0,
+			# Pure 24fps hand-inked NB3 Wilson right-arm cel state (transitions + speech-beat gestures)
+			"arm_queue": [],
+			"arm_tile": 0,
+			"arm_step_t": 0.0,
+			"arm_hold_t": 0.0,
+			"arm_beat_cd": 0.35,
+			"arm_cycle_idx": 0,
 		}
 	return _states[key]
 
@@ -594,12 +688,12 @@ func cue_info(cue_id: String) -> Dictionary:
 	return speech_timings.get(cue_id, {})
 
 
-## Classic 1989 OVA anime blink: crisp 4-frame drawn cel sequence at 24fps:
-## open -> half_blink (238, 1f) -> full blink (240, 2f) -> half_blink (238, 1f) -> open!
+## Ultra-smooth 8-stage hand-inked NB3 anime blink at 24fps (slots 200..207, ZERO flow):
+## closes across 4 drawn eyelid stages (100ms), holds shut 2f (83ms), opens across 5 drawn stages (145ms)!
 static func _step_blink(state: Dictionary, dt: float, speaking: bool, emotion: String, breath_inhale: float, is_crew: bool = true, suppress_random: bool = false) -> float:
-	var t_cls := 0.044
+	var t_cls := 0.105
 	var t_hld := 0.084
-	var t_opn := 0.044
+	var t_opn := 0.145
 	var emo_cad := (3.85 if speaking else 3.40) if is_crew else (4.65 if speaking else 4.10)
 	if emotion in ["thinking", "concerned", "worried", "sad"]:
 		t_hld = 0.096; emo_cad += 0.45
@@ -966,8 +1060,9 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 			state.post_exhale_t = -1.0
 	state.post_speech_hold_t = maxf(0.0, float(state.post_speech_hold_t) - step_dt)
 
-	# 1989 OVA Anime Cel Playback ("On Ones" for passing cels, "On Twos" for held key poses, 100% pure drawn NB3 ink, ZERO morph/blend!):
+	# 1989 OVA Anime Cel Playback ("On Twos" @ 24fps = 83ms per cel, 125ms vowel/key hold, ZERO boiling/morph/blend!):
 	state.cel_lock_t = maxf(0.0, float(state.cel_lock_t) - step_dt)
+	state.cel_step_t = float(state.cel_step_t) + step_dt
 	var cur_tile := int(state.cel_cur)
 	var cur_target := int(state.cel_target)
 	var q_tiles: Array = state.cel_queue
@@ -976,26 +1071,33 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 	if want_close:
 		if cur_target != rest_tile:
 			var close_p := _plan_anime_path(cur_tile, rest_tile, is_proud, mood_cls)
+			# Cap live close path to at most 1 clean passing cel + rest so mouth closes decisively without boiling
+			if close_p.size() > 2:
+				close_p = [int(close_p[close_p.size() / 2]), rest_tile]
 			state.cel_queue = close_p
 			q_tiles = close_p
 			state.cel_target = rest_tile
 			state.cel_lock_t = 0.0
 	elif desired_v != cur_target and q_tiles.is_empty():
 		var is_urgent := (desired_v in SALIENT_HOLD_KEYS) or (desired_v == 5) or (desired_v == 10)
-		var can_switch := float(state.cel_lock_t) <= 0.0 or (is_urgent and float(state.cel_lock_t) <= ANIM_DT + 0.002)
+		var can_switch := float(state.cel_lock_t) <= 0.0 or (is_urgent and float(state.cel_lock_t) <= ANIM_DT * 1.5)
 		if can_switch:
 			var new_p := _plan_anime_path(cur_tile, desired_v, is_proud, mood_cls)
+			# Cap live syllable transition to at most 1 hand-inked midpoint + target (crisp readable 1989 anime, ZERO chin boil!)
+			if new_p.size() > 2:
+				new_p = [int(new_p[new_p.size() / 2]), desired_v]
 			state.cel_queue = new_p
 			q_tiles = new_p
 			state.cel_target = desired_v
 
-	# Advance cleanly ON ONES (1 crisp hand-drawn cel per 24fps frame) along passing cels, then hold ON TWOS (83ms) on landed key pose!
-	if not q_tiles.is_empty() and step_dt > 0.0:
+	# Advance cleanly ON TWOS (83ms per hand-inked cel) and hold landed vowels cleanly ON THREES (125ms)!
+	if not q_tiles.is_empty() and step_dt > 0.0 and float(state.cel_step_t) >= ANIM_DT * 2.0 - 0.002:
+		state.cel_step_t = 0.0
 		var nxt_tile := int(q_tiles.pop_front())
 		state.cel_cur = nxt_tile
 		cur_tile = nxt_tile
 		if q_tiles.is_empty() and nxt_tile != rest_tile:
-			state.cel_lock_t = ANIM_DT * 1.9  # confident 2-frame "on twos" anime key hold (83ms)
+			state.cel_lock_t = ANIM_DT * 2.9  # confident 3-frame anime key hold (125ms)
 
 	# 100% PURE SINGLE HAND-DRAWN CEL PER FRAME (vis_blend = 0.0 — ZERO optical-flow sludge, ZERO crossfade ghosting!)
 	var vis_a := cur_tile
@@ -1106,13 +1208,13 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 		var jud_v: Vector2 = state.judder.step(rec_x, rec_y, step_dt)
 		var char_nod_mul := 1.12 if actor == "gunner" else (1.08 if actor == "loader" else (0.88 if actor == "driver" else 0.94))
 		var char_inh_mul := 1.15 if actor == "loader" else (0.90 if actor == "driver" else 1.0)
-		var max_xy := 0.026 if jostle_active else 0.012
-		var max_roll := 0.044 if jostle_active else 0.020
+		var max_xy := 0.015 if jostle_active else 0.0068
+		var max_roll := 0.022 if jostle_active else 0.0110
 
-		rig_dx = clampf((road_x * 0.0020 + jud_v.x * 0.0012) * crisis_mul + hull_dx + jostle_dx + phrase_v.x * 0.0028 + head_v.x * 0.0016, -max_xy, max_xy)
-		rig_dy = clampf((road_y * 0.0024 + jud_v.y * 0.0015) * crisis_mul + hull_dy + jostle_dy + nod_v.x * 0.0056 * char_nod_mul + phrase_v.y * 0.0018 - inh_v.x * 0.0018 * char_inh_mul + head_v.y * 0.0014, -max_xy, max_xy)
-		rig_roll = clampf((0.0052 * sin(t_dyn * 1.05 + 0.4) + jud_v.x * 0.0020) * crisis_mul * motion_mul + roll_v.x * 0.011 + phrase_v.x * 0.004 + rec_roll, -max_roll, max_roll)
-		lean_scale = clampf(1.0 + maxf(0.0, phrase_v.y) * 0.009 + breath * 0.0018, 0.997, 1.012)
+		rig_dx = clampf((road_x * 0.0014 + jud_v.x * 0.0008) * crisis_mul + hull_dx * 0.65 + jostle_dx * 0.62 + phrase_v.x * 0.0018 + head_v.x * 0.0010, -max_xy, max_xy)
+		rig_dy = clampf((road_y * 0.0017 + jud_v.y * 0.0010) * crisis_mul + hull_dy * 0.65 + jostle_dy * 0.62 + nod_v.x * 0.0038 * char_nod_mul + phrase_v.y * 0.0012 - inh_v.x * 0.0012 * char_inh_mul + head_v.y * 0.0010, -max_xy, max_xy)
+		rig_roll = clampf((0.0032 * sin(t_dyn * 1.05 + 0.4) + jud_v.x * 0.0012) * crisis_mul * motion_mul + roll_v.x * 0.0070 + phrase_v.x * 0.0024 + rec_roll * 0.58, -max_roll, max_roll)
+		lean_scale = clampf(1.0 + maxf(0.0, phrase_v.y) * 0.004 + breath * 0.0010, 0.998, 1.006)
 		para_x = 0.0
 		para_y = 0.0
 		rig_piv_y = 0.96
@@ -1194,8 +1296,10 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 	var speech_hold_pull := 0.92 if speaking else 0.0
 	var contact_pull := clampf(maxf(speech_hold_pull, post_hold_pull), 0.0, 0.95)
 	var eye_scale := 0.72 if is_crew else 0.65
-	var gx_eff := clampf((gx * (1.0 - contact_pull)) * eye_scale, -0.55, 0.55)
-	var gy_eff := clampf((gy * (1.0 - contact_pull)) * eye_scale, -0.40, 0.40)
+	# Keep eye contact rock-steady on intercom crew and on non-neutral expression plates (ZERO mismatched eye-plate swaps!)
+	var gaze_allowed := (not is_crew) and (active_expr_slot == "" or active_expr_slot == "stern") and not speaking
+	var gx_eff := clampf((gx * (1.0 - contact_pull)) * eye_scale, -0.55, 0.55) if gaze_allowed else 0.0
+	var gy_eff := clampf((gy * (1.0 - contact_pull)) * eye_scale, -0.40, 0.40) if gaze_allowed else 0.0
 
 	# Ultra-calm phrase-level upper-face acting (long holds + smooth 3-stage glides, ZERO brow twitching!)
 	var emo_brow := 0.12 if is_proud else (-0.18 if emotion in ["angry", "stern", "frustrated"] else (0.10 if emotion in ["anxious", "worried"] else 0.0))
@@ -1220,8 +1324,11 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 	var min_mode_hold := 1.60 if is_crew else 2.00
 	var low_txt := spoken_text_ref.to_lower()
 	var is_sarcastic := has_skeptical and (("?" in spoken_text_ref) or ("idiot" in low_txt) or ("ruin" in low_txt) or ("trying" in low_txt) or ("not bad" in low_txt) or ("suppose" in low_txt))
-	if not speaking or not has_acting_tiles:
-		if cur_mode != 0 and float(state.act_hold_t) >= 0.55:
+	# NEVER overlay neutral-plate brow_up/glare/squint/skeptical tiles onto an incompatible alarmed/proud/stern expression plate!
+	# Each locked expression plate (alarmed, proud, stern) ALREADY has its exact hand-painted eyebrows & eyes!
+	var upper_plate_compat := (active_expr_slot == "") or ((not is_crew) and active_expr_slot == "stern")
+	if not speaking or not has_acting_tiles or not upper_plate_compat:
+		if cur_mode != 0:
 			state.act_mode = 0
 			state.act_hold_t = 0.0
 			state.act_cool_t = 1.40
@@ -1241,16 +1348,17 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 			state.act_mode = want_mode
 			state.act_hold_t = 0.0
 
-	var active_mode := int(state.act_mode)
-	var rise_r := step_dt / 0.24 if step_dt > 0.0 else 1.0
-	var fall_r := step_dt / 0.30 if step_dt > 0.0 else 1.0
+	var active_mode := int(state.act_mode) if upper_plate_compat else 0
+	# Smooth 8-stage hand-inked NB3 upper-face glide ONLY when compatible with the active expression plate (ZERO brow teleporting!)
+	var rise_r := step_dt / 0.33 if step_dt > 0.0 else 1.0
+	var fall_r := step_dt / 0.38 if step_dt > 0.0 else 1.0
 	state.brow_up_w = move_toward(float(state.brow_up_w), 1.0 if active_mode == 1 else 0.0, rise_r if active_mode == 1 else fall_r)
-	var want_sq := 1.0 if (active_mode == 2 or (has_blink and float(state.flinch_hold_t) > 0.0 and not has_glare_tile)) else 0.0
-	var want_gl := 1.0 if (active_mode == 3 or (has_glare_tile and float(state.flinch_hold_t) > 0.0)) else 0.0
+	var want_sq := 1.0 if (active_mode == 2) else 0.0
+	var want_gl := 1.0 if (active_mode == 3) else 0.0
 	state.squint_w = move_toward(float(state.squint_w), want_sq, rise_r if want_sq > 0.5 else fall_r)
 	state.glare_w = move_toward(float(state.glare_w), want_gl, rise_r if want_gl > 0.5 else fall_r)
 	state.skeptical_w = move_toward(float(state.skeptical_w), 1.0 if active_mode == 4 else 0.0, rise_r if active_mode == 4 else fall_r)
-	var want_grit := 1.0 if (has_cheek_grit and (float(state.flinch_hold_t) > 0.0 or (bool(state.voice_open) and (emotion in ["stern", "angry", "anxious", "firm"] and float(state.ac_e_smooth) > 0.52)))) else 0.0
+	var want_grit := 1.0 if (has_cheek_grit and upper_plate_compat and (float(state.flinch_hold_t) > 0.0 or (bool(state.voice_open) and (emotion in ["stern", "angry", "anxious", "firm"] and float(state.ac_e_smooth) > 0.52)))) else 0.0
 	state.cheek_grit_w = move_toward(float(state.cheek_grit_w), want_grit, rise_r if want_grit > 0.5 else fall_r)
 
 	# Smooth non-warping chin-AO metadata (strictly subtle <= 1.5% under-chin shadow)
@@ -1309,6 +1417,87 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 	if actor == "gunner": station_id = 1.0
 	elif actor == "driver": station_id = 2.0
 	elif actor == "loader": station_id = 3.0
+
+	# Pure 24fps Hand-Inked NB3 Wilson Right-Arm Cel State Machine (pose transitions + vocal-beat emphasis!)
+	var arm_tile := 0
+	var arm_enabled := false
+	var arm_rect_v := Vector4(74.0, 30.0, 78.0, 138.0)
+	var arm_grid_v := Vector2(5.0, 4.0)
+	if not is_crew and not face_occluded:
+		var kparts := key.split(":")
+		var w_style := kparts[1] if kparts.size() >= 2 else "classic"
+		var pose_idx := int(kparts[2]) if kparts.size() >= 3 else int(entry.get("pose", 0))
+		var arm_m: Dictionary = wilson_arm_meta.get(w_style, {})
+		if not arm_m.is_empty():
+			arm_enabled = true
+			var or_arr = arm_m.get("office_rect", [74.0, 30.0, 78.0, 138.0])
+			if or_arr is Array and or_arr.size() >= 4:
+				arm_rect_v = Vector4(float(or_arr[0]), float(or_arr[1]), float(or_arr[2]), float(or_arr[3]))
+			var gr_arr = arm_m.get("grid", [5, 4])
+			if gr_arr is Array and gr_arr.size() >= 2:
+				arm_grid_v = Vector2(float(gr_arr[0]), float(gr_arr[1]))
+			var prev_pose := int(speech.get("prev_pose", -1))
+			if bool(speech.get("pose_changed", false)) and prev_pose >= 0 and prev_pose != pose_idx:
+				var tr_key := "%d-%d" % [prev_pose, pose_idx]
+				var tr_map: Dictionary = arm_m.get("transitions", {})
+				if tr_map.has(tr_key) and tr_map[tr_key] is Array:
+					var q_new: Array = []
+					for tid_v in tr_map[tr_key]:
+						q_new.append(int(tid_v))
+					q_new.append(0) # settle squarely on target pose's canonical hand
+					state.arm_queue = q_new
+					state.arm_tile = int(q_new[0])
+					state.arm_step_t = 0.0
+					state.arm_hold_t = 0.0
+					state.arm_beat_cd = 0.55
+			var aq: Array = state.arm_queue
+			if not aq.is_empty():
+				state.arm_step_t = float(state.arm_step_t) + step_dt
+				# Crisp anime twos (2 frames @ 24fps = 0.0833s per hand-inked arm cel)
+				if float(state.arm_step_t) >= ANIM_DT * 2.0 - 0.002:
+					state.arm_step_t = 0.0
+					aq.pop_front()
+					state.arm_tile = int(aq[0]) if not aq.is_empty() else 0
+				else:
+					state.arm_tile = int(aq[0])
+			else:
+				state.arm_hold_t = float(state.arm_hold_t) + step_dt
+				state.arm_beat_cd = maxf(0.0, float(state.arm_beat_cd) - step_dt)
+				var cyc_map: Dictionary = arm_m.get("speaking_cycles", {})
+				var cyc_raw = cyc_map.get(str(pose_idx), [])
+				var cyc_arr: Array = cyc_raw if cyc_raw is Array else []
+				if speaking and bool(state.voice_open) and cyc_arr.size() >= 2:
+					var cur_at := int(state.arm_tile)
+					var stress_hit := float(state.ac_e_smooth) > 0.24 or accent_eff > 0.36
+					if cur_at == 0:
+						if stress_hit and float(state.arm_beat_cd) <= 0.0:
+							var nidx: int = (int(state.arm_cycle_idx) + 1) % cyc_arr.size()
+							if int(cyc_arr[nidx]) == 0:
+								nidx = (nidx + 1) % cyc_arr.size()
+							state.arm_cycle_idx = nidx
+							state.arm_tile = int(cyc_arr[nidx])
+							state.arm_hold_t = 0.0
+					else:
+						# Dignified, weighty military gesture hold (0.55..0.72s) before settling calmly back to base pose
+						var hold_lim := 0.55 if pose_idx == 1 else 0.68
+						if float(state.arm_hold_t) >= hold_lim:
+							var nidx2: int = (int(state.arm_cycle_idx) + 1) % cyc_arr.size()
+							state.arm_cycle_idx = nidx2
+							state.arm_tile = int(cyc_arr[nidx2])
+							state.arm_hold_t = 0.0
+							if int(state.arm_tile) == 0:
+								state.arm_beat_cd = 1.25 if pose_idx == 1 else 1.55
+				else:
+					if int(state.arm_tile) != 0 and float(state.arm_hold_t) >= 0.24:
+						state.arm_tile = 0
+						state.arm_hold_t = 0.0
+						state.arm_beat_cd = 0.35
+			arm_tile = int(state.arm_tile)
+			mat.set_shader_parameter("vance_arm_atlas", _ensure_wilson_arm_atlas(w_style))
+			mat.set_shader_parameter("u_v_arm_rect", arm_rect_v)
+			mat.set_shader_parameter("u_v_arm_meta", Vector4(float(arm_tile), arm_grid_v.x, arm_grid_v.y, 1.0))
+		else:
+			mat.set_shader_parameter("u_v_arm_meta", Vector4(0.0, 5.0, 4.0, 0.0))
 
 	# Upgrade #5: Wilson pose-specific hand/pistol/thumbs-up gesture emphasis!
 	var gest_vec := Vector4(0.24, 0.72, 0.15, 0.0)
@@ -1374,6 +1563,7 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 		"rig_dx": rig_dx,
 		"rig_dy": rig_dy,
 		"rig_roll": rig_roll,
+		"arm_tile": arm_tile,
 	}
 	state.last_result = res
 	return res
