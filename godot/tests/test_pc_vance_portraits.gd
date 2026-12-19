@@ -280,12 +280,19 @@ func run() -> void:
 	check(VanceEngine.emotion_to_expr_slot("proud", "gunner") == "proud", "Gunner victory/proud lines use proud plate")
 	engine = null
 
-	# Verify 25Hz spectral sibilant boost snaps S/SH cleanly during high-frequency bursts
+	# Verify 25Hz spectral sibilant boost snaps S/SH cleanly during high-frequency bursts & plosive P/B emits mbp_release (29)!
 	var sib_hi := [85, 85, 85, 85, 85, 85, 85, 85, 85, 85]
 	var tilt_dark := [18, 18, 18, 18, 18, 18, 18, 18, 18, 18]
 	var v_sib: Dictionary = ph.eval_comic_visemes("t_sib", "smoke", 0.4, 0.06, [], 0.0, false, false, [[0.02, 0.36, "smoke"]], [40, 60, 75, 80, 70, 50, 40, 30, 20, 10], "", sib_hi, tilt_dark)
 	check(float(v_sib.get("sib", 0.0)) > 0.70, "25Hz spectral sibilant burst propagated to phonetic evaluator (got %.2f)" % float(v_sib.get("sib", 0.0)))
 	check(float(v_sib.get("tilt", 0.5)) < 0.25, "25Hz spectral formant tilt propagated to phonetic evaluator (got %.2f)" % float(v_sib.get("tilt", 0.5)))
+	var saw_mbp_rel := false
+	for pi_t in 30:
+		var v_pl: Dictionary = ph.eval_comic_visemes("t_plos", "bad", 0.45, 0.02 + float(pi_t) * 0.012, [], 0.0, false, false, [[0.04, 0.40, "bad"]], [], "")
+		if int(v_pl.a) == 29:
+			saw_mbp_rel = true
+			break
+	check(saw_mbp_rel, "plosive B->vowel emits distinct mbp_release (29) lip pop")
 
 	# Verify 16x16 (40-key + 195-interstitial) phonetics + RMS peak snapping: stern grit_ee (20), alarmed_aa (21), tight_oo (22)
 	var hit_grit := false
@@ -680,6 +687,12 @@ func run() -> void:
 				check(frontend.vance_state.get("emotion") == "frustrated", "Wilson facepalm emotion is frustrated: " + style)
 			else:
 				check(w_max_jaw > 0.12, "Wilson pose %d (%s) articulates JALI jaw (max=%.3f)" % [pose, style, w_max_jaw])
+			if pose == 5:
+				# Verify Pose 5 (painted open grin) settles cleanly closed onto proud_mbp (17) when silent!
+				frontend.reset_motion()
+				frontend.motion_enabled = true
+				frontend.advance(1.0 / 30.0, {}, "")
+				check(int(frontend.vance_state.get("vis_a", -1)) == 17, "Wilson %s pose 5 rests cleanly closed on proud_mbp (17) when silent (got %d)" % [style, int(frontend.vance_state.get("vis_a", -1))])
 
 			if native and w_static != null and w_anim0 != null and w_anim != null:
 				# Verify EVERY dialogue-box byte below restored_height stays 100% original!

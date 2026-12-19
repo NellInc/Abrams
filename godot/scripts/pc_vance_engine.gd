@@ -411,12 +411,17 @@ func _get_state(key: String) -> Dictionary:
 			"mouth_w_smooth": 0.0,
 			"wry_asym": 0.0,
 			"prev_yaw_ref": 0.0,
+			"breath_phase": seed_v * 3.1,
+			"adrenaline": 0.0,
+			"post_exhale_t": -1.0,
+			"reprimand_lean": 0.0,
 			"flinch_hold_t": 0.0,
 			"post_speech_hold_t": 0.0,
 			"post_settle_t": -1.0,
 			"low_e_timer": 0.0,
 			"expr_slot": "",
 			"expr_seeded": false,
+			"cel_seeded": false,
 			# Fluid 236-position single-tile interstitial cursor (ZERO alpha ghost frames, ZERO mouth flapping!)
 			"cel_cur": 0,
 			"cel_target": 0,
@@ -704,13 +709,25 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 	var ac_pitch_slope := 0.0
 	var spoken_text_ref := str(speech.get("text", ""))
 	var soft_part_key := 36 if is_proud else (34 if mood_cls == "alarmed" else (32 if mood_cls == "stern" else 23))
+	# On poses whose painted donor art has an open mouth (Wilson Pose 1 & Pose 5), rest cleanly closed (mbp/proud_mbp)!
+	var rest_tile := (17 if is_proud else 1) if has_closed_tile else 0
+	if not bool(state.cel_seeded) and has_atlas:
+		state.cel_seeded = true
+		if has_closed_tile and not speaking:
+			state.cel_cur = rest_tile
+			state.cel_target = rest_tile
 
-	# Precompute breath phase early so subtle idle breathing micro-parting can sync cleanly
-	var breath_ph := t_dyn * 1.18 + 0.32 * sin(t_dyn * 0.39) + 0.21 * sin(t_dyn * 0.17)
+	# Emotion-coupled continuous respiratory cadence (phase-integrated => zero phase jump on emotion shifts!)
+	var tgt_adr := 1.0 if (emotion in ["anxious", "worried"] or float(state.flinch_hold_t) > 0.0) else (0.55 if emotion in ["angry", "concerned"] else 0.0)
+	state.adrenaline = move_toward(float(state.adrenaline), tgt_adr, (step_dt / 0.35 if tgt_adr > float(state.adrenaline) else step_dt / 2.60) if step_dt > 0.0 else 1.0)
+	var b_rate := 1.18 + float(state.adrenaline) * 0.38 - (0.14 if is_proud else 0.0)
+	state.breath_phase = float(state.breath_phase) + step_dt * b_rate
+	var breath_ph := float(state.breath_phase) + 0.28 * sin(t_dyn * 0.39) + 0.18 * sin(t_dyn * 0.17)
 	var breath := 0.76 * sin(breath_ph) + 0.12 * sin(2.0 * breath_ph) + 0.12 * sin(t_dyn * 0.31)
 
 	if speaking and has_atlas:
 		state.post_settle_t = -1.0
+		state.post_exhale_t = -1.0
 		state.post_speech_hold_t = 0.0
 		var lid := str(speech.get("line_id", "line"))
 		var text := spoken_text_ref
@@ -724,10 +741,12 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 		var pitch_arr: Array = speech.get("pitch", [])
 		if dur > 0.05 and not text.is_empty():
 			var lead := 0.044 - 0.5 * (step_dt if step_dt > 0.0 else (1.0 / 60.0))
-			var vres := phonetics.eval_comic_visemes(lid, text, dur, pos, cues, lead, is_proud, false, words, energy, mood_cls, sib, tilt)
+			var vres := phonetics.eval_comic_visemes(lid, text, dur, pos, cues, lead, is_proud, has_closed_tile, words, energy, mood_cls, sib, tilt)
 			var perf := phonetics.eval_performance(lid, text, dur, pos, cues, lead, words, energy)
 			g_tgt = phonetics.eval_gesture(lid, text, dur, pos, actor, cues, 0.045, words, energy)
 			desired_v = int(vres.a)
+			if desired_v == 0 and has_closed_tile:
+				desired_v = rest_tile
 			p_brow = float(perf[12]) if perf.size() > 12 else 0.0
 			var ac := _sample_acoustic_energy(energy, pos + lead)
 			ac_e = ac.x
@@ -742,7 +761,7 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 				if ac_pitch > 0.72 and ac_e > 0.65:
 					ac_accent = maxf(ac_accent, clampf((ac_pitch - 0.60) * 2.2, 0.0, 1.0))
 			# Audio-driven mouth amplitude + ANTI-FLAPPING continuity:
-			# NEVER snap back to 0 (rest) on brief < 140ms mid-phrase acoustic dips!
+			# NEVER snap back to rest on brief < 140ms mid-phrase acoustic dips!
 			if ac_e >= 0.0:
 				if ac_e < 0.08:
 					state.low_e_timer = float(state.low_e_timer) + step_dt
@@ -764,19 +783,20 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 					desired_v = 28  # oo_mid on gentle OO/W
 				elif ac_e < 0.08:
 					if float(state.low_e_timer) >= 0.140:
-						desired_v = 0  # genuine inter-clause pause >= 140ms -> close cleanly to rest!
+						desired_v = rest_tile  # genuine inter-clause pause >= 140ms -> close cleanly to natural rest!
 					elif not (desired_v in [1, 17]):
 						desired_v = soft_part_key  # stay softly parted across connected syllables (zero flapping!)
 			else:
 				state.low_e_timer = 0.0
 			# Pre-speech breath parting: gentle barely-parted lip opening right before speech onset
-			if desired_v == 0 and float(g_tgt.inhale) > 0.34 and (ac_e < 0.0 or ac_e < 0.22):
+			if desired_v == rest_tile and float(g_tgt.inhale) > 0.34 and (ac_e < 0.0 or ac_e < 0.22):
 				desired_v = soft_part_key
 	elif has_atlas:
 		state.low_e_timer = 0.0
-		# Post-speech graceful lip-seal settle (90ms mbp/proud_mbp -> rest 0) + 0.42s held eye contact!
+		# Post-speech graceful lip-seal settle (90ms mbp/proud_mbp -> rest_tile) + 0.42s held eye contact + relief exhale!
 		if bool(state.was_speaking):
 			state.post_settle_t = 0.0
+			state.post_exhale_t = 0.0
 			state.post_speech_hold_t = 0.46 if not is_crew else 0.38
 		if float(state.post_settle_t) >= 0.0:
 			state.post_settle_t = float(state.post_settle_t) + step_dt
@@ -784,7 +804,7 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 			if pst < 0.095:
 				desired_v = 17 if is_proud else 1  # gentle soft lip-seal settle
 			else:
-				desired_v = 0
+				desired_v = rest_tile
 				if pst >= 0.22:
 					state.post_settle_t = -1.0
 		else:
@@ -793,7 +813,15 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 			if is_crew and phase_t > 1.8 and breath > 0.88 and idle_breath_cycle > 0.55:
 				desired_v = soft_part_key
 			else:
-				desired_v = 0
+				desired_v = rest_tile
+	var post_exhale := 0.0
+	if float(state.post_exhale_t) >= 0.0:
+		state.post_exhale_t = float(state.post_exhale_t) + step_dt
+		var pex := float(state.post_exhale_t)
+		if pex < 0.48:
+			post_exhale = sin(PI * (pex / 0.48))
+		else:
+			state.post_exhale_t = -1.0
 	state.post_speech_hold_t = maxf(0.0, float(state.post_speech_hold_t) - step_dt)
 
 	# Fluid multi-step interstitial traversal with ASYMMETRIC DISNEY CEL TIMING (fast ballistic plosives, vowel apex dwell, soft release!)
@@ -995,14 +1023,17 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 			state.w_settle.seeded = true
 		var settle_v: Vector2 = state.w_settle.step(0.0, 0.0, step_dt)
 
-		var w_breath := sin(t_dyn * 1.05 + 0.4) * 0.82 + sin(t_dyn * 0.42) * 0.18
-		torso_breath_y = (w_breath * 0.0018 - inhale_lift * 0.0014 + settle_v.y * 0.45) * w_scale
+		var w_breath := sin(float(state.breath_phase) * 0.88 + 0.4) * 0.82 + sin(t_dyn * 0.42) * 0.18
+		torso_breath_y = (w_breath * 0.0018 - inhale_lift * 0.0014 + post_exhale * 0.0012 + settle_v.y * 0.45) * w_scale
+		# Deliberate executive forward lean-in during angry/stern reprimand clauses, easing out after speech ends
+		var tgt_rep_lean := 1.0 if (speaking and emotion in ["angry", "stern", "frustrated"]) else 0.0
+		state.reprimand_lean = move_toward(float(state.reprimand_lean), tgt_rep_lean, (step_dt / 1.15 if tgt_rep_lean > float(state.reprimand_lean) else step_dt / 0.85) if step_dt > 0.0 else 1.0)
 		var w_idle_x := (0.65 * sin(t_dyn * 1.35) * (0.45 + 0.55 * sin(t_dyn * 0.42))) if face_occluded else (0.55 * sin(t_dyn * 0.32 + 0.6) + 0.25 * sin(t_dyn * 0.58 + 1.9))
 		var pre_a := 1.0 - exp(-step_dt / 0.38) if step_dt > 0.0 else 1.0
 		var raw_sway := Vector2(w_idle_x * 0.46 + float(g_tgt.yaw) * 0.62, w_breath * 0.55 + float(g_tgt.lean) * 0.45)
-		var raw_nod := float(g_tgt.nod) * 0.68 + f0_nod_bias * 0.55 + accent_eff * 0.34 - float(g_tgt.inhale) * 0.35 - inhale_lift * 0.55
+		var raw_nod := float(g_tgt.nod) * 0.68 + f0_nod_bias * 0.55 + accent_eff * 0.34 - float(g_tgt.inhale) * 0.35 - inhale_lift * 0.55 + post_exhale * 0.18
 		var raw_roll := 0.35 * sin(t_dyn * 0.28 + 1.1) + float(g_tgt.roll) * 0.72 + float(g_tgt.yaw) * 0.28
-		var raw_lean := clampf(float(g_tgt.lean) * 0.72 + accent_eff * 0.52 + (0.25 if emotion in ["angry", "stern"] else 0.0), -0.2, 1.0)
+		var raw_lean := clampf(float(g_tgt.lean) * 0.68 + accent_eff * 0.46 + float(state.reprimand_lean) * 0.44, -0.2, 1.15)
 		state.w_pre_sway = (state.w_pre_sway as Vector2).lerp(raw_sway, pre_a)
 		state.w_pre_nod = lerpf(float(state.w_pre_nod), raw_nod, pre_a)
 		state.w_pre_roll = lerpf(float(state.w_pre_roll), raw_roll, pre_a)

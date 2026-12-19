@@ -653,6 +653,24 @@ static func _rms_peak_in_span(energy: Array, t0: float, t1: float) -> Vector2:
 	return Vector2(clampf((float(best_i) + 0.5) / 25.0, t0 + 0.03, t1 - 0.03), best_e)
 
 
+static func _sib_peak_in_span(sib: Array, t0: float, t1: float) -> Vector2:
+	var n := sib.size()
+	if n < 2 or t1 <= t0 + 0.05:
+		return Vector2(-1.0, 0.0)
+	var i0 := clampi(int(floor(t0 * 25.0)), 0, n - 1)
+	var i1 := clampi(int(ceil(t1 * 25.0)), i0, n - 1)
+	var best_i := -1
+	var best_s := -1.0
+	for idx in range(i0, i1 + 1):
+		var sv := float(sib[idx])
+		if sv > best_s:
+			best_s = sv
+			best_i = idx
+	if best_i < 0 or best_s < 42.0:
+		return Vector2(-1.0, 0.0)
+	return Vector2(clampf((float(best_i) + 0.5) / 25.0, t0 + 0.015, t1 - 0.015), best_s)
+
+
 static func _primary_vowel_index(w_ph: Array) -> int:
 	var best_idx := -1
 	var best_rank := 0
@@ -669,8 +687,8 @@ static func _primary_vowel_index(w_ph: Array) -> int:
 	return best_idx
 
 
-func build_timeline(line_id: String, text: String, duration: float, cues: Array = [], words: Array = [], energy: Array = []) -> Dictionary:
-	var cache_key := "%s|%s|%.3f|%d|%d|%d" % [line_id, text, duration, cues.size(), words.size(), energy.size()]
+func build_timeline(line_id: String, text: String, duration: float, cues: Array = [], words: Array = [], energy: Array = [], sib: Array = []) -> Dictionary:
+	var cache_key := "%s|%s|%.3f|%d|%d|%d|%d" % [line_id, text, duration, cues.size(), words.size(), energy.size(), sib.size()]
 	if _timeline_cache.has(cache_key):
 		return _timeline_cache[cache_key]
 
@@ -765,6 +783,7 @@ func build_timeline(line_id: String, text: String, duration: float, cues: Array 
 			var pre_span := maxf(min_pre, v_ctr_snap - 0.5 * v_dur_nom - wt0) if use_snap else 0.0
 			var post_span := maxf(min_post, wt1 - (v_ctr_snap + 0.5 * v_dur_nom)) if use_snap else 0.0
 			var cur_t := wt0
+			var word_ev_start := events.size()
 			for pi in w_ph.size():
 				var ph_s: String = w_ph[pi]
 				var d_p := w_span * (float(PHONE_DUR.get(ph_s, 1.0)) / tot_dw)
@@ -778,6 +797,24 @@ func build_timeline(line_id: String, text: String, duration: float, cues: Array 
 				var tp_v := 0.86 if (wi == n_w - 1 and pi == w_ph.size() - 1) else 1.0
 				events.append([cur_t + 0.5 * d_p, maxf(0.026, d_p), ph_s, base_st, br_b, wm_b, tp_v, 0.0])
 				cur_t += d_p
+			# Snap prominent sibilant/fricative phoneme (S/Z/SH/CH/F/V) onto real 25Hz sibilant burst peak inside word!
+			if not sib.is_empty() and w_span >= 0.14:
+				var sib_pk := _sib_peak_in_span(sib, wt0, wt1)
+				if sib_pk.x > 0.0:
+					var best_ev_i := -1
+					var best_dist := 99.0
+					for ei in range(word_ev_start, events.size()):
+						var eph := str(events[ei][2])
+						if eph in ["S", "Z", "SH", "ZH", "CH", "JH", "F", "V"]:
+							var dist := absf(float(events[ei][0]) - sib_pk.x)
+							if dist < best_dist:
+								best_dist = dist
+								best_ev_i = ei
+					if best_ev_i >= 0 and best_dist < 0.14:
+						var lo_c := (float(events[best_ev_i - 1][0]) + 0.022) if best_ev_i > word_ev_start else (wt0 + 0.015)
+						var hi_c := (float(events[best_ev_i + 1][0]) - 0.022) if best_ev_i + 1 < events.size() else (wt1 - 0.015)
+						if hi_c > lo_c:
+							events[best_ev_i][0] = clampf(lerpf(float(events[best_ev_i][0]), sib_pk.x, 0.72), lo_c, hi_c)
 			prev_end = wt1
 		if prev_end >= 0.0:
 			events.append([prev_end + 0.045, 0.095, "SIL", 0.0, 0.0, 0.0, 1.0, 0.0])
@@ -964,7 +1001,8 @@ func build_timeline(line_id: String, text: String, duration: float, cues: Array 
 
 		centers[idx_ev] = center
 		compiled.append({
-			"c": center, "ph": ph, "ipre": 1.0 / maxf(tau_pre, 0.018), "ipost": 1.0 / maxf(tau_post, 0.018),
+			"c": center, "ph": ph, "nxt_v": nxt_cls.begins_with("VOWEL"),
+			"ipre": 1.0 / maxf(tau_pre, 0.018), "ipost": 1.0 / maxf(tau_post, 0.018),
 			"pros": pros_e, "brow": brow_e, "br": br_flag, "warm": warm_e, "sil": is_sil,
 			"dm": dom,
 			"nt": [dom[0]*t0, dom[1]*t1, dom[2]*t2, dom[3]*t3, dom[4]*t4, dom[5]*t5, dom[6]*t6, dom[7]*t7, dom[7]*t8, dom[7]*t9],
@@ -1147,7 +1185,7 @@ static func _sample_25hz(arr: Array, pos: float, fallback: float) -> float:
 ## across all 40 hand-inked NB3 comic mouth keys with 25Hz spectral sibilant + formant-tilt alignment!
 func eval_comic_visemes(line_id: String, text: String, duration: float, position: float, cues: Array = [], lead_seconds: float = 0.041, is_proud: bool = false, _has_closed_tile: bool = false, words: Array = [], energy: Array = [], mood_class: String = "", sib: Array = [], tilt: Array = []) -> Dictionary:
 	var rest_idx := 0
-	var tl := build_timeline(line_id, text, duration, cues, words, energy)
+	var tl := build_timeline(line_id, text, duration, cues, words, energy, sib)
 	var events: Array = tl.events
 	if events.is_empty():
 		return {"a": rest_idx, "b": rest_idx, "t": 0.0, "activity": 0.0, "openness": 0.0, "sib": 0.0, "tilt": 0.5}
@@ -1161,9 +1199,13 @@ func eval_comic_visemes(line_id: String, text: String, duration: float, position
 	var ac_tilt := _sample_25hz(tilt, t, 0.5)
 
 	# Accumulate temporal dominance weights across 16 base phonetic classes (0..15)
+	# Also track active plosive/fricative/lingual release bursts (P/B -> mbp_release, F/V -> fv_open, TH/L -> th_open)
 	var w := [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 	var active_sum := 0.0
 	var sil_sum := 0.0
+	var plos_rel_w := 0.0
+	var fv_rel_w := 0.0
+	var th_rel_w := 0.0
 	for i in events.size():
 		var c_t := centers[i]
 		if c_t < t - 0.24: continue
@@ -1174,6 +1216,14 @@ func eval_comic_visemes(line_id: String, text: String, duration: float, position
 		if u >= 2.35: continue
 		var k := exp(-(u * u) * 0.95)
 		var ph := str(ev.get("ph", "SIL"))
+		var nxt_v := bool(ev.get("nxt_v", false))
+		if nxt_v and dt > 0.008 and dt < 0.068:
+			if ph in ["P", "B"]:
+				plos_rel_w = maxf(plos_rel_w, k)
+			elif ph in ["F", "V"] and dt > 0.012:
+				fv_rel_w = maxf(fv_rel_w, k)
+			elif ph in ["TH", "DH", "L"] and dt > 0.014:
+				th_rel_w = maxf(th_rel_w, k)
 		var vid := int(PHONE_TO_COMIC.get(ph, 4))
 		# Boost visually salient consonants & vowels so every shape reads crisply
 		var sal := 1.0
@@ -1261,6 +1311,17 @@ func eval_comic_visemes(line_id: String, text: String, duration: float, position
 
 	var va: int = map_vis.call(best_i)
 	var vb: int = map_vis.call(sec_i)
+	# Distinct plosive/fricative/lingual release bursts heading into a following vowel:
+	# P/B seals on mbp (1) then pops through mbp_release (29), while nasal M holds mbp (1) cleanly!
+	if not is_proud:
+		if va == 1 and plos_rel_w > 0.42:
+			va = 29  # mbp_release plosive lip pop!
+		elif va == 2 and fv_rel_w > 0.46:
+			va = 30  # fv_open releasing labiodental!
+		elif va == 8 and th_rel_w > 0.46:
+			va = 31  # th_open releasing lingual!
+	elif va == 17 and plos_rel_w > 0.48:
+		va = 36      # proud_part_1 smiling plosive release!
 	if va == vb:
 		blend_t = 0.0
 

@@ -607,8 +607,9 @@ def main() -> int:
             raw_skep = (p0_imgs["skeptical_brow"] if pose == 0 else warp_wilson_pose0_to_target(p0_imgs["skeptical_brow"], p0_entry, entry, W, H, p0_w, p0_h)) if p0_imgs.get("skeptical_brow") is not None else None
             raw_grit = None
             base_ref = donor_rgb
-            if pose == 0:
-                proud_ref_rgba = np.asarray(Image.open(VANCE_DIR / entry["expressions"]["proud"]).convert("RGBA"), dtype=np.uint8)
+            proud_expr_rel = (entry.get("expressions") or {}).get("proud")
+            if proud_expr_rel and (VANCE_DIR / proud_expr_rel).is_file():
+                proud_ref_rgba = np.asarray(Image.open(VANCE_DIR / proud_expr_rel).convert("RGBA"), dtype=np.uint8)
                 a_p = proud_ref_rgba[..., 3:4].astype(np.float32) / 255.0
                 proud_ref = (proud_ref_rgba[..., :3].astype(np.float32) * a_p + bg * (1.0 - a_p)).astype(np.uint8)
             else:

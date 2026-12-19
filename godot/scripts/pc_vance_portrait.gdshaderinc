@@ -175,7 +175,9 @@ vec4 vance_evaluate_portrait(sampler2D src_tex, vec2 uv, bool premul_src) {
 	vec2 bl_d = (uv_clamped - bl_c) / max(brow_r, vec2(0.006));
 	vec2 br_d = (uv_clamped - br_c) / max(brow_r, vec2(0.006));
 	float w_brow = clamp(exp(-dot(bl_d, bl_d) * 1.45) + exp(-dot(br_d, br_d) * 1.45), 0.0, 1.0) * brow_on;
-	vec2 brow_shift = vec2(0.0, u_comic_act.x * (0.0020 * face_scale) * w_brow);
+	// Upward-gaze eyelid/brow lift (<= 1.0px when eyes glance up on thinking / rising F0 pitch!)
+	float up_gaze_lift = clamp((-u_comic_eye_state.y - 0.10) * 1.4, 0.0, 1.0) * eye_open * has_clear_eyes;
+	vec2 brow_shift = vec2(0.0, (u_comic_act.x * 0.0020 + up_gaze_lift * 0.0010) * face_scale * w_brow);
 
 	// Subtle jaw-hinged chin micro-drop (<= 2.2px strictly below lower lip; guarded off nose, collar, & Driver boom mic!)
 	vec2 m_ctr = u_comic_mouth_rect.xy + u_comic_mouth_rect.zw * vec2(0.50, 0.62);
@@ -323,13 +325,14 @@ vec4 vance_evaluate_portrait(sampler2D src_tex, vec2 uv, bool premul_src) {
 	vec3 b_rgb = blink_tile.a > 0.002 ? clamp(blink_tile.rgb / blink_tile.a, vec3(0.0), vec3(1.0)) : rgb;
 	rgb = mix(rgb, b_rgb, clamp(blink_tile.a, 0.0, 1.0) * bl_on * in_eye * has_atlas * expr_gate);
 
-	// 6. Crisp Corneal Catchlight Glint on Clear Eyes (follows gaze, vanishes on blink)
+	// 6. Crisp 3D Corneal Catchlight Glint on Clear Eyes (curved-cornea parallax + cockpit light tint, vanishes on blink)
 	if (has_clear_eyes > 0.5 && eye_open > 0.05) {
-		vec2 gl_off = vec2(-0.24, -0.24) + u_comic_eye_state.xy * 0.22;
-		vec2 cl_d = (el_d - gl_off) / vec2(0.22, 0.26);
-		vec2 cr_d = (er_d - gl_off) / vec2(0.22, 0.26);
-		float glint = (exp(-dot(cl_d, cl_d) * 4.2) + exp(-dot(cr_d, cr_d) * 4.2)) * eye_open * u_comic_eye_state.w * 0.16;
-		rgb = clamp(rgb + vec3(1.0, 0.99, 0.95) * glint, vec3(0.0), vec3(1.0));
+		vec2 gl_off = vec2(-0.24, -0.24) + u_comic_eye_state.xy * 0.14;
+		vec2 cl_d = (el_d - gl_off) / vec2(0.21, 0.25);
+		vec2 cr_d = (er_d - gl_off) / vec2(0.21, 0.25);
+		float glint = (exp(-dot(cl_d, cl_d) * 4.4) + exp(-dot(cr_d, cr_d) * 4.4)) * eye_open * u_comic_eye_state.w * 0.16;
+		vec3 glint_col = (use_cockpit > 0.5 && st_id > 2.5) ? vec3(1.0, 0.96, 0.86) : vec3(0.98, 0.99, 1.0);
+		rgb = clamp(rgb + glint_col * glint, vec3(0.0), vec3(1.0));
 	}
 
 	// 6b. Subtle Dynamic Chin-to-Neck AO Shadow (<= 2.5% under-chin depth when jaw drops on wide vowels, ink-protected!)
@@ -383,7 +386,8 @@ vec4 vance_evaluate_portrait(sampler2D src_tex, vec2 uv, bool premul_src) {
 		float d_lens = min(dl, dr);
 		vec2 p_lens = dl < dr ? lp : rp;
 		float in_lens = 1.0 - smoothstep(0.76, 0.92, d_lens);
-		float diag1 = p_lens.x * 0.72 + p_lens.y * 0.68 - (u_comic_rig.z * 9.5 + u_comic_rig.x * 28.0 - u_comic_rig.y * 20.0);
+		float glass_eye_sep = (1.0 - step(0.5, u_v8_glass_meta.w)) * (u_comic_eye_state.x * 0.15 + u_comic_eye_state.y * 0.08);
+		float diag1 = p_lens.x * 0.72 + p_lens.y * 0.68 - (u_comic_rig.z * 9.5 + u_comic_rig.x * 28.0 - u_comic_rig.y * 20.0) + glass_eye_sep;
 		float band1 = exp(-((diag1 - 0.18) * (diag1 - 0.18)) / 0.072);
 		float horiz = p_lens.y + 0.22 + u_comic_rig.y * 16.0;
 		float band2 = exp(-(horiz * horiz) / 0.065) * step(0.5, u_v8_glass_meta.w) * 0.35;
