@@ -412,20 +412,24 @@ func run() -> void:
 		var max_rig := 0.0
 		var saw_blink := false
 		var saw_drawn_motion := false
+		var saw_banned_or_flow := false
 		var max_vis_blend := 0.0
 		for step in 45:
 			voice_live.position = 0.04 + float(step) * 0.025
 			check(portraits.advance(1.0 / 30.0, voice_live, spec.text), "crew advance returns true: " + item.name)
 			max_jaw = maxf(max_jaw, float(portraits.vance_state.get("jaw", 0.0)))
 			max_rig = maxf(max_rig, absf(float(portraits.vance_state.get("rig_dx", 0.0))) + absf(float(portraits.vance_state.get("rig_dy", 0.0))) + absf(float(portraits.vance_state.get("rig_roll", 0.0))))
-			if int(portraits.vance_state.get("vis_a", 0)) > 0:
+			var va_live := int(portraits.vance_state.get("vis_a", 0))
+			if va_live > 0:
 				saw_drawn_motion = true
+			if va_live > 40 or (va_live in VanceEngine.ANIME_BANNED_KEYS):
+				saw_banned_or_flow = true
 			max_vis_blend = maxf(max_vis_blend, float(portraits.vance_state.get("vis_blend", 0.0)))
 			if float(portraits.vance_state.get("blink", 0.0)) > 0.15:
 				saw_blink = true
 
-		check(saw_drawn_motion, "crew %s articulates classic 2D drawn mouth cels during live speech" % item.name)
-		check(max_vis_blend >= 0.0 and max_vis_blend <= 1.0, "crew %s blends strictly within bounded adjacent optical-flow neighbors (blend=%.3f)" % [item.name, max_vis_blend])
+		check(saw_drawn_motion and not saw_banned_or_flow, "crew %s uses 100%% pure hand-drawn anime NB3 cels (zero optical-flow or banned plates)" % item.name)
+		check(max_vis_blend < 0.001, "crew %s renders 100%% pure single crisp anime cel per frame (blend=%.3f)" % [item.name, max_vis_blend])
 		var moust_u: Vector4 = portraits.material.get_shader_parameter("u_comic_moust")
 		if id == 0:
 			check(moust_u.y > 0.5, "Commander enables mustache/upper-lip micro-lift shader uniform")

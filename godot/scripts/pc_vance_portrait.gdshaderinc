@@ -84,9 +84,12 @@ vec4 vance_evaluate_portrait(sampler2D src_tex, vec2 uv, bool premul_src) {
 	float roll_eff = u_comic_rig.z * head_w;
 	float scale_eff = mix(1.0, max(u_comic_act.y, 0.96), head_w);
 	// Pin Wilson's forearms/elbows squarely to the desk edge (uv.y >= 0.86) so they never drift below the blotter
-	// (ZERO jelly-hand Gaussian UV warps; hands/pistol/thumbs stay crisp solid comic ink!)
-	float desk_pin = smoothstep(0.95, 0.78, uv.y);
-	vec2 shift_eff = u_comic_rig.xy * head_w + vec2(0.0, u_comic_head_zone.z * (1.0 - head_w) * split_on * desk_pin);
+	// When split_on == 0 on premul Wilson portraits, apply desk_pin directly so the entire cel moves as ONE solid anime layer!
+	float desk_pin = smoothstep(0.95, 0.74, uv.y);
+	float cel_pin = premul_src ? desk_pin : 1.0;
+	vec2 shift_eff = u_comic_rig.xy * head_w * cel_pin + vec2(0.0, u_comic_head_zone.z * (1.0 - head_w) * split_on * desk_pin);
+	roll_eff *= cel_pin;
+	scale_eff = mix(1.0, scale_eff, cel_pin);
 
 	float cr = cos(roll_eff);
 	float sr = sin(roll_eff);
@@ -184,41 +187,31 @@ vec4 vance_evaluate_portrait(sampler2D src_tex, vec2 uv, bool premul_src) {
 	vec4 tile_a = _sample_comic_tile(m_local, _comic_tile_cr(max(va, 1.0)));
 	vec4 tile_b = _sample_comic_tile(m_local, _comic_tile_cr(max(vb, 1.0)));
 
-	// Smooth 3-stage Commander cheek_grit (253..255)
-	float grit_w_raw = clamp(u_comic_extra.y, 0.0, 1.0);
-	float grit_on_raw = step(0.18, grit_w_raw);
-	float grit_idx = grit_w_raw >= 0.72 ? 255.0 : (grit_w_raw >= 0.42 ? 254.0 : 253.0);
-	vec4 grit_tile = _sample_comic_tile(m_local, _comic_tile_cr(grit_idx));
+	// Crisp 1989 anime drawn cels ONLY (ZERO optical-flow morph intermediates on eyes/brows/cheek!)
+	float grit_on_raw = step(0.45, clamp(u_comic_extra.y, 0.0, 1.0));
+	vec4 grit_tile = _sample_comic_tile(m_local, _comic_tile_cr(255.0));
 
-	// Fluid 5-stage optical-flow cel blink at 24fps (236 -> 237 -> 238 -> 239 -> 240, ZERO jerky snap!)
+	// Classic 3-cel hand-drawn anime blink: open -> half_blink (238, 1f) -> full blink (240, 2f) -> half_blink (238, 1f) -> open!
 	vec2 e_local = (uv_clamped - u_comic_eye_rect.xy) / max(u_comic_eye_rect.zw, vec2(1e-4));
 	float in_eye = step(0.0, e_local.x) * step(e_local.x, 1.0) * step(0.0, e_local.y) * step(e_local.y, 1.0);
 
 	float raw_bl = clamp(u_comic_eye_state.z, 0.0, 1.0);
-	float bl_on = step(0.12, raw_bl);
-	float bl_idx = raw_bl >= 0.80 ? 240.0 : (raw_bl >= 0.62 ? 239.0 : (raw_bl >= 0.44 ? 238.0 : (raw_bl >= 0.26 ? 237.0 : 236.0)));
+	float bl_on = step(0.15, raw_bl);
+	float bl_idx = raw_bl >= 0.55 ? 240.0 : 238.0;
 	vec4 blink_tile = _sample_comic_tile(e_local, _comic_tile_cr(bl_idx));
 
-	// Smooth 3-stage optical-flow upper-face acting cels (ZERO 1-frame brow pop!)
-	float bu_w = clamp(u_comic_upper.x, 0.0, 1.0);
-	float bu_on = step(0.18, bu_w);
-	float bu_idx = bu_w >= 0.72 ? 243.0 : (bu_w >= 0.42 ? 242.0 : 241.0);
-	vec4 brow_up_tile = _sample_comic_tile(e_local, _comic_tile_cr(bu_idx));
+	// Pure hand-drawn NB3 upper-face acting plates (243/246/249/252 — ZERO optical-flow morph smear!)
+	float bu_on = step(0.45, clamp(u_comic_upper.x, 0.0, 1.0));
+	vec4 brow_up_tile = _sample_comic_tile(e_local, _comic_tile_cr(243.0));
 
-	float sq_w = clamp(u_comic_upper.y, 0.0, 1.0);
-	float sq_on = step(0.18, sq_w);
-	float sq_idx = sq_w >= 0.72 ? 246.0 : (sq_w >= 0.42 ? 245.0 : 244.0);
-	vec4 squint_tile = _sample_comic_tile(e_local, _comic_tile_cr(sq_idx));
+	float sq_on = step(0.45, clamp(u_comic_upper.y, 0.0, 1.0));
+	vec4 squint_tile = _sample_comic_tile(e_local, _comic_tile_cr(246.0));
 
-	float gl_w = clamp(u_comic_upper.w, 0.0, 1.0);
-	float gl_on = step(0.18, gl_w);
-	float gl_idx = gl_w >= 0.72 ? 249.0 : (gl_w >= 0.42 ? 248.0 : 247.0);
-	vec4 glare_tile = _sample_comic_tile(e_local, _comic_tile_cr(gl_idx));
+	float gl_on = step(0.45, clamp(u_comic_upper.w, 0.0, 1.0));
+	vec4 glare_tile = _sample_comic_tile(e_local, _comic_tile_cr(249.0));
 
-	float sk_w = clamp(u_comic_micro.z, 0.0, 1.0);
-	float sk_on = step(0.18, sk_w);
-	float sk_idx = sk_w >= 0.72 ? 252.0 : (sk_w >= 0.42 ? 251.0 : 250.0);
-	vec4 skeptical_tile = _sample_comic_tile(e_local, _comic_tile_cr(sk_idx));
+	float sk_on = step(0.45, clamp(u_comic_micro.z, 0.0, 1.0));
+	vec4 skeptical_tile = _sample_comic_tile(e_local, _comic_tile_cr(252.0));
 
 	if (!vance_enabled) {
 		return orig_src;
