@@ -8,6 +8,17 @@ const ART := [
 	["wilson-facepalm-v1.png","008fbf45300cdd8d58471b02f42dcf5067e91329e8434f53ff7f09eea0a7918f",Vector2i(1293,1217)]
 ]
 const BLACK_WILSON_OFFICE := ["wilson-black-v1/office-background-v1.png","9847e1b28f0d2d54c95e3e535085d96f37e7ddcb82517777f2ecf1502f6a0e96",Vector2i(1586,992)]
+# Chair- and torso-locked 320x200 rectangles for VANCE living mode so Wilson's
+# chair, shoulders, collar, and desk contact stay sub-pixel locked across all 6 poses.
+# Static / Reduced Motion mode retains each template's original office.json portrait_rect.
+const WILSON_LOCKED_RECTS := {
+	0: Vector4(85.66, 27.81, 134.57, 129.75),
+	1: Vector4(86.00, 36.00, 134.00, 129.00),
+	2: Vector4(86.00, 35.20, 134.00, 129.00),
+	3: Vector4(86.34, 33.81, 132.76, 130.17),
+	4: Vector4(81.50, 36.00, 142.16, 131.40),
+	5: Vector4(79.40, 35.87, 147.05, 130.72),
+}
 const BLACK_WILSON_POSES := [
 	["wilson-black-v1/wilson-v1.png","07cd71bc2550bb9e40f34ee3773a2ea9161098f1aca96be0e7399c7ee2f47aa8",Vector2i(1293,1217)],
 	["wilson-black-v1/wilson-gesture-v2.png","861a90a0949488a6b2324c17c564e546da6daf915376f7405ada56587dd89452",Vector2i(1294,1216)],
@@ -202,7 +213,7 @@ func load_sources(root_path: String) -> bool:
 	vance.load_sources(root_path, [
 		"wilson:classic:0", "wilson:classic:1", "wilson:classic:2", "wilson:classic:3", "wilson:classic:4", "wilson:classic:5",
 		"wilson:ega:0", "wilson:ega:1", "wilson:ega:2", "wilson:ega:3", "wilson:ega:4", "wilson:ega:5",
-	])
+	], true)
 	_apply_wilson_style()
 	catalog = data
 	return true
@@ -550,9 +561,11 @@ func _set_art_frame(source: Image, program: Dictionary, presentation: Dictionary
 		_show(source)
 		material.set_shader_parameter("portrait",portraits[int(item.pose)])
 		var r: Array = item.portrait_rect
-		material.set_shader_parameter("portrait_rect",Vector4(r[0],r[1],r[2],r[3]))
+		var base_rect := Vector4(r[0],r[1],r[2],r[3])
+		var pose_id := int(item.pose)
+		material.set_shader_parameter("portrait_rect", WILSON_LOCKED_RECTS.get(pose_id, base_rect) if (keep_vance and pose_id == prev_pose) else base_rect)
 		material.set_shader_parameter("restored_height",float(h))
-		if keep_vance and int(item.pose) == prev_pose:
+		if keep_vance and pose_id == prev_pose:
 			material.set_shader_parameter("vance_enabled",true)
 			vance_state = prev_vance_state
 		if text_enabled: typography.set_office_dialogue(source,h)
@@ -568,10 +581,21 @@ func _wilson_visible_dialogue() -> String:
 			lines.append(t)
 	return " ".join(lines)
 
+func _restore_static_wilson_rect() -> void:
+	if material is ShaderMaterial and active.get("scene") == "office":
+		var p_idx := int(active.get("pose", -1))
+		if p_idx >= 0 and catalog.has("templates"):
+			for t in catalog.templates:
+				if int(t.get("pose", -1)) == p_idx and t.get("portrait_rect") is Array:
+					var r: Array = t.portrait_rect
+					material.set_shader_parameter("portrait_rect", Vector4(r[0], r[1], r[2], r[3]))
+					break
+
 func advance(delta: float, voice_state: Dictionary = {}, dialogue_override: String = "") -> bool:
 	if not visible or active.get("scene") != "office" or not motion_enabled or not vance.loaded:
 		if material is ShaderMaterial and bool(material.get_shader_parameter("vance_enabled")):
 			material.set_shader_parameter("vance_enabled", false)
+			_restore_static_wilson_rect()
 			vance_state.clear()
 			queue_redraw()
 			return true
@@ -581,10 +605,13 @@ func advance(delta: float, voice_state: Dictionary = {}, dialogue_override: Stri
 	if not vance.has_portrait(key):
 		if material is ShaderMaterial and bool(material.get_shader_parameter("vance_enabled")):
 			material.set_shader_parameter("vance_enabled", false)
+			_restore_static_wilson_rect()
 			vance_state.clear()
 			queue_redraw()
 			return true
 		return false
+	if material is ShaderMaterial and WILSON_LOCKED_RECTS.has(pose):
+		material.set_shader_parameter("portrait_rect", WILSON_LOCKED_RECTS[pose])
 
 	var step_dt := clampf(delta, 0.0, 0.05)
 	var dialogue := dialogue_override.strip_edges() if not dialogue_override.strip_edges().is_empty() else _wilson_visible_dialogue()

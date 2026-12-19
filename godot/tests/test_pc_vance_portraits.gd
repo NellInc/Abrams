@@ -159,7 +159,7 @@ func run() -> void:
 	check(seen_vis.has(2), "comic visemes hit F/V labiodental tile (2)")
 	check(seen_vis.has(8), "comic visemes hit TH/L dental/liquid tile (8)")
 	check(seen_vis.has(5), "comic visemes hit AA open vowel tile (5)")
-	check(seen_vis.has(7), "comic visemes hit OO/W rounded tile (7)")
+	check(seen_vis.has(7) or seen_vis.has(22), "comic visemes hit OO/W rounded/tight_oo tile (7 or 22)")
 	check(seen_vis.has(12), "comic visemes hit SH/CH/R flared tile (12)")
 	check(seen_vis.has(14), "comic visemes hit AE stretched tile (14)")
 	check(seen_vis.has(15), "comic visemes hit K/G/NG velar tile (15)")
@@ -240,6 +240,22 @@ func run() -> void:
 	check(VanceEngine.emotion_to_expr_slot("proud", "gunner") == "proud", "Gunner victory/proud lines use proud plate")
 	engine = null
 
+	# Verify 6x5 (22-viseme emotion-colored) phonetics + RMS peak snapping: stern grit_ee (20), alarmed_aa (21), tight_oo (22)
+	var hit_grit := false
+	var hit_alarm := false
+	var hit_oo := false
+	for ti in 24:
+		var ts := 0.05 + float(ti) * 0.04
+		var vg: Dictionary = ph.eval_comic_visemes("t_grit", "cease fire", 1.2, ts, [], 0.0, false, false, [[0.05, 0.55, "cease"], [0.60, 1.10, "fire"]], [10, 20, 40, 60, 90, 80, 40, 20, 10, 10, 20, 40, 50, 75, 95, 70, 40, 20], "stern")
+		var va: Dictionary = ph.eval_comic_visemes("t_alarm", "target bad", 1.2, ts, [], 0.0, false, false, [[0.05, 0.55, "target"], [0.60, 1.10, "bad"]], [10, 20, 50, 95, 70, 40, 20, 10, 10, 10, 20, 40, 60, 85, 90, 50, 20], "alarmed")
+		var vo: Dictionary = ph.eval_comic_visemes("t_oo", "move", 0.8, ts, [], 0.0, false, false, [[0.05, 0.70, "move"]], [10, 20, 40, 60, 85, 95, 90, 80, 60, 40, 20, 10], "")
+		if int(vg.a) == 20: hit_grit = true
+		if int(va.a) == 21: hit_alarm = true
+		if int(vo.a) == 22: hit_oo = true
+	check(hit_grit, "stern EE/S maps to grit_ee tile 20")
+	check(hit_alarm, "alarmed AA maps to alarmed_aa tile 21")
+	check(hit_oo, "tight UW/W maps to tight_oo tile 22")
+
 	# Verify alphanumeric military designations & bearings expand to full phoneme arrays (for Whisper digit tokens)
 	var ph_m113: Array = VancePhonetics.word_to_phones("M113")
 	var ph_048: Array = VancePhonetics.word_to_phones("048")
@@ -264,6 +280,14 @@ func run() -> void:
 		check(w_pref == "wilson_001", "Wilson unique typewriter prefix resolves early to wilson_001 (got %s)" % w_pref)
 		var w_ambig: String = audio.wilson_cue_for_dialogue('"Soldier, this war isn\'t going to be')
 		check(w_ambig == "", "Wilson ambiguous typewriter prefix waits instead of guessing (got %s)" % w_ambig)
+		# Automated rapid-skip & Classic/EGA swap playtest (no human needed)
+		audio.sync_wilson_dialogue('"A Soviet interdiction force has cut off resupply to our front line base."', "classic", 0)
+		check(audio.active_wilson_cue == "wilson_001" and audio.active_wilson_style == "classic", "Wilson rapid skip starts classic wilson_001")
+		audio.sync_wilson_dialogue('"A damn good piece of work Soldier!"', "ega", 5)
+		check(audio.active_wilson_cue == "wilson_062" and audio.active_wilson_style == "ega", "Wilson style switch swaps to EGA wilson_062")
+		audio.sync_wilson_dialogue('"What are you... an idiot?!"', "ega", 2)
+		check(audio.active_wilson_cue == "", "Wilson Pose 2 facepalm silences voice cleanly")
+		audio.clear_wilson_dialogue()
 	audio.reset_timeline()
 	check(audio.active_voice_cue == "" and audio.active_voice_speaker == -1, "reset_timeline clears voice attribution")
 	audio.queue_free()
@@ -343,12 +367,24 @@ func run() -> void:
 		if id in [0, 2]:
 			check(not saw_blink, "sunglasses crew never blink: " + item.name)
 
-		# Verify speaking tank crew visibly jostles when the tank is hit!
+		# Verify stationary tank crew does NOT jiggle/jostle when parked (no combat impulse)
+		var calm_voice := {"playing": false, "cue": "", "position": 0.0, "duration": 0.0, "speaker": -1, "text": ""}
+		var stationary_motion := {"engine_active": true, "engine_level": 0.25, "speed": 0.4, "hull_shift": Vector2.ZERO}
+		var max_parked_rig := 0.0
+		for ps in 24:
+			portraits.advance(1.0 / 30.0, calm_voice, "", stationary_motion)
+			if ps >= 14:
+				max_parked_rig = maxf(max_parked_rig, absf(float(portraits.vance_state.get("rig_dx", 0.0))) + absf(float(portraits.vance_state.get("rig_dy", 0.0))) + absf(float(portraits.vance_state.get("rig_roll", 0.0))))
+		check(max_parked_rig < 0.0045, "stationary tank crew stays calm without jiggling: %s (max_parked=%.4f)" % [item.name, max_parked_rig])
+
+		# Verify speaking tank crew visibly jostles on tank hit AND clear-eyed crew fire reflex flinch-blink!
 		var voice_hit := voice_live.duplicate()
-		voice_hit["combat_impulse"] = {"kind": "hit", "age": 0.06, "strength": 1.2}
-		portraits.advance(1.0 / 30.0, voice_hit, spec.text, {"engine_active": true, "engine_level": 0.8, "speed": 14.0, "hull_shift": Vector2(0.2, 0.8)})
+		voice_hit["combat_impulse"] = {"kind": "hit", "age": 0.08, "strength": 1.2}
+		portraits.advance(1.0 / 30.0, voice_hit, spec.text, stationary_motion)
 		var hit_rig := absf(float(portraits.vance_state.get("rig_dx", 0.0))) + absf(float(portraits.vance_state.get("rig_dy", 0.0))) + absf(float(portraits.vance_state.get("rig_roll", 0.0)))
 		check(hit_rig > 0.015 and hit_rig < 0.12, "speaking crew visibly jostles on tank hit: %s (hit_rig=%.4f)" % [item.name, hit_rig])
+		if id in [1, 3]:
+			check(float(portraits.vance_state.get("blink", 0.0)) > 0.85, "clear-eyed crew triggers involuntary startle flinch-blink on hit: %s" % item.name)
 
 		# HQ radio (-2) must NOT puppet crew lips
 		var radio_voice := {"playing": true, "cue": "pc_radio_complete", "position": 0.3, "duration": 2.0, "speaker": -2, "text": "The mission is complete!"}
@@ -491,7 +527,9 @@ func run() -> void:
 			var w_max_jaw := 0.0
 			var w_max_step := 0.0
 			var w_prev_rig := Vector3.ZERO
+			var w_anim0: Image = null
 			var w_anim: Image = null
+			var w_anim2: Image = null
 			var w_proud_img: Image = null
 			var w_stern_img: Image = null
 
@@ -515,16 +553,37 @@ func run() -> void:
 				if step > 1:
 					w_max_step = maxf(w_max_step, (cur_rig - w_prev_rig).length())
 				w_prev_rig = cur_rig
+				if native and step == 0:
+					await process_frame
+					RenderingServer.force_draw(false)
+					RenderingServer.force_sync()
+					w_anim0 = w_view.get_texture().get_image()
 				if native and step == 14:
 					await process_frame
 					RenderingServer.force_draw(false)
 					RenderingServer.force_sync()
 					w_anim = w_view.get_texture().get_image()
+				if native and step == 24:
+					await process_frame
+					RenderingServer.force_draw(false)
+					RenderingServer.force_sync()
+					w_anim2 = w_view.get_texture().get_image()
 			check(w_max_step < 0.0014, "Wilson %s pose %d movement stays slow and C2-smooth (max_step=%.5f)" % [style, pose, w_max_step])
 
-			# Verify zero 1-frame flicker on repeated office frame while motion_enabled=true
+			# Verify zero 1-frame flicker and chair/body pose-lock on repeated office frame while motion_enabled=true
 			frontend.set_frame(office_src, {"name": prog_name})
 			check(bool(frontend.material.get_shader_parameter("vance_enabled")), "no 1-frame VANCE flicker on repeated Wilson office frame: %s %d" % [style, pose])
+			var locked_r: Vector4 = frontend.material.get_shader_parameter("portrait_rect")
+			var exp_locked: Vector4 = frontend.WILSON_LOCKED_RECTS[pose]
+			check(locked_r.distance_to(exp_locked) < 0.01, "Wilson %s pose %d keeps chair/body locked portrait_rect" % [style, pose])
+			# Verify Reduced Motion restores exact static office.json portrait_rect!
+			frontend.motion_enabled = false
+			frontend.advance(1.0 / 30.0, {}, dlg)
+			var static_r: Vector4 = frontend.material.get_shader_parameter("portrait_rect")
+			var raw_r: Array = frontend.catalog.templates[pose].portrait_rect
+			check(static_r.distance_to(Vector4(raw_r[0], raw_r[1], raw_r[2], raw_r[3])) < 0.01, "Wilson %s pose %d restores exact static portrait_rect under Reduced Motion" % [style, pose])
+			frontend.motion_enabled = true
+			frontend.advance(1.0 / 30.0, {}, dlg)
 
 			# On poses 0 & 1 (which have proud & stern locked expression plates), render BOTH emotional plates!
 			if pose in [0, 1]:
@@ -551,17 +610,21 @@ func run() -> void:
 			else:
 				check(w_max_jaw > 0.12, "Wilson pose %d (%s) articulates JALI jaw (max=%.3f)" % [pose, style, w_max_jaw])
 
-			if native and w_static != null and w_anim != null:
+			if native and w_static != null and w_anim0 != null and w_anim != null:
 				# Verify EVERY dialogue-box byte below restored_height stays 100% original!
 				var h := int(frontend.active.get("height", 146))
 				var s_rgb := w_static.duplicate(); s_rgb.convert(Image.FORMAT_RGB8)
+				var a0_rgb := w_anim0.duplicate(); a0_rgb.convert(Image.FORMAT_RGB8)
 				var a_rgb := w_anim.duplicate(); a_rgb.convert(Image.FORMAT_RGB8)
 				var tail_same: bool = s_rgb.get_data().slice(h * 2 * 640 * 3) == a_rgb.get_data().slice(h * 2 * 640 * 3)
 				check(tail_same, "Wilson dialogue box bytes 100%% preserved under VANCE: %s pose %d" % [style, pose])
 
-				var r: Array = frontend.catalog.templates[pose].portrait_rect
-				var crop := Rect2i(int(r[0] * 2), int(r[1] * 2), int(r[2] * 2), mini(int(r[3] * 2), h * 2 - int(r[1] * 2)))
-				var w_diff := _mean_abs_diff(s_rgb, a_rgb, crop)
+				var lr: Vector4 = frontend.WILSON_LOCKED_RECTS[pose]
+				var crop := Rect2i(int(lr.x * 2), int(lr.y * 2), int(lr.z * 2), mini(int(lr.w * 2), h * 2 - int(lr.y * 2)))
+				var w_diff := _mean_abs_diff(a0_rgb, a_rgb, crop)
+				if w_anim2 != null:
+					var a2_rgb := w_anim2.duplicate(); a2_rgb.convert(Image.FORMAT_RGB8)
+					w_diff = maxf(w_diff, _mean_abs_diff(a0_rgb, a2_rgb, crop))
 				if pose == 2:
 					# Facepalm pose has no face animation (hands cover entire face)
 					check(w_diff < 0.015, "Wilson %s facepalm keeps hands/face clean (diff=%.4f)" % [style, w_diff])
@@ -569,9 +632,9 @@ func run() -> void:
 					check(w_diff > 0.0005, "Wilson %s pose %d visibly animates (diff=%.4f)" % [style, pose, w_diff])
 				# Verify shoulders/uniform/chair below neck stay dignified & anchored (subtle office breathing only, zero tank judder!)
 				var torso_crop := Rect2i(crop.position.x, crop.position.y + int(crop.size.y * 0.52), crop.size.x, int(crop.size.y * 0.36))
-				var torso_diff := _mean_abs_diff(s_rgb, a_rgb, torso_crop)
+				var torso_diff := _mean_abs_diff(a0_rgb, a_rgb, torso_crop)
 				check(torso_diff < 0.025, "Wilson %s pose %d shoulders/uniform stay dignified (diff=%.5f)" % [style, pose, torso_diff])
-				var w_tiles: Array[Image] = [s_rgb.get_region(crop)]
+				var w_tiles: Array[Image] = [a0_rgb.get_region(crop)]
 				if w_proud_img != null and w_stern_img != null:
 					var p_rgb := w_proud_img.duplicate(); p_rgb.convert(Image.FORMAT_RGB8)
 					var st_rgb := w_stern_img.duplicate(); st_rgb.convert(Image.FORMAT_RGB8)

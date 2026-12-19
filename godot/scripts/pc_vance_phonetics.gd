@@ -635,8 +635,42 @@ static func _viterbi_align_island(slice_items: Array, island_cues: Array) -> Arr
 	return out
 
 
-func build_timeline(line_id: String, text: String, duration: float, cues: Array = [], words: Array = []) -> Dictionary:
-	var cache_key := "%s|%s|%.3f|%d|%d" % [line_id, text, duration, cues.size(), words.size()]
+static func _rms_peak_in_span(energy: Array, t0: float, t1: float) -> Vector2:
+	var n := energy.size()
+	if n < 2 or t1 <= t0 + 0.06:
+		return Vector2(-1.0, 0.0)
+	var i0 := clampi(int(floor((t0 + 0.02) * 25.0)), 0, n - 1)
+	var i1 := clampi(int(ceil((t1 - 0.02) * 25.0)), i0, n - 1)
+	var best_i := -1
+	var best_e := -1.0
+	for idx in range(i0, i1 + 1):
+		var ev := float(energy[idx])
+		if ev > best_e:
+			best_e = ev
+			best_i = idx
+	if best_i < 0 or best_e < 20.0:
+		return Vector2(-1.0, 0.0)
+	return Vector2(clampf((float(best_i) + 0.5) / 25.0, t0 + 0.03, t1 - 0.03), best_e)
+
+
+static func _primary_vowel_index(w_ph: Array) -> int:
+	var best_idx := -1
+	var best_rank := 0
+	for pi in w_ph.size():
+		var ph := str(w_ph[pi])
+		var rank := 0
+		if ph in ["AA", "AE", "AO"]: rank = 5
+		elif ph in ["EH", "OW", "IY"]: rank = 4
+		elif ph in ["UW", "AH", "ER"]: rank = 3
+		elif ph in ["IH", "UH"]: rank = 2
+		if rank > best_rank:
+			best_rank = rank
+			best_idx = pi
+	return best_idx
+
+
+func build_timeline(line_id: String, text: String, duration: float, cues: Array = [], words: Array = [], energy: Array = []) -> Dictionary:
+	var cache_key := "%s|%s|%.3f|%d|%d|%d" % [line_id, text, duration, cues.size(), words.size(), energy.size()]
 	if _timeline_cache.has(cache_key):
 		return _timeline_cache[cache_key]
 
@@ -710,13 +744,39 @@ func build_timeline(line_id: String, text: String, duration: float, cues: Array 
 			var base_st := 0.78 if is_func else (1.16 if (is_neg or is_ex) else 1.04)
 			var br_b := -0.26 if is_neg else ((0.42 if float(wi) / maxf(float(n_w), 1.0) > 0.55 else 0.15) if is_q else (0.18 if is_ex else 0.0))
 			var wm_b := 0.35 if lw in WARM_CUES else (-0.18 if (is_neg or lw in SERIOUS_CUES) else 0.0)
-			var cur_t := wt0
 			var w_span := wt1 - wt0
+			var v_idx := _primary_vowel_index(w_ph) if w_ph.size() >= 2 and w_span >= 0.18 else -1
+			var pk := _rms_peak_in_span(energy, wt0, wt1) if (v_idx >= 0 and not energy.is_empty()) else Vector2(-1.0, 0.0)
+			var pre_w := 0.0
+			var v_w := 0.0
+			var post_w := 0.0
+			if pk.x > 0.0 and v_idx >= 0:
+				for pi in w_ph.size():
+					var dw_i := float(PHONE_DUR.get(w_ph[pi], 1.0))
+					if pi < v_idx: pre_w += dw_i
+					elif pi == v_idx: v_w = dw_i
+					else: post_w += dw_i
+			var use_snap := pk.x > 0.0 and v_idx >= 0 and v_w > 0.0
+			var v_dur_nom := w_span * (v_w / tot_dw) if use_snap else 0.0
+			var v_ctr_nom := wt0 + w_span * ((pre_w + 0.5 * v_w) / tot_dw) if use_snap else 0.0
+			var min_pre := float(v_idx) * 0.026
+			var min_post := float(w_ph.size() - 1 - v_idx) * 0.026
+			var v_ctr_snap := clampf(lerpf(v_ctr_nom, pk.x, 0.68), wt0 + min_pre + 0.5 * v_dur_nom, wt1 - min_post - 0.5 * v_dur_nom) if use_snap else 0.0
+			var pre_span := maxf(min_pre, v_ctr_snap - 0.5 * v_dur_nom - wt0) if use_snap else 0.0
+			var post_span := maxf(min_post, wt1 - (v_ctr_snap + 0.5 * v_dur_nom)) if use_snap else 0.0
+			var cur_t := wt0
 			for pi in w_ph.size():
 				var ph_s: String = w_ph[pi]
 				var d_p := w_span * (float(PHONE_DUR.get(ph_s, 1.0)) / tot_dw)
+				if use_snap:
+					if pi < v_idx and pre_w > 0.0:
+						d_p = pre_span * (float(PHONE_DUR.get(ph_s, 1.0)) / pre_w)
+					elif pi == v_idx:
+						d_p = maxf(0.036, v_dur_nom)
+					elif pi > v_idx and post_w > 0.0:
+						d_p = post_span * (float(PHONE_DUR.get(ph_s, 1.0)) / post_w)
 				var tp_v := 0.86 if (wi == n_w - 1 and pi == w_ph.size() - 1) else 1.0
-				events.append([cur_t + 0.5 * d_p, maxf(0.028, d_p), ph_s, base_st, br_b, wm_b, tp_v, 0.0])
+				events.append([cur_t + 0.5 * d_p, maxf(0.026, d_p), ph_s, base_st, br_b, wm_b, tp_v, 0.0])
 				cur_t += d_p
 			prev_end = wt1
 		if prev_end >= 0.0:
@@ -919,8 +979,8 @@ func build_timeline(line_id: String, text: String, duration: float, cues: Array 
 	return result
 
 
-func eval_performance(line_id: String, text: String, duration: float, position: float, cues: Array = [], lead_seconds: float = 0.042, words: Array = []) -> Array:
-	var tl := build_timeline(line_id, text, duration, cues, words)
+func eval_performance(line_id: String, text: String, duration: float, position: float, cues: Array = [], lead_seconds: float = 0.042, words: Array = [], energy: Array = []) -> Array:
+	var tl := build_timeline(line_id, text, duration, cues, words, energy)
 	var events: Array = tl.events
 	if events.is_empty(): return ZERO_PERF.duplicate()
 	var centers: PackedFloat32Array = tl.centers
@@ -1065,7 +1125,8 @@ const PHONE_TO_COMIC := {
 	"EH": 4, "AH": 4, "ER": 4,
 	"AA": 5, "AO": 5,
 	"OW": 6,
-	"UW": 7, "UH": 7, "W": 7,
+	"UH": 7,
+	"UW": 12, "W": 12,
 	"TH": 8, "DH": 8, "L": 8,
 	"SH": 9, "ZH": 9, "CH": 9, "JH": 9, "R": 9,
 	"AE": 10,
@@ -1073,12 +1134,11 @@ const PHONE_TO_COMIC := {
 }
 
 ## Evaluate smooth Cohen & Massaro coarticulated comic viseme pair (vis_a, vis_b, blend_t)
-## directly from the Viterbi-aligned ARPAbet timeline so every phoneme (M/B/P, F/V, EE, EH, AA, OH, OO, TH/L)
-## articulates accurately and glides cleanly without hard popping or lingering ghost teeth.
-func eval_comic_visemes(line_id: String, text: String, duration: float, position: float, cues: Array = [], lead_seconds: float = 0.041, is_proud: bool = false, _has_closed_tile: bool = false, words: Array = []) -> Dictionary:
+## across all 22 hand-inked comic visemes (incl. proud consonants, stern grit_ee, alarmed_aa, and tight_oo).
+func eval_comic_visemes(line_id: String, text: String, duration: float, position: float, cues: Array = [], lead_seconds: float = 0.041, is_proud: bool = false, _has_closed_tile: bool = false, words: Array = [], energy: Array = [], mood_class: String = "") -> Dictionary:
 	# Always rest on 0 (the active expression plate's natural resting mouth); reserve tile 1 (mbp) for actual M/B/P bilabials!
 	var rest_idx := 0
-	var tl := build_timeline(line_id, text, duration, cues, words)
+	var tl := build_timeline(line_id, text, duration, cues, words, energy)
 	var events: Array = tl.events
 	if events.is_empty():
 		return {"a": rest_idx, "b": rest_idx, "t": 0.0, "activity": 0.0, "openness": 0.0}
@@ -1087,8 +1147,8 @@ func eval_comic_visemes(line_id: String, text: String, duration: float, position
 	if t < centers[0] - 0.22 or t > centers[centers.size() - 1] + 0.18:
 		return {"a": rest_idx, "b": rest_idx, "t": 0.0, "activity": 0.0, "openness": 0.0}
 
-	# Accumulate temporal dominance weights across the 12 base classes (0..8 + 9=sh_ch, 10=ae_smile, 11=k_g_n)
-	var w := [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+	# Accumulate temporal dominance weights across 13 base classes (0..11 + 12=tight_oo)
+	var w := [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 	var active_sum := 0.0
 	var sil_sum := 0.0
 	for i in events.size():
@@ -1108,6 +1168,7 @@ func eval_comic_visemes(line_id: String, text: String, duration: float, position
 		elif vid == 2: sal = 1.50
 		elif vid == 9: sal = 1.45
 		elif vid == 10: sal = 1.38
+		elif vid == 12: sal = 1.42
 		elif vid == 8: sal = 1.32
 		elif vid == 11: sal = 1.25
 		elif vid in [5, 6, 7]: sal = 1.24
@@ -1125,7 +1186,7 @@ func eval_comic_visemes(line_id: String, text: String, duration: float, position
 	# Pick primary (a) and runner-up (b) visemes
 	var best_i := 0; var best_w := -1.0
 	var sec_i := 0; var sec_w := -1.0
-	for idx in 12:
+	for idx in 13:
 		var wi := float(w[idx])
 		if wi > best_w:
 			sec_w = best_w; sec_i = best_i
@@ -1138,20 +1199,26 @@ func eval_comic_visemes(line_id: String, text: String, duration: float, position
 	var u_b := clampf((ratio_b - 0.12) / 0.38, 0.0, 1.0)
 	var blend_t := u_b * u_b * (3.0 - 2.0 * u_b) * 0.50
 
-	# Remap to full smiling speech ladder (17=proud_mbp, 18=proud_fv, 19=proud_th_l, 9=proud_ee, 16=proud_mid, 10=proud_open, 11=proud_round)!
+	var is_stern := mood_class in ["stern", "angry", "frustrated"]
+	var is_alarmed := mood_class in ["alarmed", "anxious", "worried", "concerned"]
+
+	# Remap to full 22-tile emotion-colored comic ladder!
 	var map_vis := func(v: int) -> int:
 		if v == 0: return rest_idx
 		if is_proud:
-			if v == 1: return 17       # proud_mbp (smile stays up on M/B/P!)
-			if v == 2: return 18       # proud_fv (smile stays up on F/V!)
-			if v == 8: return 19       # proud_th_l (smile stays up on TH/L!)
-			if v in [3, 11]: return 9  # proud_ee
-			if v in [4, 10]: return 16 # proud_mid
-			if v == 5: return 10       # proud_open
-			if v in [6, 7, 9]: return 11 # proud_round
-		if v == 9: return 12           # sh_ch
-		if v == 10: return 14          # ae_smile
-		if v == 11: return 15          # k_g_n
+			if v == 1: return 17          # proud_mbp (smile stays up on M/B/P!)
+			if v == 2: return 18          # proud_fv (smile stays up on F/V!)
+			if v == 8: return 19          # proud_th_l (smile stays up on TH/L!)
+			if v in [3, 11]: return 9     # proud_ee
+			if v in [4, 10]: return 16    # proud_mid
+			if v == 5: return 10          # proud_open
+			if v in [6, 7, 9, 12]: return 11 # proud_round
+		if v == 12: return 22             # tight_oo (pursed UW/W)
+		if is_stern and v == 3: return 20 # grit_ee (tense bared-teeth stern/angry EE/S/T)
+		if is_alarmed and v == 5: return 21 # alarmed_aa (downturned urgent open vowel)
+		if v == 9: return 12              # sh_ch
+		if v == 10: return 14             # ae_smile
+		if v == 11: return 15             # k_g_n
 		return v
 
 	var va: int = map_vis.call(best_i)
@@ -1159,7 +1226,7 @@ func eval_comic_visemes(line_id: String, text: String, duration: float, position
 	if va == vb:
 		blend_t = 0.0
 
-	var open_map := [0.0, 0.05, 0.25, 0.35, 0.55, 0.90, 0.70, 0.45, 0.40, 0.38, 0.64, 0.28]
+	var open_map := [0.0, 0.05, 0.25, 0.35, 0.55, 0.90, 0.70, 0.45, 0.40, 0.38, 0.64, 0.28, 0.36]
 	var openness := clampf(float(open_map[best_i]) * (1.0 - blend_t) + float(open_map[sec_i]) * blend_t, 0.0, 1.0)
 	return {"a": va, "b": vb, "t": blend_t, "activity": activity, "openness": openness}
 
@@ -1193,6 +1260,7 @@ func eval_comic_weights(line_id: String, text: String, duration: float, position
 		var k := exp(-(u * u) * 0.92)
 		var ph := str(ev.get("ph", "SIL"))
 		var vid := int(PHONE_TO_COMIC.get(ph, 4))
+		if vid == 12: vid = 7
 		var sal := 1.0
 		if vid == 1: sal = 1.65
 		elif vid == 2: sal = 1.55
@@ -1249,9 +1317,9 @@ static func _det_sign(actor: String, line_id: String, idx: int) -> float:
 	return 1.0 if (h & 1) == 0 else -1.0
 
 
-func eval_gesture(line_id: String, text: String, duration: float, position: float, actor_tag: String, cues: Array = [], lead_seconds: float = 0.045, words: Array = []) -> Dictionary:
+func eval_gesture(line_id: String, text: String, duration: float, position: float, actor_tag: String, cues: Array = [], lead_seconds: float = 0.045, words: Array = [], energy: Array = []) -> Dictionary:
 	var zero := {"nod": 0.0, "yaw": 0.0, "roll": 0.0, "lean": 0.0, "inhale": 0.0, "activity": 0.0, "accent": 0.0}
-	var tl := build_timeline(line_id, text, duration, cues, words)
+	var tl := build_timeline(line_id, text, duration, cues, words, energy)
 	var events: Array = tl.events
 	if events.is_empty(): return zero
 	var cache_key := "%s|%s|%.3f|%s|%d" % [line_id, text, duration, actor_tag, words.size()]

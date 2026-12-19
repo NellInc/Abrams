@@ -46,3 +46,12 @@ python3 -m unittest tests.test_pc_portrait_coverage tests.test_pc_portraits -v
   --script res://tests/test_pc_portrait_coverage.gd -- --native \
   --output "$PWD/artifacts/portrait-coverage-native-new"
 ```
+
+## VANCE living crew animation
+
+All four crew roles also carry comic-native VANCE living portrait atlases,
+bespoke M1 Abrams station interiors, steady QuasiRay cockpit GI, speed-coupled
+cabin rumble (calm when stationary at or below 2 mph), and physical hit/damage
+jostling inside the same original opaque coverage mask. See
+`docs/pc-vance-portraits.md`. Reduced Motion restores static donor parity.
+

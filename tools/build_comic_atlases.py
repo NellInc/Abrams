@@ -37,35 +37,40 @@ CATALOG_PATH = VANCE_DIR / "catalog.json"
 QA_DIR = Path("/Users/nellwatson/.gemini/antigravity/brain/80e44c29-b18f-4046-ae84-eac83bc26923/scratch/comic_qa_v2")
 
 TILE_SZ = 512
-COLS = 5
+COLS = 6
 ROWS = 5
 ATLAS_W = TILE_SZ * COLS
 ATLAS_H = TILE_SZ * ROWS
 
 # (kind_name, col, row, is_proud_ref)
-# 19 hand-inked mouth viseme tiles (idx 1..19) + 6 acting/blink tiles (idx 20..25)
+# 22 hand-inked mouth viseme tiles (idx 1..22, col = (idx-1)%6, row = (idx-1)//6)
+# + 7 upper-face / acting / blink tiles on row 3 cols 4..5 and row 4 cols 0..4
 MOUTH_TILE_SPEC = [
     ("mbp", 0, 0, False),
     ("fv", 1, 0, False),
     ("ee", 2, 0, False),
     ("mid", 3, 0, False),
     ("open", 4, 0, False),
-    ("oh", 0, 1, False),
-    ("round", 1, 1, False),
-    ("th_l", 2, 1, False),
-    ("proud_ee", 3, 1, True),
-    ("proud_open", 4, 1, True),
-    ("proud_round", 0, 2, True),
-    ("sh_ch", 1, 2, False),
-    ("wide_aa", 2, 2, False),
-    ("ae_smile", 3, 2, False),
-    ("k_g_n", 4, 2, False),
-    ("proud_mid", 0, 3, True),
-    ("proud_mbp", 1, 3, True),
-    ("proud_fv", 2, 3, True),
-    ("proud_th_l", 3, 3, True),
+    ("oh", 5, 0, False),
+    ("round", 0, 1, False),
+    ("th_l", 1, 1, False),
+    ("proud_ee", 2, 1, True),
+    ("proud_open", 3, 1, True),
+    ("proud_round", 4, 1, True),
+    ("sh_ch", 5, 1, False),
+    ("wide_aa", 0, 2, False),
+    ("ae_smile", 1, 2, False),
+    ("k_g_n", 2, 2, False),
+    ("proud_mid", 3, 2, True),
+    ("proud_mbp", 4, 2, True),
+    ("proud_fv", 5, 2, True),
+    ("proud_th_l", 0, 3, True),
+    ("grit_ee", 1, 3, False),
+    ("alarmed_aa", 2, 3, False),
+    ("tight_oo", 3, 3, False),
 ]
 HALF_BLINK_COL, HALF_BLINK_ROW = 4, 3
+SKEPTICAL_COL, SKEPTICAL_ROW = 5, 3
 BROW_UP_COL, BROW_UP_ROW = 0, 4
 SQUINT_COL, SQUINT_ROW = 1, 4
 GLARE_COL, GLARE_ROW = 2, 4
@@ -367,6 +372,8 @@ def main() -> int:
         d["squint"] = place_wilson_crop_on_canvas(raw_squint, crop_box, p0_rgba)
         raw_glare = np.asarray(Image.open(RAW_DIR / f"wilson_{w_style}_glare.png").convert("RGB"), dtype=np.uint8)
         d["glare"] = place_wilson_crop_on_canvas(raw_glare, crop_box, p0_rgba)
+        skep_p = RAW_DIR / f"wilson_{w_style}_skeptical_brow.png"
+        d["skeptical_brow"] = place_wilson_crop_on_canvas(np.asarray(Image.open(skep_p).convert("RGB"), dtype=np.uint8), crop_box, p0_rgba) if skep_p.is_file() else None
         wilson_p0_full[w_style] = d
 
     qa_crew_rows = []
@@ -459,6 +466,7 @@ def main() -> int:
             raw_squint = np.asarray(Image.open(squint_p).convert("RGB"), dtype=np.uint8) if squint_p.is_file() else None
             raw_glare = np.asarray(Image.open(glare_p).convert("RGB"), dtype=np.uint8) if glare_p.is_file() else None
             raw_grit = np.asarray(Image.open(grit_p).convert("RGB"), dtype=np.uint8) if grit_p.is_file() else None
+            raw_skep = None
             has_closed_tile = False
         else:
             w_style = key.split(":")[1]
@@ -473,6 +481,7 @@ def main() -> int:
             raw_brow = p0_imgs["brow_up"] if pose == 0 else warp_wilson_pose0_to_target(p0_imgs["brow_up"], p0_entry, entry, W, H, p0_w, p0_h)
             raw_squint = p0_imgs["squint"] if pose == 0 else warp_wilson_pose0_to_target(p0_imgs["squint"], p0_entry, entry, W, H, p0_w, p0_h)
             raw_glare = p0_imgs["glare"] if pose == 0 else warp_wilson_pose0_to_target(p0_imgs["glare"], p0_entry, entry, W, H, p0_w, p0_h)
+            raw_skep = (p0_imgs["skeptical_brow"] if pose == 0 else warp_wilson_pose0_to_target(p0_imgs["skeptical_brow"], p0_entry, entry, W, H, p0_w, p0_h)) if p0_imgs.get("skeptical_brow") is not None else None
             raw_grit = None
             base_ref = donor_rgb
             if pose == 0:
@@ -496,6 +505,7 @@ def main() -> int:
         has_glare_tile = False
         has_half_blink = False
         has_cheek_grit = False
+        has_skeptical_tile = False
         e_crop_ref = donor_rgb[ey0:ey1, ex0:ex1]
         e_alpha_crop = build_eye_mask(ey1 - ey0, ex1 - ex0, el, er, entry.get("glasses"), e_crop_ref, W, H, eye_rect_px)
         e_anchor_crop = (e_alpha_crop < 0.15).astype(np.float32)
@@ -519,6 +529,10 @@ def main() -> int:
         if raw_brow is not None:
             atlas.paste(pack_upper_tile(raw_brow, b_alpha_crop, b_anchor_crop), (BROW_UP_COL * TILE_SZ, BROW_UP_ROW * TILE_SZ))
             has_acting_tiles = True
+        if raw_skep is not None:
+            atlas.paste(pack_upper_tile(raw_skep, b_alpha_crop, b_anchor_crop), (SKEPTICAL_COL * TILE_SZ, SKEPTICAL_ROW * TILE_SZ))
+            has_acting_tiles = True
+            has_skeptical_tile = True
         if raw_squint is not None:
             atlas.paste(pack_upper_tile(raw_squint, e_alpha_crop, e_anchor_crop), (SQUINT_COL * TILE_SZ, SQUINT_ROW * TILE_SZ))
             has_acting_tiles = True
@@ -558,34 +572,35 @@ def main() -> int:
         entry["has_acting_tiles"] = has_acting_tiles
         entry["has_glare_tile"] = has_glare_tile
         entry["has_cheek_grit_tile"] = has_cheek_grit
+        entry["has_skeptical_tile"] = has_skeptical_tile
         entry["has_closed_tile"] = has_closed_tile
         if not is_wilson:
             bg_rel = f"backgrounds/bg_{entry['actor']}.png"
             if (VANCE_DIR / bg_rel).is_file():
                 entry["background"] = bg_rel
                 entry["background_sha256"] = sha256_file(VANCE_DIR / bg_rel)
-        print(f"Built 5x5 {out_path.name} (19 visemes + hb={has_half_blink} + grit={has_cheek_grit} + act={has_acting_tiles})")
+        print(f"Built 6x5 {out_path.name} (22 visemes + hb={has_half_blink} + skep={has_skeptical_tile} + grit={has_cheek_grit} + act={has_acting_tiles})")
 
         if not is_wilson:
             row = [
-                (f"{actor} p_mbp", composite_qa_preview(proud_ref, atlas, 1, 3, mouth_rect_uv)),
-                (f"{actor} p_fv", composite_qa_preview(proud_ref, atlas, 2, 3, mouth_rect_uv)),
-                (f"{actor} p_th_l", composite_qa_preview(proud_ref, atlas, 3, 3, mouth_rect_uv)),
+                (f"{actor} grit_ee", composite_qa_preview(base_ref, atlas, 1, 3, mouth_rect_uv)),
+                (f"{actor} alarm_aa", composite_qa_preview(base_ref, atlas, 2, 3, mouth_rect_uv)),
+                (f"{actor} tight_oo", composite_qa_preview(base_ref, atlas, 3, 3, mouth_rect_uv)),
+                (f"{actor} wide_aa", composite_qa_preview(base_ref, atlas, 0, 2, mouth_rect_uv)),
                 (f"{actor} half_bl", composite_qa_preview(base_ref, atlas, HALF_BLINK_COL, HALF_BLINK_ROW, eye_rect_uv) if has_half_blink else (composite_qa_preview(base_ref, atlas, CHEEK_GRIT_COL, CHEEK_GRIT_ROW, mouth_rect_uv) if has_cheek_grit else base_ref)),
-                (f"{actor} blink", composite_qa_preview(base_ref, atlas, BLINK_COL, BLINK_ROW, eye_rect_uv) if has_blink else base_ref),
             ]
             qa_crew_rows.append(row)
         elif int(key.split(":")[2]) == 0:
             row = [
-                (f"{key} p_mbp", composite_qa_preview(proud_ref, atlas, 1, 3, mouth_rect_uv)),
-                (f"{key} p_fv", composite_qa_preview(proud_ref, atlas, 2, 3, mouth_rect_uv)),
-                (f"{key} p_th_l", composite_qa_preview(proud_ref, atlas, 3, 3, mouth_rect_uv)),
+                (f"{key} grit_ee", composite_qa_preview(base_ref, atlas, 1, 3, mouth_rect_uv)),
+                (f"{key} alarm_aa", composite_qa_preview(base_ref, atlas, 2, 3, mouth_rect_uv)),
+                (f"{key} tight_oo", composite_qa_preview(base_ref, atlas, 3, 3, mouth_rect_uv)),
+                (f"{key} skep_br", composite_qa_preview(base_ref, atlas, SKEPTICAL_COL, SKEPTICAL_ROW, eye_rect_uv)),
                 (f"{key} half_bl", composite_qa_preview(base_ref, atlas, HALF_BLINK_COL, HALF_BLINK_ROW, eye_rect_uv)),
-                (f"{key} blink", composite_qa_preview(base_ref, atlas, BLINK_COL, BLINK_ROW, eye_rect_uv)),
             ]
             qa_wilson_rows.append((row, wilson_crops[f"wilson_{key.split(':')[1]}"]["base"]["box"]))
 
-    catalog["engine"] = "vance_comic_nb3_v9_25tile_quasiray"
+    catalog["engine"] = "vance_comic_nb3_v11_30tile_emotion"
     CATALOG_PATH.write_text(json.dumps(catalog, indent=2, sort_keys=True) + "\n")
 
     cell = 240
@@ -595,9 +610,9 @@ def main() -> int:
         for c_i, (lbl, rgb) in enumerate(row):
             im = Image.fromarray(rgb).resize((cell, cell), Image.LANCZOS)
             sheet_c.paste(im, (c_i * cell, r_i * cell))
-            dc.rectangle((c_i * cell, r_i * cell, c_i * cell + 140, r_i * cell + 16), fill=(15, 15, 18))
+            dc.rectangle((c_i * cell, r_i * cell, c_i * cell + 145, r_i * cell + 16), fill=(15, 15, 18))
             dc.text((c_i * cell + 4, r_i * cell + 2), lbl, fill=(255, 255, 255))
-    sheet_c.save(QA_DIR / "_qa_v9_new_crew.png")
+    sheet_c.save(QA_DIR / "_qa_v11_new_crew.png")
 
     wcell = 260
     sheet_w = Image.new("RGB", (wcell * 5, wcell * len(qa_wilson_rows)), (16, 18, 20))
@@ -609,8 +624,8 @@ def main() -> int:
             sheet_w.paste(im, (c_i * wcell, r_i * wcell))
             dw.rectangle((c_i * wcell, r_i * wcell, c_i * wcell + 155, r_i * wcell + 16), fill=(15, 15, 18))
             dw.text((c_i * wcell + 4, r_i * wcell + 2), lbl, fill=(255, 255, 255))
-    sheet_w.save(QA_DIR / "_qa_v9_new_wilson.png")
-    print(f"Saved 5-column v9 QA sheets to {QA_DIR}")
+    sheet_w.save(QA_DIR / "_qa_v11_new_wilson.png")
+    print(f"Saved 5-column v11 QA sheets to {QA_DIR}")
     return 0
 
 

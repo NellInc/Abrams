@@ -178,6 +178,21 @@ def phoneme_prompts(note: str, under_moustache: bool = False) -> list[tuple[str,
             f"upturned smiling mouth parted moderately with a clean comic tongue tip touching just behind crisp upper comic teeth, keeping his warm smile. "
             f"Everything above the mouth stays pixel-identical. {note} {STYLE_LOCK}"
         )),
+        ("grit_ee", "base", (
+            f"Edit ONLY {where} of this comic-book portrait so he is shouting a fierce, stern, tense 'EE' / 'S' / 'T' consonant with grit teeth: "
+            f"mouth corners pulled back tightly and slightly downward in an intense commanding snarl, showing crisp clenched simplified comic upper and lower teeth nearly touching with taut jaw muscles. "
+            f"Everything above the mouth stays pixel-identical. {note} {STYLE_LOCK}"
+        )),
+        ("alarmed_aa", "base", (
+            f"Edit ONLY {where} and lower jaw of this comic-book portrait so he is calling out an urgent, alarmed open vowel ('AA' / 'EH' / 'BAD!'): "
+            f"mouth open clearly with outer mouth corners pulled slightly downward in tense urgency and alarm (NO smile), clean dark comic interior, crisp simplified comic upper teeth and subtly dropped chin. "
+            f"Everything above the mouth stays pixel-identical. {note} {STYLE_LOCK}"
+        )),
+        ("tight_oo", "base", (
+            f"Edit ONLY {where} of this comic-book portrait so his lips are pursed tightly forward into a very small, narrow circular 'OO' / 'UW' / 'W' protrusion (like 'move', 'two', or 'fuel'): "
+            f"crisp hand-inked protruding rounded comic lips with a tight small dark circular center and ZERO visible teeth. "
+            f"Everything above the mouth stays pixel-identical. {note} {STYLE_LOCK}"
+        )),
     ]
 
 
@@ -367,6 +382,15 @@ def build_jobs(crop_dir: Path) -> list[dict]:
                 f"Edit ONLY the eyebrows, brow bridge, and eyes BEHIND his clear black-rimmed spectacles in this comic-book portrait into a fierce stern commanding glare: "
                 f"thick salt-and-pepper eyebrows knitted sharply downward and inward with bold hand-inked vertical frown furrows between the brows and piercing narrowed eyes behind the clear lenses. "
                 f"Keep the black spectacle frames, glass highlights, nose, moustache, mouth, ears, bald skull outline, and neutral gray background 100% pixel-identical. {note} {STYLE_LOCK}"
+            ),
+        })
+        jobs.append({
+            "id": f"{w_id}_skeptical_brow",
+            "src": base_crop,
+            "prompt": (
+                f"Edit ONLY the eyebrows and forehead ABOVE his black-rimmed spectacles in this comic-book portrait into a dry, sarcastic asymmetric skeptical look: "
+                f"his LEFT eyebrow (on the viewer's right) is arched noticeably high with subtle classic black-ink forehead creases above it, while his RIGHT eyebrow (on the viewer's left) stays lowered and flat above his glasses rim. "
+                f"Keep the black spectacle frames, eyes, nose, moustache, mouth, ears, bald skull outline, and neutral gray background 100% pixel-identical. {note} {STYLE_LOCK}"
             ),
         })
 

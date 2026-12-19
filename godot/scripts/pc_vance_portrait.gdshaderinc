@@ -36,6 +36,8 @@ uniform float u_comic_bg_enabled = 0.0;
 // u_comic_act:        vec4(brow_act [-1..1], lean_scale [0.99..1.02], brow_band_y, brow_enabled [0/1])
 // u_comic_parallax:   vec4(yaw_para_x, pitch_para_y, para_gain [0..1], flash_boost [0..1])
 // u_comic_gesture:    vec4(gx_cx, gy_cy, g_rad, g_lift) — Wilson pose-specific hand/pistol/thumb accent!
+// u_comic_micro:      vec4(jaw_drop [0..1], cheek_lift [0..1], skeptical_w [0..1], has_boom_excl [0/1])
+// u_comic_excl:       vec4(ex_cx, ex_cy, ex_rx, ex_ry) — Driver boom-mic hard guard for chin-drop
 // u_comic_tint:       vec4(tint_r, tint_g, tint_b, tint_strength [0..0.06])
 uniform vec4 u_comic_mouth_rect = vec4(0.35, 0.50, 0.30, 0.25);
 uniform vec4 u_comic_eye_rect = vec4(0.30, 0.32, 0.40, 0.16);
@@ -48,6 +50,8 @@ uniform vec4 u_comic_head_zone = vec4(0.48, 0.46, 0.0, 0.0);
 uniform vec4 u_comic_act = vec4(0.0, 1.0, 0.20, 0.0);
 uniform vec4 u_comic_parallax = vec4(0.0, 0.0, 0.0, 0.0);
 uniform vec4 u_comic_gesture = vec4(0.24, 0.65, 0.15, 0.0);
+uniform vec4 u_comic_micro = vec4(0.0, 0.0, 0.0, 0.0);
+uniform vec4 u_comic_excl = vec4(0.0, 0.0, 0.0, 0.0);
 uniform vec4 u_comic_tint = vec4(1.0, 1.0, 1.0, 0.0);
 
 uniform vec4 u_v3d_eye_l = vec4(0.43, 0.36, 0.02, 0.012);
@@ -58,14 +62,14 @@ uniform vec4 u_v8_glass_meta = vec4(2.8, 0.0, 0.0, 0.0); // x=p, y=roll, z=has_g
 
 vec2 _comic_tile_cr(float idx) {
 	float k = max(0.0, floor(idx + 0.5) - 1.0);
-	float row = floor(k / 5.0);
-	float col = k - row * 5.0;
+	float row = floor(k / 6.0);
+	float col = k - row * 6.0;
 	return vec2(col, row);
 }
 
 vec4 _sample_comic_tile(vec2 local_uv, vec2 cr) {
 	vec2 clamped = clamp(local_uv, vec2(0.002), vec2(0.998));
-	vec2 atlas_uv = (cr + clamped) / vec2(5.0, 5.0);
+	vec2 atlas_uv = (cr + clamped) / vec2(6.0, 5.0);
 	return texture(vance_atlas, atlas_uv, -0.38);
 }
 
@@ -168,7 +172,7 @@ vec4 vance_evaluate_portrait(sampler2D src_tex, vec2 uv, bool premul_src) {
 	float w_eye_r = clamp(1.0 - smoothstep(0.22, 0.78, dot(er_d, er_d)), 0.0, 1.0);
 	vec2 gaze_shift = u_comic_eye_state.xy * (0.0054 * face_scale) * (w_eye_l + w_eye_r) * eye_open * has_clear_eyes;
 
-	float brow_on = step(0.5, u_comic_act.w) * (1.0 - max(clamp(u_comic_upper.x, 0.0, 1.0), clamp(u_comic_upper.w, 0.0, 1.0)));
+	float brow_on = step(0.5, u_comic_act.w) * (1.0 - max(max(clamp(u_comic_upper.x, 0.0, 1.0), clamp(u_comic_upper.w, 0.0, 1.0)), clamp(u_comic_micro.z, 0.0, 1.0)));
 	vec2 bl_c = vec2(u_v3d_eye_l.x, u_comic_act.z);
 	vec2 br_c = vec2(u_v3d_eye_r.x, u_comic_act.z);
 	vec2 brow_r = vec2(ipd_base * 0.42, ipd_base * 0.14);
@@ -177,9 +181,29 @@ vec4 vance_evaluate_portrait(sampler2D src_tex, vec2 uv, bool premul_src) {
 	float w_brow = clamp(exp(-dot(bl_d, bl_d) * 1.45) + exp(-dot(br_d, br_d) * 1.45), 0.0, 1.0) * brow_on;
 	vec2 brow_shift = vec2(0.0, u_comic_act.x * (0.0020 * face_scale) * w_brow);
 
-	vec2 uv_face = clamp(uv_clamped - gaze_shift + brow_shift, vec2(0.001), vec2(0.999));
+	// Subtle jaw-hinged chin micro-drop (<= 2.2px strictly below lower lip; guarded off nose, collar, & Driver boom mic!)
+	vec2 m_ctr = u_comic_mouth_rect.xy + u_comic_mouth_rect.zw * vec2(0.50, 0.62);
+	vec2 chin_d = (uv_clamped - vec2(m_ctr.x, u_comic_mouth_rect.y + u_comic_mouth_rect.w * 0.92)) / max(u_comic_mouth_rect.zw * vec2(0.54, 0.34), vec2(0.01));
+	float chin_zone = exp(-dot(chin_d, chin_d) * 1.65) * smoothstep(m_ctr.y, m_ctr.y + u_comic_mouth_rect.w * 0.22, uv_clamped.y) * face_act_pre;
+	float boom_guard = 0.0;
+	if (u_comic_micro.w > 0.5) {
+		vec2 bd = (uv_clamped - u_comic_excl.xy) / max(u_comic_excl.zw * vec2(1.55, 1.65), vec2(0.008));
+		boom_guard = 1.0 - smoothstep(0.65, 1.15, dot(bd, bd));
+	}
+	float jaw_off_y = -clamp(u_comic_micro.x, 0.0, 1.0) * (0.0028 * face_scale) * chin_zone * (1.0 - boom_guard);
 
-	// Uniform-flow portrait + expression + 5x5 comic mouth + cheek_grit + 5 upper-face acting/blink cels
+	// Subtle lower-eyelid cheek-lift micro-coupling on proud smiles (1.0-1.4px warm eye crinkle in sync with mouth!)
+	vec2 ckl_c = vec2(u_v3d_eye_l.x, u_v3d_eye_l.y + max(u_v3d_eye_l.w * 2.2, 0.014 * face_scale));
+	vec2 ckr_c = vec2(u_v3d_eye_r.x, u_v3d_eye_r.y + max(u_v3d_eye_r.w * 2.2, 0.014 * face_scale));
+	vec2 ck_r = vec2(ipd_base * 0.38, ipd_base * 0.18);
+	vec2 ckl_d = (uv_clamped - ckl_c) / max(ck_r, vec2(0.006));
+	vec2 ckr_d = (uv_clamped - ckr_c) / max(ck_r, vec2(0.006));
+	float w_cheek = clamp(exp(-dot(ckl_d, ckl_d) * 1.8) + exp(-dot(ckr_d, ckr_d) * 1.8), 0.0, 1.0) * has_clear_eyes * eye_open * face_act_pre;
+	float cheek_off_y = clamp(u_comic_micro.y, 0.0, 1.0) * (0.0018 * face_scale) * w_cheek;
+
+	vec2 uv_face = clamp(uv_clamped - gaze_shift + brow_shift + vec2(0.0, jaw_off_y + cheek_off_y), vec2(0.001), vec2(0.999));
+
+	// Uniform-flow portrait + expression + 6x5 comic mouth + cheek_grit + 6 upper-face acting/blink cels
 	vec4 base_rig = texture(src_tex, uv_face, -0.35);
 	vec4 expr_rig = texture(vance_expr_tex, uv_face, -0.35);
 
@@ -194,6 +218,7 @@ vec4 vance_evaluate_portrait(sampler2D src_tex, vec2 uv, bool premul_src) {
 	vec2 e_local = (uv_clamped - u_comic_eye_rect.xy) / max(u_comic_eye_rect.zw, vec2(1e-4));
 	float in_eye = step(0.0, e_local.x) * step(e_local.x, 1.0) * step(0.0, e_local.y) * step(e_local.y, 1.0);
 	vec4 half_blink_tile = _sample_comic_tile(e_local, vec2(4.0, 3.0));
+	vec4 skeptical_tile = _sample_comic_tile(e_local, vec2(5.0, 3.0));
 	vec4 brow_up_tile = _sample_comic_tile(e_local, vec2(0.0, 4.0));
 	vec4 squint_tile = _sample_comic_tile(e_local, vec2(1.0, 4.0));
 	vec4 glare_tile = _sample_comic_tile(e_local, vec2(2.0, 4.0));
@@ -247,6 +272,10 @@ vec4 vance_evaluate_portrait(sampler2D src_tex, vec2 uv, bool premul_src) {
 	float bu_w = smoothstep(0.15, 0.65, clamp(u_comic_upper.x, 0.0, 1.0)) * has_act;
 	vec3 bu_rgb = brow_up_tile.a > 0.002 ? clamp(brow_up_tile.rgb / brow_up_tile.a, vec3(0.0), vec3(1.0)) : rgb;
 	rgb = mix(rgb, bu_rgb, clamp(brow_up_tile.a, 0.0, 1.0) * bu_w);
+
+	float sk_w = smoothstep(0.15, 0.65, clamp(u_comic_micro.z, 0.0, 1.0)) * has_act;
+	vec3 sk_rgb = skeptical_tile.a > 0.002 ? clamp(skeptical_tile.rgb / skeptical_tile.a, vec3(0.0), vec3(1.0)) : rgb;
+	rgb = mix(rgb, sk_rgb, clamp(skeptical_tile.a, 0.0, 1.0) * sk_w);
 
 	float sq_w = smoothstep(0.18, 0.65, clamp(u_comic_upper.y, 0.0, 1.0)) * has_act * (1.0 - any_blink);
 	vec3 sq_rgb = squint_tile.a > 0.002 ? clamp(squint_tile.rgb / squint_tile.a, vec3(0.0), vec3(1.0)) : rgb;

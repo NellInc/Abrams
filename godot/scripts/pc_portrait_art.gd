@@ -110,7 +110,7 @@ func load_sources(root_path: String) -> bool:
 		pending.append({"id":id,"name":definition[0],"size":coverage.get_size(),"points":points,
 			"mask":ImageTexture.create_from_image(coverage),"texture":ImageTexture.create_from_image(art)})
 	templates = pending
-	vance.load_sources(root_path, ["crew:commander", "crew:gunner", "crew:driver", "crew:loader"])
+	vance.load_sources(root_path, ["crew:commander", "crew:gunner", "crew:driver", "crew:loader"], true)
 	return true
 
 func matches(source: Image, ui: Image, item: Dictionary, at: Vector2i) -> bool:

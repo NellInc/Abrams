@@ -13,9 +13,9 @@ const PhoneticsScript = preload("res://scripts/pc_vance_phonetics.gd")
 # Per-viseme mouth openness (0..1) and horizontal spread/pucker (-1=rounded OO .. +1=wide EE)
 # Indices: 0=rest, 1=mbp, 2=fv, 3=ee, 4=mid, 5=open, 6=oh, 7=round, 8=th_l,
 #          9=p_ee, 10=p_open, 11=p_rnd, 12=sh_ch, 13=wide_aa, 14=ae_smile, 15=k_g_n,
-#          16=p_mid, 17=p_mbp, 18=p_fv, 19=p_th_l
-const VIS_OPENNESS := [0.00, 0.04, 0.24, 0.34, 0.54, 0.84, 0.68, 0.44, 0.40, 0.34, 0.88, 0.48, 0.38, 1.00, 0.66, 0.28, 0.58, 0.05, 0.24, 0.38]
-const VIS_WIDTH    := [0.00, 0.05, 0.22, 0.85, 0.35, 0.15, -0.45, -0.88, 0.25, 0.92, 0.45, -0.50, -0.35, 0.20, 0.88, 0.10, 0.68, 0.45, 0.55, 0.52]
+#          16=p_mid, 17=p_mbp, 18=p_fv, 19=p_th_l, 20=grit_ee, 21=alarmed_aa, 22=tight_oo
+const VIS_OPENNESS := [0.00, 0.04, 0.24, 0.34, 0.54, 0.84, 0.68, 0.44, 0.40, 0.34, 0.88, 0.48, 0.38, 1.00, 0.66, 0.28, 0.58, 0.05, 0.24, 0.38, 0.38, 0.90, 0.36]
+const VIS_WIDTH    := [0.00, 0.05, 0.22, 0.85, 0.35, 0.15, -0.45, -0.88, 0.25, 0.92, 0.45, -0.50, -0.35, 0.20, 0.88, 0.10, 0.68, 0.45, 0.55, 0.52, 0.92, 0.18, -0.96]
 
 static func _smootherstep(u: float) -> float:
 	var c := clampf(u, 0.0, 1.0)
@@ -95,9 +95,85 @@ var fallback_bg: Texture2D
 var phonetics = PhoneticsScript.new()
 
 var _states: Dictionary = {}
+var _base_dir := ""
+var _available_keys: Dictionary = {}
+var _loaded_order: Array[String] = []
+var _lazy_lru := false
+const MAX_CACHED_PORTRAITS := 6
 
 
-func load_sources(root_path: String, only_keys: Array = []) -> bool:
+func _ensure_portrait_loaded(key: String) -> bool:
+	if pbr_textures.has(key):
+		if _lazy_lru:
+			var idx := _loaded_order.find(key)
+			if idx >= 0:
+				_loaded_order.remove_at(idx)
+			_loaded_order.append(key)
+		return true
+	if not _available_keys.has(key) or not catalog.has(key) or _base_dir.is_empty():
+		return false
+	var entry: Dictionary = catalog[key]
+	var pbr_path := _base_dir.path_join(str(entry.get("pbr_packed", "")))
+	if not FileAccess.file_exists(pbr_path):
+		return false
+	var pbr_img := Image.load_from_file(pbr_path)
+	if pbr_img == null:
+		return false
+	pbr_textures[key] = ImageTexture.create_from_image(pbr_img)
+
+	var atlas_rel = entry.get("comic_atlas", null)
+	if atlas_rel is String and not atlas_rel.is_empty():
+		var a_path := _base_dir.path_join(atlas_rel)
+		if FileAccess.file_exists(a_path):
+			var a_img := Image.load_from_file(a_path)
+			if a_img != null:
+				a_img.convert(Image.FORMAT_RGBA8)
+				a_img.premultiply_alpha()
+				a_img.generate_mipmaps()
+				comic_atlases[key] = ImageTexture.create_from_image(a_img)
+
+	var expr_map: Dictionary = entry.get("expressions", {})
+	if not expr_map.is_empty():
+		var loaded_exprs := {}
+		var is_wilson := str(entry.get("role", "")) == "wilson"
+		for slot: String in expr_map:
+			var e_path := _base_dir.path_join(str(expr_map[slot]))
+			if not FileAccess.file_exists(e_path): continue
+			var e_img := Image.load_from_file(e_path)
+			if e_img == null: continue
+			if is_wilson:
+				e_img.convert(Image.FORMAT_RGBA8)
+				e_img.premultiply_alpha()
+			e_img.generate_mipmaps()
+			loaded_exprs[slot] = ImageTexture.create_from_image(e_img)
+		if not loaded_exprs.is_empty():
+			expr_textures[key] = loaded_exprs
+
+	var bg_rel = entry.get("background", null)
+	if bg_rel is String and not bg_rel.is_empty():
+		var bg_path := _base_dir.path_join(bg_rel)
+		if FileAccess.file_exists(bg_path):
+			var bg_img := Image.load_from_file(bg_path)
+			if bg_img != null:
+				bg_img.convert(Image.FORMAT_RGB8)
+				bg_img.generate_mipmaps()
+				bg_textures[key] = ImageTexture.create_from_image(bg_img)
+
+	if _lazy_lru:
+		_loaded_order.append(key)
+		while _loaded_order.size() > MAX_CACHED_PORTRAITS:
+			var evict_k: String = _loaded_order.pop_front()
+			if evict_k == key:
+				_loaded_order.append(evict_k)
+				break
+			pbr_textures.erase(evict_k)
+			comic_atlases.erase(evict_k)
+			expr_textures.erase(evict_k)
+			bg_textures.erase(evict_k)
+	return true
+
+
+func load_sources(root_path: String, only_keys: Array = [], lazy: bool = false) -> bool:
 	loaded = false
 	catalog.clear()
 	speech_timings.clear()
@@ -106,8 +182,12 @@ func load_sources(root_path: String, only_keys: Array = []) -> bool:
 	expr_textures.clear()
 	bg_textures.clear()
 	_states.clear()
+	_available_keys.clear()
+	_loaded_order.clear()
+	_lazy_lru = lazy
 
 	var base_dir := root_path.path_join("local-art/pc-vance-v1")
+	_base_dir = base_dir
 	var cat_path := base_dir.path_join("catalog.json")
 	if not FileAccess.file_exists(cat_path): return false
 	var cat_parsed = JSON.parse_string(FileAccess.get_file_as_string(cat_path))
@@ -120,6 +200,8 @@ func load_sources(root_path: String, only_keys: Array = []) -> bool:
 	fallback_bg = fallback_atlas
 
 	var portraits: Dictionary = cat_parsed.get("portraits", {})
+	catalog = portraits
+	var has_any_atlas := false
 	for key: String in portraits:
 		if not only_keys.is_empty() and not (key in only_keys):
 			continue
@@ -127,47 +209,12 @@ func load_sources(root_path: String, only_keys: Array = []) -> bool:
 		var pbr_path := base_dir.path_join(str(entry.get("pbr_packed", "")))
 		if not FileAccess.file_exists(pbr_path):
 			continue
-		var pbr_img := Image.load_from_file(pbr_path)
-		if pbr_img == null: continue
-		pbr_textures[key] = ImageTexture.create_from_image(pbr_img)
-
+		_available_keys[key] = true
 		var atlas_rel = entry.get("comic_atlas", null)
-		if atlas_rel is String and not atlas_rel.is_empty():
-			var a_path := base_dir.path_join(atlas_rel)
-			if FileAccess.file_exists(a_path):
-				var a_img := Image.load_from_file(a_path)
-				if a_img != null:
-					a_img.convert(Image.FORMAT_RGBA8)
-					a_img.premultiply_alpha()
-					a_img.generate_mipmaps()
-					comic_atlases[key] = ImageTexture.create_from_image(a_img)
-
-		var expr_map: Dictionary = entry.get("expressions", {})
-		if not expr_map.is_empty():
-			var loaded_exprs := {}
-			var is_wilson := str(entry.get("role", "")) == "wilson"
-			for slot: String in expr_map:
-				var e_path := base_dir.path_join(str(expr_map[slot]))
-				if not FileAccess.file_exists(e_path): continue
-				var e_img := Image.load_from_file(e_path)
-				if e_img == null: continue
-				if is_wilson:
-					e_img.convert(Image.FORMAT_RGBA8)
-					e_img.premultiply_alpha()
-				e_img.generate_mipmaps()
-				loaded_exprs[slot] = ImageTexture.create_from_image(e_img)
-			if not loaded_exprs.is_empty():
-				expr_textures[key] = loaded_exprs
-
-		var bg_rel = entry.get("background", null)
-		if bg_rel is String and not bg_rel.is_empty():
-			var bg_path := base_dir.path_join(bg_rel)
-			if FileAccess.file_exists(bg_path):
-				var bg_img := Image.load_from_file(bg_path)
-				if bg_img != null:
-					bg_img.convert(Image.FORMAT_RGB8)
-					bg_img.generate_mipmaps()
-					bg_textures[key] = ImageTexture.create_from_image(bg_img)
+		if atlas_rel is String and not atlas_rel.is_empty() and FileAccess.file_exists(base_dir.path_join(atlas_rel)):
+			has_any_atlas = true
+		if not lazy:
+			_ensure_portrait_loaded(key)
 
 	var timings_path := base_dir.path_join("speech_timings.json")
 	if FileAccess.file_exists(timings_path):
@@ -175,13 +222,12 @@ func load_sources(root_path: String, only_keys: Array = []) -> bool:
 		if parsed_t is Dictionary and parsed_t.get("cues") is Dictionary:
 			speech_timings = parsed_t.cues
 
-	catalog = portraits
-	loaded = not pbr_textures.is_empty() and not comic_atlases.is_empty()
+	loaded = (not _available_keys.is_empty()) and has_any_atlas
 	return loaded
 
 
 func has_portrait(key: String) -> bool:
-	return loaded and catalog.has(key) and pbr_textures.has(key)
+	return loaded and catalog.has(key) and _available_keys.has(key)
 
 
 func reset_state(key: String = "") -> void:
@@ -229,7 +275,11 @@ func _get_state(key: String) -> Dictionary:
 			"brow_up_w": 0.0,
 			"squint_w": 0.0,
 			"glare_w": 0.0,
+			"skeptical_w": 0.0,
 			"cheek_grit_w": 0.0,
+			"jaw_drop": 0.0,
+			"cheek_lift": 0.0,
+			"flinch_hold_t": 0.0,
 			"expr_slot": "",
 			"expr_seeded": false,
 			# Crisp hand-inked cel in-between state machine (ZERO 3-way alpha smear!)
@@ -404,7 +454,7 @@ static func _sample_acoustic_energy(energy: Array, pos: float) -> Vector2:
 
 func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dictionary = {}, enabled: bool = true) -> Dictionary:
 	if mat == null: return {}
-	if not enabled or not has_portrait(key):
+	if not enabled or not has_portrait(key) or not _ensure_portrait_loaded(key):
 		mat.set_shader_parameter("vance_enabled", false)
 		return {"enabled": false}
 
@@ -484,17 +534,19 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 		mat.set_shader_parameter("vance_expr_tex", fallback_expr)
 		mat.set_shader_parameter("u_v_expr_mix", 0.0)
 
-	# 2. Crisp 13-Viseme Cel In-Between Lip-Sync + Real WAV Acoustic Energy Modulation!
+	# 2. Crisp 22-Viseme Emotion-Colored Cel In-Between Lip-Sync + RMS Peak Snapping + Pre-Speech Breath!
 	var g_tgt := {"nod": 0.0, "yaw": 0.0, "roll": 0.0, "lean": 0.0, "inhale": 0.0, "activity": 0.0, "accent": 0.0}
 	var p_brow := 0.0
 	var is_proud := active_expr_slot == "proud" or emotion in ["proud", "happy", "excited"]
+	var mood_cls := "proud" if is_proud else ("alarmed" if (active_expr_slot == "alarmed" or emotion in ["anxious", "worried", "concerned"]) else ("stern" if (active_expr_slot == "stern" or emotion in ["angry", "stern", "frustrated"]) else ""))
 	var desired_v := 0
 	var ac_e := -1.0
 	var ac_accent := 0.0
+	var spoken_text_ref := str(speech.get("text", ""))
 
 	if speaking and has_atlas:
 		var lid := str(speech.get("line_id", "line"))
-		var text := str(speech.get("text", ""))
+		var text := spoken_text_ref
 		var dur := float(speech.get("duration", 0.0))
 		var pos := float(speech.get("position", 0.0))
 		var cues: Array = speech.get("cues", [])
@@ -502,26 +554,31 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 		var energy: Array = speech.get("energy", [])
 		if dur > 0.05 and not text.is_empty():
 			var lead := 0.042 - 0.5 * (step_dt if step_dt > 0.0 else (1.0 / 60.0))
-			var vres := phonetics.eval_comic_visemes(lid, text, dur, pos, cues, lead, is_proud, false, words)
-			var perf := phonetics.eval_performance(lid, text, dur, pos, cues, lead, words)
-			g_tgt = phonetics.eval_gesture(lid, text, dur, pos, actor, cues, 0.045, words)
+			var vres := phonetics.eval_comic_visemes(lid, text, dur, pos, cues, lead, is_proud, false, words, energy, mood_cls)
+			var perf := phonetics.eval_performance(lid, text, dur, pos, cues, lead, words, energy)
+			g_tgt = phonetics.eval_gesture(lid, text, dur, pos, actor, cues, 0.045, words, energy)
 			desired_v = int(vres.a)
 			p_brow = float(perf[12]) if perf.size() > 12 else 0.0
 			var ac := _sample_acoustic_energy(energy, pos + lead)
 			ac_e = ac.x
 			ac_accent = ac.y
-			# Audio-driven mouth amplitude: true shouted peaks hit wide_aa (13); soft syllables stay crisp (mid)!
+			# Audio-driven mouth amplitude: shouted peaks hit wide_aa (13) or alarmed_aa (21); soft syllables stay crisp!
 			if ac_e >= 0.0:
-				if not is_proud and desired_v == 5 and ac_e > 0.82:
+				if not is_proud and desired_v in [5, 21] and ac_e > 0.84:
 					desired_v = 13  # wide_aa emphatic shout!
 				elif not is_proud and desired_v == 4 and ac_e > 0.84:
-					desired_v = 5   # open boost on loud mid vowel
-				elif not is_proud and desired_v == 5 and ac_e < 0.28:
+					desired_v = 21 if mood_cls == "alarmed" else 5
+				elif not is_proud and desired_v in [5, 21] and ac_e < 0.28:
 					desired_v = 4   # restrained mid on quiet unstressed syllable
+				elif desired_v == 20 and ac_e < 0.62 and ac_accent < 0.50:
+					desired_v = 3   # keep grit_ee for genuinely emphatic/shouted stern syllables!
 				elif ac_e < 0.08:
 					desired_v = 0   # clean closed mouth on true acoustic pauses!
+			# Pre-speech breath parting: subtle lip part ~120ms before speech onset or after comma breath pauses
+			if desired_v == 0 and float(g_tgt.inhale) > 0.34 and (ac_e < 0.0 or ac_e < 0.22):
+				desired_v = 16 if is_proud else 15
 
-	# Step through real hand-inked intermediate tiles on large jaw jumps (0/mbp <-> open/wide_aa, open <-> round)
+	# Step through real hand-inked intermediate tiles on large jaw jumps (0/mbp <-> open/wide_aa/alarmed_aa, open <-> round)
 	state.cel_hold = float(state.cel_hold) + step_dt
 	var cur_v := int(state.cel_cur)
 	var min_hold := 0.036 if is_crew else 0.044
@@ -534,7 +591,7 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 			state.cel_hold = 0.0
 			state.cel_inbetween = -1
 	elif desired_v != cur_v:
-		var urgent := (desired_v in [0, 1, 2, 12, 13, 14, 15, 17, 18, 19]) and float(state.cel_hold) >= 0.022
+		var urgent := (desired_v in [0, 1, 2, 12, 13, 14, 15, 17, 18, 19, 20, 21, 22]) and float(state.cel_hold) >= 0.022
 		if urgent or float(state.cel_hold) >= min_hold:
 			var d_open := absf(float(VIS_OPENNESS[desired_v]) - float(VIS_OPENNESS[cur_v]))
 			var d_wid := absf(float(VIS_WIDTH[desired_v]) - float(VIS_WIDTH[cur_v]))
@@ -544,9 +601,9 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 					bridge = 11 if (desired_v == 11 or cur_v == 11) else 16  # step through proud_mid (16)!
 				else:
 					if (desired_v == 13 or cur_v == 13) and d_open >= 0.62:
-						bridge = 5  # step cleanly through open (5) into/out of wide_aa (13)!
+						bridge = 21 if mood_cls == "alarmed" else 5
 					else:
-						bridge = 6 if (desired_v in [6, 7] or cur_v in [6, 7]) else 4
+						bridge = 6 if (desired_v in [6, 7, 22] or cur_v in [6, 7, 22]) else 4
 			elif d_wid >= 1.20 and not is_proud:
 				bridge = 4
 			if bridge >= 0 and bridge != cur_v and bridge != desired_v:
@@ -579,8 +636,8 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 	var target_x := (0.28 * sin(t_dyn * 0.42 + 0.5) + 0.14 * sin(t_dyn * 0.87)) * listen_scale
 	var target_y := 0.22 * breath * listen_scale
 	if face_occluded:
-		target_x = 0.38 * sin(t_dyn * 1.55)
-		target_y = 0.24 * breath
+		target_x = 0.30 * sin(t_dyn * 1.35) * (0.45 + 0.55 * sin(t_dyn * 0.42))
+		target_y = 0.22 * breath
 
 	var head_v: Vector2 = state.head.step(target_x, target_y, step_dt)
 	var phrase_v: Vector2 = state.phrase.step(float(g_tgt.yaw), float(g_tgt.lean), step_dt)
@@ -600,22 +657,27 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 	var flash_boost := 0.0
 
 	if is_crew:
-		# Authentic M1 Abrams 1500hp turbine rumble + live tank motion/RPM + physical hit/damage jostling!
+		# Authentic M1 Abrams motion coupling: ZERO road jiggle/judder when stationary or near-stationary;
+		# smooth hull rumble when driving; physical seat jolt on hits, damage, cannon fire, or coax MG!
 		var crisis_mul := 1.38 if emotion in ["anxious", "worried", "concerned", "angry"] else (1.12 if emotion in ["stern", "excited"] else 1.0)
 		var motion_mul := 1.0
 		var hull_dx := 0.0
 		var hull_dy := 0.0
 		var t_mot = speech.get("tank_motion")
 		if t_mot is Dictionary and not t_mot.is_empty():
-			var eng_lvl := clampf(float(t_mot.get("engine_level", 0.0)), 0.0, 1.0)
-			var eng_on := bool(t_mot.get("engine_active", false))
-			var spd := clampf(float(t_mot.get("speed", 0.0)) / 18.0, 0.0, 1.0)
-			var drive := maxf(spd, eng_lvl if eng_on else 0.0)
-			motion_mul = lerpf(0.38, 1.28, drive)
+			var spd_mph := absf(float(t_mot.get("speed", 0.0)))
 			var h_shift = t_mot.get("hull_shift", Vector2.ZERO)
-			if h_shift is Vector2:
-				hull_dx = clampf(h_shift.x * 0.0065, -0.0045, 0.0045)
-				hull_dy = clampf(h_shift.y * 0.0038, -0.0055, 0.0055)
+			var h_len := (h_shift as Vector2).length() if h_shift is Vector2 else 0.0
+			# Strictly calm when parked or creeping (<= 2 mph and no hull bump)
+			if spd_mph <= 2.0 and h_len < 0.03:
+				motion_mul = 0.0
+			else:
+				var drive := clampf((spd_mph - 2.0) / 18.0, 0.0, 1.0)
+				motion_mul = _smootherstep(drive) * 1.18
+				if h_shift is Vector2 and h_len >= 0.03:
+					var h_gate := _smootherstep(clampf((h_len - 0.03) / 0.14, 0.0, 1.0))
+					hull_dx = clampf(h_shift.x * 0.0065 * h_gate, -0.0045, 0.0045)
+					hull_dy = clampf(h_shift.y * 0.0038 * h_gate, -0.0055, 0.0055)
 
 		var road_x := (0.58 * sin(t_dyn * 2.15) + 0.42 * sin(t_dyn * 3.85 + 1.2) + 0.30 * sin(t_dyn * 6.40 + 2.4)) * motion_mul
 		var road_y := (0.62 * sin(t_dyn * 2.75 + 0.7) + 0.46 * sin(t_dyn * 4.95 + 2.1) + 0.34 * sin(t_dyn * 7.80 + 0.3)) * motion_mul
@@ -702,7 +764,7 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 
 		var w_breath := sin(t_dyn * 1.05 + 0.4) * 0.82 + sin(t_dyn * 0.42) * 0.18
 		torso_breath_y = (w_breath * 0.0018 - inhale_lift * 0.0014 + settle_v.y * 0.45) * w_scale
-		var w_idle_x := 0.55 * sin(t_dyn * 0.32 + 0.6) + 0.25 * sin(t_dyn * 0.58 + 1.9)
+		var w_idle_x := (0.65 * sin(t_dyn * 1.35) * (0.45 + 0.55 * sin(t_dyn * 0.42))) if face_occluded else (0.55 * sin(t_dyn * 0.32 + 0.6) + 0.25 * sin(t_dyn * 0.58 + 1.9))
 		var pre_a := 1.0 - exp(-step_dt / 0.38) if step_dt > 0.0 else 1.0
 		var raw_sway := Vector2(w_idle_x * 0.46 + float(g_tgt.yaw) * 0.62, w_breath * 0.55 + float(g_tgt.lean) * 0.45)
 		var raw_nod := float(g_tgt.nod) * 0.68 + accent_eff * 0.34 - float(g_tgt.inhale) * 0.35 - inhale_lift * 0.55
@@ -750,10 +812,23 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 	var brow_v: Vector2 = state.brow.step(brow_target, 0.0, step_dt)
 	var brow_enabled := (not is_opaque_glasses) and (not face_occluded)
 
+	var has_skeptical := bool(entry.get("has_skeptical_tile", false))
+	var flinch_blink := 0.0
+	var c_imp_fx = speech.get("combat_impulse")
+	if is_crew and c_imp_fx is Dictionary and not c_imp_fx.is_empty():
+		var fx_kind := str(c_imp_fx.get("kind", ""))
+		var fx_age := float(c_imp_fx.get("age", 99.0))
+		if fx_kind in ["hit", "cannon"] and fx_age >= 0.015 and fx_age < 0.155:
+			flinch_blink = sin(PI * clampf((fx_age - 0.015) / 0.140, 0.0, 1.0))
+			state.flinch_hold_t = 0.42
+	state.flinch_hold_t = maxf(0.0, float(state.flinch_hold_t) - step_dt)
+
 	state.act_hold_t = float(state.act_hold_t) + step_dt
 	state.act_cool_t = maxf(0.0, float(state.act_cool_t) - step_dt)
 	var cur_mode := int(state.act_mode)
 	var min_mode_hold := 0.68 if is_crew else 0.85
+	var low_txt := spoken_text_ref.to_lower()
+	var is_sarcastic := has_skeptical and (("?" in spoken_text_ref) or ("idiot" in low_txt) or ("ruin" in low_txt) or ("trying" in low_txt) or ("not bad" in low_txt) or ("suppose" in low_txt))
 	if not speaking or not has_acting_tiles:
 		if cur_mode != 0 and float(state.act_hold_t) >= 0.35:
 			state.act_mode = 0
@@ -761,14 +836,16 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 			state.act_cool_t = 0.80
 	elif float(state.act_hold_t) >= min_mode_hold:
 		var want_mode := 0
-		if has_glare_tile and emotion in ["angry", "stern", "frustrated"] and (p_brow < -0.14 or ac_e > 0.45):
+		if is_sarcastic and float(state.act_cool_t) <= 0.0:
+			want_mode = 4  # Col. Wilson asymmetric skeptical brow (held calmly >= 0.85s, cooled >= 1.35s)
+		elif has_glare_tile and emotion in ["angry", "stern", "frustrated"] and (p_brow < -0.14 or ac_e > 0.45):
 			want_mode = 3  # steady composed glare across stern/angry clause
 		elif has_blink and is_proud and (ac_e > 0.36 or openness > 0.42):
 			want_mode = 2  # warm steady Duchenne eye crinkle
 		elif float(state.act_cool_t) <= 0.0 and (p_brow > 0.24 or (emotion in ["anxious", "worried", "excited"] and accent_eff > 0.62)):
 			want_mode = 1  # single deliberate brow raise (held >= 0.7s, then cooled down >= 1.3s!)
 		if want_mode != cur_mode:
-			if cur_mode == 1:
+			if cur_mode in [1, 4]:
 				state.act_cool_t = 1.35  # enforce calm cooldown after any brow raise!
 			state.act_mode = want_mode
 			state.act_hold_t = 0.0
@@ -777,12 +854,27 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 	var rise_r := step_dt / 0.13 if step_dt > 0.0 else 1.0
 	var fall_r := step_dt / 0.19 if step_dt > 0.0 else 1.0
 	state.brow_up_w = move_toward(float(state.brow_up_w), 1.0 if active_mode == 1 else 0.0, rise_r if active_mode == 1 else fall_r)
-	state.squint_w = move_toward(float(state.squint_w), 1.0 if active_mode == 2 else 0.0, rise_r if active_mode == 2 else fall_r)
-	state.glare_w = move_toward(float(state.glare_w), 1.0 if active_mode == 3 else 0.0, rise_r if active_mode == 3 else fall_r)
-	var want_grit := 1.0 if (has_cheek_grit and speaking and (emotion in ["stern", "angry", "anxious", "firm"] and (ac_e > 0.45 or accent_eff > 0.45))) else 0.0
+	var want_sq := 1.0 if (active_mode == 2 or (has_blink and float(state.flinch_hold_t) > 0.0 and not has_glare_tile)) else 0.0
+	var want_gl := 1.0 if (active_mode == 3 or (has_glare_tile and float(state.flinch_hold_t) > 0.0)) else 0.0
+	state.squint_w = move_toward(float(state.squint_w), want_sq, rise_r if want_sq > 0.5 else fall_r)
+	state.glare_w = move_toward(float(state.glare_w), want_gl, rise_r if want_gl > 0.5 else fall_r)
+	state.skeptical_w = move_toward(float(state.skeptical_w), 1.0 if active_mode == 4 else 0.0, rise_r if active_mode == 4 else fall_r)
+	var want_grit := 1.0 if (has_cheek_grit and (float(state.flinch_hold_t) > 0.0 or (speaking and (emotion in ["stern", "angry", "anxious", "firm"] and (ac_e > 0.45 or accent_eff > 0.45))))) else 0.0
 	state.cheek_grit_w = move_toward(float(state.cheek_grit_w), want_grit, rise_r if want_grit > 0.5 else fall_r)
 
+	# Smooth jaw-hinged chin drop (big open vowels) + proud smile lower-eyelid cheek lift
+	var tgt_jaw := clampf((openness - 0.40) / 0.60, 0.0, 1.0) if speaking else 0.0
+	var tgt_cheek := (clampf(openness * 1.15, 0.0, 1.0) if speaking else 0.30) if is_proud else 0.0
+	state.jaw_drop = move_toward(float(state.jaw_drop), tgt_jaw, (step_dt / 0.06 if tgt_jaw > float(state.jaw_drop) else step_dt / 0.10) if step_dt > 0.0 else 1.0)
+	state.cheek_lift = move_toward(float(state.cheek_lift), tgt_cheek, (step_dt / 0.10 if tgt_cheek > float(state.cheek_lift) else step_dt / 0.16) if step_dt > 0.0 else 1.0)
+
 	var blink_w := _step_blink(state, step_dt, speaking, emotion, float(g_tgt.inhale), is_crew) if has_blink else 0.0
+	if has_blink:
+		# Involuntary startle flinch-blink on hits/cannon fire + subtle gaze-coupled downward eyelid follow-through
+		blink_w = maxf(blink_w, flinch_blink)
+		if has_half_blink and not face_occluded:
+			var down_gaze := clampf(gy_eff * 0.65 + maxf(0.0, rig_dy) * 45.0, 0.0, 1.0)
+			blink_w = maxf(blink_w, down_gaze * 0.25)
 	var catch_gain := 0.0 if (is_opaque_glasses or face_occluded) else (0.98 if is_proud else 0.86)
 
 	# 5. Bind Crisp Comic-Native v9 Uniforms (5x5 Atlas + QuasiRay Cockpit GI + 4-Stage Cel Blinks + Wilson Gestures!)
@@ -836,7 +928,14 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 	mat.set_shader_parameter("u_comic_head_zone", Vector4(neck_cx, neck_y, torso_breath_y, 1.0 if split_head else 0.0))
 	mat.set_shader_parameter("u_comic_act", Vector4(clampf(brow_v.x, -1.0, 1.0), lean_scale, brow_y, 1.0 if brow_enabled else 0.0))
 	mat.set_shader_parameter("u_comic_parallax", Vector4(para_x, para_y, para_gain, flash_boost))
+	var excl_raw = entry.get("exclusion")
+	var has_excl: bool = (excl_raw is Array) and (excl_raw as Array).size() >= 4
 	mat.set_shader_parameter("u_comic_gesture", gest_vec)
+	mat.set_shader_parameter("u_comic_micro", Vector4(float(state.jaw_drop), float(state.cheek_lift), float(state.skeptical_w), 1.0 if has_excl else 0.0))
+	if has_excl:
+		mat.set_shader_parameter("u_comic_excl", Vector4(float(excl_raw[0]), float(excl_raw[1]), float(excl_raw[2]), float(excl_raw[3])))
+	else:
+		mat.set_shader_parameter("u_comic_excl", Vector4.ZERO)
 	mat.set_shader_parameter("u_comic_tint", mood_tint)
 
 	mat.set_shader_parameter("u_v3d_eye_l", Vector4(el[0], el[1], el[2], el[3]))

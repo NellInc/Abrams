@@ -36,3 +36,15 @@ checks both executable placement tables, and records each authored image's
 checksum, dimensions and alpha bounds. It writes three supplemental templates;
 the existing frontend renderer retains its program, full-prefix and dialogue
 border checks when loading them.
+
+## Living portrait animation and dual-voice playback
+
+When VANCE living portrait mode is enabled (`docs/pc-vance-portraits.md`),
+`pc_frontend_art.gd` animates Poses 0, 1, 3, 4, and 5 from 5x5 comic atlases
+paired with Classic White (`Alnilam`) and EGA Black (`Algieba`) Gemini 3.1 TTS
+banks (`local-audio/pc-wilson-voices-v1/`), while keeping Pose 2 (facepalm)
+silent with a gentle frustrated shake. Chair- and torso-locked rectangles
+(`WILSON_LOCKED_RECTS`) hold Wilson's chair, shoulders, and desk placement
+steady across all six poses; Reduced Motion restores the exact original
+`office.json` rectangles and static donor art.
+

@@ -33,6 +33,7 @@ var active_wilson_cue := ""
 var active_wilson_style := ""
 var active_wilson_text := ""
 var last_wilson_spoken_key := ""
+var _wilson_fade_tween: Tween = null
 var turret: AudioStreamPlayer
 var loop_transitions: Array[Dictionary] = []
 var loop_states := {"engine":false,"turret":false}
@@ -647,6 +648,11 @@ func _get_wilson_stream(cue_id: String, style: String) -> AudioStreamWAV:
 	wilson_streams[cache_key] = stream
 	return stream
 
+func _cancel_wilson_fade() -> void:
+	if _wilson_fade_tween != null and is_instance_valid(_wilson_fade_tween):
+		_wilson_fade_tween.kill()
+	_wilson_fade_tween = null
+
 func speak_wilson(cue_id: String, style: String) -> bool:
 	if cue_id.is_empty() or not is_instance_valid(wilson_player): return false
 	if transport_muted or focus_muted or source_paused or not voice_enabled or volume * voice_volume <= 0.0:
@@ -656,6 +662,7 @@ func speak_wilson(cue_id: String, style: String) -> bool:
 	if stream == null: return false
 	var bank: Dictionary = wilson_manifest.get("banks", {}).get(bank_name, {})
 	var spoken_text := str(bank.get(cue_id, {}).get("spoken_text", ""))
+	_cancel_wilson_fade()
 	wilson_player.stop()
 	wilson_player.stream = stream
 	var bank_gain := 1.08 if bank_name == "ega" else 1.00
@@ -667,17 +674,28 @@ func speak_wilson(cue_id: String, style: String) -> bool:
 	active_wilson_text = spoken_text
 	return true
 
-func stop_wilson() -> void:
+func stop_wilson(soft := false) -> void:
+	_cancel_wilson_fade()
 	if is_instance_valid(wilson_player) and wilson_player.playing:
 		_remember_playback(wilson_player)
-		wilson_player.stop()
+		if soft and is_inside_tree():
+			var tw := create_tween()
+			_wilson_fade_tween = tw
+			tw.tween_property(wilson_player, "volume_db", -48.0, 0.035)
+			tw.tween_callback(func():
+				if is_instance_valid(wilson_player):
+					wilson_player.stop()
+				_wilson_fade_tween = null
+			)
+		else:
+			wilson_player.stop()
 	active_wilson_cue = ""
 	active_wilson_style = ""
 	active_wilson_text = ""
 
 func sync_wilson_dialogue(dialogue: String, style: String, pose: int) -> void:
 	if pose == 2:
-		stop_wilson()
+		stop_wilson(true)
 		return
 	var cue_id := wilson_cue_for_dialogue(dialogue)
 	if cue_id.is_empty():
@@ -690,7 +708,7 @@ func sync_wilson_dialogue(dialogue: String, style: String, pose: int) -> void:
 	speak_wilson(cue_id, bank_name)
 
 func clear_wilson_dialogue() -> void:
-	stop_wilson()
+	stop_wilson(true)
 	last_wilson_spoken_key = ""
 
 func active_wilson_voice_state() -> Dictionary:

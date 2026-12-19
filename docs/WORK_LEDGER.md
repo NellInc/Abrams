@@ -11038,3 +11038,10 @@ and `span-reel-final/verified.log` under the same evidence directory.
 Working if: a direct replay never grants preview geometry, the near
 lane stays flush, the camera turn leaves both road landmarks fixed,
 and the original controls and other painters survive the crossing.
+
+### 19 December 2026, Comic-Native VANCE living portraits & Col. Wilson dual-voice banks
+
+* Implemented comic-native VANCE living portraits across all four tank crew roles and all six Colonel Wilson poses (Classic White and EGA Black): 5x5 (`2560x2560`) Nano Banana 3 comic atlases (20 mouth shapes including smiling consonants, 4-stage cel blinks, calm phrase-level brow/squint/glare acting, Commander `cheek_grit`), bespoke M1 Abrams crew cockpit backgrounds with steady non-surging QuasiRay ambient GI and bulkhead cast shadows, stationary-calm (`<= 2 mph`) speed-coupled cabin motion, physical hit/damage jostling, and chair/body pose-locked `WILSON_LOCKED_RECTS` keeping Wilson seated behind his desk without chair drift across poses (`docs/pc-vance-portraits.md`).
+* Generated all 406 Col. Wilson briefing/debriefing WAVs (203 Classic White `Alnilam` + 203 EGA Black `Algieba`) plus the Loader `right_tread` retake via Gemini 3.1 Flash TTS, aligned all 864 crew and Wilson WAVs with local `whisper-cli` forced word timestamps (`tools/align_vance_words.py`), added alphanumeric/digit bearing G2P expansion, leveled Wilson loudness (`1.00`/`1.08`), added `35ms` soft fade-out on rapid briefing skips, and registered the runtime-only VANCE pack and Wilson voice bank in `tools/package/allowlist.json` (`"private"`) and `tools/package_build.py`.
+* Verified with `test_pc_vance_portraits.gd` (headless + native Metal GPU), native Metal `pc_portrait_art` (`39.7M` checks), `pc_frontend_art` (`7.1M` checks), `pc_wilson_completion`, `pc_frontend_completeness`, live DOS/PC host `pc_crew_bridge`, `pc_audio_bridge`, `pc_warning_bridge`, `tools.package.git_boundary`, and `tools.package.source_ci`.
+
