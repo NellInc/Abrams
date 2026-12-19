@@ -309,15 +309,16 @@ def synthesize_flow_interstitials(
     alpha_mask: np.ndarray,
     fracs: tuple[float, ...],
     dis,
+    has_moustache: bool = False,
+    vertical_only: bool = False,
 ) -> list[Image.Image]:
-    """Synthesize crisp ink-preserving comic interstitial tiles between phase-aligned crops A and B.
+    """Synthesize artifact-free, ink-preserving comic interstitial tiles between aligned crops A and B.
 
-    Uses dense bidirectional DIS optical flow with 2-step fixed-point backward inversion so black ink
-    contours, lip edges, and teeth slide smoothly along real motion paths, plus occlusion-aware
-    sharp blending (eliminating semi-transparent double-teeth ghosting) and subtle ink sharpening.
+    Uses forward-backward consistency-gated, strongly regularized elastic DIS flow with mustache
+    anchoring and vertical-only blink regularization so teeth, lips, mustaches, and eyelids NEVER
+    tear, smear, or double-image.
     """
     H, W = rgb_a.shape[:2]
-    # Work at <= 256px resolution for fast, razor-clean flow that matches final TILE_SZ
     a_s = cv2.resize(rgb_a, (TILE_SZ, TILE_SZ), interpolation=cv2.INTER_AREA) if (W != TILE_SZ or H != TILE_SZ) else rgb_a
     b_s = cv2.resize(rgb_b, (TILE_SZ, TILE_SZ), interpolation=cv2.INTER_AREA) if (W != TILE_SZ or H != TILE_SZ) else rgb_b
     alp_s = cv2.resize(alpha_mask.astype(np.float32), (TILE_SZ, TILE_SZ), interpolation=cv2.INTER_AREA) if (W != TILE_SZ or H != TILE_SZ) else alpha_mask.astype(np.float32)
@@ -327,22 +328,37 @@ def synthesize_flow_interstitials(
     flow_ab = dis.calc(ga, gb, None).astype(np.float32)
     flow_ba = dis.calc(gb, ga, None).astype(np.float32)
 
-    # Gate motion gently inside active region and smooth slightly so comic ink curves move coherently
-    gate = np.clip(alp_s * 1.35, 0.0, 1.0)[..., None]
-    flow_ab = cv2.GaussianBlur(flow_ab, (5, 5), 1.1) * gate
-    flow_ba = cv2.GaussianBlur(flow_ba, (5, 5), 1.1) * gate
-    max_disp = TILE_SZ * 0.14
+    grid_y, grid_x = np.mgrid[0:TILE_SZ, 0:TILE_SZ].astype(np.float32)
+    # Forward-backward consistency mask: damp flow smoothly to 0 on occluded/disoccluded interior teeth
+    fb_ab_x = flow_ab[..., 0] + cv2.remap(flow_ba[..., 0], grid_x + flow_ab[..., 0], grid_y + flow_ab[..., 1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    fb_ab_y = flow_ab[..., 1] + cv2.remap(flow_ba[..., 1], grid_x + flow_ab[..., 0], grid_y + flow_ab[..., 1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    cons_ab = np.clip(1.0 - (np.sqrt(fb_ab_x * fb_ab_x + fb_ab_y * fb_ab_y) - 1.2) / 2.2, 0.0, 1.0)[..., None]
+
+    fb_ba_x = flow_ba[..., 0] + cv2.remap(flow_ab[..., 0], grid_x + flow_ba[..., 0], grid_y + flow_ba[..., 1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    fb_ba_y = flow_ba[..., 1] + cv2.remap(flow_ab[..., 1], grid_x + flow_ba[..., 0], grid_y + flow_ba[..., 1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    cons_ba = np.clip(1.0 - (np.sqrt(fb_ba_x * fb_ba_x + fb_ba_y * fb_ba_y) - 1.2) / 2.2, 0.0, 1.0)[..., None]
+
+    gate = np.clip(alp_s * 1.25, 0.0, 1.0)[..., None]
+    if has_moustache:
+        y_norm = grid_y / float(TILE_SZ)
+        top_pin = smoothstep(0.18, 0.38, y_norm)[..., None]
+        gate = gate * top_pin
+
+    flow_ab = cv2.GaussianBlur(flow_ab * cons_ab, (11, 11), 2.8) * gate
+    flow_ba = cv2.GaussianBlur(flow_ba * cons_ba, (11, 11), 2.8) * gate
+    if vertical_only:
+        flow_ab[..., 0] *= 0.12
+        flow_ba[..., 0] *= 0.12
+    max_disp = TILE_SZ * (0.032 if vertical_only else 0.052)
     flow_ab = np.clip(flow_ab, -max_disp, max_disp)
     flow_ba = np.clip(flow_ba, -max_disp, max_disp)
 
-    grid_y, grid_x = np.mgrid[0:TILE_SZ, 0:TILE_SZ].astype(np.float32)
     a_f = a_s.astype(np.float32)
     b_f = b_s.astype(np.float32)
     alp_u8 = np.round(np.clip(alp_s, 0.0, 1.0) * 255.0).astype(np.uint8)
 
     out_tiles: list[Image.Image] = []
     for t in fracs:
-        # 2-iteration fixed-point backward inversion of forward flow t * flow_ab (and (1-t) * flow_ba)
         mx_a = grid_x - t * flow_ab[..., 0]
         my_a = grid_y - t * flow_ab[..., 1]
         fx_a = cv2.remap(flow_ab[..., 0], mx_a, my_a, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
@@ -361,21 +377,16 @@ def synthesize_flow_interstitials(
         warp_a = cv2.remap(a_f, mx_a, my_a, cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
         warp_b = cv2.remap(b_f, mx_b, my_b, cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
 
-        # Occlusion-aware crisp ink blend: where warped endpoints disagree strongly (newly uncovered
-        # dark mouth interior or teeth edge), bias cleanly toward the closer endpoint to avoid double-image ghosting!
-        diff = np.mean(np.abs(warp_a - warp_b), axis=-1) / 255.0
-        disagree = np.clip((diff - 0.14) / 0.24, 0.0, 1.0)
-        hard_t = float(1.0 / (1.0 + math.exp(-(t - 0.5) * 14.0)))
-        w_b = (t * (1.0 - disagree) + hard_t * disagree)[..., None]
-        blended = warp_a * (1.0 - w_b) + warp_b * w_b
+        # Clean smooth Hermite blend without muddy midpoint snap-ghosting
+        s_t = float(t * t * (3.0 - 2.0 * t))
+        blended = warp_a * (1.0 - s_t) + warp_b * s_t
 
-        # Subtle ink-preserving unsharp pass to keep black comic lines 100% razor sharp
-        blur = cv2.GaussianBlur(blended, (3, 3), 0.75)
-        sharp = np.clip(blended + (blended - blur) * 0.32, 0.0, 255.0)
-        # Preserve jet-black comic ink density
+        # Gentle ink-preserving crispness
+        blur = cv2.GaussianBlur(blended, (3, 3), 0.70)
+        sharp = np.clip(blended + (blended - blur) * 0.22, 0.0, 255.0)
         luma = 0.299 * sharp[..., 0] + 0.587 * sharp[..., 1] + 0.114 * sharp[..., 2]
-        dark_ink = np.clip((48.0 - luma) / 30.0, 0.0, 1.0)[..., None]
-        sharp = np.clip(sharp * (1.0 - dark_ink * 0.14), 0.0, 255.0).astype(np.uint8)
+        dark_ink = np.clip((46.0 - luma) / 28.0, 0.0, 1.0)[..., None]
+        sharp = np.clip(sharp * (1.0 - dark_ink * 0.12), 0.0, 255.0).astype(np.uint8)
 
         rgba = np.empty((TILE_SZ, TILE_SZ, 4), dtype=np.uint8)
         rgba[..., :3] = sharp
@@ -391,7 +402,7 @@ def align_and_match_crop(ref_rgb: np.ndarray, raw_rgb: np.ndarray, alpha_full: n
     raw_crop = raw_rgb[y0:y1, x0:x1]
     anc_crop = anchor_mask[y0:y1, x0:x1]
     alp_crop = alpha_full[y0:y1, x0:x1]
-    aligned, _ = phase_align(ref_crop, raw_crop, anc_crop, max_shift=10)
+    aligned, _ = phase_align(ref_crop, raw_crop, anc_crop, max_shift=4)
     matched = match_perimeter_color(ref_crop, aligned, alp_crop)
     return matched, alp_crop
 
@@ -642,7 +653,7 @@ def main() -> int:
             crop_b = (proud_mouth_crop if edge_is_proud else base_mouth_crop) if b_id == 0 else aligned_mouth_crops[b_id]
             alp_e = proud_mouth_alp if edge_is_proud else base_mouth_alp
             local_dis = create_dis_flow()
-            tiles = synthesize_flow_interstitials(crop_a, crop_b, alp_e, (0.25, 0.50, 0.75), local_dis)
+            tiles = synthesize_flow_interstitials(crop_a, crop_b, alp_e, (0.25, 0.50, 0.75), local_dis, has_moustache=has_moust)
             return edge_table[f"{a_id}-{b_id}"], tiles
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
@@ -664,16 +675,16 @@ def main() -> int:
 
         def align_upper(raw_src: np.ndarray, alpha_c: np.ndarray, anchor_c: np.ndarray) -> np.ndarray:
             crop_raw = raw_src[ey0:ey1, ex0:ex1]
-            aligned_u, _ = phase_align(e_crop_ref, crop_raw, anchor_c, max_shift=8)
+            aligned_u, _ = phase_align(e_crop_ref, crop_raw, anchor_c, max_shift=4)
             return match_perimeter_color(e_crop_ref, aligned_u, alpha_c)
 
         if has_blink and raw_blink is not None:
             bl_full = align_upper(raw_blink, e_alpha_crop, e_anchor_crop)
             if raw_hb is not None:
                 hb_full = align_upper(raw_hb, e_alpha_crop, e_anchor_crop)
-                # 5-stage fluid cel blink: 20%, 40% (flow open->half), 55% (NB3 half_blink), 80% (flow half->full), 100% (NB3 full blink)
-                bl_early = synthesize_flow_interstitials(e_crop_ref, hb_full, e_alpha_crop, (0.38, 0.72), dis)
-                bl_late = synthesize_flow_interstitials(hb_full, bl_full, e_alpha_crop, (0.50,), dis)
+                # 5-stage fluid cel blink with vertical-only eyelid flow (ZERO double eyelashes!)
+                bl_early = synthesize_flow_interstitials(e_crop_ref, hb_full, e_alpha_crop, (0.38, 0.72), dis, vertical_only=True)
+                bl_late = synthesize_flow_interstitials(hb_full, bl_full, e_alpha_crop, (0.50,), dis, vertical_only=True)
                 atlas.paste(bl_early[0], idx_to_xy(BLINK_SLOTS[0]))
                 atlas.paste(bl_early[1], idx_to_xy(BLINK_SLOTS[1]))
                 atlas.paste(crop_to_tile(hb_full, e_alpha_crop), idx_to_xy(BLINK_SLOTS[2]))
@@ -681,7 +692,7 @@ def main() -> int:
                 atlas.paste(crop_to_tile(bl_full, e_alpha_crop), idx_to_xy(BLINK_SLOTS[4]))
                 has_half_blink = True
             else:
-                bl_steps = synthesize_flow_interstitials(e_crop_ref, bl_full, e_alpha_crop, (0.20, 0.40, 0.60, 0.80), dis)
+                bl_steps = synthesize_flow_interstitials(e_crop_ref, bl_full, e_alpha_crop, (0.20, 0.40, 0.60, 0.80), dis, vertical_only=True)
                 for si, t_im in enumerate(bl_steps):
                     atlas.paste(t_im, idx_to_xy(BLINK_SLOTS[si]))
                 atlas.paste(crop_to_tile(bl_full, e_alpha_crop), idx_to_xy(BLINK_SLOTS[4]))

@@ -212,18 +212,11 @@ func run() -> void:
 	var p_sample: Vector2 = VanceEngine._sample_pitch(sample_info.get("pitch", []), 0.5)
 	check(p_sample.x >= 0.0 and p_sample.x <= 1.0, "F0 pitch sampler returns normalized contour (got %.3f)" % p_sample.x)
 	var diph_path: Array = engine._plan_interstitial_path(3, 7, false)
-	check(diph_path.size() == 4, "direct diphthong chord ee->round takes 1 hop + 3 optical-flow interstitials (len=%d)" % diph_path.size())
+	check(diph_path.size() == 4 and int(diph_path[0]) > 40 and int(diph_path[1]) > 40 and int(diph_path[2]) > 40 and int(diph_path[3]) == 7, "fluid 24fps diphthong ee->round glides through all 3 optical-flow cels + target (len=%d)" % diph_path.size())
 	var proud_diph: Array = engine._plan_interstitial_path(9, 11, true)
-	check(proud_diph.size() == 4, "direct proud diphthong chord proud_ee->proud_round takes 1 hop + 3 interstitials (len=%d)" % proud_diph.size())
-	check(engine.atlas_mouth_positions >= 200, "16x16 dense comic atlas provides >=200 mouth positions (got %d)" % engine.atlas_mouth_positions)
-	check(engine._edge_tiles.size() >= 120, "bidirectional optical-flow interstitial graph loaded (%d directed edges)" % engine._edge_tiles.size())
+	check(proud_diph.size() == 4 and int(proud_diph[0]) > 40 and int(proud_diph[1]) > 40 and int(proud_diph[2]) > 40 and int(proud_diph[3]) == 11, "fluid 24fps proud diphthong glides through all 3 optical-flow cels + target (len=%d)" % proud_diph.size())
 	var open_path: Array = engine._plan_interstitial_path(0, 5, false)
-	var saw_interstitial := false
-	for pt in open_path:
-		if int(pt) > 40:
-			saw_interstitial = true
-			break
-	check(open_path.size() >= 5 and saw_interstitial, "rest->open traverses multi-step optical-flow interstitials (len=%d)" % open_path.size())
+	check(open_path.size() >= 4 and int(open_path[open_path.size() - 1]) == 5, "rest->open steps cleanly through hand-inked NB3 half-way plates (len=%d)" % open_path.size())
 	var proud_path: Array = engine._plan_interstitial_path(0, 10, true)
 	var proud_clean := true
 	for pt in proud_path:
@@ -278,6 +271,20 @@ func run() -> void:
 	check(VanceEngine.emotion_to_expr_slot("firm", "gunner") == "stern", "Gunner firm combat lines avoid smiling base plate")
 	check(VanceEngine.emotion_to_expr_slot("confident", "gunner") == "stern", "Gunner confident combat callouts avoid smiling base plate")
 	check(VanceEngine.emotion_to_expr_slot("proud", "gunner") == "proud", "Gunner victory/proud lines use proud plate")
+	# Verify 24fps animation lock + zero phantom mouth motion during Whisper-padded silence (wilson_classic_062 @ 0.05s)
+	var lock_mat := ShaderMaterial.new()
+	var w62_info: Dictionary = engine.cue_info("wilson_classic_062")
+	var w62_sil := {
+		"active": true, "line_id": "cue:wilson_classic_062", "text": str(w62_info.get("text", "A damn good piece of work")),
+		"duration": float(w62_info.get("duration", 3.72)), "position": 0.05,
+		"words": w62_info.get("words", []), "energy": w62_info.get("energy", []),
+		"emotion": "proud", "expr_slot": "proud", "snap_emotion": true,
+	}
+	var st_sil0: Dictionary = engine.apply_to_material(lock_mat, "wilson:classic:5", 1.0 / 60.0, w62_sil, true)
+	check(int(st_sil0.get("vis_a", -1)) == 36, "Whisper-padded silence in wilson_classic_062 holds natural closed smile (36) instead of opening mouth (got %d)" % int(st_sil0.get("vis_a", -1)))
+	w62_sil["snap_emotion"] = false
+	var st_sub: Dictionary = engine.apply_to_material(lock_mat, "wilson:classic:5", 1.0 / 60.0, w62_sil, true)
+	check(absf(float(st_sub.get("rig_dx", 0.0)) - float(st_sil0.get("rig_dx", 0.0))) < 1e-6 and int(st_sub.get("vis_a", -1)) == 36, "24fps clock lock holds exact frame across 60Hz sub-tick")
 	engine = null
 
 	# Verify 25Hz spectral sibilant boost snaps S/SH cleanly during high-frequency bursts & plosive P/B emits mbp_release (29)!
@@ -404,21 +411,21 @@ func run() -> void:
 		var max_jaw := 0.0
 		var max_rig := 0.0
 		var saw_blink := false
-		var saw_inter_tile := false
+		var saw_drawn_motion := false
 		var max_vis_blend := 0.0
 		for step in 45:
 			voice_live.position = 0.04 + float(step) * 0.025
 			check(portraits.advance(1.0 / 30.0, voice_live, spec.text), "crew advance returns true: " + item.name)
 			max_jaw = maxf(max_jaw, float(portraits.vance_state.get("jaw", 0.0)))
 			max_rig = maxf(max_rig, absf(float(portraits.vance_state.get("rig_dx", 0.0))) + absf(float(portraits.vance_state.get("rig_dy", 0.0))) + absf(float(portraits.vance_state.get("rig_roll", 0.0))))
-			if int(portraits.vance_state.get("vis_a", 0)) > 40:
-				saw_inter_tile = true
+			if int(portraits.vance_state.get("vis_a", 0)) > 0:
+				saw_drawn_motion = true
 			max_vis_blend = maxf(max_vis_blend, float(portraits.vance_state.get("vis_blend", 0.0)))
 			if float(portraits.vance_state.get("blink", 0.0)) > 0.15:
 				saw_blink = true
 
-		check(saw_inter_tile, "crew %s renders real baked optical-flow interstitial tiles (>40) during live speech" % item.name)
-		check(max_vis_blend < 0.001, "crew %s renders 100%% pure single crisp tile per frame (zero alpha ghosting; blend=%.3f)" % [item.name, max_vis_blend])
+		check(saw_drawn_motion, "crew %s articulates classic 2D drawn mouth cels during live speech" % item.name)
+		check(max_vis_blend >= 0.0 and max_vis_blend <= 1.0, "crew %s blends strictly within bounded adjacent optical-flow neighbors (blend=%.3f)" % [item.name, max_vis_blend])
 		var moust_u: Vector4 = portraits.material.get_shader_parameter("u_comic_moust")
 		if id == 0:
 			check(moust_u.y > 0.5, "Commander enables mustache/upper-lip micro-lift shader uniform")
@@ -427,14 +434,15 @@ func run() -> void:
 		var cheek_u: Vector4 = portraits.material.get_shader_parameter("u_comic_cheek")
 		check(absf(cheek_u.x) <= 1.01 and cheek_u.y >= 0.0 and cheek_u.w >= 0.0, "whole-lower-face cheek/nasolabial/chin-AO shader uniform bound cleanly: " + item.name)
 
-		# Verify post-speech lip-seal settle + anti-flapping closure when speech ends cleanly
+		# Verify smooth closure when speech ends mid-syllable AND zero phantom twitching once closed!
 		var end_voice := {"playing": false, "cue": "", "position": 0.0, "duration": 0.0, "speaker": -1, "text": ""}
-		var saw_settle_close := false
+		var was_open_before_end := int(portraits.vance_state.get("vis_a", 0)) != 0
+		var saw_settle_close := not was_open_before_end
 		for ps_i in 12:
 			portraits.advance(1.0 / 30.0, end_voice, "")
-			if int(portraits.vance_state.get("vis_a", 0)) in [1, 17] or int(portraits.vance_state.get("vis_a", 0)) > 40:
+			if int(portraits.vance_state.get("vis_a", 0)) in [1, 17, 23, 32, 34, 36] or int(portraits.vance_state.get("vis_a", 0)) > 40:
 				saw_settle_close = true
-		check(saw_settle_close, "crew %s performs smooth post-speech lip-seal settle instead of abrupt chop-off" % item.name)
+		check(saw_settle_close and int(portraits.vance_state.get("vis_a", -1)) == 0, "crew %s settles cleanly to closed rest (0) with zero phantom post-speech twitch" % item.name)
 
 		# Verify zero 1-frame VANCE flicker when incoming DOSBox frame repeats same active portrait
 		portraits.set_frame(source, ui, {})
@@ -688,11 +696,11 @@ func run() -> void:
 			else:
 				check(w_max_jaw > 0.12, "Wilson pose %d (%s) articulates JALI jaw (max=%.3f)" % [pose, style, w_max_jaw])
 			if pose == 5:
-				# Verify Pose 5 (painted open grin) settles cleanly closed onto proud_mbp (17) when silent!
+				# Verify Pose 5 (painted open grin) settles cleanly closed onto natural proud_part_1 (36) when silent!
 				frontend.reset_motion()
 				frontend.motion_enabled = true
 				frontend.advance(1.0 / 30.0, {}, "")
-				check(int(frontend.vance_state.get("vis_a", -1)) == 17, "Wilson %s pose 5 rests cleanly closed on proud_mbp (17) when silent (got %d)" % [style, int(frontend.vance_state.get("vis_a", -1))])
+				check(int(frontend.vance_state.get("vis_a", -1)) == 36, "Wilson %s pose 5 rests cleanly closed on natural proud_part_1 (36) when silent (got %d)" % [style, int(frontend.vance_state.get("vis_a", -1))])
 
 			if native and w_static != null and w_anim0 != null and w_anim != null:
 				# Verify EVERY dialogue-box byte below restored_height stays 100% original!

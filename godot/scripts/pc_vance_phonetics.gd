@@ -1225,17 +1225,19 @@ func eval_comic_visemes(line_id: String, text: String, duration: float, position
 			elif ph in ["TH", "DH", "L"] and dt > 0.014:
 				th_rel_w = maxf(th_rel_w, k)
 		var vid := int(PHONE_TO_COMIC.get(ph, 4))
-		# Boost visually salient consonants & vowels so every shape reads crisply
+		# Classic 2D animation under-articulation: emphasize unmistakable visual anchors
+		# (M/B/P, F/V, open vowels, rounded OO/W) and de-emphasize rapid filler consonants (T/D/N/K/G)!
 		var sal := 1.0
-		if vid == 1: sal = 1.62
-		elif vid == 2: sal = 1.52
-		elif vid == 9: sal = 1.46
-		elif vid == 10: sal = 1.38
+		if vid == 1: sal = 1.64
+		elif vid == 2: sal = 1.50
+		elif vid == 9: sal = 1.32
+		elif vid == 10: sal = 1.28
 		elif vid == 12: sal = 1.44
-		elif vid == 8: sal = 1.34
-		elif vid == 11: sal = 1.24
-		elif vid in [5, 6, 7, 15]: sal = 1.26
-		elif vid in [13, 14]: sal = 1.18
+		elif vid == 8: sal = 1.22
+		elif vid == 11: sal = 0.72  # under-articulate K/G/NG/HH so vowels flow cleanly
+		elif vid == 13: sal = 0.80  # under-articulate rapid T/D/N/IH filler chatter
+		elif vid in [5, 6, 7, 15]: sal = 1.36
+		elif vid == 14: sal = 1.15
 		elif vid == 0: sal = 1.30 if float(ev.br) < 0.1 else 0.35
 
 		# Real 25Hz spectral acoustic snapping:
@@ -1288,13 +1290,13 @@ func eval_comic_visemes(line_id: String, text: String, duration: float, position
 			if v == 1: return 17             # proud_mbp
 			if v == 2: return 18             # proud_fv
 			if v == 8: return 19             # proud_th_l
-			if v == 3: return 9              # proud_ee
-			if v == 13: return 37            # proud_part_2 (IH/T/D/N)
-			if v == 11: return 36            # proud_part_1 (velar/soft)
+			if v == 3: return 9              # proud_ee (softened dynamically in engine on unstressed syllables!)
+			if v == 13: return 37            # proud_part_2 (warm relaxed, less toothy!)
+			if v == 11: return 36            # proud_part_1 (gentle warm smile)
 			if v == 4: return 16             # proud_mid
-			if v == 10: return 39            # proud_wide (AE/AY)
+			if v == 10: return 16            # proud_mid (avoid constant wide toothpaste grin on AE!)
 			if v == 5: return 10             # proud_open
-			if v in [6, 14, 15]: return 38   # proud_oh (AW/OH/ER)
+			if v in [6, 14, 15]: return 38   # proud_oh (warm rounded)
 			if v in [7, 9, 12]: return 11    # proud_round
 		if v == 12: return 22                # tight_oo (pursed UW/W)
 		if is_stern and v == 3: return 20    # grit_ee (controlled stern EE/S)

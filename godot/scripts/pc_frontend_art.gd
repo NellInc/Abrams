@@ -2,12 +2,12 @@ extends TextureRect
 ## Whole-region source matches protect original dialogue and unknown transitions.
 const CATALOG_SHA := "87cf126af7520262c54a2fd2e4d8b6ede201e9046e0554657beeec41c46cef5d"
 const ART := [
-	["office-background-v1.png","10b11880b68761c15f475b55ddbb1c9d0ed70a46886f6afc48920b71373882f3",Vector2i(1586,992)],
+	["office-background-v1.png","1f804c91d6f0cfa0e07e99d6a972d921a64bdcc0ed28ce0f07ba59780e1679bf",Vector2i(1586,992)],
 	["wilson-v1.png","860fb14285666feef9e01423a8363e80eb5b9a4d616584ed910e57968480c5d2",Vector2i(1293,1217)],
 	["wilson-gesture-v2.png","9c3390390ffcc5e8e221207f4eb6a141cb5d179f6e5eddcd63198478478c9df6",Vector2i(1294,1216)],
 	["wilson-facepalm-v1.png","008fbf45300cdd8d58471b02f42dcf5067e91329e8434f53ff7f09eea0a7918f",Vector2i(1293,1217)]
 ]
-const BLACK_WILSON_OFFICE := ["wilson-black-v1/office-background-v1.png","9847e1b28f0d2d54c95e3e535085d96f37e7ddcb82517777f2ecf1502f6a0e96",Vector2i(1586,992)]
+const BLACK_WILSON_OFFICE := ["wilson-black-v1/office-background-v1.png","24968f482dc883a6581ffb2db21b1b1f1b48fdea7ef9bb8d1d9eb738f937ccf5",Vector2i(1586,992)]
 # Chair- and torso-locked 320x200 rectangles for VANCE living mode so Wilson's
 # chair, shoulders, collar, and desk contact stay sub-pixel locked across all 6 poses.
 # Static / Reduced Motion mode retains each template's original office.json portrait_rect.
