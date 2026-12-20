@@ -5,6 +5,13 @@ signal settings_selected
 signal artwork_selected
 signal mission_guide_selected
 signal quit_selected
+signal service_record_selected
+var service_record_available := false
+var large_commands := false
+var large_captions := false
+const Keyboard = preload("res://scripts/pc_keyboard.gd")
+const RangeCoach = preload("res://scripts/range_coach.gd")
+var coach := RangeCoach.new()
 var embedded := false
 signal range_active_changed(active: bool)
 signal motion_requested(reduced: bool)
@@ -425,8 +432,10 @@ func _physics_process(_delta: float) -> void:
 	var events: Array = sim.tick(input)
 	for event in events:
 		_process_event(event)
+	var feedback := coach.observe(sim,input,events,map_overview,scan_angle)
+	if feedback != "": set_notice(feedback)
 	if not was_locked and sim.locked:
-		announce("GUNNER", "Target acquired.", "target")
+		announce("GUNNER", "Target acquired. Check ON AIM before firing.", "target")
 	_update_targets()
 	if sim.status != "active":
 		ui.rebuild_buttons()
@@ -518,7 +527,12 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	if event.meta_pressed or event.ctrl_pressed or event.alt_pressed:
 		return
+	if Keyboard.alternate_brake != 0 and event.keycode == Keyboard.alternate_brake:
+		commands.stop = true
+		get_viewport().set_input_as_handled()
+		return
 	match event.keycode:
+		KEY_G: coach.guided = not coach.guided
 		KEY_F1,KEY_F2,KEY_F3,KEY_F4:
 			commands.station = int(event.keycode-KEY_F1)
 			scan_angle = 0
@@ -571,6 +585,7 @@ func start_range() -> void:
 	range_active_changed.emit(true)
 	_ensure_range_world()
 	sim.reset()
+	coach = RangeCoach.new()
 	hit_count = 0
 	shots = 0
 	_reset_presentation()
@@ -835,7 +850,7 @@ func save_range() -> void:
 	if file == null:
 		set_notice("Save failed: cannot open user data directory.")
 		return
-	var ok: bool = file.store_var({"simulation":sim.snapshot(),"shots":shots,"hits":hit_count},false)
+	var ok: bool = file.store_var({"simulation":sim.snapshot(),"shots":shots,"hits":hit_count,"coach":coach.save()},false)
 	file.flush()
 	ok = ok and file.get_error() == OK
 	file.close()
@@ -859,6 +874,8 @@ func load_range() -> void:
 		return
 	shots = data.shots
 	hit_count = data.hits
+	coach = RangeCoach.new()
+	coach.restore(data)
 	_reset_presentation()
 	ui.resume_reload(sim.reload_ticks,int(sim.rules.reload_ticks[sim.weapon if sim.weapon < 3 else 0]))
 	commands.clear()

@@ -455,3 +455,24 @@ test('startup storage_warning is announced in status and synced to storage statu
   assert.ok(writes.some(entry => entry.toolbarHidden === false && entry.value === expected), 'warning re-synced after toolbar became visible');
 });
 
+
+test('older recovery needs selection and checkpoint feedback survives unrelated notices', async () => {
+  const f = fixture(); await start(f);
+  const current = state(false);
+  current.slots.unshift({slot: 0, valid: true, exists: true, earlier_recovery: true, undo_unavailable: true,
+    stage: 'Briefing', saved_at: '2026-10-14T12:00:00Z'});
+  f.ctx.testAPI.updateToolbar(current);
+  assert.match(f.el('#web-recovery-status').textContent, /Cannot undo.*Earlier recovery.*Briefing/);
+  assert.match(f.el('#web-load-slot').options.at(-1).textContent, /Earlier recovery.*Briefing/);
+  f.events.keydown({target: f.el('#game-canvas'), code: 'KeyL', shiftKey: true, ctrlKey: true, altKey: true,
+    preventDefault() {}, stopImmediatePropagation() {}});
+  assert.equal(f.sent.length, 0);
+  assert.equal(f.el('#web-checkpoints').open, true);
+  assert.equal(f.el('#web-load-slot').value, '0');
+  f.ctx.testAPI.updateToolbar({...current, busy: true, message: 'Loading state...'});
+  assert.match(f.el('#web-checkpoint-status').textContent, /Loading/);
+  f.hosts[0].status({type: 'state_result', success: false, message: 'Capture failed'});
+  f.ctx.testAPI.updateToolbar({...current, message: 'Audio changed'});
+  assert.match(f.el('#web-checkpoint-status').textContent, /Progress unchanged.*retry.*Capture failed/);
+  assert.equal(f.el('#web-load-slot').value, '0');
+});

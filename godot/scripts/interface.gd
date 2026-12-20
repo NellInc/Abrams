@@ -1,5 +1,6 @@
 extends Control
 ## Resolution-independent instrument panel; actual buttons retain keyboard focus.
+const Keyboard = preload("res://scripts/pc_keyboard.gd")
 const FieldTheme = preload("res://scripts/pc_interface_theme.gd")
 const FieldPanel = preload("res://scripts/pc_tactical_panel.gd")
 const Chrome = preload("res://scripts/pc_tactical_chrome.gd")
@@ -97,7 +98,9 @@ func rebuild_buttons(focus_index: int = 0) -> void:
 	elif main.screen == "extras" and main.embedded:
 		button("COMPARE ARTWORK",Rect2(90,573,420,54),main.open_artwork)
 		button("MISSION GUIDE",Rect2(90,635,420,54),main.open_mission_guide)
-		button("MAIN MENU",Rect2(90,697,420,54),func(): main.set_screen("menu"))
+		if main.service_record_available:
+			button("SERVICE RECORD",Rect2(90,697,420,54),func(): main.service_record_selected.emit())
+		button("MAIN MENU",Rect2(90,759 if main.service_record_available else 697,420,54),func(): main.set_screen("menu"))
 	elif main.screen in ["menu","extras"]:
 		button("PRACTICE RANGE",Rect2(90,515,420,54),main.start_range)
 		button("COMPARE ARTWORK",Rect2(90,577,420,54),main.open_artwork)
@@ -130,7 +133,8 @@ func rebuild_buttons(focus_index: int = 0) -> void:
 	elif main.sim.status != "active":
 		button("RESTART RANGE",Rect2(556,540,488,56),main.start_range)
 		if main.embedded:
-			button("EXTRAS",Rect2(556,610,238,56),func(): main.set_screen("extras"))
+			button("SCENARIO",Rect2(556,610,238,56),func(): main.set_screen("menu"); main.game_selected.emit("scenario"))
+			button("EXTRAS",Rect2(556,676,488,48),func(): main.set_screen("extras"))
 			button("MAIN MENU",Rect2(806,610,238,56),func(): main.set_screen("menu"))
 		else:
 			button("MAIN MENU",Rect2(556,610,488,56),func(): main.set_screen("menu"))
@@ -402,7 +406,12 @@ func _menu() -> void:
 		text(Vector2(91,410),"B A T T L E   T A N K",32,cream,true)
 		text(Vector2(90,450),"F A N   R E M A S T E R",22,amber,true)
 
-	if main.screen == "extras" and main.embedded:
+	if main.screen == "menu" and main.embedded:
+		var hints := ["Choose mission, time and skill.", "Assigned missions. Results recorded.", "Four stationary targets. Separate save."]
+		for i in mini(3,buttons.size()):
+			if buttons[i].node.has_focus():
+				text(Vector2(90,496),hints[i],17,cream)
+	elif main.screen == "extras" and main.embedded:
 		text(Vector2(90,506),"EXTRAS",30,amber,true)
 	elif not main.embedded:
 		text(Vector2(90,492),"EXTRAS",26,amber,true)
@@ -426,7 +435,7 @@ func _manual() -> void:
 			text(Vector2(columns[column],y),pair[0],16,cream)
 			text(Vector2(columns[column],y+21),pair[1],13,muted)
 	line(Vector2(90,710),Vector2(1510,710))
-	text(Vector2(90,745),"RANGE DRILL: Enter, L, Space. Select the next target and choose the appropriate ammunition.",16,green)
+	text(Vector2(90,745),"G   Guided drills     Enter   Select     L   Track     Space   Fire when ON AIM and READY",16,green)
 
 func _missions() -> Array:
 	if not _missions_loaded:
@@ -534,7 +543,7 @@ func _instruments() -> void:
 	line(Vector2(52,730),Vector2(1548,730),muted)
 	if not main.reference_range: _range_housing(sim.station)
 	text(Vector2(80,39),"M1A1  /  " + STATIONS[sim.station],23,cream,true)
-	text(Vector2(80,66),"PRACTICE RANGE",13,amber)
+	text(Vector2(80,66),"PRACTICE RANGE   G  " + ("FREE PRACTICE" if main.coach.guided else "GUIDED DRILLS"),13,amber)
 	text(Vector2(1134,52),"%02d:%02d" % [sim.elapsed_ticks/3600,(sim.elapsed_ticks/60)%60],24,cream)
 	_compass()
 	if optic:
@@ -562,7 +571,7 @@ func _instruments() -> void:
 			if Rect2(72,100,1456,605).has_point(p):
 				draw_rect(Rect2(p-Vector2(26,21),Vector2(52,42)),halo_for(tint),false,3.0)
 				rect(Rect2(p-Vector2(26,21),Vector2(52,42)),tint,true)
-				optic_text(p+Vector2(34,-15),"LOCK" if sim.locked else "SELECT",13,tint)
+				optic_text(p+Vector2(34,-15),main.coach.sight(sim),13,tint)
 				optic_text(p+Vector2(34,8),"%04d M" % int(sim.pos.distance_to(target.pos)),13,tint)
 	# Bottom instrument strip.
 	for x in [334,642,1000,1288]:
@@ -598,22 +607,26 @@ func _instruments() -> void:
 	text(Vector2(1318,766),"M240 / SMOKE",13,muted)
 	text(Vector2(1318,814),"%02d / %d" % [sim.ammo[3],sim.smoke_count],36,cream,true)
 	line(Vector2(80,846),Vector2(1520,846))
-	if main.reference_range:
+	if main.reference_range and not main.large_commands:
 		text(Vector2(80,879),"F1 GUNNER    F2 COMMANDER    F3 CUPOLA    F4 DRIVER",13,muted)
 		text(Vector2(929,879),"ENTER SELECT   L LOCK   SPACE FIRE   Z ZOOM",13,amber)
 	else:
 		var scale_factor := maxf(0.01,minf(size.x/1600.0,size.y/900.0))
 		var x := 72.0
 		for i in STATIONS.size():
-			x += Chrome.keycap(self,mono,Vector2(x,881),"F"+str(i+1),STATIONS[i],sim.station==i,17,false,scale_factor)
+			x += Chrome.keycap(self,mono,Vector2(x,881),"F"+str(i+1),STATIONS[i],sim.station==i,22 if main.large_commands else 17,false,scale_factor)
 		x = 968.0
 		for item in Chrome.COMMANDS[sim.station+1]:
-			x += Chrome.keycap(self,mono,Vector2(x,881),item[0],item[1],false,16,true,scale_factor)
+			var key: String = Keyboard.brake_label() if item[0] == "KP5" else item[0]
+			x += Chrome.keycap(self,mono,Vector2(x,881),key,item[1],false,22 if main.large_commands else 16,true,scale_factor)
 	if sim.station == 1:
 		_commander_map()
 	if main.subtitles and main.subtitle_time > 0:
 		rect(Rect2(280,663,1040,45),Color(0.025,0.04,0.025,0.88))
-		text(Vector2(302,693),main.subtitle,17,cream)
+		text(Vector2(302,693),main.subtitle,24 if main.large_captions else 17,cream)
+	if main.coach.guided:
+		rect(Rect2(280,90,1040,38),panel)
+		text(Vector2(302,116),main.coach.prompt(sim),20 if main.large_commands else 17,cream)
 	if main.show_damage:
 		rect(Rect2(104,130,430,220),panel)
 		text(Vector2(128,172),"VEHICLE STATUS",30,amber,true)
@@ -622,11 +635,11 @@ func _instruments() -> void:
 		text(Vector2(128,277),"Practice targets do not return fire.",13,muted)
 		text(Vector2(128,310),"D  CLOSE",13,amber)
 	if main.show_help:
-		rect(Rect2(980,115,535,302),panel)
-		text(Vector2(1004,154),"RANGE CONTROLS",29,amber,true)
-		var rows := ["ARROWS drive / turn    C hull / turret","1 HEAT   2 SABOT   3 AX   M machine gun","ENTER select   L lock   SPACE fire","A align   T thermal   Z zoom","S smoke   R radio   D damage","F1-F4 stations   F7-F10 scan   H close"]
+		rect(Rect2(980,132,535,342),panel)
+		text(Vector2(1004,168),"RANGE CONTROLS",29,amber,true)
+		var rows := ["ARROWS drive / turn    C hull / turret","1 HEAT   2 SABOT   3 AX   M machine gun","ENTER select   L lock   SPACE fire","A align   T thermal   Z zoom","S smoke   R radio   D damage","F1-F4 stations   F7-F10 scan   H close","G drills   KP5 brake   Alternate " + (Keyboard.brake_label() if Keyboard.alternate_brake else "off")]
 		for i in range(rows.size()):
-			text(Vector2(1004,195+i*34),rows[i],14,cream)
+			text(Vector2(1004,205+i*34),rows[i],14,cream)
 	if main.paused:
 		_pause()
 	elif sim.status != "active":
@@ -672,7 +685,7 @@ func _reticle(tint: Color) -> void:
 	draw_circle(center,2,tint)
 	optic_text(Vector2(87,125),"GPS   /   " + ("THERMAL" if main.sim.thermal else "DAY OPTIC"),15,tint)
 	optic_text(Vector2(1390,125),["1X","3X","10X"][main.sim.zoom_level] if main.sim.station == 0 else "WIDE",15,tint)
-	optic_text(Vector2(88,637),"TADS  " + ("LOCKED" if main.sim.locked else "SEARCH"),15,tint)
+	optic_text(Vector2(88,637),"TADS  " + main.coach.sight(main.sim) + ("  " + str(main.sim.targets[main.sim.selected_target].name) if main.sim.selected_target >= 0 else ""),15,tint)
 	optic_text(Vector2(1240,637),"%s  %02d" % [WEAPONS[main.sim.weapon], main.sim.ammo[main.sim.weapon]],18,tint)
 
 # A faint contrasting halo keeps optic ink legible over both bright sky and dark meadow.
@@ -698,7 +711,7 @@ func optic_text(at: Vector2, value: String, font_size: int, tint: Color) -> void
 	text(at,value,font_size,tint)
 
 func _commander_map() -> void:
-	var area := Rect2(88,138,440,430) if not main.map_overview else Rect2(410,115,780,590)
+	var area := Rect2(88,138,440,430) if not main.map_overview else Rect2(410,132 if main.coach.guided else 115,780,570 if main.coach.guided else 590)
 	rect(area,panel)
 	text(area.position+Vector2(24,36),"RANGE MAP  /  Z " + ("CLOSE" if main.map_overview else "OVERVIEW"),18,amber,true)
 	var inner := Rect2(area.position+Vector2(24,65),area.size-Vector2(48,88))
@@ -708,6 +721,11 @@ func _commander_map() -> void:
 	# Overview shows the whole drivable range (padded bounds); close keeps the target-lane window.
 	var b: Array = main.sim.range_data.bounds
 	var extent := Rect2(b[0]-100,b[2]-100,b[1]-b[0]+200,b[3]-b[2]+200) if main.map_overview else Rect2(-450,-1400,900,1750)
+	# Ground lane and the four stake pairs from landscape.gd.
+	line(map_point(Vector2(0,200),inner,extent),map_point(Vector2(0,-1800),inner,extent),muted,2)
+	for z in [-80,-160,-260,-400]:
+		for x in [-30,30]:
+			draw_circle(map_point(Vector2(x,z),inner,extent),2,cream)
 	for target in main.sim.targets:
 		var p: Vector2 = map_point(target.pos,inner,extent)
 		draw_circle(p,5.0,amber if target.alive else muted)
@@ -739,9 +757,14 @@ func _pause() -> void:
 
 func _debrief() -> void:
 	rect(Rect2(0,0,1600,900),Color(0.01,0.018,0.012,0.86))
-	text(Vector2(580,250),"RANGE DEBRIEF",18,amber)
-	text(Vector2(580,326),"EXERCISE COMPLETE" if main.sim.status == "won" else "EXERCISE ENDED",52,cream,true)
-	line(Vector2(580,356),Vector2(1020,356))
-	text(Vector2(580,399),"ROUNDS FIRED      %03d" % main.shots,19,cream)
-	text(Vector2(580,438),"HITS REGISTERED   %03d" % main.hit_count,19,cream)
-	text(Vector2(580,484),"Calibration results, not campaign scoring.",14,muted)
+	var coach = main.coach
+	var result: Array = coach.outcome(main.sim)
+	text(Vector2(556,219),"RANGE DEBRIEF",18,amber)
+	text(Vector2(556,283),str(result[0]).to_upper(),42,cream,true)
+	line(Vector2(556,310),Vector2(1044,310))
+	text(Vector2(556,348),"WEAPON            SHOTS      HITS",18,muted)
+	text(Vector2(556,385),"MAIN GUN            %03d       %03d" % [main.shots-coach.mg_shots-coach.legacy_shots,main.hit_count-coach.mg_hits-coach.legacy_hits],18,cream)
+	text(Vector2(556,419),"M240                %03d       %03d" % [coach.mg_shots,coach.mg_hits],18,cream)
+	if coach.legacy_shots:
+		text(Vector2(556,453),"OLDER SAVE (MIXED)  %03d       %03d" % [coach.legacy_shots,coach.legacy_hits],18,muted)
+	_wrapped_text(Vector2(556,489),result[1],488,16,amber,24)

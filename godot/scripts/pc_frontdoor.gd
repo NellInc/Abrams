@@ -223,8 +223,21 @@ func open_settings(overlay := false) -> void:
 	reset_display.pressed.connect(func():menu.reset_quality();_show_settings_error())
 	display.add_child(reset_display)
 	var audio := _settings_group("AUDIO")
+	var speech := _console_button(_speech_label(),38,14)
+	audio.add_child(speech)
+	speech.pressed.connect(func():
+		_toggle_speech_mix()
+		speech.text=_speech_label())
+	if menu.audio and menu.audio.has_method("get_stream") and "presentation_bus" in menu.audio:
+		var preview := MixPreview.new()
+		audio.add_child(preview)
+		preview.setup(menu,_console_button("PREVIEW MIX",38,14),_mono_label("",15,InterfaceTheme.TEXT))
 	var reset_audio := _console_button("RESTORE DEFAULT MIX",38,14)
-	reset_audio.pressed.connect(func():menu.reset_mix();_show_settings_error())
+	reset_audio.pressed.connect(func():
+		_before_speech.clear()
+		speech.text=_speech_label()
+		menu.reset_mix()
+		_show_settings_error())
 	audio.add_child(reset_audio)
 	var core_heading := _heading_label("CORE MIX",19,InterfaceTheme.ACCENT)
 	audio.add_child(core_heading)
@@ -286,6 +299,118 @@ func open_settings(overlay := false) -> void:
 	_resize_settings()
 	_show_settings_error()
 	back.grab_focus()
+
+# Retain undo across visits to Settings. Leave master, speech and individual
+# channels alone, including Off. Commit all three group changes together.
+var _before_speech := {}
+
+func _speech_label() -> String:
+	return "SPEECH FIRST" if _before_speech.is_empty() else "UNDO SPEECH FIRST"
+
+func _toggle_speech_mix() -> void:
+	if _before_speech.is_empty():
+		var factors := {"effects":0.55,"motors":0.5,"music":0.4}
+		for key in factors:
+			_before_speech[key]=menu.settings[key]
+			menu.settings[key]=roundi(menu.settings[key]*factors[key])
+	else:
+		menu.settings.merge(_before_speech,true)
+		_before_speech.clear()
+	menu._commit(true)
+
+# These players belong to Settings. Never dispatch demo events to the guest,
+# the live crew queue, portraits or combat impulse tracker.
+class MixPreview extends VBoxContainer:
+	const CUES := ["engine","cannon","voice_loaded","voice_pc_hit_one_eight_eight"]
+	const CAPTIONS := ["Engine","Cannon","Loader: Up!","Crew: We've been hit! Bearing 188"]
+	var source: Node
+	var button: Button
+	var caption: Label
+	var players: Array[AudioStreamPlayer] = []
+	var step := -1
+	var remaining := 0.0
+
+	func setup(menu: MenuBar, control: Button, line: Label) -> void:
+		set_process(false)
+		source=menu.audio
+		button=control
+		caption=line
+		add_child(button)
+		add_child(caption)
+		caption.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		caption.text="Engine, cannon and crew"
+		button.pressed.connect(_toggle)
+		menu.mix_changed.connect(_refresh)
+		menu.focus_mute_state_changed.connect(_focus_changed)
+		visibility_changed.connect(_visibility_changed)
+
+	func _visibility_changed() -> void:
+		if not is_visible_in_tree(): _stop()
+
+	func _focus_changed(muted: bool) -> void:
+		if muted: _stop()
+
+	func _stop() -> void:
+		set_process(false)
+		step=-1
+		for player in players: player.stop()
+		button.text="PREVIEW MIX"
+		caption.text="Engine, cannon and crew"
+
+	func _blocked() -> bool:
+		return source.muted or source.focus_muted or source.transport_muted or source.volume<=0
+
+	func _toggle() -> void:
+		if step>=0:
+			_stop()
+			return
+		if _blocked():
+			caption.text="Audio is muted"
+			return
+		if players.is_empty():
+			for cue in CUES:
+				var stream: AudioStream=source.engine.stream if cue=="engine" else source.get_stream(cue)
+				if not stream:
+					for previous in players: previous.queue_free()
+					players.clear()
+					caption.text="Preview recording unavailable"
+					return
+				var player := AudioStreamPlayer.new()
+				player.stream=stream
+				player.bus=source.presentation_bus
+				add_child(player)
+				players.append(player)
+		button.text="STOP PREVIEW"
+		set_process(true)
+		_begin(0)
+
+	func _refresh() -> void:
+		if step<0: return
+		if _blocked():
+			_stop()
+			return
+		var voice: float=source.volume*source.voice_volume*0.8 if source.voice_enabled else 0.0
+		var gains := [source.volume*source.motor_volume*source.cue_gain("engine")*0.08,
+			source.effect_gain("cannon"),voice,voice]
+		for i in players.size():
+			players[i].volume_linear=gains[i]
+
+	func _begin(index: int) -> void:
+		step=index
+		_refresh()
+		if step<0: return
+		caption.text=CAPTIONS[step]
+		players[step].play()
+		remaining=0.7 if step<2 else players[step].stream.get_length()+0.2
+
+	func _process(delta: float) -> void:
+		if _blocked():
+			_stop()
+			return
+		remaining-=delta
+		if remaining<=0:
+			if step+1<players.size(): _begin(step+1)
+			else: _stop()
 
 ## A drag applies each gain live and saves once on release, instead of writing
 ## the settings file and rebuilding every Audio submenu on each slider tick.

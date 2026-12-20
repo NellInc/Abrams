@@ -963,3 +963,29 @@ test('loading an empty slot clears stale storedSlots status instead of marking i
   await assert.rejects(ctx.self.state({op: 'load_state', id: 9, slot: 2}), /Local slot 2 is empty/);
   assert.equal(ctx.self.storedSlots.has(2), false);
 });
+
+test('second load without capture retains the dated earlier session until explicitly restored', async () => {
+  const {ctx, storage, cores, replies, saved} = restoreContext();
+  saved.sample.program.name = 'BRIEF';
+  await ctx.self.state({op: 'load_state', id: 1, slot: 1});
+  const first = storage.rows.get(0);
+  assert.equal(replies.at(-1).packet.slots[0].earlier_recovery, false);
+  assert.equal(replies.at(-1).packet.slots[1].stage, 'Briefing');
+  const live = cores.at(-1);
+  const send = live.postMessage.bind(live);
+  live.postMessage = message => message.op === 'capture'
+    ? queueMicrotask(() => live.onmessage({data: {id: message.id, ok: false, message: 'capture failed'}}))
+    : send(message);
+  await ctx.self.state({op: 'load_state', id: 2, slot: 1});
+  const second = replies.at(-1).packet;
+  assert.equal(second.success, true);
+  assert.equal(storage.rows.get(0), first);
+  assert.equal(second.slots[0].label, 'Earlier recovery');
+  assert.equal(second.slots[0].saved_at, first.savedAt);
+  assert.equal(second.slots[0].undo_unavailable, true);
+  await ctx.self.state({op: 'load_state', id: 3, slot: 0});
+  const restored = replies.at(-1).packet;
+  assert.equal(restored.restored.program.name, 'current');
+  assert.equal(restored.slots[0].earlier_recovery, false);
+  assert.equal(restored.slots[0].undo_unavailable, false);
+});

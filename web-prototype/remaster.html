@@ -39,6 +39,7 @@
     .web-controls select { max-width: min(100%, 25rem); min-width: 0; min-height: 40px; }
     .web-controls .control-feedback { flex-basis: 100%; min-width: 0; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
     .web-controls .control-feedback:empty { display: none; }
+    #web-checkpoint-status, #web-recovery-status { text-align: center; color: var(--yellow); }
     #graphics-description { color: var(--muted); margin-bottom: 12px; }
     #web-control-status, #web-storage-status { text-align: center; }
     .file-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 23rem), 1fr)); gap: 20px 36px; margin-block: 24px; }
@@ -110,6 +111,7 @@
     </div>
     <details id="web-checkpoints" class="extended-controls" name="player-panel">
       <summary>Save &amp; load</summary>
+      <p class="control-feedback">Loading also rewinds campaign files. Save first if you need this moment. Undo depends on a successful recovery capture.</p>
       <div class="checkpoint-grid">
         <div class="slot-actions">
           <label for="web-save-slot">Save</label>
@@ -154,6 +156,8 @@
       <p class="control-feedback">Antialiasing smooths scenery edges. Anisotropic filtering keeps angled textures clearer. Quality stays at your chosen level.</p>
       <output id="web-settings-status" class="control-feedback" aria-live="polite"></output>
     </details>
+    <output id="web-checkpoint-status" class="control-feedback" aria-live="polite"></output>
+    <span id="web-recovery-status" class="control-feedback" role="status"></span>
     <span id="web-storage-status" class="control-feedback" role="status"></span>
     <output id="web-control-status" class="control-feedback" aria-live="polite"></output>
   </nav>
@@ -165,6 +169,7 @@
     <section class="setup" aria-labelledby="title">
       <h1 id="title">Abrams Fan Remaster, in your browser.</h1>
       <p>Play the original PC game with the remaster's artwork and controls. Choose your supported original PC game folder. Your game files stay in this browser and are never sent to the site.</p>
+      <p>Checkpoints stay in this browser profile. To resume later, select the original folder again, start the game, then choose Save &amp; load and load your checkpoint.</p>
       <div class="file-choices">
         <div class="file-choice">
           <label for="game-folder">Original PC game folder</label>

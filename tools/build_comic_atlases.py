@@ -263,6 +263,30 @@ def match_perimeter_color(ref_rgb: np.ndarray, src_rgb: np.ndarray, alpha: np.nd
         gain = max(0.86, min(1.16, r_iqr / max(s_iqr, 6.0))) if s_iqr > 8.0 else 1.0
         bias = max(-26.0, min(26.0, r_med - gain * s_med))
         out[..., c] = np.clip(out[..., c] * gain + bias, 0.0, 255.0)
+    # Ink-preserving harmonic Poisson boundary membrane: smoothly interpolates residual
+    # perimeter lighting/cheek-shadow differences across the lip core while protecting ink!
+    bnd = (alpha <= 0.18)
+    if bnd.sum() >= 40 and (alpha > 0.5).sum() >= 40:
+        H, W = alpha.shape
+        raw_diff = np.clip(ref_f - out, -38.0, 38.0)
+        sh = min(40, max(20, H // 4))
+        sw = min(40, max(20, W // 4))
+        bnd_s = cv2.resize(bnd.astype(np.float32), (sw, sh), interpolation=cv2.INTER_AREA) > 0.5
+        diff_s = cv2.resize(raw_diff, (sw, sh), interpolation=cv2.INTER_AREA)
+        bnd_val = cv2.GaussianBlur(diff_s, (3, 3), 0.9)
+        mem = np.zeros_like(diff_s)
+        for c in range(3):
+            mem[..., c] = float(np.median(bnd_val[..., c][bnd_s]))
+        mem[bnd_s] = bnd_val[bnd_s]
+        k4 = np.array([[0.0, 0.25, 0.0], [0.25, 0.0, 0.25], [0.0, 0.25, 0.0]], dtype=np.float32)
+        for _ in range(45):
+            mem = cv2.filter2D(mem, -1, k4, borderType=cv2.BORDER_REPLICATE)
+            mem[bnd_s] = bnd_val[bnd_s]
+        mem_full = cv2.resize(mem, (W, H), interpolation=cv2.INTER_CUBIC)
+        luma = 0.299 * out[..., 0] + 0.587 * out[..., 1] + 0.114 * out[..., 2]
+        ink_prot = np.clip((luma - 28.0) / 52.0, 0.0, 1.0)[..., None]
+        core_w = (1.0 - 0.35 * np.clip((alpha - 0.55) / 0.45, 0.0, 1.0))[..., None]
+        out = np.clip(out + mem_full * ink_prot * core_w, 0.0, 255.0)
     return out.astype(np.uint8)
 
 

@@ -445,6 +445,7 @@ def supervise(args, argv, lock_saves, validate_command):
                         elif live_overlay_error is None:
                             if slot == 0: previous_recovery = selected
                             store.write(0, capture)
+                            store.recovery_current = False
                         if selected:
                             with tempfile.TemporaryDirectory(prefix='.restore-', dir=store.root,
                                                              ignore_cleanup_errors=True) as restore_dir:
@@ -462,10 +463,16 @@ def supervise(args, argv, lock_saves, validate_command):
                                 aside, damaged_aside = damaged_aside, None
                                 try: aside.unlink()
                                 except OSError as error: print(f'Damaged overlay copy kept: {error}', file=sys.stderr, flush=True)
+                        earlier_load = slot == 0 and store.undo_unavailable
+                        if selected:
+                            store.recovery_current = live_overlay_error is None
+                            store.undo_unavailable = live_overlay_error is not None
                         message = {'save_state': f'Slot {slot} saved',
                                    'load_state': ('Restored previous session' if slot == 0 else
                                                   f'Slot {slot} loaded; previous session kept in recovery slot'),
                                    'load_previous': f'Overwritten slot {slot} loaded; previous session kept in recovery slot'}[operation]
+                        if earlier_load:
+                            message = 'Restored earlier recovery'
                         if live_overlay_error is not None:
                             message = message.split(';')[0] + f'; recovery slot not updated ({live_overlay_error})'
                         response.update(success=True, message=message,

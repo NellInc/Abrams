@@ -3,7 +3,7 @@ extends Window
 signal reader_changed(open: bool)
 const InterfaceTheme = preload("res://scripts/pc_interface_theme.gd")
 const SPEC_LABELS := {"introduced_year":"Introduced","combat_weight_tons":"Weight (t)","length_m":"Length (m)","width_m":"Width (m)","height_m":"Height (m)","maximum_speed_kmh":"Maximum speed (km/h)","primary_armament":"Primary weapon","secondary_armament":"Secondary weapon","reload_seconds":"Reload (s)","range_m":"Range (m)","armor":"Armour","overall_threat":"Threat"}
-const FIELD_LABELS := {"primary_objective":"Objective","secondary_objective":"Secondary objective","restriction":"Restriction","hazards":"Hazards","range_m":"Range (m)","scenario_score":"Scenario score","campaign_rating":"Campaign rating","rank_range":"Rank"}
+const FIELD_LABELS := {"primary_objective":"Objective","secondary_objective":"Secondary objective","restriction":"Restriction","hazards":"Hazards","range_m":"Range (m)","scenario_score":"Scenario score","campaign_rating":"Campaign rating","rank_range":"Rank","motor_pool":"Motor Pool"}
 var heading_font: Font
 var mono_font: Font
 const SECTIONS := ["Controls","Scenarios","Vehicles","Weapons","Credits"]
@@ -32,6 +32,19 @@ var other_matches: Label
 var other_matches_bar: HFlowContainer
 var heading: BoxContainer
 var _narrow := false
+var _mission := ""
+var _records: Array = []
+const BYLINE := "Original game by Dynamix · Published by Electronic Arts"
+const MOTOR_POOL := "Use Up/Down to select a row and Left/Right to change ammunition or toggle the governor. Select BEGIN and press Enter. The governor limits road speed to about 72 km/h. With it off, you can reach about 100 km/h, but sustained overheating can stall the engine for good."
+const QUIT := "Q pauses the Practice Range. In a mission, Q opens the quit sequence. Confirming abandonment can spend a campaign mission. For a break, save a checkpoint and wait for confirmation. Loading also rewinds campaign files."
+const REVIEW := "After review, Take R+R saves the campaign and returns to the menu. Continue moves on to the next mission."
+const LAMPS := {
+	"target":["Red brackets and dot: active target lock.","ff7465"],
+	"cross":["Red cross: system fault.","ff7465"],
+	"dash":["Amber dash: warning.","e7b566"],
+	"filled":["Green fill: normal system indication.","8ccd84"],
+	"outline":["Empty outline: lamp unlit.","a7b09a"]
+}
 
 func _ready() -> void:
 	name="PlayerReference"
@@ -60,7 +73,7 @@ func _ready() -> void:
 	back.text="Back to Abrams"
 	back.pressed.connect(close_reader)
 	heading.add_child(back)
-	byline=_label(column,"Original game by Dynamix · Published by Electronic Arts",16)
+	byline=_label(column,BYLINE,16)
 	tabs=HBoxContainer.new()
 	column.add_child(tabs)
 	for tab in SECTIONS:
@@ -72,6 +85,7 @@ func _ready() -> void:
 	search=LineEdit.new()
 	search.placeholder_text="Search this section"
 	search.text_changed.connect(func(_text):
+		_mission=""
 		_render()
 		if tactical:scroll.scroll_vertical=0)
 	column.add_child(search)
@@ -295,6 +309,7 @@ func open_reader(tab: String="Controls") -> void:
 	var base_dir := "/" if OS.has_feature("web") else (kit_dir if not kit_dir.is_empty() else ProjectSettings.globalize_path("res://").trim_suffix("/").get_base_dir())
 	directory=base_dir.path_join("docs/player-reference")
 	content=_read_json("manual-content.json")
+	_add_field_notes()
 	visuals=_read_json("visuals.json")
 	credits=_read_json("credits.json")
 	_index_visuals()
@@ -305,7 +320,101 @@ func open_reader(tab: String="Controls") -> void:
 	reader_changed.emit(true)
 	search.grab_focus()
 
+# Enrich this reader's freshly decoded copy only. Visible text feeds both
+# search modes, including the Tactical cross-section counts.
+func _add_field_notes() -> void:
+	for mission in _array(content,"missions"):
+		if not mission is Dictionary: continue
+		mission["motor_pool"]=MOTOR_POOL
+		if mission.get("name")=="Nuremberg Highway":
+			mission.description="Selector spelling: NUREMBURG HIGHWAY. "+str(mission.get("description",""))
+	var joystick = content.get("joystick")
+	if joystick is Dictionary:
+		joystick.name="Joystick (original PC manual)"
+	var campaign = content.get("campaign")
+	if campaign is Dictionary:
+		campaign.description=str(campaign.get("description",""))+"\n"+QUIT+" "+REVIEW+"\n\nExample: You destroy the Mainz bridge and press Q. If the only choices are Continue the Battle and Abandon the M1, choose Continue the Battle. Look for Return To Base before assuming the win is safe."
+	var controls := _array(content,"keyboard_controls")
+	if controls.is_empty(): return
+	for command in controls:
+		if not command is Dictionary: continue
+		match command.get("name"):
+			"Keypad 5":
+				command.description="Brake with numpad 5 (KP5). Releasing an arrow can leave you moving. Use C to select hull control, then press KP5 and check for zero speed. In turret mode KP5 stops the turret and the hull may keep turning. Practice stops instantly. Mission braking takes time."
+			"Q": command.description="Quit mission. "+QUIT+" Choose Continue the Battle to cancel quitting. "+REVIEW
+			"Esc": command.description=str(command.get("description",""))+" Pause before opening Help. Help alone leaves the clock running. Esc in Help closes the guide."
+	for shape in LAMPS:
+		controls.append({"name":"Tactical lamps","lamp":shape,"description":LAMPS[shape][0]})
+	controls.push_front({"name":"Motor Pool","description":MOTOR_POOL})
+
+func _lamp_icon(row: BoxContainer, shape: String) -> void:
+	var icon := Control.new()
+	icon.custom_minimum_size=Vector2(36,24)
+	icon.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	icon.draw.connect(func():
+		var ink := Color(str(LAMPS[shape][1]))
+		var box := Rect2(4,4,28,16)
+		icon.draw_rect(Rect2(0,0,36,24),Color("060d0a"))
+		if shape=="target":
+			icon.draw_circle(box.get_center(),3,ink)
+			for corner in [box.position,box.end,Vector2(4,20),Vector2(32,4)]:
+				icon.draw_line(corner,corner+Vector2(6 if corner.x==4 else -6,0),ink,2)
+				icon.draw_line(corner,corner+Vector2(0,5 if corner.y==4 else -5),ink,2)
+		else:
+			icon.draw_rect(box,ink,shape=="filled",-1 if shape=="filled" else 2)
+			if shape=="cross":
+				icon.draw_line(Vector2(7,6),Vector2(29,18),ink,2)
+				icon.draw_line(Vector2(7,18),Vector2(29,6),ink,2)
+			elif shape=="dash": icon.draw_line(Vector2(8,12),Vector2(28,12),ink,2))
+	row.add_child(icon)
+
+func set_clock_status(text: String) -> void:
+	byline.text=BYLINE if text.is_empty() else text
+
+func show_mission(mission_name: String) -> void:
+	var wanted := mission_name.strip_edges().to_lower().replace("nuremburg","nuremberg").trim_prefix("the ")
+	for mission in _array(content,"missions"):
+		if mission is Dictionary and str(mission.get("name","")).to_lower().trim_prefix("the ")==wanted:
+			search.text=str(mission.name)
+			_mission=search.text
+			show_section("Scenarios",true)
+			scroll.scroll_vertical=0
+			return
+	show_section("Scenarios")
+
+func show_service_record(entries: Array) -> void:
+	_records=entries
+	show_section("Service record")
+	scroll.scroll_vertical=0
+
+func _render_record() -> int:
+	_heading("Service record · This session")
+	if _records.is_empty():
+		_label(body,"Reviews, scores and newspapers appear here as you earn them.")
+		return 0
+	var count := 0
+	for entry in _records:
+		if not entry is Dictionary: continue
+		var row := {"name":str(entry.get("title","")),"description":str(entry.get("text",""))}
+		if not _matches(row): continue
+		count+=1
+		var stack := _entry_container()
+		_label(stack,row.name,22)
+		if not row.description.is_empty(): _label(stack,row.description)
+		var image = entry.get("image")
+		if image is Image and not image.is_empty():
+			var page := TextureRect.new()
+			page.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+			page.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			page.custom_minimum_size.y=480
+			page.texture=ImageTexture.create_from_image(image)
+			stack.add_child(page)
+	return count
+
 func close_reader() -> void:
+	_records=[]
+	_mission=""
+	set_clock_status("")
 	_restore_on_resize=false
 	_pending_visuals.clear()
 	set_process(false)
@@ -324,7 +433,8 @@ func show_section(tab: String, keep_search: bool=false) -> void:
 		_failed_visuals.clear()
 		_pending_visuals.clear()
 		set_process(false)
-	section=tab if tab in SECTIONS else "Controls"
+	if not keep_search or tab!="Scenarios": _mission=""
+	section=tab if tab in SECTIONS or tab=="Service record" else "Controls"
 	if search==null:return
 	if not keep_search: search.text=""
 	for button in tabs.get_children(): button.button_pressed=button.text==section
@@ -485,6 +595,7 @@ func _entries(section_key: String, heading: String, keys: bool=false) -> int:
 	if entries is Dictionary:entries=[entries]
 	if not entries is Array:return 0
 	for entry in entries:
+		if not _mission.is_empty() and entry is Dictionary and entry.get("name")!=_mission: continue
 		if not entry is Dictionary or not _matches(entry,heading,keys):continue
 		if found==0:_heading(heading)
 		found+=1
@@ -508,6 +619,7 @@ func _entries(section_key: String, heading: String, keys: bool=false) -> int:
 				key.custom_minimum_size.x=0 if _narrow else 170
 			key.text="[b]"+str(entry.get("name","")).replace("[","[lb]")+"[/b]"
 			row.add_child(key)
+			if entry.has("lamp"): _lamp_icon(row,entry.lamp)
 			var description := _label(row,str(entry.get("description","")))
 			description.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 			if entry.has("stations") and section_key!="remaster_controls":
@@ -712,6 +824,12 @@ func _render() -> void:
 	for child in body.get_children():
 		body.remove_child(child)
 		child.queue_free()
+	if section=="Service record":
+		var hits := _render_record()
+		result_count.text="%d matching %s"%[hits,"entry" if hits==1 else "entries"]
+		other_matches_bar.hide()
+		if hits==0 and not _records.is_empty(): _label(body,"No matching entries. Clear the search to see the full record.")
+		return
 	if (section!="Credits" and (content.is_empty() or (tactical and not _section_has_entries()))) or (tactical and section=="Credits" and credits.is_empty()):
 		result_count.text="Guide data unavailable"
 		if other_matches_bar: other_matches_bar.hide()

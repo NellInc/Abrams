@@ -301,7 +301,8 @@ func advance(delta: float, voice_state: Dictionary = {}, caption_text: String = 
 			else:
 				speech = {"active": false, "combat_impulse": voice_state.get("combat_impulse", {}), "tank_motion": tank_motion, "emotion": emo, "expr_slot": slot, "edge_lock": true, "snap_emotion": _popup_fresh}
 			_popup_fresh = false
-		elif _held_timer > 0.0 and not _held_emotion.is_empty():
+		elif not _held_emotion.is_empty():
+			# Keep the speaker's last spoken emotion latched until this popup closes (prevents mid-popup reversion snaps!)
 			speech = {"active": false, "combat_impulse": voice_state.get("combat_impulse", {}), "tank_motion": tank_motion, "emotion": _held_emotion, "expr_slot": _held_expr_slot, "edge_lock": true, "snap_emotion": false}
 		else:
 			# Even when waiting 1 frame for a crew popup's caption/voice, NEVER show Gunner smiling!

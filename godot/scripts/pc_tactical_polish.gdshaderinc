@@ -257,35 +257,55 @@ vec3 tactical_polish_canopy_colour(vec4 crown,float depth_in,float haze,vec3 air
     return mix(col,air,clamp(haze+(1.0-depth_in)*0.10,0.0,0.85));
 }
 
-// Distant layered ridges: hazy blue far crest and a forested mid range, lit
-// by their own analytic slope. They sit entirely inside the band.
+// Broaden the valleys and peaks, then break up the skyline with two finer
+// octaves. Keep the analytic slope for edge coverage separate from lighting.
+vec2 tactical_hill_profile(float turn,float pixel_turn,float cells,float salt,out float slope) {
+    vec2 ridge=tactical_polish_ridge(turn,pixel_turn,cells,salt);
+    float t=clamp((ridge.x-0.16)/0.68,0.0,1.0);
+    ridge=vec2(t*t*(3.0-2.0*t),ridge.y*6.0*t*(1.0-t)/0.68);
+    slope=ridge.y;
+    vec2 crest=tactical_polish_ring(turn,cells*17.0,salt+11.0);
+    vec2 detail=tactical_polish_ring(turn,cells*39.0,salt+17.0);
+    float w=1.0-smoothstep(0.10,0.36,pixel_turn*cells*39.0);
+    return ridge*0.88+crest*0.08+mix(vec2(0.5,0.0),detail,w)*0.04;
+}
+
+// Independent ridges cross below the sky guard at 0.122. The woodland
+// typically reaches 0.04, leaving the blue uplands visible above the trees.
 vec3 tactical_polish_horizon_foothills(vec3 sky,vec3 air,float turn,float elevation,vec4 footprint,
         float pixel_turn,vec3 right,vec3 view) {
-    if(elevation>=0.13)return sky;
+    if(elevation>=0.122)return sky;
     vec3 sun=TACTICAL_POLISH_SUN;
-    // Far crest, about thirty kilometres away.
-    vec2 far=tactical_polish_ridge(turn,pixel_turn,11.0,41.0);
-    float far_line=0.012+far.x*far.x*0.110;
-    float far_cover=tactical_polish_below(elevation,far_line,far.y*far.x*0.220,footprint);
+    // Blue uplands. Offset each lattice so the slopes don't all flatten at north.
+    float slope;
+    vec2 far=tactical_hill_profile(turn+0.037,pixel_turn,17.0,41.0,slope);
+    float far_line=0.042+far.x*0.077;
+    float far_cover=tactical_polish_below(elevation,far_line,far.y*0.077,footprint);
     if(far_cover>0.0) {
-        float slope=far.y*far.x*0.220*0.159;
-        float lit=dot(normalize(-view+vec3(0.0,0.0,0.55)-right*slope*5.0),sun)*0.5+0.5;
-        vec3 ridge=mix(vec3(0.40,0.49,0.66),vec3(0.60,0.65,0.74),clamp(lit,0.0,1.0));
-        float depth=clamp(elevation/max(far_line,0.001),0.0,1.0);
-        ridge=mix(ridge,air,0.38+(1.0-depth)*0.22);
+        float lit=dot(normalize(-view+vec3(0.0,0.0,0.55)-right*slope*0.018),sun)*0.5+0.5;
+        vec3 ridge=mix(vec3(0.25,0.36,0.53),vec3(0.43,0.52,0.64),lit);
+        ridge=mix(ridge,air,0.34+0.36*smoothstep(0.0,0.052,far_line-elevation));
         sky=mix(sky,ridge,far_cover);
     }
-    // Mid range, about ten kilometres away: darker, greener, forested slopes.
-    vec2 mid=tactical_polish_ridge(turn,pixel_turn,19.0,73.0);
-    float mid_line=0.010+mid.x*0.036;
-    float mid_cover=tactical_polish_below(elevation,mid_line,mid.y*0.036,footprint);
+    // Cool wooded folds, with the lower slopes disappearing into valley haze.
+    vec2 mid=tactical_hill_profile(turn+0.013,pixel_turn,21.0,73.0,slope);
+    float mid_line=0.028+mid.x*0.063;
+    float mid_cover=tactical_polish_below(elevation,mid_line,mid.y*0.063,footprint);
     if(mid_cover>0.0) {
-        float slope=mid.y*0.036*0.159;
-        float lit=dot(normalize(-view+vec3(0.0,0.0,0.60)-right*slope*6.0),sun);
-        vec3 hill=mix(vec3(0.21,0.29,0.29),vec3(0.37,0.44,0.34),clamp(lit*0.85+0.30,0.0,1.0));
-        float depth=clamp(elevation/max(mid_line,0.001),0.0,1.0);
-        hill=mix(hill,air,0.26+(1.0-depth)*0.18);
+        float lit=dot(normalize(-view+vec3(0.0,0.0,0.60)-right*slope*0.016),sun);
+        vec3 hill=mix(vec3(0.16,0.26,0.33),vec3(0.32,0.42,0.41),lit*0.5+0.5);
+        hill=mix(hill,air,0.27+0.30*smoothstep(0.0,0.036,mid_line-elevation));
         sky=mix(sky,hill,mid_cover);
+    }
+    // A shorter, greener spur breaks up the gap between distant blue and trees.
+    if(elevation<0.074) {
+        vec2 spur=tactical_polish_ridge(turn+0.081,pixel_turn,29.0,113.0);
+        float line=0.020+spur.x*0.050;
+        float cover=tactical_polish_below(elevation,line,spur.y*0.050,footprint);
+        float lit=dot(normalize(-view+vec3(0.0,0.0,0.65)-right*spur.y*0.012),sun);
+        vec3 wood=mix(vec3(0.14,0.23,0.23),vec3(0.32,0.40,0.27),lit*0.5+0.5);
+        wood=mix(wood,air,0.19+0.16*smoothstep(0.0,0.028,line-elevation));
+        sky=mix(sky,wood,cover);
     }
     return sky;
 }

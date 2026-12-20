@@ -920,6 +920,29 @@ class SupervisorCheckpointTests(unittest.TestCase):
         self.assertEqual(len(made), 1)
         self.assertFalse(self.store.path(0).exists())
 
+    def test_second_load_with_damaged_overlay_keeps_dated_earlier_recovery(self):
+        self.store.write(1, self.capture)
+        (self.capture/'state.bin').write_bytes(b'first live session')
+        def reply(worker, message):
+            if message['op'] == 'step':
+                self.store.disk.write_bytes(b'damaged')
+                (self.capture/'state.bin').write_bytes(b'second live session')
+                return {'type': 'sample'}
+            return self.captured(message)
+        load = {'op': 'load_state', 'id': 9, 'slot': 1}
+        lines, made, _, raised = self.session(reply, [load, self.STEP, dict(load, id=10),
+                                                      dict(load, id=11, slot=0), self.QUIT])
+        self.assertIsNone(raised)
+        first, second, restored = [lines[i]['slots'][0] for i in (1, 3, 4)]
+        self.assertFalse(first['earlier_recovery'])
+        self.assertTrue(second['earlier_recovery'] and second['undo_unavailable'])
+        self.assertEqual(second['saved_at'], first['saved_at'])
+        self.assertEqual(second['stage'], 'Simulation')
+        self.assertEqual(made[-1].state, b'first live session')
+        self.assertFalse(restored['earlier_recovery'] or restored['undo_unavailable'])
+        reopened = StateStore(self.root/'saves', self.root/'core', self.root/'game.zip', 'trace')
+        self.assertTrue(reopened.slots()[0]['earlier_recovery'])
+
     def test_damaged_live_overlay_still_loads_a_good_slot(self):
         self.store.write(1, self.capture)
         self.store.disk.write_bytes(b'not a campaign archive')

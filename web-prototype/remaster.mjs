@@ -23,6 +23,8 @@ const speedButton = document.querySelector('#web-speed');
 const fullscreenButton = document.querySelector('#web-fullscreen');
 const controlStatus = document.querySelector('#web-control-status');
 const extended = document.querySelector('#web-extended');
+const checkpointStatus = document.querySelector('#web-checkpoint-status');
+const recoveryStatus = document.querySelector('#web-recovery-status');
 const checkpoints = document.querySelector('#web-checkpoints');
 const settingsStatus = document.querySelector('#web-settings-status');
 const audioNote = document.querySelector('#web-audio-note');
@@ -286,6 +288,13 @@ function updateExtended(state) {
 }
 // Narrow native selects truncate long dates. Keep the selected time readable
 // beside its action without abbreviating the accessible option labels.
+function savedMoment(row, prefix = '') {
+  const program = row[prefix + 'program'];
+  const stage = row[prefix + 'stage'];
+  const time = row[prefix + 'saved_at'];
+  const date = Number.isFinite(Date.parse(time)) ? new Date(time).toLocaleString() : '';
+  return [stage || program, date].filter(Boolean).join(', ') || 'saved';
+}
 function updateSlotTimes() {
   for (const [select, target] of [[saveSlot, '#web-save-time'], [loadSlot, '#web-load-time']]) {
     const row = lastControls?.slots.find(row => String(row.slot) === select.value);
@@ -301,7 +310,13 @@ function updateToolbar(state, announce = true) {
   lastControls = state;
   canvas.dataset.presentationRuntime = JSON.stringify(state.presentation_runtime || {});
   updateExtended(state);
+  if (state.busy && !busy) checkpointStatus.textContent = state.message || 'Checkpoint in progress…';
   busy = state.busy === true;
+  const recovery = state.slots.find(row => row.slot === 0);
+  const warning = recovery?.undo_unavailable ? 'Cannot undo this load. ' : '';
+  const recoveryText = warning + (recovery?.earlier_recovery
+    ? `Earlier recovery: ${savedMoment(recovery)}. Open Save & load to restore it.` : '');
+  if (recoveryStatus.textContent !== recoveryText) recoveryStatus.textContent = recoveryText;
   const modes = new Set(state.modes);
   for (const option of graphics.options) {
     option.disabled = !modes.has(option.value);
@@ -320,10 +335,8 @@ function updateToolbar(state, announce = true) {
     const valid = row?.exists && row.valid;
     if (valid) available.add(option.value);
     if (valid || (Number(option.value) >= 1 && !!row?.previous_saved_at)) selectable.add(option.value);
-    const label = option.value === '0' ? 'Undo last load' : `Slot ${option.value}`;
-    let detail = row?.exists ? (valid ? row.program || 'saved' : 'incompatible') : 'empty';
-    if (valid && row.saved_at && Number.isFinite(Date.parse(row.saved_at)))
-      detail += `, ${new Date(row.saved_at).toLocaleString()}`;
+    const label = option.value === '0' ? (row?.earlier_recovery ? 'Earlier recovery' : 'Undo last load') : `Slot ${option.value}`;
+    const detail = row?.exists ? (valid ? savedMoment(row) : 'incompatible') : 'empty';
     option.textContent = `${label} (${detail})`;
     option.disabled = busy || !selectable.has(option.value);
   }
@@ -332,9 +345,7 @@ function updateToolbar(state, announce = true) {
     const row = state.slots.find(row => String(row.slot) === option.value);
     let detail = 'empty';
     if (row?.exists) {
-      detail = 'overwrite ' + (row.valid ? (row.program || 'saved') : 'incompatible');
-      if (row.valid && row.saved_at && Number.isFinite(Date.parse(row.saved_at)))
-        detail += `, ${new Date(row.saved_at).toLocaleString()}`;
+      detail = 'overwrite ' + (row.valid ? savedMoment(row) : 'incompatible');
     }
     option.textContent = `Slot ${option.value} (${detail})`;
   }
@@ -347,6 +358,8 @@ function updateToolbar(state, announce = true) {
     const hasPrevious = Number(loadSlot.value) >= 1 && !!selectedRow?.previous_saved_at;
     loadPreviousButton.hidden = !hasPrevious;
     loadPreviousButton.disabled = busy || !!storageWarning || !hasPrevious;
+    loadPreviousButton.textContent = hasPrevious
+      ? `Restore overwritten (${savedMoment(selectedRow, 'previous_')})` : 'Restore overwritten';
     loadPreviousButton.title = hasPrevious && Number.isFinite(Date.parse(selectedRow.previous_saved_at))
       ? `Restore overwritten Slot ${loadSlot.value} (${new Date(selectedRow.previous_saved_at).toLocaleString()})`
       : '';
@@ -394,7 +407,8 @@ saveButton.addEventListener('click', () => {
 loadButton.addEventListener('click', () => {
   const slot = Number(loadSlot.value);
   if (command({op: 'load_state', slot})) {
-    notice(slot === 0 ? 'Restoring previous session…' : `Loading slot ${slot}…`);
+    const row = lastControls?.slots.find(row => row.slot === slot);
+    notice(slot === 0 ? (row?.earlier_recovery ? 'Restoring earlier recovery…' : 'Restoring previous session…') : `Loading slot ${slot}…`);
     focusGame();
   }
 });
@@ -460,6 +474,12 @@ window.addEventListener('keydown', event => {
   // and an open canvas menu or reader withholds the chord.
   if (event.code === 'KeyG') command({op: 'cycle_graphics'});
   else if (event.code === 'KeyS') command({op: 'quick_save'});
+  else if (event.shiftKey && lastControls?.slots.some(row => row.slot === 0 && row.earlier_recovery)) {
+    checkpoints.open = true;
+    loadSlot.value = '0';
+    updateToolbar(lastControls, false);
+    loadSlot.focus();
+  }
   else command({op: 'quick_load', slot: event.shiftKey ? 0 : 1});
 }, true);
 function requestEngineQuit() {
@@ -485,6 +505,7 @@ function resetPlayer() {
   updateSlotTimes();
   settingsStatus.textContent = '';
   controlStatus.textContent = '';
+  checkpointStatus.textContent = recoveryStatus.textContent = '';
   document.querySelector('#graphics-description').textContent = '';
   storageWarning = '';
   document.querySelector('#web-storage-status').textContent = '';
@@ -559,6 +580,10 @@ startButton.addEventListener('click', async () => {
       if (message.type === 'ready' || message.type === 'sample') {
         canvas.dataset.originalSequence = String(message.sequence);
         canvas.dataset.originalProgram = message.program?.name || '';
+      }
+      if (message.type === 'state_result') {
+        checkpointStatus.textContent = message.success ? message.message
+          : `Checkpoint refused. Progress unchanged. Open Save & load to retry. ${message.message}`;
       }
       if (message.type === 'ready' && message.storage_warning) {
         storageWarning = message.storage_warning;

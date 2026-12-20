@@ -52,6 +52,11 @@ const storedSlots = new Map();
 const previousSlots = new Map();
 const previousKey = slot => `previous-${slot}`;
 let undo;
+// Only this session can attest that a recovery predates its latest load.
+// A restart (even after quota exhaustion) always offers it by date instead.
+let recoveryCurrent = false;
+let undoUnavailable = false;
+const stages = new Map([['START', 'Menu'], ['BRIEF', 'Briefing'], ['SIM', 'Simulation'], ['END', 'Debrief']]);
 // Set when boot could not read checkpoint storage: checkpoints stay refused for
 // the session, whatever requests them, so no unread slot is ever overwritten.
 let storageUnavailable = '';
@@ -75,7 +80,7 @@ function slotMeta(row) {
     sample: row.sample ? {program: row.sample.program} : undefined, _metaOnly: true};
 }
 
-function slotRows(recovery) {
+function slotRows(recovery, loading = false) {
   return Array.from({length: 6}, (_, slot) => {
     const saved = slot === 0 && recovery ? recovery : storedSlots.get(slot);
     const row = {slot, exists: !!saved,
@@ -83,8 +88,19 @@ function slotRows(recovery) {
       label: slot === 0 ? 'Before last load' : `Slot ${slot}`};
     if (typeof saved?.savedAt === 'string') row.saved_at = saved.savedAt;
     if (typeof saved?.sample?.program?.name === 'string') row.program = saved.sample.program.name;
-    const previous = previousSlots.get(slot)?.savedAt;
-    if (slot && typeof previous === 'string') row.previous_saved_at = previous;
+    row.stage = stages.get(row.program) || '';
+    if (!slot) {
+      row.earlier_recovery = row.valid && !(loading ? recovery : recoveryCurrent);
+      row.undo_unavailable = loading ? !recovery : undoUnavailable;
+      if (row.earlier_recovery) row.label = 'Earlier recovery';
+    }
+    const previous = previousSlots.get(slot);
+    if (slot && typeof previous?.savedAt === 'string') {
+      row.previous_saved_at = previous.savedAt;
+      const name = previous.sample?.program?.name;
+      row.previous_program = typeof name === 'string' ? name : '';
+      row.previous_stage = stages.get(name) || '';
+    }
     return row;
   });
 }
@@ -637,8 +653,8 @@ async function state(message) {
       sequence: saved.sequence, fps: FPS,
       restored: {type: 'sample', id: message.id, sequence: saved.sequence, fps: FPS,
         ...restoredSample, timeline_reset: true, held_frame: true},
-      success: true, slots: slotRows(previous),
-      message: (message.slot === 0 ? 'Restored previous session' : `Loaded ${previousLoad ? 'previous ' : ''}slot ${message.slot}`) +
+      success: true, slots: slotRows(previous, true),
+      message: (message.slot === 0 ? (recoveryCurrent ? 'Restored previous session' : 'Restored earlier recovery') : `Loaded ${previousLoad ? 'previous ' : ''}slot ${message.slot}`) +
         (previous ? '' : `; recovery slot not updated (${undoProblem})`)},
       rgb: responseRgb};
     // IndexedDB can hold cycles and BigInts. Prove both the held sample and
@@ -661,6 +677,8 @@ async function state(message) {
   held = new Set();
   frames = restored.frames;
   sequence = saved.sequence;
+  recoveryCurrent = !!previous;
+  undoUnavailable = !previous;
   if (previous) undo = slotMeta(previous);
   lastSample = restoredJson;
   lastProgram = restoredSample.program?.name ?? null;

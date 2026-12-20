@@ -258,6 +258,9 @@ class StateStore:
         self.disk = Path(overlay or saves).resolve() / (Path(content).stem + '.pure.zip')
         if is_link(self.disk): raise ValueError('campaign overlay must not be a symlink or junction')
         self._slot_cache = {}
+        # A previous run cannot attest which load last updated recovery.
+        self.recovery_current = False
+        self.undo_unavailable = False
 
     def path(self, slot):
         if type(slot) is not int or not 0 <= slot <= 5: raise ValueError('slot must be 0 to 5')
@@ -406,12 +409,15 @@ class StateStore:
             if status == 'ok': return payload
             raise ValueError(payload)
         try:
-            manifest, _ = self.read(slot, previous=previous)
+            manifest, files = self.read(slot, previous=previous)
         except ValueError as error:
             message = str(error) or type(error).__name__
             self._slot_cache[path] = (signature, 'error', message)
             raise
-        summary = {'saved_at': manifest['saved_at'], 'program': manifest['program']}
+        packet = _metadata(files['resume.json'])['packet']
+        program = (packet.get('program') or {}).get('name', '')
+        stage = {'START': 'Menu', 'BRIEF': 'Briefing', 'SIM': 'Simulation', 'END': 'Debrief'}.get(program, '')
+        summary = {'saved_at': manifest['saved_at'], 'program': program, 'stage': stage}
         self._slot_cache[path] = (signature, 'ok', summary)
         return summary
 
@@ -426,7 +432,7 @@ class StateStore:
                 if row['exists']:
                     summary = self._slot_metadata(slot, previous=False)
                     if summary is not None:
-                        row.update(valid=True, saved_at=summary['saved_at'], program=summary['program'])
+                        row.update(valid=True, **summary)
             # One damaged file must never break the listing (or the host that sends it).
             except Exception as error: row['message'] = str(error) or type(error).__name__
             # Listed only when it reads back whole; a damaged or incompatible
@@ -435,8 +441,12 @@ class StateStore:
                 try:
                     summary = self._slot_metadata(slot, previous=True)
                     if summary is not None:
-                        row['previous_saved_at'] = summary['saved_at']
+                        row.update({'previous_' + key: value for key, value in summary.items()})
                 except Exception: pass
+            else:
+                earlier = row['valid'] and not self.recovery_current
+                row.update(earlier_recovery=earlier, undo_unavailable=self.undo_unavailable)
+                if earlier: row['label'] = 'Earlier recovery'
             result.append(row)
         return result
 
