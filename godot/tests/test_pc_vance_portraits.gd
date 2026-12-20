@@ -316,7 +316,7 @@ func run() -> void:
 		var at_v := int(st_af.get("arm_tile", 0))
 		if not (at_v in saw_arm_seq):
 			saw_arm_seq.append(at_v)
-	check(saw_arm_seq.has(22) and saw_arm_seq.has(23) and saw_arm_seq.has(3) and saw_arm_seq.has(24) and saw_arm_seq.has(0), "Wilson 0->1 steps smoothly through 5-frame arc 21->22->23->3->24->0 (saw %s)" % [str(saw_arm_seq)])
+	check(saw_arm_seq.has(22) and saw_arm_seq.has(23) and saw_arm_seq.has(24) and saw_arm_seq.has(0), "Wilson 0->1 steps smoothly through strictly monotonic 4-frame arc 21->22->23->24->0 (saw %s)" % [str(saw_arm_seq)])
 	engine = null
 
 	# Verify 25Hz spectral sibilant boost snaps S/SH cleanly during high-frequency bursts & plosive P/B emits mbp_release (29)!

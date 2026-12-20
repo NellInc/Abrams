@@ -344,6 +344,79 @@ def match_torso_color(ref_rgb: np.ndarray, ref_alpha: np.ndarray, mov_rgba: np.n
     return out.astype(np.uint8)
 
 
+# Slots whose hand is raised above the desk or lowered behind the desk (nothing rests on the desk below y=150.5!)
+RAISED_OR_LOWERED_SLOTS = {12, 14, 15, 16, 18, 19, 20, 26, 27, 28, 30, 31, 32, 34, 35, 36}
+
+
+def lock_canonical_torso(
+    ref0_rgb: np.ndarray,
+    ref0_alp: np.ndarray,
+    matched_rgba: np.ndarray,
+    slot_1b: int = 0,
+) -> np.ndarray:
+    """Guarantee ZERO collar/eagle/nametag/chest-pocket shift, ZERO magenta bleed, and EXACT desk/blue-binder occlusion:
+    - Blends in premultiplied RGBA so transparent ref0 background (#FF00FF) NEVER leaks magenta fringes!
+    - Above y=140: locks x >= 119.5 to Pose 0 canonical torso everywhere except foreground warm-skin fingers (y >= 123).
+    - Below y=150.4 (top of blue binder / desk surface matching Pose 4=150.2 & Pose 5=150.8):
+      * Raised/lowered-arm slots clip cleanly to alpha=0 behind the blue binder (zero hanging torso/chair rectangle!).
+      * Desk-hand slots keep their resting hand/fingers down to y=157.0 (matching Pose 0=156.9) while clipping shirt/chair!"""
+    H, W = ref0_rgb.shape[:2]
+    out = matched_rgba.astype(np.float32).copy()
+    ox = GEN_RECT[0] + (np.arange(W, dtype=np.float32)[None, :] + 0.5) / W * GEN_RECT[2]
+    oy = GEN_RECT[1] + (np.arange(H, dtype=np.float32)[:, None] + 0.5) / H * GEN_RECT[3]
+
+    # Upper torso lock (y <= 140): starts at x=119..122 (strictly left of collar/nametag/pocket)
+    # Lower desk/waist lock (y >= 142): shifts right to x=135..139 (strictly right of Pose 0's desk hand!)
+    desk_t = np.clip((oy - 137.0) / 5.0, 0.0, 1.0)
+    desk_t = desk_t * desk_t * (3.0 - 2.0 * desk_t)
+    x_start = 118.5 * (1.0 - desk_t) + 135.0 * desk_t
+    torso_x = np.clip((ox - x_start) / 3.5, 0.0, 1.0)
+    torso_x = torso_x * torso_x * (3.0 - 2.0 * torso_x)
+
+    # Foreground warm-skin hand/finger protection (allows Pose 1 / #5 / #26 fingers in front of lower pocket!)
+    lower_hand_zone = (oy >= 123.0) & (ox >= 118.5) & (ox <= 148.0)
+    r = out[..., 0]
+    g = out[..., 1]
+    b = out[..., 2]
+    a = out[..., 3]
+    skin_core = lower_hand_zone & (a > 120.0) & ((r - g) >= 11.0) & (r >= 48.0) & ((r - b) >= 14.0)
+    k_close = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
+    k_dil = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+    hand_u8 = cv2.morphologyEx(skin_core.astype(np.uint8) * 255, cv2.MORPH_CLOSE, k_close)
+    hand_u8 = cv2.dilate(hand_u8, k_dil, iterations=1)
+    n_lbl, lbls, stats, _ = cv2.connectedComponentsWithStats(hand_u8, connectivity=8)
+    clean_hand = np.zeros_like(hand_u8)
+    for li in range(1, n_lbl):
+        if stats[li, cv2.CC_STAT_AREA] >= 80:
+            clean_hand[lbls == li] = 255
+    hand_f = cv2.GaussianBlur(clean_hand.astype(np.float32) / 255.0, (5, 5), 0.9)
+
+    # Blend in PREMULTIPLIED RGBA space so ref0_alp==0 contributes (0,0,0,0), NEVER #FF00FF magenta!
+    lock_w = np.clip(torso_x * (1.0 - hand_f), 0.0, 1.0)[..., None]
+    out_a = out[..., 3:4] / 255.0
+    out_pm = np.concatenate([out[..., :3] * out_a, out[..., 3:4]], axis=-1)
+    ref_a = ref0_alp.astype(np.float32)[..., None] / 255.0
+    ref_pm = np.concatenate([ref0_rgb.astype(np.float32) * ref_a, ref0_alp.astype(np.float32)[..., None]], axis=-1)
+    res_pm = out_pm * (1.0 - lock_w) + ref_pm * lock_w
+
+    # Exact blue-binder / desk-surface occlusion clip!
+    if slot_1b in RAISED_OR_LOWERED_SLOTS:
+        # Arm raised or behind desk: clip cleanly behind blue binder & desk surface at y=150.0..151.0!
+        binder_clip = 1.0 - np.clip((oy - 149.8) / 1.2, 0.0, 1.0)
+        res_pm *= binder_clip[..., None]
+    else:
+        # Desk-resting hand/pistol: clip shirt/chair right of hand behind desk (y=149.6), and everything below y=157.0!
+        bot_clip = 1.0 - np.clip((oy - 156.4) / 1.0, 0.0, 1.0)
+        # Also clip any stray shirt/red-chair hanging under desk to the right of Pose 0's hand (x >= 133, y >= 149.6)
+        right_desk = np.clip((ox - 131.5) / 2.5, 0.0, 1.0) * np.clip((oy - 149.0) / 1.2, 0.0, 1.0)
+        res_pm *= (bot_clip * (1.0 - right_desk))[..., None]
+
+    res_a = np.clip(res_pm[..., 3:4], 0.0, 255.0)
+    res_rgb = np.where(res_a > 1.0, np.clip(res_pm[..., :3] / np.maximum(res_a / 255.0, 1e-4), 0.0, 255.0), 0.0)
+    res = np.concatenate([res_rgb, res_a], axis=-1)
+    return np.clip(np.round(res), 0, 255).astype(np.uint8)
+
+
 def premultiply_rgba(rgba: np.ndarray) -> np.ndarray:
     out = rgba.copy()
     a = out[..., 3:4].astype(np.float32) / 255.0
@@ -630,6 +703,7 @@ def main() -> int:
                 cc_vals.append(cc)
                 keyed_rgba = chroma_key_magenta(aligned_rgb)
                 matched_rgba = match_torso_color(ref0_rgb, ref0_alp, keyed_rgba, (0.56, 0.78))
+                matched_rgba = lock_canonical_torso(ref0_rgb, ref0_alp, matched_rgba, slot_1b=slot_1b)
                 arm_sub = matched_rgba[:, :arm_crop_w, :]
                 tile_im = Image.fromarray(arm_sub, mode="RGBA").resize((ARM_TILE_W, ARM_TILE_H), Image.Resampling.LANCZOS)
                 qa_tiles[slot_1b] = tile_im.copy()
@@ -693,18 +767,18 @@ def main() -> int:
             fp_files.append(f"wilson_arms/{out_fp.name}")
         print(f"Packed {len(fp_files)} monotonic facepalm transition frames for wilson:{style}", flush=True)
 
-        # Complete smooth 5-to-7-frame transitions between EVERY pose pair among {0, 1, 3, 4, 5}!
-        # (Pose 2 facepalm routes cleanly via 0 <-> 2 using the 7 full-body fp frames!)
-        t_0_1 = [21, 22, 23, 3, 24]             # 5 smooth strictly monotonic desk->open-palm cels!
-        t_0_3 = [33, 11, 34, 12]                # 4 smooth desk->lowered cels
-        t_3_4 = [29, 13, 30, 14, 31, 32]        # 6 smooth holster-draw pistol cels!
-        t_0_5 = [25, 17, 26, 18, 27, 28]        # 6 smooth desk->thumbs-up + subtle overshoot!
-        t_1_5 = [35, 26, 18, 27, 28]            # 5 smooth direct gesture->thumbs-up!
-        t_1_3 = [36, 34, 12]                    # 3 smooth gesture->lowered!
-        t_1_4 = [36, 34, 13, 30, 14, 31]        # 6 smooth gesture->holster->pistol!
-        t_5_3 = [27, 18, 26, 34, 12]            # 5 smooth thumbs-up->lowered!
-        t_5_4 = [27, 26, 34, 13, 30, 14, 31]    # 7 smooth thumbs-up->draw->pistol!
-        t_0_4 = [33, 34, 13, 30, 14, 31, 32]    # 7 smooth desk->reach->draw->pistol!
+        # Strictly monotonic single-sheet pose transitions among EVERY pose pair in {0, 1, 3, 4, 5}!
+        # NEVER interleave coarse and fine NB3 batches in one arc (prevents up-down-up arm bouncing!).
+        t_0_1 = [21, 22, 23, 24]                # 4 strictly monotonic cels from sheet_0_to_1_fine!
+        t_0_3 = [11, 34, 12]                    # 3 monotonic desk->lowered cels (no open-palm #33!)
+        t_3_4 = [29, 30, 31, 32]                # 4 strictly monotonic pistol-draw cels from sheet_3_to_4_fine!
+        t_0_5 = [25, 26, 27, 28]                # 4 strictly monotonic thumbs-up cels from sheet_0_to_5_fine!
+        t_1_5 = [23, 26, 27, 28]                # 4 smooth monotonic open-palm->thumbs-up cels!
+        t_1_3 = [36, 34, 12]                    # 3 smooth monotonic open-palm->lowered cels!
+        t_1_4 = [36, 12, 29, 30, 31, 32]        # 6 smooth monotonic open-palm->drop->draw pistol!
+        t_5_3 = [27, 26, 34, 12]                # 4 smooth monotonic thumbs-up->lowered!
+        t_5_4 = [27, 26, 29, 30, 31, 32]        # 6 smooth monotonic thumbs-up->draw pistol!
+        t_0_4 = [11, 12, 29, 30, 31, 32]        # 6 smooth monotonic desk->reach->draw pistol!
 
         transitions = {
             "0-1": t_0_1, "1-0": list(reversed(t_0_1)),
@@ -729,18 +803,18 @@ def main() -> int:
             "left_slot_base": 36,
             "transitions": transitions,
             "speaking_cycles": {
-                "0": [0, 8, 9, 8, 0, 10],
-                "1": [0, 5, 7, 5, 0, 4, 6],
+                "0": [0, 8, 0, 10],
+                "1": [0, 4, 0, 5],
                 "3": [0],
-                "4": [0, 15, 0, 16],
+                "4": [0, 15],
                 "5": [0, 19, 20, 0],
             },
             "left_speaking_cycles": {
-                "0": [0, 37, 0, 38, 0, 39],
-                "1": [0, 37, 0, 40],
-                "3": [0, 39],
-                "4": [0, 39, 0, 37],
-                "5": [0, 38, 0, 37],
+                "0": [0],
+                "1": [0],
+                "3": [0],
+                "4": [0],
+                "5": [0],
             },
             "facepalm_frames": fp_files,
         }
@@ -754,7 +828,7 @@ def main() -> int:
         off_base = off_im.copy()
         off_base.paste(p0_rs, (int(round(rx0 * 2)), int(round(ry0 * 2))), p0_rs)
 
-        # Render 36-tile QA grid using the EXACT new collar-below-name-tag seam (y=113..121, x=117..122 -> 144..149)!
+        # Render 36-tile QA grid using the EXACT new chest-pocket-safe seam (y=128..134, x=117..122 -> 142..147)!
         cw_qa, ch_qa = 220, 220
         qa_sh = Image.new("RGB", (cw_qa * 6, ch_qa * 6), (20, 22, 26))
         dr = ImageDraw.Draw(qa_sh)
@@ -762,10 +836,10 @@ def main() -> int:
         aw_2, ah_2 = int(round(ARM_ATLAS_RECT[2] * 2)), int(round(ARM_ATLAS_RECT[3] * 2))
         bg_arr = np.asarray(off_im, dtype=np.float32)
         yy, xx = np.mgrid[ay0_2:ay0_2 + ah_2, ax0_2:ax0_2 + aw_2].astype(np.float32)
-        collar_t = np.clip((yy - 113.0 * 2.0) / (8.0 * 2.0), 0.0, 1.0)
+        collar_t = np.clip((yy - 123.0 * 2.0) / (6.0 * 2.0), 0.0, 1.0)
         collar_t = collar_t * collar_t * (3.0 - 2.0 * collar_t)
-        sx_lo = (117.0 * (1.0 - collar_t) + 144.0 * collar_t) * 2.0
-        sx_hi = (122.0 * (1.0 - collar_t) + 149.0 * collar_t) * 2.0
+        sx_lo = (117.0 * (1.0 - collar_t) + 142.0 * collar_t) * 2.0
+        sx_hi = (122.0 * (1.0 - collar_t) + 147.0 * collar_t) * 2.0
         keep_old = np.clip((xx - sx_lo) / np.maximum(sx_hi - sx_lo, 1.0), 0.0, 1.0)
         keep_old = keep_old * keep_old * (3.0 - 2.0 * keep_old)
         replace_w = (1.0 - keep_old)[..., None]
