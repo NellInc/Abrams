@@ -97,8 +97,12 @@ var _wilson_clock := 0.0
 var _wilson_duration := 0.0
 var _wilson_seq := 0
 var _wilson_typing_age := 99.0
-var _wilson_fp_queue: Array = []
+var _wilson_fp_frames: Array = []
+var _wilson_fp_idx := -1
+var _wilson_fp_dir := 0
 var _wilson_fp_step_t := 0.0
+var _wilson_fp_active := false
+var _wilson_voiced_this_line := false
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -164,8 +168,12 @@ func reset_motion() -> void:
 	_wilson_clock = 0.0
 	_wilson_duration = 0.0
 	_wilson_typing_age = 99.0
-	_wilson_fp_queue.clear()
+	_wilson_fp_frames.clear()
+	_wilson_fp_idx = -1
+	_wilson_fp_dir = 0
 	_wilson_fp_step_t = 0.0
+	_wilson_fp_active = false
+	_wilson_voiced_this_line = false
 	if material is ShaderMaterial:
 		material.set_shader_parameter("vance_enabled", false)
 		material.set_shader_parameter("u_v_expr_mix", 0.0)
@@ -657,9 +665,11 @@ func advance(delta: float, voice_state: Dictionary = {}, dialogue_override: Stri
 	var step_dt := clampf(delta, 0.0, 0.05)
 	var dialogue := dialogue_override.strip_edges() if not dialogue_override.strip_edges().is_empty() else _wilson_visible_dialogue()
 	var pose_changed := false
+	var fp_sigh_now := false
 	if pose != _wilson_pose or wilson_style != _wilson_style_seen:
 		pose_changed = (_wilson_pose >= 0 and pose != _wilson_pose)
 		_wilson_prev_pose = _wilson_pose if pose_changed else -1
+		var style_changed := wilson_style != _wilson_style_seen
 		_wilson_dialogue = dialogue
 		_wilson_pose = pose
 		_wilson_style_seen = wilson_style
@@ -667,16 +677,36 @@ func advance(delta: float, voice_state: Dictionary = {}, dialogue_override: Stri
 		_wilson_duration = VanceEngine.estimate_text_duration(dialogue)
 		_wilson_seq += 1
 		_wilson_typing_age = 0.0 if not dialogue.is_empty() else 99.0
-		_wilson_fp_queue.clear()
-		_wilson_fp_step_t = 0.0
-		if pose_changed and (pose == 2 or _wilson_prev_pose == 2):
+		_wilson_voiced_this_line = false
+		if style_changed:
+			_wilson_fp_frames.clear()
+			_wilson_fp_idx = -1
+			_wilson_fp_dir = 0
+			_wilson_fp_step_t = 0.0
+			_wilson_fp_active = false
+		elif pose_changed and (pose == 2 or _wilson_prev_pose == 2 or _wilson_fp_active):
 			var fp_texs: Array = vance.get_wilson_facepalm_frames(wilson_style)
 			if fp_texs.size() >= 3:
+				_wilson_fp_frames = fp_texs
 				if pose == 2:
-					_wilson_fp_queue = fp_texs.duplicate()
+					# Raise hands toward face; if already mid-transition, reverse smoothly from current cel!
+					if not _wilson_fp_active or _wilson_fp_idx < 0:
+						_wilson_fp_idx = 0
+						_wilson_fp_step_t = 0.0
+					_wilson_fp_dir = 1
+					_wilson_fp_active = true
 				else:
-					_wilson_fp_queue = fp_texs.duplicate()
-					_wilson_fp_queue.reverse()
+					# Lower hands cleanly from face (or reverse from current cel if interrupted mid-raise!)
+					if not _wilson_fp_active or _wilson_fp_idx < 0:
+						_wilson_fp_idx = fp_texs.size() - 1
+						_wilson_fp_step_t = 0.0
+					_wilson_fp_dir = -1
+					_wilson_fp_active = true
+			else:
+				_wilson_fp_active = false
+				_wilson_fp_idx = -1
+				_wilson_fp_dir = 0
+				_wilson_fp_step_t = 0.0
 	elif dialogue != _wilson_dialogue:
 		# Typewriter-aware speech tracking: BRIEF.EXE & END.EXE print dialogue progressively.
 		# When new characters extend the current text prefix, NEVER reset the speech clock!
@@ -692,18 +722,47 @@ func advance(delta: float, voice_state: Dictionary = {}, dialogue_override: Stri
 			_wilson_duration = VanceEngine.estimate_text_duration(dialogue)
 			_wilson_seq += 1
 			_wilson_typing_age = 0.0 if not dialogue.is_empty() else 99.0
+			_wilson_voiced_this_line = false
 	elif not dialogue.is_empty():
 		_wilson_clock += step_dt
 		_wilson_typing_age += step_dt
+
+	# Advance persistent reversible 7-cel facepalm cursor on exact anime twos (583ms total at any refresh rate!)
+	var fp_transition_now := false
+	if _wilson_fp_active and not _wilson_fp_frames.is_empty() and material is ShaderMaterial:
+		var fp_dur := VanceEngine.ANIM_DT * 2.0
+		if not pose_changed:
+			_wilson_fp_step_t += step_dt
+			while _wilson_fp_step_t >= fp_dur - 0.0005 and _wilson_fp_active:
+				_wilson_fp_step_t -= fp_dur
+				var nxt_fp := _wilson_fp_idx + _wilson_fp_dir
+				if nxt_fp < 0 or nxt_fp >= _wilson_fp_frames.size():
+					_wilson_fp_active = false
+					_wilson_fp_idx = -1
+					_wilson_fp_dir = 0
+					_wilson_fp_step_t = 0.0
+					if pose == 2:
+						fp_sigh_now = true
+					if pose >= 0 and pose < portraits.size():
+						material.set_shader_parameter("portrait", portraits[pose])
+						if WILSON_LOCKED_RECTS.has(pose):
+							material.set_shader_parameter("portrait_rect", WILSON_LOCKED_RECTS[pose])
+				else:
+					_wilson_fp_idx = nxt_fp
+		if _wilson_fp_active and _wilson_fp_idx >= 0 and _wilson_fp_idx < _wilson_fp_frames.size():
+			material.set_shader_parameter("portrait", _wilson_fp_frames[_wilson_fp_idx])
+			material.set_shader_parameter("portrait_rect", WILSON_LOCKED_RECTS[2])
+			fp_transition_now = true
 
 	var base_emotion := str(vance.catalog[key].get("base_emotion", "firm"))
 	var emo := VanceEngine.classify_text_emotion(dialogue, base_emotion, pose)
 	var expr_slot := VanceEngine.emotion_to_expr_slot(emo, "wilson")
 	var speech: Dictionary = {}
-	if pose == 2:
-		# Facepalm pose: both hands occlude eyes and mouth; animate smooth 0<->2 raise/lower cels when transitioning!
-		speech = {"active": false, "emotion": "frustrated", "mood": "office_stern", "edge_lock": false, "pose_changed": pose_changed, "prev_pose": _wilson_prev_pose}
+	if pose == 2 or fp_transition_now:
+		# Facepalm pose or active 0<->2 raise/lower cel: suppress expression/mouth/eye/arm overlays atomically!
+		speech = {"active": false, "emotion": "frustrated", "mood": "office_stern", "edge_lock": false, "pose_changed": pose_changed, "prev_pose": _wilson_prev_pose, "fp_transition": fp_transition_now, "fp_sigh": fp_sigh_now}
 	elif bool(voice_state.get("playing", false)) and str(voice_state.get("cue", "")).begins_with("wilson"):
+		_wilson_voiced_this_line = true
 		var cue := str(voice_state.get("cue", ""))
 		var info := vance.cue_info(cue)
 		var spoken := str(info.get("text", voice_state.get("text", dialogue)))
@@ -726,7 +785,7 @@ func advance(delta: float, voice_state: Dictionary = {}, dialogue_override: Stri
 			"pose_changed": pose_changed,
 			"prev_pose": _wilson_prev_pose,
 		}
-	elif not dialogue.is_empty() and (_wilson_clock < _wilson_duration or _wilson_typing_age < 0.35):
+	elif (not _wilson_voiced_this_line) and not dialogue.is_empty() and (_wilson_clock < _wilson_duration or _wilson_typing_age < 0.35):
 		speech = {
 			"active": true,
 			"line_id": "wilson:%s:%d:%d" % [wilson_style, pose, _wilson_seq],
@@ -743,18 +802,6 @@ func advance(delta: float, voice_state: Dictionary = {}, dialogue_override: Stri
 	else:
 		speech = {"active": false, "emotion": emo, "expr_slot": expr_slot, "edge_lock": false, "pose_changed": pose_changed, "prev_pose": _wilson_prev_pose}
 
-	if not _wilson_fp_queue.is_empty() and material is ShaderMaterial:
-		material.set_shader_parameter("portrait", _wilson_fp_queue[0])
-		material.set_shader_parameter("portrait_rect", WILSON_LOCKED_RECTS[2])
-		_wilson_fp_step_t += step_dt
-		var fp_dur := VanceEngine.ANIM_DT * 2.0
-		if _wilson_fp_step_t >= fp_dur - 0.002:
-			_wilson_fp_step_t = 0.0
-			_wilson_fp_queue.pop_front()
-			if _wilson_fp_queue.is_empty() and pose >= 0 and pose < portraits.size():
-				material.set_shader_parameter("portrait", portraits[pose])
-				if WILSON_LOCKED_RECTS.has(pose):
-					material.set_shader_parameter("portrait_rect", WILSON_LOCKED_RECTS[pose])
 	vance_state = vance.apply_to_material(material as ShaderMaterial, key, delta, speech, true)
 	queue_redraw()
 	return true

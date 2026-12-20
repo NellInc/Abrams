@@ -588,21 +588,56 @@ func get_wilson_facepalm_frames(style: String) -> Array:
 	return out
 
 
+static func _state_key_for(key: String) -> String:
+	# Share Wilson's continuous acting state (breath, blink, springs, arm cursor) across poses within each style!
+	if key.begins_with("wilson:"):
+		var parts := key.split(":")
+		if parts.size() >= 2:
+			return "wilson_shared:" + parts[1]
+	return key
+
+
+static func _find_best_pause(words: Array) -> Vector2:
+	# Find the longest inter-word pause >= 0.42s for a deliberate Wilson acting rest + turn-taking blink.
+	if words.size() < 2:
+		return Vector2(-1.0, -1.0)
+	var best_gap := 0.0
+	var best_span := Vector2(-1.0, -1.0)
+	for i in range(words.size() - 1):
+		if not (words[i] is Array and words[i + 1] is Array):
+			continue
+		var w0: Array = words[i]
+		var w1: Array = words[i + 1]
+		if w0.size() < 2 or w1.size() < 1:
+			continue
+		var t_end := float(w0[1])
+		var t_nxt := float(w1[0])
+		var gap := t_nxt - t_end
+		if gap >= 0.42 and gap > best_gap:
+			best_gap = gap
+			best_span = Vector2(t_end, t_nxt)
+	return best_span
+
+
 func reset_state(key: String = "") -> void:
 	if key.is_empty(): _states.clear()
-	else: _states.erase(key)
+	else:
+		_states.erase(key)
+		_states.erase(_state_key_for(key))
 
 
 func _get_state(key: String) -> Dictionary:
-	if not _states.has(key):
+	var sk := _state_key_for(key)
+	if not _states.has(sk):
 		var seed_sum := 0
-		for i in key.length(): seed_sum += key.unicode_at(i)
+		for i in sk.length(): seed_sum += sk.unicode_at(i)
 		var seed_v := float(seed_sum % 97) * 0.13
-		_states[key] = {
+		_states[sk] = {
 			"t": 0.0,
 			"seed": seed_v,
 			"anim_acc": 0.0,
 			"anim_seeded": false,
+			"last_pose": -1,
 			"last_speaking": false,
 			"last_hit_flag": false,
 			"last_result": {},
@@ -613,6 +648,7 @@ func _get_state(key: String) -> Dictionary:
 			"blink_curve": [0.068, 0.032, 0.140],
 			"blink_amp": 1.0,
 			"next_blink": 1.85 + fmod(seed_v * 13.7, 2.15),
+			"last_blink_t": -9.0,
 			"last_gaze_bucket": -999,
 			"last_breath": 0.0,
 			"head": Spring2D.new(5.5, 5.2),
@@ -633,6 +669,10 @@ func _get_state(key: String) -> Dictionary:
 			"w_settle": Spring2D.new(10.0, 7.2),
 			"w_gest": Spring2D.new(9.5, 6.8),
 			"w_inhale_t": -1.0,
+			"w_fp_sigh_t": -1.0,
+			"pause_line_id": "",
+			"pause_span": Vector2(-1.0, -1.0),
+			"pause_blink_done": false,
 			"was_speaking": false,
 			"brow": Spring2D.new(10.0, 7.2),
 			"act_mode": 0,
@@ -668,6 +708,7 @@ func _get_state(key: String) -> Dictionary:
 			"cel_queue": [],
 			"cel_step_t": 0.0,
 			"cel_lock_t": 0.0,
+			"cel_origin_tile": 0,
 			"cel_prev_settled": -1,
 			"cel_prev_age": 9.0,
 			# Pure 24fps hand-inked NB3 Wilson right-arm + left-arm cel state (5-7f pose transitions + vocal beats)
@@ -687,7 +728,7 @@ func _get_state(key: String) -> Dictionary:
 			"subtle_crinkle_w": 0.0,
 			"subtle_gaze_x": 0.0,
 		}
-	return _states[key]
+	return _states[sk]
 
 
 static func emotion_to_expr_slot(emotion: String, actor: String = "") -> String:
@@ -815,6 +856,7 @@ static func _step_blink(state: Dictionary, dt: float, speaking: bool, emotion: S
 		state.blink_t = 0.0
 		state.blink_curve = [t_cls, t_hld, t_opn]
 		state.blink_amp = amp
+		state.last_blink_t = float(state.t)
 		if gaze_shifted and h_u < 0.08:
 			state.next_blink = 0.36 + h_u * 1.2
 		else:
@@ -899,6 +941,7 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 		state.anim_acc = maxf(0.0, float(state.anim_acc) - float(n_ticks) * ANIM_DT)
 		step_dt = float(n_ticks) * ANIM_DT
 
+	var prev_speaking := bool(state.last_speaking)
 	state.last_speaking = speaking
 	state.last_hit_flag = has_hit_now
 	state.t = float(state.t) + step_dt
@@ -930,8 +973,20 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 				mood_name = "cockpit_intercom"
 	var mood_tint: Vector4 = MOOD_TINTS.get(mood_name, MOOD_TINTS["cockpit_intercom"])
 
-	var face_occluded := bool(entry.get("face_occluded", false))
+	var fp_transition := bool(speech.get("fp_transition", false))
+	var face_occluded := bool(entry.get("face_occluded", false)) or fp_transition
 	var has_atlas: bool = comic_atlases.has(key) and not face_occluded
+	var cur_pose_id := int(entry.get("pose", -1)) if not is_crew else -1
+	var pose_switched := (not is_crew) and (int(state.last_pose) != -1) and (int(state.last_pose) != cur_pose_id)
+	if not is_crew:
+		state.last_pose = cur_pose_id
+		if pose_switched or bool(speech.get("pose_changed", false)):
+			# Clear stale destination mouth queues when switching Wilson poses while keeping shared breath/blink/springs!
+			state.cel_queue = []
+			state.cel_seeded = false
+			state.cel_step_t = 0.0
+			state.cel_lock_t = 0.0
+			state.expr_seeded = false
 	var has_blink := bool(entry.get("has_blink_tile", false)) and has_atlas
 	var has_half_blink := bool(entry.get("has_half_blink_tile", false)) and has_atlas
 	var has_acting_tiles := bool(entry.get("has_acting_tiles", false)) and has_atlas
@@ -990,11 +1045,11 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 	var rest_tile := (36 if is_proud else 29) if has_closed_tile else 0
 	if not bool(state.cel_seeded) and has_atlas:
 		state.cel_seeded = true
-		if has_closed_tile:
-			state.cel_cur = rest_tile
-			state.cel_target = rest_tile
-			state.cel_path = [rest_tile]
-			state.cel_pos = 0.0
+		state.cel_cur = rest_tile
+		state.cel_target = rest_tile
+		state.cel_origin_tile = rest_tile
+		state.cel_path = [rest_tile]
+		state.cel_pos = 0.0
 
 	# Emotion-coupled continuous respiratory cadence (phase-integrated => zero phase jump on emotion shifts!)
 	var tgt_adr := 1.0 if (emotion in ["anxious", "worried"] or float(state.flinch_hold_t) > 0.0) else (0.55 if emotion in ["angry", "concerned"] else 0.0)
@@ -1004,6 +1059,9 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 	var breath_ph := float(state.breath_phase) + 0.28 * sin(t_dyn * 0.39) + 0.18 * sin(t_dyn * 0.17)
 	var breath := 0.76 * sin(breath_ph) + 0.12 * sin(2.0 * breath_ph) + 0.12 * sin(t_dyn * 0.31)
 
+	var crew_intake_dy := 0.0
+	var wilson_pause_dy := 0.0
+	var trigger_pause_blink := false
 	if speaking and has_atlas:
 		state.post_settle_t = -1.0
 		state.post_exhale_t = -1.0
@@ -1018,6 +1076,29 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 		var sib: Array = speech.get("sib", [])
 		var tilt: Array = speech.get("tilt", [])
 		var pitch_arr: Array = speech.get("pitch", [])
+		# Crew anticipatory shoulder breath intake (3 frames before first aligned word, 5-frame eased release; lips stay at rest!)
+		if is_crew and not has_hit_now and words.size() > 0 and words[0] is Array and (words[0] as Array).size() >= 1:
+			var first_t0 := float(words[0][0])
+			if first_t0 >= 0.12:
+				var in_start := first_t0 - ANIM_DT * 3.0
+				var in_end := first_t0 + ANIM_DT * 5.0
+				if pos >= in_start and pos <= in_end:
+					var peak_uv := 0.0015 if actor == "commander" else (0.0022 if actor == "gunner" else (0.0013 if actor == "driver" else 0.0026))
+					var w_in := _smootherstep((pos - in_start) / (ANIM_DT * 3.0)) if pos < first_t0 else _smootherstep(1.0 - (pos - first_t0) / (ANIM_DT * 5.0))
+					crew_intake_dy = -peak_uv * w_in
+		# Deliberate Wilson long-speech pause phrasing (strongest >=420ms word gap: calm head settle + 1 turn-taking blink)
+		if not is_crew and words.size() >= 2:
+			if str(state.pause_line_id) != lid:
+				state.pause_line_id = lid
+				state.pause_span = _find_best_pause(words)
+				state.pause_blink_done = false
+			var pspan: Vector2 = state.pause_span
+			if pspan.x >= 0.0 and pos >= pspan.x and pos <= pspan.y:
+				var p_u := clampf((pos - pspan.x) / maxf(pspan.y - pspan.x, 0.05), 0.0, 1.0)
+				wilson_pause_dy = 0.0015 * sin(PI * p_u)
+				if not bool(state.pause_blink_done) and pos >= pspan.x + ANIM_DT * 2.0:
+					state.pause_blink_done = true
+					trigger_pause_blink = true
 		if dur > 0.05 and not text.is_empty():
 			var lead := 0.036
 			var vres := phonetics.eval_comic_visemes(lid, text, dur, pos, cues, lead, is_proud, has_closed_tile, words, energy, mood_cls, sib, tilt)
@@ -1064,11 +1145,6 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 
 			if not bool(state.voice_open):
 				desired_v = rest_tile
-				# Natural pre-speech breath anticipation (80-110ms before first Whisper word starts!)
-				if words.size() > 0 and words[0] is Array and (words[0] as Array).size() >= 1:
-					var first_t0 := float(words[0][0])
-					if pos >= first_t0 - 0.11 and pos < first_t0 - 0.015:
-						desired_v = soft_part_key
 			else:
 				# Cohesive 1989 OVA Anime Lip-Sync Vocabulary (ZERO neutral-in-proud, ZERO rapid threshold chatter!):
 				var raw_v := desired_v
@@ -1144,6 +1220,7 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 			var close_p := _plan_anime_path(cur_tile, rest_tile, is_proud, mood_cls)
 			if close_p.size() > 2:
 				close_p = [int(close_p[close_p.size() / 2]), rest_tile]
+			state.cel_origin_tile = cur_tile
 			state.cel_queue = close_p
 			q_tiles = close_p
 			state.cel_target = rest_tile
@@ -1155,6 +1232,7 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 			var new_p := _plan_anime_path(cur_tile, desired_v, is_proud, mood_cls)
 			if new_p.size() > 2:
 				new_p = [int(new_p[new_p.size() / 2]), desired_v]
+			state.cel_origin_tile = cur_tile
 			state.cel_queue = new_p
 			q_tiles = new_p
 			state.cel_target = desired_v
@@ -1164,13 +1242,12 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 	# - Settled syllable shape holds cleanly ON THREES (125ms = 8fps) -> ~5-7 readable, rock-solid shapes/sec!
 	var step_need := (ANIM_DT * 2.0 - 0.002)
 	if not q_tiles.is_empty() and step_dt > 0.0 and float(state.cel_step_t) >= step_need:
-		state.cel_step_t = 0.0
-		var prev_settled := cur_tile
+		state.cel_step_t = maxf(0.0, float(state.cel_step_t) - ANIM_DT * 2.0) if q_tiles.size() > 1 else 0.0
 		var nxt_tile := int(q_tiles.pop_front())
 		state.cel_cur = nxt_tile
 		cur_tile = nxt_tile
 		if q_tiles.is_empty():
-			state.cel_prev_settled = prev_settled
+			state.cel_prev_settled = int(state.cel_origin_tile)
 			state.cel_prev_age = 0.0
 			if nxt_tile != rest_tile:
 				state.cel_lock_t = ANIM_DT * 2.8  # calm 117ms (3-frame) syllable hold -> ZERO twitching!
@@ -1292,7 +1369,7 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 		var max_roll := 0.022 if jostle_active else 0.0110
 
 		rig_dx = clampf((road_x * 0.0007 + jud_v.x * 0.0006) * crisis_mul + hull_dx * 0.30 + jostle_dx * 0.58 + phrase_v.x * 0.0014 + head_v.x * 0.0007, -max_xy, max_xy)
-		rig_dy = clampf((road_y * 0.0009 + jud_v.y * 0.0008) * crisis_mul + hull_dy * 0.30 + jostle_dy * 0.58 + nod_v.x * 0.0034 * char_nod_mul + phrase_v.y * 0.0010 - inh_v.x * 0.0010 * char_inh_mul + head_v.y * 0.0007, -max_xy, max_xy)
+		rig_dy = clampf((road_y * 0.0009 + jud_v.y * 0.0008) * crisis_mul + hull_dy * 0.30 + jostle_dy * 0.58 + nod_v.x * 0.0034 * char_nod_mul + phrase_v.y * 0.0010 - inh_v.x * 0.0010 * char_inh_mul + head_v.y * 0.0007 + crew_intake_dy, -max_xy, max_xy)
 		rig_roll = clampf((0.0018 * sin(t_dyn * 1.05 + 0.4) + jud_v.x * 0.0009) * crisis_mul * motion_mul + roll_v.x * 0.0055 + phrase_v.x * 0.0018 + rec_roll * 0.52, -max_roll, max_roll)
 		lean_scale = clampf(1.0 + maxf(0.0, phrase_v.y) * 0.004 + breath * 0.0010, 0.998, 1.006)
 		para_x = 0.0
@@ -1341,8 +1418,21 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 		var w_roll_v: Vector2 = state.w_roll.step(float(state.w_pre_roll), 0.0, step_dt)
 		var w_lean_v: Vector2 = state.w_lean.step(float(state.w_pre_lean), 0.0, step_dt)
 
+		if bool(speech.get("fp_sigh", false)) or (cur_pose_id == 2 and bool(speech.get("pose_changed", false)) and not fp_transition):
+			state.w_fp_sigh_t = 0.0
+		var fp_sigh_dy := 0.0
+		if float(state.w_fp_sigh_t) >= 0.0:
+			state.w_fp_sigh_t = float(state.w_fp_sigh_t) + step_dt
+			var st_s := float(state.w_fp_sigh_t)
+			if st_s < 0.65:
+				fp_sigh_dy = 0.0025 * _smootherstep(st_s / 0.32) if st_s < 0.32 else 0.0025 * (1.0 - 0.35 * _smootherstep((st_s - 0.32) / 0.33))
+			elif st_s < 1.35:
+				fp_sigh_dy = 0.0025 * 0.65 * (1.0 - _smootherstep((st_s - 0.65) / 0.70))
+			else:
+				state.w_fp_sigh_t = -1.0
+
 		rig_dx = clampf(w_sway_v.x * 0.0018 * w_scale, -0.0022, 0.0022)
-		rig_dy = clampf((w_sway_v.y * 0.0014 + w_nod_v.x * 0.0024 + settle_v.y * 0.55) * w_scale, -0.0032, 0.0032)
+		rig_dy = clampf((w_sway_v.y * 0.0014 + w_nod_v.x * 0.0024 + settle_v.y * 0.55) * w_scale + wilson_pause_dy + fp_sigh_dy, -0.0036, 0.0038)
 		rig_roll = clampf((w_roll_v.x * 0.0040 + settle_v.x * 0.45) * w_scale, -0.0050, 0.0050)
 		lean_scale = clampf(1.0 + w_lean_v.x * 0.0055 * w_scale, 0.999, 1.006)
 		para_x = 0.0
@@ -1469,7 +1559,14 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 	var tgt_wry := (0.75 * float(state.skeptical_w)) if not is_crew else (0.45 if (actor == "commander" and is_proud and speaking) else 0.0)
 	state.wry_asym = move_toward(float(state.wry_asym), tgt_wry, step_dt / 0.20 if step_dt > 0.0 else 1.0)
 
-	# Clean physiological blinks ONLY (ZERO downward-nod half-blink flickering!)
+	# Clean physiological blinks + deliberate pause / turn-taking punctuation blinks (ZERO double-blink chatter!)
+	var end_turn_blink := (prev_speaking and not speaking) or trigger_pause_blink
+	if has_blink and not is_opaque_glasses and not face_occluded and end_turn_blink and float(state.blink_t) < 0.0 and (float(state.t) - float(state.last_blink_t)) >= 2.5:
+		state.blink_t = 0.0
+		state.blink_curve = [0.105, 0.084, 0.145]
+		state.blink_amp = 1.0
+		state.last_blink_t = float(state.t)
+		state.next_blink = 4.2
 	var suppress_blink := speaking and (accent_eff > 0.52 or openness > 0.65)
 	var blink_w := _step_blink(state, step_dt, speaking, emotion, float(g_tgt.inhale), is_crew, suppress_blink) if has_blink else 0.0
 	if has_blink:
@@ -1514,7 +1611,15 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 	var arm_grid_v := Vector2(9.0, 4.0)
 	var larm_rect_v := Vector4(168.0, 118.0, 62.0, 50.0)
 	var larm_grid_v := Vector2(4.0, 1.0)
-	if not is_crew and not face_occluded:
+	if not is_crew and face_occluded:
+		# Explicitly clear arm overlays whenever facepalm or face-occluded cel is active (zero stale arm artifacts!)
+		state.arm_queue = []
+		state.arm_tile = 0
+		state.arm_step_t = 0.0
+		mat.set_shader_parameter("u_v_arm_meta", Vector4.ZERO)
+		mat.set_shader_parameter("u_v_arm_blend", Vector4.ZERO)
+		mat.set_shader_parameter("u_v_larm_meta", Vector4.ZERO)
+	elif not is_crew and not face_occluded:
 		var kparts := key.split(":")
 		var w_style := kparts[1] if kparts.size() >= 2 else "classic"
 		var pose_idx := int(kparts[2]) if kparts.size() >= 3 else int(entry.get("pose", 0))
@@ -1544,6 +1649,12 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 					for tid_v in tr_map[tr_key]:
 						q_new.append(int(tid_v))
 					q_new.append(0) # settle squarely on target pose's canonical hand
+					# Seamless mid-arc reversal: if interrupted mid-transition and the displayed tile is in q_new, resume from it!
+					var cur_disp := int(state.arm_tile)
+					if cur_disp > 0:
+						var hit_idx := q_new.find(cur_disp)
+						if hit_idx > 0:
+							q_new = q_new.slice(hit_idx)
 					state.arm_queue = q_new
 					state.arm_q_total = q_new.size()
 					state.arm_tile = int(q_new[0])
@@ -1551,18 +1662,20 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 					state.arm_hold_t = 0.0
 					state.arm_beat_cd = 0.75
 					arm_just_seeded = true
+				else:
+					state.arm_queue = []
+					state.arm_tile = 0
+					state.arm_step_t = 0.0
 			var aq: Array = state.arm_queue
 			if not aq.is_empty():
 				if not arm_just_seeded:
 					state.arm_step_t = float(state.arm_step_t) + step_dt
 				# Weighty, dignified 1989 anime arm arcs ON TWOS (83.3ms/cel = ~0.50s total, ZERO snappy 250ms whip!)
 				var dur_cel := ANIM_DT * 2.0
-				if float(state.arm_step_t) >= dur_cel - 0.002:
-					state.arm_step_t = 0.0
+				while float(state.arm_step_t) >= dur_cel - 0.002 and not aq.is_empty():
+					state.arm_step_t = maxf(0.0, float(state.arm_step_t) - dur_cel)
 					aq.pop_front()
-					state.arm_tile = int(aq[0]) if not aq.is_empty() else 0
-				else:
-					state.arm_tile = int(aq[0])
+				state.arm_tile = int(aq[0]) if not aq.is_empty() else 0
 			else:
 				state.arm_hold_t = float(state.arm_hold_t) + step_dt
 				state.arm_beat_cd = maxf(0.0, float(state.arm_beat_cd) - step_dt)

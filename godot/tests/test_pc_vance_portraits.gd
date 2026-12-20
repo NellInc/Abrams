@@ -779,6 +779,61 @@ func run() -> void:
 			check(not bool(frontend.material.get_shader_parameter("vance_enabled")), "Wilson Reduced Motion clears vance_enabled")
 			frontend.reset_motion()
 
+	# 7. v27 Broadcast Continuity & Acting Acceptance Checks (Astra 6.3 review):
+	# 7a. Atomic reversible 0->2->0 facepalm & 0->4->1->0 rapid interruptions at 24/30/60/120 Hz
+	frontend.set_wilson_style("classic")
+	if fixture_map.has(0) and fixture_map.has(2):
+		for hz in [24.0, 30.0, 60.0, 120.0]:
+			frontend.reset_motion()
+			frontend.motion_enabled = true
+			frontend.set_frame(fixture_map[0].image, {"name": "BRIEF"})
+			frontend.advance(1.0 / hz, {}, "Standing by.")
+			frontend.set_frame(fixture_map[2].image, {"name": "BRIEF"})
+			var fp_elapsed := 0.0
+			var fp_suppressed_ok := true
+			var fp_dt := 1.0 / hz
+			for _fi in int(round(hz * 0.9)):
+				frontend.advance(fp_dt, {}, "")
+				fp_elapsed += fp_dt
+				if frontend._wilson_fp_active:
+					if float(frontend.material.get_shader_parameter("u_v_expr_mix")) > 0.01 or float(frontend.material.get_shader_parameter("u_v_arm_meta").x) > 0.5:
+						fp_suppressed_ok = false
+				else:
+					break
+			check(fp_suppressed_ok and absf(fp_elapsed - 0.583) < 0.09, "facepalm 0->2 runs atomically (~583ms) at %.0fHz (got %.3fs)" % [hz, fp_elapsed])
+			# Mid-arc reversal: start 2->0, interrupt back to 2 after 3 steps, ensure cursor reverses from current cel!
+			frontend.set_frame(fixture_map[0].image, {"name": "BRIEF"})
+			for _ri in int(round(hz * 0.25)):
+				frontend.advance(fp_dt, {}, "Listening.")
+			var mid_idx := frontend._wilson_fp_idx
+			frontend.set_frame(fixture_map[2].image, {"name": "BRIEF"})
+			frontend.advance(fp_dt, {}, "")
+			check(frontend._wilson_fp_active and frontend._wilson_fp_dir == 1 and frontend._wilson_fp_idx >= mid_idx, "facepalm mid-arc reversal continues cleanly from displayed cel at %.0fHz" % hz)
+
+	# 7b. Zero phantom caption speech after recorded wilson_classic_160 finishes!
+	if fixture_map.has(0):
+		frontend.reset_motion()
+		frontend.motion_enabled = true
+		frontend.set_frame(fixture_map[0].image, {"name": "BRIEF"})
+		var w160: Dictionary = frontend.vance.cue_info("wilson_classic_160")
+		var w160_txt := str(w160.get("text", ""))
+		var w160_dur := float(w160.get("duration", 13.0))
+		frontend.advance(1.0 / 24.0, {"playing": true, "cue": "wilson_classic_160", "position": 0.4, "duration": w160_dur, "text": w160_txt}, w160_txt)
+		check(frontend._wilson_voiced_this_line, "wilson_classic_160 latches recorded voice state")
+		var post_sp := false
+		for _pi in 12:
+			frontend.advance(1.0 / 24.0, {"playing": false, "cue": "", "position": 0.0, "duration": 0.0, "text": ""}, w160_txt)
+			if bool(frontend.vance_state.get("speaking", false)):
+				post_sp = true
+		check(not post_sp, "wilson_classic_160 stays cleanly silent after recorded WAV ends (zero 1.71s phantom caption speech)")
+
+	# 7c. Verify wilson_*_195 editorial emotion fix + deliberate pause detection on long speeches
+	var w195c: Dictionary = frontend.vance.cue_info("wilson_classic_195")
+	var w195e: Dictionary = frontend.vance.cue_info("wilson_ega_195")
+	check(str(w195c.get("expr_slot", "")) == "stern" and str(w195e.get("expr_slot", "")) == "stern", "wilson_classic/ega_195 convoy-loss lines use restrained stern plate")
+	var best_p: Vector2 = VanceEngine._find_best_pause(frontend.vance.cue_info("wilson_classic_164").get("words", []))
+	check(best_p.x >= 0.0 and (best_p.y - best_p.x) >= 0.42, "long Wilson briefing detects >=420ms deliberate acting pause")
+
 	w_view.queue_free()
 	finish()
 

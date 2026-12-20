@@ -35,6 +35,7 @@ var _held_emotion := ""
 var _held_expr_slot := ""
 var _held_timer := 0.0
 var _popup_fresh := true
+var _voiced_this_popup := false
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -56,6 +57,7 @@ func clear() -> void:
 	_held_expr_slot = ""
 	_held_timer = 0.0
 	_popup_fresh = true
+	_voiced_this_popup = false
 	if material is ShaderMaterial:
 		material.set_shader_parameter("vance_enabled", false)
 		material.set_shader_parameter("u_v_expr_mix", 0.0)
@@ -72,6 +74,7 @@ func reset_motion() -> void:
 	_held_emotion = ""
 	_held_expr_slot = ""
 	_held_timer = 0.0
+	_voiced_this_popup = false
 	if material is ShaderMaterial:
 		material.set_shader_parameter("vance_enabled", false)
 		material.set_shader_parameter("u_v_expr_mix", 0.0)
@@ -230,10 +233,12 @@ func advance(delta: float, voice_state: Dictionary = {}, caption_text: String = 
 		_held_expr_slot = ""
 		_held_timer = 0.0
 		_popup_fresh = true
+		_voiced_this_popup = false
 	elif _held_timer > 0.0:
 		_held_timer = maxf(0.0, _held_timer - step_dt)
 
 	if _voice_matches_actor(voice_state, actor_id, info):
+		_voiced_this_popup = true
 		var spoken_text := str(info.get("text", voice_state.get("text", caption_text)))
 		var emo := str(info.get("emotion", ""))
 		if emo.is_empty():
@@ -269,12 +274,15 @@ func advance(delta: float, voice_state: Dictionary = {}, caption_text: String = 
 		_popup_fresh = false
 	else:
 		var clean_cap := caption_text.strip_edges()
+		var other_voice_playing := bool(voice_state.get("playing", false))
 		if clean_cap != _caption_text or key != _caption_actor:
 			_caption_text = clean_cap
 			_caption_actor = key
 			_caption_clock = 0.0
 			_caption_duration = VanceEngine.estimate_text_duration(clean_cap)
 			_caption_seq += 1
+			if not clean_cap.is_empty():
+				_voiced_this_popup = false
 		elif not clean_cap.is_empty():
 			_caption_clock += step_dt
 		if not clean_cap.is_empty():
@@ -283,7 +291,7 @@ func advance(delta: float, voice_state: Dictionary = {}, caption_text: String = 
 			_held_emotion = emo
 			_held_expr_slot = slot
 			_held_timer = 2.2
-			if _caption_clock < _caption_duration:
+			if (not _voiced_this_popup) and (not other_voice_playing) and _caption_clock < _caption_duration:
 				speech = {
 					"active": true,
 					"line_id": "cap:%s:%d" % [key, _caption_seq],
@@ -308,6 +316,7 @@ func advance(delta: float, voice_state: Dictionary = {}, caption_text: String = 
 			# Even when waiting 1 frame for a crew popup's caption/voice, NEVER show Gunner smiling!
 			var idle_slot := VanceEngine.emotion_to_expr_slot(base_emotion, actor_name)
 			speech = {"active": false, "combat_impulse": voice_state.get("combat_impulse", {}), "tank_motion": tank_motion, "emotion": base_emotion, "expr_slot": idle_slot, "edge_lock": true, "snap_emotion": _popup_fresh}
+			_popup_fresh = false
 
 	vance_state = vance.apply_to_material(material as ShaderMaterial, key, delta, speech, true)
 	queue_redraw()

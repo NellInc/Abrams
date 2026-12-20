@@ -159,7 +159,8 @@ vec4 vance_evaluate_portrait(sampler2D src_tex, vec2 uv, bool premul_src) {
 
 	// 3. Zero UV Eye-Stretching (hand-inked NB3 gaze tiles 248..251 replace UV iris distortion!)
 	float ipd_base = max(0.055, abs(u_v3d_eye_r.x - u_v3d_eye_l.x));
-	float eye_open = 1.0 - smoothstep(0.24, 0.60, u_comic_eye_state.z);
+	float blink_all = max(u_comic_eye_state.z, max(u_comic_expr_upper.x, u_comic_expr_upper.w));
+	float eye_open = 1.0 - smoothstep(0.24, 0.60, blink_all);
 	float has_clear_eyes = (1.0 - step(0.5, u_v8_glass_meta.w)) * step(0.05, u_comic_eye_state.w);
 
 	vec2 el_d = (uv_clamped - u_v3d_eye_l.xy) / max(u_v3d_eye_l.zw * vec2(0.88, 0.82), vec2(0.003));
@@ -336,7 +337,7 @@ vec4 vance_evaluate_portrait(sampler2D src_tex, vec2 uv, bool premul_src) {
 	vec3 sc_rgb = sub_crinkle_tile.a > 0.002 ? clamp(sub_crinkle_tile.rgb / sub_crinkle_tile.a, vec3(0.0), vec3(1.0)) : rgb;
 	rgb = mix(rgb, sc_rgb, clamp(sub_crinkle_tile.a, 0.0, 1.0) * sub_con * in_eye * has_atlas * expr_gate);
 	vec3 su_rgb = sub_brow_tile.a > 0.002 ? clamp(sub_brow_tile.rgb / sub_brow_tile.a, vec3(0.0), vec3(1.0)) : rgb;
-	rgb = mix(rgb, su_rgb, clamp(sub_brow_tile.a, 0.0, 1.0) * sub_bon * in_eye * has_atlas * expr_gate * (1.0 - ab_on) * (1.0 - pb_on) * (1.0 - bl_on));
+	rgb = mix(rgb, su_rgb, clamp(sub_brow_tile.a, 0.0, 1.0) * sub_bon * in_eye * has_atlas * expr_gate * (1.0 - pb_on) * (1.0 - bl_on));
 	vec3 sb_rgb = st_brow_tile.a > 0.002 ? clamp(st_brow_tile.rgb / st_brow_tile.a, vec3(0.0), vec3(1.0)) : rgb;
 	rgb = mix(rgb, sb_rgb, clamp(st_brow_tile.a, 0.0, 1.0) * sb_on * in_eye * has_atlas * expr_gate * (1.0 - sub_bon));
 	vec3 ab_rgb = al_blink_tile.a > 0.002 ? clamp(al_blink_tile.rgb / al_blink_tile.a, vec3(0.0), vec3(1.0)) : rgb;
