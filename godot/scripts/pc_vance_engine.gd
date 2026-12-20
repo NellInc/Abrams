@@ -291,96 +291,75 @@ func _plan_anime_path(from_key: int, to_key: int, is_proud: bool, mood_cls: Stri
 
 	if is_proud:
 		# Proud smiling hand-drawn cel ladder: 36 (closed smile) <-> 37 (soft) <-> 16 (mid) <-> 10 (open) | 38 (oh) <-> 11 (round)
+		# Pure verified hand-inked key ladder ONLY (zero unaligned NB3 spine/midpoint detours!)
 		if b in [11, 38] and a in [36, 37, 16, 10]:
+			if a in [36, 10] and a != 37:
+				seq.append(37)
 			if b == 11 and a != 38:
 				seq.append(38)
 		elif a in [11, 38] and b in [36, 37, 16, 10]:
 			if a == 11 and b != 38:
 				seq.append(38)
-			if b == 36:
+			if b in [36, 10] and a != 37:
 				seq.append(37)
-		elif ob > oa + 0.28:
-			if oa < 0.22 and b in [16, 10]:
+		elif ob > oa + 0.22:
+			if oa < 0.22 and b in [16, 10] and a != 37:
 				seq.append(37)
 			if b == 10 and a != 16:
 				seq.append(16)
-		elif oa > ob + 0.28:
+		elif oa > ob + 0.22:
 			if a == 10 and b != 16:
 				seq.append(16)
 			if ob < 0.22 and a != 37:
 				seq.append(37)
-		seq.append(b)
-		var p_exp: Array = []
-		var p_prev := a
-		for p_nxt in seq:
-			var pmk := "%d-%d" % [p_prev, int(p_nxt)]
-			if _anime_spines.has(pmk) and seq.size() == 1:
-				var sp4: Array = _anime_spines[pmk]
-				p_exp.append(int(sp4[0]))
-				p_exp.append(int(sp4[2]))
-			elif _anime_spines.has(pmk):
-				p_exp.append(int((_anime_spines[pmk] as Array)[1]))
-			elif _anime_mids.has(pmk) and p_exp.size() < 4:
-				p_exp.append(int(_anime_mids[pmk]))
-			p_exp.append(int(p_nxt))
-			p_prev = int(p_nxt)
-		return p_exp
+		if seq.is_empty() or int(seq[seq.size() - 1]) != b:
+			seq.append(b)
+		if seq.size() < 4 and a == 36 and b == 10:
+			return [37, 16, 38, 10]
+		return seq
 
-	# Neutral / Stern / Alarmed hand-drawn anime cel ladder (ZERO banned/grotesque tiles, ZERO optical-flow!)
+	# Neutral / Stern / Alarmed hand-drawn anime cel ladder (ZERO banned/grotesque tiles, ZERO unaligned spine detours!)
 	var part_cel := 32 if mood_cls == "stern" else (34 if mood_cls == "alarmed" else 23)
 	var mid_cel := 33 if mood_cls == "stern" else 4
 	var is_a_round := a in [6, 7, 26, 27, 28]
 	var is_b_round := b in [6, 7, 26, 27, 28]
 
 	if is_b_round and not is_a_round:
-		if oa < 0.16:
+		if oa < 0.16 and a != part_cel:
 			seq.append(part_cel)
-		if b == 7:
+		elif oa >= 0.16 and a != 24 and b == 7:
+			seq.append(24)
+		if b == 7 and a != 28:
 			seq.append(28)
 		elif b == 6 and a != 26:
 			seq.append(26)
 	elif is_a_round and not is_b_round:
 		if a == 7 and b != 28:
 			seq.append(28)
-		elif a == 6 and ob < 0.28:
+		elif a == 6 and ob < 0.28 and a != 26:
 			seq.append(26)
-		if ob < 0.16:
+		if ob < 0.16 and a != part_cel:
 			seq.append(part_cel)
-	elif ob > oa + 0.24:
+	elif ob > oa + 0.20:
 		if oa < 0.16 and b != part_cel:
 			seq.append(part_cel)
-		if b == 5 and oa < 0.45:
+		if b in [5, 40] and oa < 0.30 and a != 24:
+			seq.append(24)
+		if b == 5 and oa < 0.48 and a != mid_cel:
 			seq.append(mid_cel)
-		elif b == 40 and oa < 0.30:
+	elif oa > ob + 0.20:
+		if a == 5 and ob < 0.42 and b != 24:
 			seq.append(24)
-	elif oa > ob + 0.24:
-		if a == 5 and ob < 0.42:
-			seq.append(24)
-		elif a in [4, 33, 40] and ob < 0.16:
+		elif a in [4, 33, 40] and ob < 0.16 and b != part_cel:
 			seq.append(part_cel)
-		elif oa >= 0.28 and ob < 0.12:
+		elif oa >= 0.28 and ob < 0.12 and b != part_cel:
 			seq.append(part_cel)
 	elif absf(wb - wa) >= 0.70:
 		seq.append(24)
 
 	if seq.is_empty() or int(seq[seq.size() - 1]) != b:
 		seq.append(b)
-	# Expand each adjacent key hop with our REAL hand-inked NB3 4-step spines (75..106) or 50% midpoints (41..74)!
-	var expanded: Array = []
-	var prev_k := a
-	for nxt_k in seq:
-		var mk := "%d-%d" % [prev_k, int(nxt_k)]
-		if _anime_spines.has(mk) and seq.size() == 1:
-			var sp4: Array = _anime_spines[mk]
-			expanded.append(int(sp4[0]))
-			expanded.append(int(sp4[2]))
-		elif _anime_spines.has(mk):
-			expanded.append(int((_anime_spines[mk] as Array)[1]))
-		elif _anime_mids.has(mk) and expanded.size() < 4:
-			expanded.append(int(_anime_mids[mk]))
-		expanded.append(int(nxt_k))
-		prev_k = int(nxt_k)
-	return expanded
+	return seq
 
 
 func _ensure_portrait_loaded(key: String) -> bool:
@@ -637,11 +616,11 @@ func _get_state(key: String) -> Dictionary:
 			"last_gaze_bucket": -999,
 			"last_breath": 0.0,
 			"head": Spring2D.new(5.5, 5.2),
-			"phrase": Spring2D.new(12.0, 7.8),
-			"roll": Spring2D.new(14.0, 8.6),
-			"nod": Spring2D.new(24.0, 11.0),
-			"inhale": Spring2D.new(16.0, 9.0),
-			"judder": Spring2D.new(65.0, 17.5),
+			"phrase": Spring2D.new(8.0, 6.4),
+			"roll": Spring2D.new(9.0, 6.8),
+			"nod": Spring2D.new(7.5, 6.2),
+			"inhale": Spring2D.new(10.0, 7.2),
+			"judder": Spring2D.new(18.0, 10.5),
 			# Dedicated 2-stage C2 zero-jerk overdamped executive springs for Col. Wilson's independent head
 			"w_pre_sway": Vector2.ZERO,
 			"w_pre_nod": 0.0,
@@ -689,6 +668,8 @@ func _get_state(key: String) -> Dictionary:
 			"cel_queue": [],
 			"cel_step_t": 0.0,
 			"cel_lock_t": 0.0,
+			"cel_prev_settled": -1,
+			"cel_prev_age": 9.0,
 			# Pure 24fps hand-inked NB3 Wilson right-arm + left-arm cel state (5-7f pose transitions + vocal beats)
 			"arm_queue": [],
 			"arm_q_total": 0,
@@ -1055,25 +1036,25 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 			ac_pitch_slope = pf0.y
 			if ac_pitch > 0.65:
 				p_brow = clampf(p_brow + (ac_pitch - 0.65) * 0.55, -0.60, 0.90)
-			# Crisp syllable-responsive acoustic loudness envelope (tracks real spoken syllable rises & valleys!)
+			# Smooth syllable-level acoustic loudness envelope (tracks real 3-5Hz syllables, filters 20Hz noise!)
 			if ac_e >= 0.0:
-				var sm_tau := 0.028 if ac_e > float(state.ac_e_smooth) else 0.055
+				var sm_tau := 0.065 if ac_e > float(state.ac_e_smooth) else 0.095
 				var sm_a := (1.0 - exp(-step_dt / sm_tau)) if step_dt > 0.0 else 1.0
 				state.ac_e_smooth = lerpf(float(state.ac_e_smooth), ac_e, sm_a)
 			else:
 				state.ac_e_smooth = clampf(float(vres.get("openness", 0.45)), 0.0, 1.0)
 			var ac_sm := float(state.ac_e_smooth)
 
-			# Responsive Acoustic Voice-Activity Schmitt Trigger (closes cleanly on true pauses, NEVER clamps shut mid-word!):
+			# Calm Acoustic Voice-Activity Schmitt Trigger (closes ONLY on genuine pauses >= 200ms, NEVER mid-word!)
 			if ac_e >= 0.0:
 				if not bool(state.voice_open):
-					if ac_e >= 0.10:
+					if ac_e >= 0.11:
 						state.voice_open = true
 						state.sil_frames = 0
 				else:
-					if ac_e < 0.045:
+					if ac_e < 0.040:
 						state.sil_frames = int(state.sil_frames) + 1
-						if int(state.sil_frames) >= 3:
+						if int(state.sil_frames) >= 5:
 							state.voice_open = false
 					else:
 						state.sil_frames = 0
@@ -1089,46 +1070,43 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 					if pos >= first_t0 - 0.11 and pos < first_t0 - 0.015:
 						desired_v = soft_part_key
 			else:
-				# TRUE Whisper-aligned phonetic lip-sync + acoustic aperture modulation (ZERO frozen 10-frame mouths!):
-				# Respects every real consonant (M/B/P, F/V, TH/L, S/EE, SH) and vowel family (OH, OO/W, EE, mid, AA)
-				# while cleanly mapping banned/extreme keys to natural, dignified hand-inked twins!
+				# Cohesive 1989 OVA Anime Lip-Sync Vocabulary (ZERO neutral-in-proud, ZERO rapid threshold chatter!):
 				var raw_v := desired_v
+				var cur_t_h := int(state.cel_target)
 				if is_proud:
+					# Strictly cohesive proud smiling family: 36 (closed) / 37 (soft) / 16 (open) / 38 (oh) / 11 (oo)
+					# NEVER mixes neutral tile 24 into proud speech!
 					if raw_v in [1, 17, 18, 29]:
-						desired_v = 36  # crisp smiling bilabial/F-V close (M/B/P/F/V)
+						desired_v = 36
 					elif raw_v in [7, 11, 22, 28]:
-						desired_v = 11 if ac_sm >= 0.28 else 38  # warm rounded OO/UW/W
+						desired_v = 11 if (ac_sm >= 0.46 or (cur_t_h == 11 and ac_sm >= 0.30)) else 38
 					elif raw_v in [6, 12, 26, 27, 38]:
-						desired_v = 38  # warm rounded OH/AO/SH
-					elif raw_v in [2, 3, 8, 9, 15, 19, 20, 23, 25, 30, 31, 39]:
-						desired_v = 24 if ac_sm < 0.45 else 37   # crisp smiling consonants/EE/IH/S
+						desired_v = 38
 					elif raw_v in [5, 10, 13, 14, 16, 21, 40]:
-						desired_v = 16 if ac_sm >= 0.36 else 37  # clear open proud AA/AE vowel
-					elif raw_v in [4, 24, 33, 35, 37]:
-						desired_v = 37 if ac_sm >= 0.26 else 24  # warm mid vowel
+						desired_v = 16 if (ac_sm >= 0.38 or (cur_t_h == 16 and ac_sm >= 0.24)) else 37
+					elif raw_v in [2, 3, 4, 8, 9, 15, 19, 20, 23, 24, 25, 30, 31, 33, 35, 37, 39]:
+						desired_v = 37
 					else:
-						desired_v = 36 if ac_sm < 0.22 else 24
+						desired_v = 36 if ac_sm < 0.20 else 37
 				else:
 					var soft_cel := 32 if mood_cls == "stern" else (34 if mood_cls == "alarmed" else 23)
 					var mid_cel := 33 if mood_cls == "stern" else 4
 					if raw_v in [1, 17, 29]:
-						desired_v = 29 if has_closed_tile else 0  # unmistakable M/B/P bilabial close!
+						desired_v = 29 if has_closed_tile else soft_cel
 					elif raw_v in [2, 18, 30]:
-						desired_v = 2 if ac_sm < 0.40 else 30  # crisp F/V labiodental!
-					elif raw_v in [8, 19, 31]:
-						desired_v = 8 if ac_sm < 0.42 else 31  # crisp TH/L lingual!
+						desired_v = 2
 					elif raw_v in [7, 11, 22, 28]:
-						desired_v = 7 if ac_sm >= 0.32 else 28  # clean rounded OO/UW/W!
+						desired_v = 7 if (ac_sm >= 0.42 or (cur_t_h == 7 and ac_sm >= 0.26)) else 28
 					elif raw_v in [6, 12, 26, 27, 38]:
-						desired_v = 6 if ac_sm >= 0.38 else 26  # clean rounded OH/AO/SH!
-					elif raw_v in [3, 9, 20, 25, 39]:
-						desired_v = 25  # clean natural spread EE/IH/S (zero clenched-teeth snarl)
+						desired_v = 6 if (ac_sm >= 0.44 or (cur_t_h == 6 and ac_sm >= 0.28)) else 26
+					elif raw_v in [3, 8, 9, 19, 20, 25, 31, 39]:
+						desired_v = 25
 					elif raw_v in [5, 10, 13, 14, 21, 40]:
-						desired_v = 5 if ac_sm >= 0.62 else 40  # bold open AA/AE vowel!
+						desired_v = 5 if (ac_sm >= 0.68 or (cur_t_h == 5 and ac_sm >= 0.50)) else 40
 					elif raw_v in [4, 15, 16, 24, 33, 35, 37]:
-						desired_v = mid_cel if ac_sm >= 0.34 else 24  # clear conversational mid vowel!
+						desired_v = mid_cel if (ac_sm >= 0.38 or (cur_t_h == mid_cel and ac_sm >= 0.24)) else 24
 					else:
-						desired_v = soft_cel if ac_sm < 0.26 else 24
+						desired_v = soft_cel if ac_sm < 0.22 else 24
 		else:
 			state.voice_open = false
 			state.sil_frames = 0
@@ -1152,44 +1130,50 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 			state.post_exhale_t = -1.0
 	state.post_speech_hold_t = maxf(0.0, float(state.post_speech_hold_t) - step_dt)
 
-	# 1989 OVA Anime Cel Playback (Tight lip-core mask -> smooth 1-2 passing cels on ones, crisp vowel holds on twos/threes!):
+	# True 1989 OVA Anime Dialogue Lip-Sync (ON TWOS/THREES: 83-125ms crisp holds, ZERO 24fps mouth chatter, ZERO A->B->A ping-pong!):
 	state.cel_lock_t = maxf(0.0, float(state.cel_lock_t) - step_dt)
 	state.cel_step_t = float(state.cel_step_t) + step_dt
+	state.cel_prev_age = float(state.cel_prev_age) + step_dt
 	var cur_tile := int(state.cel_cur)
 	var cur_target := int(state.cel_target)
 	var q_tiles: Array = state.cel_queue
 
-	var want_close := (desired_v == rest_tile)
+	var want_close := (not speaking) or (not bool(state.voice_open))
 	if want_close:
 		if cur_target != rest_tile:
 			var close_p := _plan_anime_path(cur_tile, rest_tile, is_proud, mood_cls)
-			if close_p.size() > 3:
-				close_p = [int(close_p[0]), int(close_p[close_p.size() / 2]), rest_tile]
+			if close_p.size() > 2:
+				close_p = [int(close_p[close_p.size() / 2]), rest_tile]
 			state.cel_queue = close_p
 			q_tiles = close_p
 			state.cel_target = rest_tile
 			state.cel_lock_t = 0.0
 	elif desired_v != cur_target and q_tiles.is_empty():
-		var is_urgent := (desired_v in SALIENT_HOLD_KEYS) or (desired_v == 5)
-		var can_switch := float(state.cel_lock_t) <= 0.0 or (is_urgent and float(state.cel_lock_t) <= ANIM_DT * 1.5)
+		var is_ping_pong := (desired_v == int(state.cel_prev_settled)) and float(state.cel_prev_age) < 0.20
+		var can_switch := float(state.cel_lock_t) <= 0.0 and not is_ping_pong
 		if can_switch:
 			var new_p := _plan_anime_path(cur_tile, desired_v, is_proud, mood_cls)
-			if new_p.size() > 3:
-				new_p = [int(new_p[0]), int(new_p[new_p.size() / 2]), desired_v]
+			if new_p.size() > 2:
+				new_p = [int(new_p[new_p.size() / 2]), desired_v]
 			state.cel_queue = new_p
 			q_tiles = new_p
 			state.cel_target = desired_v
 
-	# Fluid 24fps anime lip-sync through dense coherent 20/40/60/80% NB3 passing cels:
-	# step ON ONES (41.7ms) across intermediate passing cels and hold cleanly (50ms) so every syllable flows naturally!
-	var step_need := (ANIM_DT - 0.002) if q_tiles.size() >= 2 else (ANIM_DT * 1.4 - 0.002)
+	# Classic Studio Ghibli / Patlabor anime cadence:
+	# - Passing cel holds ON TWOS (83.3ms = 12fps)
+	# - Settled syllable shape holds cleanly ON THREES (125ms = 8fps) -> ~5-7 readable, rock-solid shapes/sec!
+	var step_need := (ANIM_DT * 2.0 - 0.002)
 	if not q_tiles.is_empty() and step_dt > 0.0 and float(state.cel_step_t) >= step_need:
 		state.cel_step_t = 0.0
+		var prev_settled := cur_tile
 		var nxt_tile := int(q_tiles.pop_front())
 		state.cel_cur = nxt_tile
 		cur_tile = nxt_tile
-		if q_tiles.is_empty() and nxt_tile != rest_tile:
-			state.cel_lock_t = ANIM_DT * 1.2  # crisp natural 50ms syllable arrival hold (never freezes for 10 frames!)
+		if q_tiles.is_empty():
+			state.cel_prev_settled = prev_settled
+			state.cel_prev_age = 0.0
+			if nxt_tile != rest_tile:
+				state.cel_lock_t = ANIM_DT * 2.8  # calm 117ms (3-frame) syllable hold -> ZERO twitching!
 
 	# 100% PURE SINGLE HAND-DRAWN CEL PER FRAME (vis_blend = 0.0 — ZERO optical-flow sludge, ZERO crossfade ghosting!)
 	var vis_a := cur_tile
@@ -1210,10 +1194,10 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 	var target_y := 0.14 * breath * (0.35 if speaking else 0.22)
 
 	var head_v: Vector2 = state.head.step(target_x, target_y, step_dt)
-	var phrase_v: Vector2 = state.phrase.step(float(g_tgt.yaw) * 0.36, float(g_tgt.lean) * 0.36, step_dt)
-	var roll_v: Vector2 = state.roll.step(float(g_tgt.roll) * 0.32, 0.0, step_dt)
-	var nod_v: Vector2 = state.nod.step(float(g_tgt.nod) * 0.45 + f0_nod_bias * 0.25 + accent_eff * 0.18, 0.0, step_dt)
-	var inh_v: Vector2 = state.inhale.step(float(g_tgt.inhale) * 0.35, 0.0, step_dt)
+	var phrase_v: Vector2 = state.phrase.step(float(g_tgt.yaw) * 0.30, float(g_tgt.lean) * 0.30, step_dt)
+	var roll_v: Vector2 = state.roll.step(float(g_tgt.roll) * 0.26, 0.0, step_dt)
+	var nod_v: Vector2 = state.nod.step(float(g_tgt.nod) * 0.42, 0.0, step_dt)
+	var inh_v: Vector2 = state.inhale.step(float(g_tgt.inhale) * 0.30, 0.0, step_dt)
 
 	var rig_dx := 0.0
 	var rig_dy := 0.0
@@ -1268,34 +1252,38 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 			var strg := clampf(float(c_imp.get("strength", 1.0)), 0.0, 1.6)
 			var dir_s := 1.0 if fmod(seed_v, 0.26) < 0.13 else -1.0
 			if kind == "hit" and age >= 0.0 and age < 0.58:
+				# Single weighty damped directional recoil jolt + smooth hydraulic settle (ZERO cosine shake seizure!)
 				jostle_active = true
-				var h_env := exp(-age * 6.5) * strg
-				jostle_dx = h_env * 0.0135 * dir_s * cos(age * 16.0)
-				jostle_dy = h_env * 0.0125 * sin(age * 14.0 + 0.4)
-				rec_x += h_env * 3.4 * dir_s * cos(age * 17.0)
-				rec_y += h_env * 3.0 * sin(age * 15.0 + 0.3)
-				rec_roll += h_env * 0.026 * dir_s * sin(age * 13.0 + 0.6)
-				flash_boost = maxf(flash_boost, exp(-age * 14.0) * 0.36 * strg)
+				var h_rise := sin(clampf(age / 0.08, 0.0, 1.0) * PI * 0.5)
+				var h_env := h_rise * exp(-maxf(0.0, age - 0.08) * 6.0) * strg
+				jostle_dx = h_env * 0.0085 * dir_s
+				jostle_dy = h_env * 0.0075
+				rec_x += h_env * 1.4 * dir_s
+				rec_y += h_env * 1.2
+				rec_roll += h_env * 0.014 * dir_s
+				flash_boost = maxf(flash_boost, exp(-age * 12.0) * 0.28 * strg)
 			elif kind == "damage" and age >= 0.0 and age < 0.52:
 				jostle_active = true
-				var d_env := exp(-age * 7.0) * strg
-				jostle_dx = d_env * 0.0105 * dir_s * sin(age * 15.0 + 0.5)
-				jostle_dy = d_env * 0.0095 * cos(age * 13.0)
-				rec_x += d_env * 2.8 * dir_s * sin(age * 16.0)
-				rec_y += d_env * 2.4 * cos(age * 14.0)
-				rec_roll += d_env * 0.020 * dir_s * cos(age * 12.0)
+				var d_rise := sin(clampf(age / 0.09, 0.0, 1.0) * PI * 0.5)
+				var d_env := d_rise * exp(-maxf(0.0, age - 0.09) * 6.2) * strg
+				jostle_dx = d_env * 0.0068 * dir_s
+				jostle_dy = d_env * 0.0060
+				rec_x += d_env * 1.1 * dir_s
+				rec_y += d_env * 0.9
+				rec_roll += d_env * 0.011 * dir_s
 			elif kind == "cannon" and age >= 0.0 and age < 0.38:
 				jostle_active = true
-				var k_env := exp(-age * 9.5) * strg
-				jostle_dy = k_env * 0.0075 * sin(age * 15.0 + 0.5)
-				rec_y += k_env * 2.6 * sin(age * 16.0 + 0.5)
-				rec_x += k_env * 1.1 * dir_s
-				rec_roll += k_env * 0.013 * dir_s
-				flash_boost = maxf(flash_boost, exp(-age * 16.0) * 0.30 * strg)
+				var k_rise := sin(clampf(age / 0.07, 0.0, 1.0) * PI * 0.5)
+				var k_env := k_rise * exp(-maxf(0.0, age - 0.07) * 7.8) * strg
+				jostle_dy = k_env * 0.0055
+				rec_y += k_env * 1.0
+				rec_x += k_env * 0.5 * dir_s
+				rec_roll += k_env * 0.008 * dir_s
+				flash_boost = maxf(flash_boost, exp(-age * 14.0) * 0.22 * strg)
 			elif kind == "mg" and age >= 0.0 and age < 0.22:
-				var m_env := exp(-age * 12.0) * strg
-				rec_x += m_env * 0.9 * sin(t_dyn * 22.0)
-				rec_y += m_env * 1.0 * cos(t_dyn * 25.0)
+				var m_env := exp(-age * 10.0) * strg
+				rec_x += m_env * 0.35 * dir_s
+				rec_y += m_env * 0.35
 
 		var jud_v: Vector2 = state.judder.step(rec_x, rec_y, step_dt)
 		var char_nod_mul := 1.12 if actor == "gunner" else (1.08 if actor == "loader" else (0.88 if actor == "driver" else 0.94))
@@ -1339,8 +1327,8 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 		state.reprimand_lean = move_toward(float(state.reprimand_lean), tgt_rep_lean, (step_dt / 1.40 if tgt_rep_lean > float(state.reprimand_lean) else step_dt / 1.10) if step_dt > 0.0 else 1.0)
 		var w_idle_x := (0.42 * sin(t_dyn * 0.95) * (0.45 + 0.55 * sin(t_dyn * 0.30))) if face_occluded else 0.0
 		var pre_a := 1.0 - exp(-step_dt / 0.42) if step_dt > 0.0 else 1.0
-		var raw_sway := Vector2(w_idle_x * 0.35 + float(g_tgt.yaw) * 0.16, w_breath * 0.28 + float(g_tgt.lean) * 0.14)
-		var raw_nod := float(g_tgt.nod) * 0.42 + f0_nod_bias * 0.20 - inhale_lift * 0.20 + post_exhale * 0.10
+		var raw_sway := Vector2(w_idle_x * 0.35 + float(g_tgt.yaw) * 0.14, w_breath * 0.24 + float(g_tgt.lean) * 0.12)
+		var raw_nod := float(g_tgt.nod) * 0.38 - inhale_lift * 0.18 + post_exhale * 0.08
 		var raw_roll := float(g_tgt.roll) * 0.16
 		var raw_lean := clampf(float(g_tgt.lean) * 0.20 + float(state.reprimand_lean) * 0.25, -0.05, 0.45)
 		state.w_pre_sway = (state.w_pre_sway as Vector2).lerp(raw_sway, pre_a)
@@ -1405,8 +1393,14 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 	if is_crew and c_imp_fx is Dictionary and not c_imp_fx.is_empty():
 		var fx_kind := str(c_imp_fx.get("kind", ""))
 		var fx_age := float(c_imp_fx.get("age", 99.0))
-		if fx_kind in ["hit", "cannon"] and fx_age >= 0.015 and fx_age < 0.155:
-			flinch_blink = sin(PI * clampf((fx_age - 0.015) / 0.140, 0.0, 1.0))
+		if fx_kind == "hit" and fx_age >= 0.01 and fx_age < 0.26:
+			# Smooth natural physiological startle blink (65ms close -> 45ms hold -> 140ms open, ZERO strobe!)
+			if fx_age < 0.075:
+				flinch_blink = _smootherstep((fx_age - 0.01) / 0.065)
+			elif fx_age < 0.120:
+				flinch_blink = 1.0
+			else:
+				flinch_blink = _smootherstep(1.0 - (fx_age - 0.120) / 0.140)
 			state.flinch_hold_t = 0.42
 	state.flinch_hold_t = maxf(0.0, float(state.flinch_hold_t) - step_dt)
 
@@ -1418,7 +1412,7 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 	var is_sarcastic := has_skeptical and (("?" in spoken_text_ref) or ("idiot" in low_txt) or ("ruin" in low_txt) or ("trying" in low_txt) or ("not bad" in low_txt) or ("suppose" in low_txt))
 	# NEVER overlay neutral-plate brow_up/glare/squint/skeptical tiles onto an incompatible alarmed/proud/stern expression plate!
 	# Each locked expression plate (alarmed, proud, stern) ALREADY has its exact hand-painted eyebrows & eyes!
-	var upper_plate_compat := (active_expr_slot == "") or ((not is_crew) and active_expr_slot == "stern")
+	var upper_plate_compat := (active_expr_slot == "")
 	if not speaking or not has_acting_tiles or not upper_plate_compat:
 		if cur_mode != 0:
 			state.act_mode = 0
@@ -1561,9 +1555,8 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 			if not aq.is_empty():
 				if not arm_just_seeded:
 					state.arm_step_t = float(state.arm_step_t) + step_dt
-				# True 24fps silky animation ON ONES (41.7ms/cel) for dense 6-7 frame arcs (0.25-0.29s total, ZERO ghosting!),
-				# and ON TWOS (83.3ms/cel) for shorter 3-4 frame transitions!
-				var dur_cel := ANIM_DT if int(state.arm_q_total) >= 6 else (ANIM_DT * 2.0)
+				# Weighty, dignified 1989 anime arm arcs ON TWOS (83.3ms/cel = ~0.50s total, ZERO snappy 250ms whip!)
+				var dur_cel := ANIM_DT * 2.0
 				if float(state.arm_step_t) >= dur_cel - 0.002:
 					state.arm_step_t = 0.0
 					aq.pop_front()
@@ -1629,40 +1622,20 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 	var pr_blink_w := blink_w if use_pr_blink else 0.0
 	var neutral_blink_w := 0.0 if (use_al_blink or use_pr_blink) else blink_w
 
-	# Compute smooth, slow, naturalistic phrase-level upper-face envelope (NEVER snapping eyes sideways mid-word
-	# and NEVER fluttering brows on every syllable!). Keeps eye contact steady during speech and glides gently!
+	# Rock-solid 1989 anime upper-face composure (ZERO syllable brow/eye/glasses chattering!):
+	# - Alarmed clear-eyed crew (Gunner & Loader): lock cleanly on heroic focused stage #169 from Frame 0 (zero switches!)
+	# - Proud / Stern / Sunglasses / Col. Wilson: stay 100% locked on pristine hand-painted expression plate (only smooth blinks!)
 	var sub_mode := 0.0
 	var tgt_sub_brow := 0.0
-	var tgt_sub_crinkle := 0.0
-	var tgt_sub_gaze := 0.0
-	var voice_act_f := float(state.ac_e_smooth) if speaking else 0.0
-	var pitch_lift := clampf((ac_pitch - 0.50) * 1.20, 0.0, 0.42) if (speaking and ac_pitch > 0.05) else 0.0
-	var slow_wave := 0.5 + 0.5 * sin(t_dyn * 0.85 + seed_v * 2.1)
-	if active_expr_slot == "proud" and bool(entry.get("has_proud_upper_tiles", false)):
-		sub_mode = 1.0
-		# Slow warm conversational brow rise on main phrase arcs (1-2 gentle stages, never manic!)
-		tgt_sub_brow = clampf(0.16 + voice_act_f * 0.30 + pitch_lift * 0.40 + 0.14 * slow_wave, 0.0, 0.72) if speaking else (0.14 * slow_wave)
-		# Warm steady Duchenne eye-crinkle smile gently warming during proud speech
-		if not is_crew and not is_opaque_glasses:
-			tgt_sub_crinkle = clampf(0.28 + voice_act_f * 0.32 + 0.14 * slow_wave, 0.18, 0.72) if speaking else (0.24 + 0.10 * slow_wave)
-	elif active_expr_slot == "alarmed" and bool(entry.get("has_alarmed_focus_tiles", false)):
+	if is_crew and active_expr_slot == "alarmed" and bool(entry.get("has_alarmed_focus_tiles", false)):
 		sub_mode = 2.0
-		# Continuously grounded tactical focus (stays in stages 2..4 -> heroic calm-under-fire eyes, ZERO panic pop!)
-		tgt_sub_brow = clampf(0.42 + voice_act_f * 0.34 + 0.14 * slow_wave, 0.35, 0.88) if speaking else (0.40 + 0.12 * slow_wave)
-	elif active_expr_slot == "stern" and bool(entry.get("has_stern_micro_tiles", false)):
-		sub_mode = 3.0
-		# Dignified slow authoritative brow knit across stressed clauses
-		tgt_sub_brow = clampf(0.22 + voice_act_f * 0.38 + 0.12 * slow_wave, 0.12, 0.76) if speaking else (0.16 * slow_wave)
-
-	var sub_r := (step_dt / 0.55) if step_dt > 0.0 else 1.0
-	state.subtle_brow_w = move_toward(float(state.subtle_brow_w), tgt_sub_brow, sub_r)
-	state.subtle_crinkle_w = move_toward(float(state.subtle_crinkle_w), tgt_sub_crinkle, sub_r)
+		tgt_sub_brow = 0.40  # locks squarely onto #169 (calm heroic tactical focus, ZERO switching!)
+	state.subtle_brow_w = tgt_sub_brow
+	state.subtle_crinkle_w = 0.0
 	state.subtle_gaze_x = 0.0
-
-	var want_sb := 1.0 if (use_st_brow and sub_mode < 0.5 and speaking and bool(state.voice_open) and float(state.ac_e_smooth) > 0.44) else 0.0
-	state.stern_brow_w = move_toward(float(state.stern_brow_w), want_sb, (step_dt / 0.35 if want_sb > 0.5 else step_dt / 0.45) if step_dt > 0.0 else 1.0)
-	mat.set_shader_parameter("u_comic_expr_upper", Vector4(al_blink_w, 0.0, float(state.stern_brow_w) if use_st_brow else 0.0, pr_blink_w))
-	mat.set_shader_parameter("u_comic_subtle_upper", Vector4(sub_mode, float(state.subtle_brow_w), float(state.subtle_crinkle_w), float(state.subtle_gaze_x)))
+	state.stern_brow_w = 0.0
+	mat.set_shader_parameter("u_comic_expr_upper", Vector4(al_blink_w, 0.0, 0.0, pr_blink_w))
+	mat.set_shader_parameter("u_comic_subtle_upper", Vector4(sub_mode, float(state.subtle_brow_w), 0.0, 0.0))
 	mat.set_shader_parameter("u_v_action_mix", 0.0)
 
 	# Upgrade #5: Wilson pose-specific hand/pistol/thumbs-up gesture emphasis!
