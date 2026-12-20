@@ -179,19 +179,19 @@
     },
     {
       "file": "dist/assets/images/trailer-poster.webp",
-      "source": "artifacts/promo-20261002-v8/abrams-promo.mp4",
-      "source_sha256": "0e7827a20d6ce4f905497a847ab9a602c82bbe045bd6dc035180870c77937217",
-      "output_sha256": "6d6dc2516d2b2276baf1577f9fa98438edeebb6e7defe1fe279925c0cdae9539",
-      "origin": "Actual decoded frame at 2.70 seconds from the accepted V8 project trailer, between the opening captions, so no caption is burned into the poster.",
-      "conversion": "1920x1080, full frame; WebP quality 85 / JPEG quality 86 (progressive)."
+      "source": "artifacts/promo-20261219-v23/Abrams-v23.mp4",
+      "source_sha256": "a382ddf2c2af6bfef4d2c3eb86ec747e7bd2660ae98518f9d99bd5ef6617d01e",
+      "output_sha256": "9dfd467e5839e248d10d8ceefb26f801f2cffadc30384bf8dce4e08a94937dc3",
+      "origin": "V23 title shot at 2.70 seconds, between captions, with brass sight graduations and corner marks.",
+      "conversion": "1920x1080, full frame. WebP quality 91 and JPEG 4:4:4."
     },
     {
       "file": "dist/assets/images/trailer-poster.jpg",
-      "source": "artifacts/promo-20261002-v8/abrams-promo.mp4",
-      "source_sha256": "0e7827a20d6ce4f905497a847ab9a602c82bbe045bd6dc035180870c77937217",
-      "output_sha256": "23882e13ac7d1b2d29b8578c07323c1dd7be9d6a1de1cd052d6caec1470e708a",
-      "origin": "Actual decoded frame at 2.70 seconds from the accepted V8 project trailer, between the opening captions, so no caption is burned into the poster.",
-      "conversion": "1920x1080, full frame; WebP quality 85 / JPEG quality 86 (progressive)."
+      "source": "artifacts/promo-20261219-v23/Abrams-v23.mp4",
+      "source_sha256": "a382ddf2c2af6bfef4d2c3eb86ec747e7bd2660ae98518f9d99bd5ef6617d01e",
+      "output_sha256": "ff314da4bf19054c6d93ad954b921b667156a8c36ef0f89aa1b891a0dacdbf8c",
+      "origin": "V23 title shot at 2.70 seconds, between captions, with brass sight graduations and corner marks.",
+      "conversion": "1920x1080, full frame. WebP quality 91 and JPEG 4:4:4."
     },
     {
       "file": "dist/favicon-32.png",
