@@ -30,9 +30,17 @@ void fragment() {
 	// per-fragment branches below; sample in uniform flow (repeat_disable clamps).
 	vec2 q = (p-portrait_rect.xy)/max(portrait_rect.zw,vec2(1e-6));
 	vec4 face = vance_evaluate_portrait(portrait,q,true);
-	// Apply the exact same desk-pinned rigid-body transform to arm sampling so arm & torso move as ONE cel!
+	// Apply the EXACT SAME desk-pinned rigid-body transform (shift + roll + scale) to arm sampling
+	// as vance_evaluate_portrait applies to face, so arm & torso stay 100% mathematically locked as ONE cel!
 	float arm_desk_pin = smoothstep(0.95, 0.74, clamp(q.y, 0.0, 1.0));
-	vec2 p_rig = p - (u_comic_rig.xy * portrait_rect.zw) * arm_desk_pin;
+	vec2 rig_piv_a = vec2(0.50, u_comic_rig.w);
+	float roll_a = u_comic_rig.z * arm_desk_pin;
+	float scale_a = mix(1.0, max(u_comic_act.y, 0.96), arm_desk_pin);
+	float cr_a = cos(roll_a);
+	float sr_a = sin(roll_a);
+	vec2 dp_a = (q - rig_piv_a) / scale_a;
+	vec2 q_rig = rig_piv_a + vec2(dp_a.x * cr_a - dp_a.y * sr_a, dp_a.x * sr_a + dp_a.y * cr_a) - u_comic_rig.xy * arm_desk_pin;
+	vec2 p_rig = portrait_rect.xy + q_rig * portrait_rect.zw;
 	vec2 aq = (p_rig - u_v_arm_rect.xy) / max(u_v_arm_rect.zw, vec2(1e-6));
 	float in_arm = step(0.0, aq.x) * step(aq.x, 1.0) * step(0.0, aq.y) * step(aq.y, 1.0);
 	vec4 arm_cel_a = _sample_wilson_arm_tile(vance_arm_atlas, aq, max(u_v_arm_meta.x, 1.0), u_v_arm_meta.yz);

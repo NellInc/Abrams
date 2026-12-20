@@ -316,7 +316,7 @@ func run() -> void:
 		var at_v := int(st_af.get("arm_tile", 0))
 		if not (at_v in saw_arm_seq):
 			saw_arm_seq.append(at_v)
-	check(saw_arm_seq.has(42) and saw_arm_seq.has(44) and saw_arm_seq.has(46) and saw_arm_seq.has(48) and saw_arm_seq.has(0), "Wilson 0->1 steps smoothly through strictly monotonic 7-frame desk-anchored arc 41..48->0 (saw %s)" % [str(saw_arm_seq)])
+	check(saw_arm_seq.has(42) and saw_arm_seq.has(44) and saw_arm_seq.has(46) and saw_arm_seq.has(47) and saw_arm_seq.has(0), "Wilson 0->1 steps smoothly through strictly monotonic 6-frame desk-anchored arc 41..47->0 (saw %s)" % [str(saw_arm_seq)])
 	engine = null
 
 	# Verify 25Hz spectral sibilant boost snaps S/SH cleanly during high-frequency bursts & plosive P/B emits mbp_release (29)!
@@ -485,7 +485,7 @@ func run() -> void:
 		check(bool(portraits.material.get_shader_parameter("vance_enabled")), "no 1-frame VANCE flicker on repeated crew frame: " + item.name)
 
 		check(max_jaw > 0.12, "crew JALI jaw articulates during live voice: %s (max=%.3f)" % [item.name, max_jaw])
-		check(max_rig > 0.004 and max_rig < 0.06, "crew rigid-body tank wobble/judder active & bounded: %s (max=%.4f)" % [item.name, max_rig])
+		check(max_rig > 0.0018 and max_rig < 0.06, "crew rigid-body tank wobble/judder active & bounded: %s (max=%.4f)" % [item.name, max_rig])
 		if id in [0, 2]:
 			check(not saw_blink, "sunglasses crew never blink: " + item.name)
 

@@ -2,7 +2,7 @@ extends Control
 ## Every pose and credit comes from a complete PC frame. The one authored motion,
 ## the shot (Nell, 16 October 2026: "the animation of the tank shot is missing"),
 ## is timed by the original frame sequence, never by a wall clock or input.
-const CATALOG_SHA := "2ed9e59d17f644eef7c4fd89207fdbbf0390476163b3b8a3939ed81a45ba3f6c"
+const CATALOG_SHA := "d87865a9072d45523ee2fd3a71e6fad566596992f61cdbcf744b37d433ffd437"
 const Geometry = preload("res://scripts/pc_information_art.gd")
 const Typography = preload("res://scripts/pc_typography.gd")
 const Outlines = preload("res://scripts/pc_outline_fonts.gd")
@@ -13,6 +13,8 @@ const DEDICATION_LINES := [
 ]
 var catalog: Dictionary = {}
 var textures: Dictionary = {}
+var modern_title_texture: Texture2D
+var modern_art_enabled := false
 var frames: Dictionary = {}
 var overlays: Dictionary = {}
 var active: Dictionary = {}
@@ -82,8 +84,14 @@ static func shot_state(f: int) -> Dictionary:
 	state.shake=0.0 if f>=12 else 1.6*(1.0-f/12.0)
 	return state
 
+func set_modern_art(enabled: bool) -> void:
+	if modern_art_enabled == enabled:
+		return
+	modern_art_enabled = enabled
+	queue_redraw()
+
 func load_sources(root_path: String) -> bool:
-	clear(); catalog.clear(); textures.clear(); frames.clear(); overlays.clear(); dedication.clear()
+	clear(); catalog.clear(); textures.clear(); modern_title_texture = null; frames.clear(); overlays.clear(); dedication.clear()
 	_last_bytes.clear(); _last_fingerprint = ""; shot_start = -1; _shot_active = false
 	var path := root_path.path_join("local-art/pc-intro-v2/intro.json")
 	if not FileAccess.file_exists(path) or FileAccess.get_sha256(path)!=CATALOG_SHA: return false
@@ -118,6 +126,17 @@ func load_sources(root_path: String) -> bool:
 			items.append({"mesh":Geometry.span_mesh(overlay.rects),"colour":Color8(overlay.rgb[0],overlay.rgb[1],overlay.rgb[2])})
 		overlays[entry.name]=items
 	outline_fonts.load_sources(root_path)
+	var mpath := root_path.path_join("local-art/pc-tactical-art-v1/manifest.json")
+	if FileAccess.file_exists(mpath):
+		var mdata = JSON.parse_string(FileAccess.get_file_as_string(mpath))
+		if mdata is Dictionary and mdata.get("assets") is Dictionary:
+			var spec = mdata.assets.get("title_screen")
+			if spec is Dictionary:
+				var fpath := root_path.path_join("local-art/pc-tactical-art-v1/" + str(spec.get("file", "")))
+				if FileAccess.file_exists(fpath) and FileAccess.get_sha256(fpath) == str(spec.get("sha256", "")):
+					var mimg := Image.load_from_file(fpath)
+					if mimg != null and mimg.get_size() == Vector2i(int(spec.size[0]), int(spec.size[1])):
+						modern_title_texture = ImageTexture.create_from_image(mimg)
 	catalog=data; textures=loaded; dedication=memorial
 	return true
 
@@ -178,7 +197,8 @@ func _draw() -> void:
 	if int(active.flash)>0 and _shot_active:
 		_draw_shot(factor,shot_state(source_frame-shot_start))
 	else:
-		draw_texture_rect(textures.title,Rect2(0,0,320,200),false)
+		var title_tex: Texture2D = modern_title_texture if (modern_art_enabled and modern_title_texture != null) else textures.title
+		draw_texture_rect(title_tex,Rect2(0,0,320,200),false)
 		if int(active.flash)>0:
 			var flash: Dictionary=catalog.flashes[int(active.flash)-1]
 			draw_texture_rect_region(textures.flash,rect(flash.rect),rect(flash.source_rect))
@@ -214,7 +234,8 @@ func _draw_shot(factor: Vector2, state: Dictionary) -> void:
 	var offset:=Vector2(sin(f*2.7),cos(f*3.3)*0.6)*float(state.shake)
 	var zoom:=1.0+0.012*float(state.shake)/1.6
 	draw_set_transform(offset*factor-Vector2(160,100)*(zoom-1.0)*factor,0,factor*zoom)
-	draw_texture_rect(textures.title,Rect2(0,0,320,200),false)
+	var title_tex: Texture2D = modern_title_texture if (modern_art_enabled and modern_title_texture != null) else textures.title
+	draw_texture_rect(title_tex,Rect2(0,0,320,200),false)
 	if float(state.alpha)<=0.0: return
 	var a: Rect2=rect(catalog.flashes[int(state.pose)].rect)
 	var b: Rect2=rect(catalog.flashes[int(state.next)].rect)

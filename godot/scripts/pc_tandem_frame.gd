@@ -33,11 +33,11 @@ var genesis_art_enabled := false
 # Empty after a verified load; otherwise names the first failing donor or step.
 var genesis_art_reason := "Genesis cockpit donors not loaded"
 const GENESIS_ART = {
-	1:["gunner","5b1c2a36ce8f8ebe679ec271ccfc85d6eb11c8dfde87d6ce42748a8d443240b2"],
-	2:["commander","0b356acaef10cea3d499be5eab8aa16d0822fe3301eec2bfcafc32e087ad775b"],
-	3:["cupola","681a19d13ef6b288f40ff6bb2c08264739db77aa418f84d7b1c0fe12cc48b8e4"],
-	4:["driver","2661afc55a8fd27205ab8bba067d47e856d426683d4724918ab249bec8e75ff8"],
-	5:["systems-status","d867dff623d9baf595c3eb5ebcd884b47598ebd2780a66a24ae0ef34da10112c"]}
+	1:["gunner","59e5c5a76fa3e8a09534ccf1e73d6e4d0e578cc1217e0ba1da527f1261cffb3d"],
+	2:["commander","254506f7f715a7791fc9793c62e2501d0b89f2249d6b4ec454e7283df6497810"],
+	3:["cupola","eb8fd1be41934a93b5a2486e7736d479077e7f7fa4e9cb873168ff52e193ce54"],
+	4:["driver","3ddb34cc51c0cd566afad23ebad783f2db28c0e6f9f8ec871c57e4eeca59d988"],
+	5:["systems-status","e52f76863d3a60681af1e8b6bdf9dfb789b62f456676096ce39c2fd6f01d6fa3"]}
 # Authored RGB sheets use the established driver/cupola registration, without
 # enabling the optional Genesis atlas or its instrument/label substitutions.
 const TACTICAL_ART = {
@@ -45,6 +45,9 @@ const TACTICAL_ART = {
 	4:["driver","31c23aef586d4ff32f691297aaf7bd3ffc755948748834660d55952ffa40a3b1",Vector2i(1672,941)]}
 var tactical_art_textures: Dictionary = {}
 var tactical_art_reason := "Tactical interior donors not loaded"
+var modern_cockpit_textures: Dictionary = {}
+var modern_gunner_texture: Texture2D
+var modern_commander_status_atlas: Texture2D
 var graphics_mode := "upscaled"
 var modern_available := false
 var native_graphics = NativeGraphics.new()
@@ -255,6 +258,9 @@ func _clear_cockpit_donors() -> void:
 	cockpit_art_textures.clear()
 	status_art_texture = null
 	commander_status_atlas = null
+	modern_cockpit_textures.clear()
+	modern_gunner_texture = null
+	modern_commander_status_atlas = null
 	instrument_art.clear()
 	if tactical_art_textures.is_empty(): cupola_rail.expected = null
 	_disable_art("Genesis cockpit donors unavailable")
@@ -295,6 +301,7 @@ func _load_cockpit_donors(root: String) -> String:
 	_upscaled_material.set_shader_parameter("genesis_art",true)
 	typography.fixed_labels_enabled = true
 	instrument_art.load_sources(root,images[1],images[2])
+	_load_modern_cockpit_pack(root)
 	return ""
 
 func set_gunner_art(image: Image) -> bool:
@@ -344,9 +351,48 @@ func load_tactical_art(root: String) -> bool:
 	cupola_rail.load_source(root)
 	return true
 
+func _load_modern_cockpit_pack(root: String) -> void:
+	modern_cockpit_textures.clear()
+	modern_gunner_texture = null
+	modern_commander_status_atlas = null
+	var dir := root.path_join("local-art/pc-tactical-art-v1")
+	var manifest_path := dir.path_join("manifest.json")
+	if not FileAccess.file_exists(manifest_path): return
+	var manifest = JSON.parse_string(FileAccess.get_file_as_string(manifest_path))
+	if not manifest is Dictionary or not manifest.get("assets") is Dictionary: return
+	var specs := {1: "gunner_genesis", 2: "commander_genesis", 3: "cupola_genesis", 4: "driver_genesis", 5: "systems_status_genesis"}
+	var imgs := {}
+	for id in specs:
+		var entry = manifest.assets.get(specs[id])
+		if not entry is Dictionary: continue
+		var path := dir.path_join(str(entry.get("file", "")))
+		if not FileAccess.file_exists(path) or FileAccess.get_sha256(path) != str(entry.get("sha256", "")): continue
+		var img := Image.load_from_file(path)
+		if img == null or img.get_size() != Vector2i(1586, 992): continue
+		imgs[id] = img
+	if imgs.has(1):
+		modern_gunner_texture = ImageTexture.create_from_image(imgs[1])
+	if imgs.has(2):
+		modern_cockpit_textures[2] = ImageTexture.create_from_image(imgs[2])
+	if imgs.has(3):
+		var cup := CupolaMaterial.prepare(imgs[3])
+		if cup != null: modern_cockpit_textures[3] = ImageTexture.create_from_image(cup)
+	if imgs.has(4):
+		var drv := CupolaMaterial.prepare_driver(imgs[4])
+		if drv != null: modern_cockpit_textures[4] = ImageTexture.create_from_image(drv)
+	if imgs.has(2) and imgs.has(5):
+		var atlas := Image.create_empty(1586, 1984, false, Image.FORMAT_RGBA8)
+		for id in [2, 5]:
+			var part: Image = imgs[id].duplicate()
+			part.convert(Image.FORMAT_RGBA8)
+			atlas.blit_rect(part, Rect2i(0, 0, 1586, 992), Vector2i(0, 0 if id == 2 else 992))
+		modern_commander_status_atlas = ImageTexture.create_from_image(atlas)
+
 func _cockpit_donor(station: int) -> Texture2D:
 	if graphics_mode=="tactical" and tactical_art_textures.has(station):
 		return tactical_art_textures[station]
+	if graphics_mode in ["modern", "tactical"] and modern_cockpit_textures.has(station):
+		return modern_cockpit_textures[station]
 	return cockpit_art_textures.get(station)
 
 func _disable_art(reason: String, keep_instruments: bool = false) -> void:
@@ -425,9 +471,12 @@ func _set_art(presentation: Dictionary, ui: Image) -> void:
 		_plate_tags=tags
 		_plate_ui=ui_bits
 		_plate_ids=present
+	var use_modern_art := graphics_mode in ["modern", "tactical"]
 	var available := cockpit_art_textures.duplicate()
+	if use_modern_art: available.merge(modern_cockpit_textures, true)
 	if graphics_mode=="tactical": available.merge(tactical_art_textures,true)
-	if gunner_art_texture != null: available[1] = gunner_art_texture
+	var active_gunner := modern_gunner_texture if (use_modern_art and modern_gunner_texture != null) else gunner_art_texture
+	if active_gunner != null: available[1] = active_gunner
 	if status_art_texture != null: available[5] = status_art_texture
 	for id in available:
 		if not present.has(id): continue
@@ -439,11 +488,12 @@ func _set_art(presentation: Dictionary, ui: Image) -> void:
 	if cockpit_art_ids.is_empty():
 		gunner_art_reason = "no surviving supported cockpit plate pixels"
 		return
+	var active_cmd_atlas := modern_commander_status_atlas if (use_modern_art and modern_commander_status_atlas != null) else commander_status_atlas
 	for id in [2,3,4]:
-		var donor = commander_status_atlas if id==2 and genesis_art_enabled else available.get(id)
+		var donor = active_cmd_atlas if id==2 and genesis_art_enabled else available.get(id)
 		material.set_shader_parameter(["commander_art","cupola_art","driver_art"][id-2], donor)
 	material.set_shader_parameter("station_art_enabled", Vector3(1 if 2 in cockpit_art_ids else 0, 1 if 3 in cockpit_art_ids else 0, 1 if 4 in cockpit_art_ids else 0))
-	material.set_shader_parameter("gunner_art", gunner_art_texture)
+	material.set_shader_parameter("gunner_art", active_gunner)
 	material.set_shader_parameter("plate_mask", _mask_texture("plate"))
 	_current_plate_mask = mask
 	gunner_art_enabled = 1 in cockpit_art_ids
@@ -546,6 +596,7 @@ func set_graphics_mode(mode: String) -> bool:
 	if mode=="genesis" and not native_graphics.loaded: return false
 	if mode in ["modern","tactical"] and not modern_available: return false
 	graphics_mode=mode
+	frontend_art.set_modern_art(graphics_mode in ["modern", "tactical"])
 	set_tactical_dynamics(Vector2.ZERO)
 	if _cached_source!=null:
 		set_frame(_cached_source,_cached_presentation,_cached_world,_cached_program)
@@ -556,8 +607,10 @@ func set_graphics_mode(mode: String) -> bool:
 func present_frontend(program: Dictionary) -> bool:
 	_cached_program=program
 	if graphics_mode not in ["upscaled","modern","tactical"]:
+		frontend_art.set_modern_art(false)
 		frontend_art.clear()
 		return false
+	frontend_art.set_modern_art(graphics_mode in ["modern", "tactical"])
 	return frontend_art.set_frame(_cached_source,program,_cached_presentation,world_enabled)
 
 func remember_frame(source: Image, presentation: Dictionary, world: Texture2D, program: Dictionary) -> void:

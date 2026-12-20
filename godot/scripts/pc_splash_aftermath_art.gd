@@ -1,10 +1,12 @@
 extends Control
 ## Full original-frame identity controls these static presentation plates.
 ## Original PC code retains scene selection, duration, transition and input.
-const CATALOG_SHA := "ad48861dba4df7ce8b2c299e19fb0322f4fbc22e12a508054fbb4b134c83edc4"
+const CATALOG_SHA := "952314b670a44f556daf1c90e9341eff9b0e1f3113ade65166ad29903fa9852a"
 const EndingSmokeShader = preload("res://scripts/pc_ending_smoke.gdshader")
 var entries: Dictionary = {}
 var textures: Dictionary = {}
+var modern_textures: Dictionary = {}
+var modern_art_enabled := false
 var native_images: Dictionary = {}
 var active: Dictionary = {}
 var motion_enabled := true
@@ -28,7 +30,7 @@ func clear() -> void:
 	queue_redraw()
 
 func load_sources(root: String) -> bool:
-	clear(); reset_motion(); entries.clear(); textures.clear(); native_images.clear()
+	clear(); reset_motion(); entries.clear(); textures.clear(); modern_textures.clear(); native_images.clear()
 	_last_bytes.clear(); _last_key = ""
 	var path := root.path_join("local-art/pc-splash-aftermath-v1/catalog.json")
 	if not FileAccess.file_exists(path) or FileAccess.get_sha256(path) != CATALOG_SHA: return false
@@ -54,7 +56,31 @@ func load_sources(root: String) -> bool:
 				native[row.name] = image
 		found[row.rgb_sha256] = row
 	entries = found; textures = art; native_images = native
+	_load_modern_art(root)
 	return not entries.is_empty()
+
+func _load_modern_art(root: String) -> void:
+	modern_textures.clear()
+	var dir := root.path_join("local-art/pc-tactical-art-v1")
+	var manifest_path := dir.path_join("manifest.json")
+	if not FileAccess.file_exists(manifest_path): return
+	var manifest = JSON.parse_string(FileAccess.get_file_as_string(manifest_path))
+	if not manifest is Dictionary or not manifest.get("assets") is Dictionary: return
+	var mapping := {"scene1": "aftermath_scene1", "scene2": "aftermath_scene2"}
+	for key in mapping:
+		if not textures.has(key): continue
+		var entry = manifest.assets.get(mapping[key])
+		if not entry is Dictionary: continue
+		var path := dir.path_join(str(entry.get("file", "")))
+		if not FileAccess.file_exists(path) or FileAccess.get_sha256(path) != str(entry.get("sha256", "")): continue
+		var img := Image.load_from_file(path)
+		if img == null or Vector2(img.get_size()) != textures[key].get_size(): continue
+		modern_textures[key] = ImageTexture.create_from_image(img)
+
+func set_modern_art(enabled: bool) -> void:
+	if modern_art_enabled != enabled:
+		modern_art_enabled = enabled
+		queue_redraw()
 
 func match_frame(source: Image, program: Dictionary) -> Dictionary:
 	if source == null or source.get_size() != Vector2i(320,200) or source.get_format() != Image.FORMAT_RGB8: return {}
@@ -107,4 +133,5 @@ func _draw() -> void:
 	if active.is_empty(): return
 	draw_set_transform(Vector2.ZERO,0,size/Vector2(320,200))
 	draw_rect(Rect2(0,0,320,200),Color.BLACK)
-	draw_texture_rect_region(textures[active.name],rect(active.rect),rect(active.source_rect))
+	var tex: Texture2D = modern_textures.get(active.name, textures[active.name]) if modern_art_enabled else textures[active.name]
+	draw_texture_rect_region(tex,rect(active.rect),rect(active.source_rect))

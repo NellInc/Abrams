@@ -2186,6 +2186,26 @@
     "local-audio/pc-wilson-voices-v1/ega/wilson_200.wav",
     "local-audio/pc-wilson-voices-v1/ega/wilson_201.wav",
     "local-audio/pc-wilson-voices-v1/ega/wilson_202.wav",
-    "local-audio/pc-wilson-voices-v1/ega/wilson_203.wav"
+    "local-audio/pc-wilson-voices-v1/ega/wilson_203.wav",
+    "local-art/pc-tactical-art-v1/manifest.json",
+    "local-art/pc-tactical-art-v1/gunner_genesis.png",
+    "local-art/pc-tactical-art-v1/commander_genesis.png",
+    "local-art/pc-tactical-art-v1/driver_genesis.png",
+    "local-art/pc-tactical-art-v1/cupola_genesis.png",
+    "local-art/pc-tactical-art-v1/systems_status_genesis.png",
+    "local-art/pc-tactical-art-v1/gunner_plate_v2.png",
+    "local-art/pc-tactical-art-v1/motor_pool.png",
+    "local-art/pc-tactical-art-v1/title_screen.png",
+    "local-art/pc-tactical-art-v1/aftermath_scene1.png",
+    "local-art/pc-tactical-art-v1/aftermath_scene2.png",
+    "local-art/pc-tactical-art-v1/ammo_ax.png",
+    "local-art/pc-tactical-art-v1/ammo_heat.png",
+    "local-art/pc-tactical-art-v1/ammo_sabot.png",
+    "local-art/pc-tactical-art-v1/weapon_cannon.png",
+    "local-art/pc-tactical-art-v1/weapon_coax.png",
+    "local-art/pc-tactical-art-v1/weapon_smoke.png",
+    "local-art/pc-tactical-art-v1/topdown_cannon.png",
+    "local-art/pc-tactical-art-v1/topdown_coax.png",
+    "local-art/pc-tactical-art-v1/topdown_smoke.png"
   ]
 }

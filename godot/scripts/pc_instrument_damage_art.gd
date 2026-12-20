@@ -1,7 +1,7 @@
 extends Control
 ## Original visible STATUS pixels select one of 32 proved damage combinations.
 ## No RAM state or source image approximation can reveal a hidden condition.
-const MANIFEST_SHA256 = "0597440689d5f754ec154b6b718b8646c6a352ecbfd0624312691befaabfcac5"
+const MANIFEST_SHA256 = "92f6215fbbc16c824a7e8eb9e33ae8baef058d3dc1e7aa4c477aaa30fb220045"
 const PATCH_SIZES = [[1122, 1402], [2172, 724], [2048, 768], [1161, 1355], [1774, 887]]
 const SOURCE_HASHES = {"STATUS.BIN": "7d2abcfd40a79002087bd1534c9ac74ba846dd1cbf03b93f3f66314068b62166", "DAMAGE.BMP": "765a4b564fad3865e564427b957cbee2cb0b5695a878b63e3c07c141bbb68cdc", "SIM.EXE": "9ee5a5898ddcb8192d30b4083981419515eb3ca220e6cbcd214df628bb164099"}
 const BOX = Rect2i(123,37,184,63)

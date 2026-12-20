@@ -29,7 +29,7 @@ const BLACK_WILSON_POSES := [
 ]
 var catalog: Dictionary = {}
 const MOTOR_CATALOG_SHA := "a34ebc4d9a81d48c58c34024845b03c2362555f2d818040578cceeed3e3f5c7e"
-const MOTOR_ART_SHA := "50a4b3dd0fd86b6653edf9502a6a8e2087aee20cdbda5a43dbff2d352f15ad21"
+const MOTOR_ART_SHA := "d32baa65a71d8b3d2f2a0de2f0d93e6e7298a7de8247c696873bfabeff3b84fb"
 const MOTOR_PALETTE = [[0,0,0],[255,255,255],[170,170,170],[85,85,85],[85,85,255],[85,255,255],
 	[170,0,0],[170,85,0],[0,170,0],[85,255,85],[255,255,85],[0,0,0],[255,85,85],[0,0,170],[85,255,255],[255,255,255]]
 static var _motor_json_palette: Array = JSON.parse_string(JSON.stringify(MOTOR_PALETTE))
@@ -58,6 +58,9 @@ var _decoded := {}
 var mask_decode_count := 0
 var _motor_mask_texture: ImageTexture
 var _motor_mask_key := ""
+var default_motor_texture: Texture2D
+var modern_motor_texture: Texture2D
+var modern_art_enabled := false
 var _scene_mask_texture: ImageTexture
 var _scene_mask_key := ""
 var _last_office_bytes := PackedByteArray()
@@ -317,6 +320,8 @@ func _load_motor_pool(root_path: String) -> void:
 	motor_catalog.clear()
 	motor_indices.clear()
 	motor_expected_rgb.clear()
+	default_motor_texture = null
+	modern_motor_texture = null
 	material.set_shader_parameter("motor_pool", null)
 	var path := root_path.path_join("local-art/pc-motor-pool-v1/motor-pool.json")
 	if not FileAccess.file_exists(path) or FileAccess.get_sha256(path)!=MOTOR_CATALOG_SHA: return
@@ -329,7 +334,19 @@ func _load_motor_pool(root_path: String) -> void:
 	if image==null or image.get_size()!=Vector2i(1586,992): return
 	var packed := Marshalls.base64_to_raw(data.packed_indices_base64)
 	if packed.size()!=32000: return
-	material.set_shader_parameter("motor_pool",ImageTexture.create_from_image(image))
+	default_motor_texture = ImageTexture.create_from_image(image)
+	var tac_dir := root_path.path_join("local-art/pc-tactical-art-v1")
+	var tac_manifest_path := tac_dir.path_join("manifest.json")
+	if FileAccess.file_exists(tac_manifest_path):
+		var tm = JSON.parse_string(FileAccess.get_file_as_string(tac_manifest_path))
+		if tm is Dictionary and tm.get("assets") is Dictionary and tm.assets.has("motor_pool"):
+			var mp: Dictionary = tm.assets["motor_pool"]
+			var mp_path := tac_dir.path_join(str(mp.get("file", "")))
+			if FileAccess.file_exists(mp_path) and FileAccess.get_sha256(mp_path) == str(mp.get("sha256", "")):
+				var mp_img := Image.load_from_file(mp_path)
+				if mp_img != null and mp_img.get_size() == Vector2i(1586, 992):
+					modern_motor_texture = ImageTexture.create_from_image(mp_img)
+	material.set_shader_parameter("motor_pool", modern_motor_texture if (modern_art_enabled and modern_motor_texture != null) else default_motor_texture)
 	for byte in packed:
 		motor_indices.append(byte>>4)
 		motor_indices.append(byte&15)
@@ -338,6 +355,15 @@ func _load_motor_pool(root_path: String) -> void:
 		var colour: Array=MOTOR_PALETTE[motor_indices[at]]
 		for c in 3: motor_expected_rgb[at*3+c]=colour[c]
 	motor_catalog=data
+
+func set_modern_art(enabled: bool) -> void:
+	modern_art_enabled = enabled
+	if material is ShaderMaterial and default_motor_texture != null:
+		material.set_shader_parameter("motor_pool", modern_motor_texture if (enabled and modern_motor_texture != null) else default_motor_texture)
+	information_art.set_modern_art(enabled)
+	intro_art.set_modern_art(enabled)
+	splash_aftermath_art.set_modern_art(enabled)
+	queue_redraw()
 
 func _set_motor_pool(source: Image, presentation: Dictionary) -> bool:
 	if motor_catalog.is_empty(): return false

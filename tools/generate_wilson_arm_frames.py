@@ -974,26 +974,31 @@ def main() -> int:
             fp_files.append(f"wilson_arms/{out_fp.name}")
         print(f"Packed {len(fp_files)} monotonic facepalm transition frames for wilson:{style}", flush=True)
 
-        # Strictly monotonic 8-FRAME desk-anchored pose transitions among EVERY pose pair in {0, 1, 3, 4, 5}!
-        # Uses ONLY v22 desk-anchored binder-safe sheets (slots 41..72) for 0<->1, 3<->4, 0<->5 & clean beats!
+        # Per-style strictly monotonic desk-anchored pose transitions verified by exact hand/pistol Y & L1 metrics!
+        # Speaking cycles stay cleanly at [0] once settled (zero mid-sentence 10px arm/sleeve teleporting!).
         has_v22 = all(s in qa_tiles for s in range(41, 73))
         if has_v22:
-            t_0_1 = [41, 42, 43, 44, 46, 47, 48]        # 7 strictly monotonic desk-anchored binder-safe 0->1 cels!
-            t_0_3 = [11, 34, 12]                        # 3 monotonic desk->lowered cels
-            t_3_4 = [53, 54, 57, 55, 58, 59, 60]        # 7 strictly monotonic rounded-elbow pistol draw cels!
-            t_0_5 = [61, 62, 63, 64, 66, 67, 68]        # 7 strictly monotonic rounded-elbow thumbs-up cels!
-            t_1_5 = [46, 63, 64, 66, 67, 68]            # 6 smooth open-palm->thumbs-up cels!
-            t_1_3 = [36, 34, 12]                        # 3 smooth open-palm->lowered cels!
-            t_1_4 = [36, 12, 53, 54, 57, 55, 58, 59, 60]
-            t_5_3 = [66, 64, 63, 34, 12]
-            t_5_4 = [66, 63, 54, 57, 55, 58, 59, 60]
-            t_0_4 = [11, 12, 53, 54, 57, 55, 58, 59, 60]
+            if style == "classic":
+                t_0_1 = [41, 42, 43, 44, 46, 47]            # 6 strictly monotonic desk->open-palm cels (L1: 11.2->3.3->0)
+                t_3_4 = [53, 54, 57, 55, 58, 59, 60]        # 7 strictly monotonic pistol-draw cels (top_y: 86->50)
+                t_0_5 = [61, 62, 63, 66, 67, 68]            # 6 strictly monotonic thumbs-up cels (cy: 138.8->109.9->109.2)
+            else:
+                t_0_1 = [41, 42, 43, 44, 46, 48]            # 6 strictly monotonic desk->open-palm cels (L1: 7.9->3.9->0)
+                t_3_4 = [53, 54, 55, 58, 59, 60]            # 6 strictly monotonic pistol-draw cels (drops off-center #57!)
+                t_0_5 = [61, 62, 63, 65, 64, 67]            # 6 strictly monotonic thumbs-up cels (L1: 19.0->4.8->0)
+            t_0_3 = [11, 34, 12]
+            t_1_5 = [46] + t_0_5[2:]
+            t_1_3 = [36, 34, 12]
+            t_1_4 = [36, 12] + t_3_4
+            t_5_3 = list(reversed(t_0_5[2:5])) + [34, 12]
+            t_5_4 = list(reversed(t_0_5[2:4])) + t_3_4[1:]
+            t_0_4 = [11, 12] + t_3_4
             sp_cycles = {
-                "0": [0, 8, 0, 10],
-                "1": [0, 49, 50, 49, 0, 51, 0, 52],
+                "0": [0],
+                "1": [0],
                 "3": [0],
-                "4": [0, 69, 0, 70],
-                "5": [0, 71, 0, 72],
+                "4": [0],
+                "5": [0],
             }
         else:
             t_0_1 = [21, 22, 23, 24]

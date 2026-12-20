@@ -1064,21 +1064,21 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 				state.ac_e_smooth = clampf(float(vres.get("openness", 0.45)), 0.0, 1.0)
 			var ac_sm := float(state.ac_e_smooth)
 
-			# Strict Acoustic Voice-Activity Schmitt Trigger (ZERO phantom mouth movement during silence!):
+			# Responsive Acoustic Voice-Activity Schmitt Trigger (closes cleanly on true pauses, NEVER clamps shut mid-word!):
 			if ac_e >= 0.0:
 				if not bool(state.voice_open):
-					if ac_e >= 0.13:
+					if ac_e >= 0.10:
 						state.voice_open = true
 						state.sil_frames = 0
 				else:
-					if ac_e < 0.08:
+					if ac_e < 0.045:
 						state.sil_frames = int(state.sil_frames) + 1
-						if int(state.sil_frames) >= 2:
+						if int(state.sil_frames) >= 3:
 							state.voice_open = false
 					else:
 						state.sil_frames = 0
 			else:
-				state.voice_open = float(vres.get("activity", 0.0)) >= 0.20
+				state.voice_open = float(vres.get("activity", 0.0)) >= 0.18
 				state.sil_frames = 0
 
 			if not bool(state.voice_open):
@@ -1089,47 +1089,46 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 					if pos >= first_t0 - 0.11 and pos < first_t0 - 0.015:
 						desired_v = soft_part_key
 			else:
-				# 1989 OVA Anime Kuchipaku: real audio loudness drives exact open/mid/soft syllable tier,
-				# while phonetics selects the clean hand-drawn shape family (ZERO banned/grotesque plates!).
+				# TRUE Whisper-aligned phonetic lip-sync + acoustic aperture modulation (ZERO frozen 10-frame mouths!):
+				# Respects every real consonant (M/B/P, F/V, TH/L, S/EE, SH) and vowel family (OH, OO/W, EE, mid, AA)
+				# while cleanly mapping banned/extreme keys to natural, dignified hand-inked twins!
 				var raw_v := desired_v
 				if is_proud:
-					if raw_v in [1, 17, 18] and ac_sm < 0.65:
-						desired_v = 36  # crisp smiling bilabial/F-V close
-					elif raw_v in [6, 7, 11, 12, 22, 26, 27, 28, 38]:
-						desired_v = 11 if (raw_v in [7, 11, 22, 28] and ac_sm >= 0.34) else 38
-					elif ac_sm < 0.26:
-						desired_v = 36  # soft barely-parted smile on quiet transition
-					elif ac_sm < 0.50:
-						desired_v = 24  # natural warm conversational mid (avoids overly toothy grin)
-					elif ac_sm < 0.78:
-						desired_v = 37  # warm conversational smile
+					if raw_v in [1, 17, 18, 29]:
+						desired_v = 36  # crisp smiling bilabial/F-V close (M/B/P/F/V)
+					elif raw_v in [7, 11, 22, 28]:
+						desired_v = 11 if ac_sm >= 0.28 else 38  # warm rounded OO/UW/W
+					elif raw_v in [6, 12, 26, 27, 38]:
+						desired_v = 38  # warm rounded OH/AO/SH
+					elif raw_v in [2, 3, 8, 9, 15, 19, 20, 23, 25, 30, 31, 39]:
+						desired_v = 24 if ac_sm < 0.45 else 37   # crisp smiling consonants/EE/IH/S
+					elif raw_v in [5, 10, 13, 14, 16, 21, 40]:
+						desired_v = 16 if ac_sm >= 0.36 else 37  # clear open proud AA/AE vowel
+					elif raw_v in [4, 24, 33, 35, 37]:
+						desired_v = 37 if ac_sm >= 0.26 else 24  # warm mid vowel
 					else:
-						desired_v = 16  # warm open exclamation smile (avoids manic gleaming-tooth 10)
+						desired_v = 36 if ac_sm < 0.22 else 24
 				else:
 					var soft_cel := 32 if mood_cls == "stern" else (34 if mood_cls == "alarmed" else 23)
 					var mid_cel := 33 if mood_cls == "stern" else 4
-					if raw_v in [1, 29] and ac_sm < 0.62:
+					if raw_v in [1, 17, 29]:
 						desired_v = 29 if has_closed_tile else 0  # unmistakable M/B/P bilabial close!
-					elif raw_v in [2, 30] and ac_sm < 0.68:
-						desired_v = 2 if ac_sm < 0.42 else 30  # crisp F/V labiodental!
-					elif raw_v in [8, 31] and ac_sm < 0.68:
-						desired_v = 8 if ac_sm < 0.45 else 31  # crisp TH/L lingual!
-					elif raw_v in [7, 22, 28]:
-						desired_v = 7 if ac_sm >= 0.34 else 28  # clean rounded OO/UW/W!
-					elif raw_v in [6, 12, 26, 27]:
-						desired_v = 6 if ac_sm >= 0.44 else 26  # clean rounded OH/AO/SH!
-					elif raw_v in [3, 20, 25] and ac_sm < 0.56:
-						desired_v = 25   # clean natural spread EE/IH/S (avoids clenched-teeth snarl)
-					elif ac_sm < 0.24:
-						desired_v = soft_cel                    # quiet syllable valley -> barely parted
-					elif ac_sm < 0.40:
-						desired_v = 24                          # soft conversational mid
-					elif ac_sm < 0.58:
-						desired_v = mid_cel                     # clear conversational vowel
-					elif ac_sm < 0.76:
-						desired_v = 40                          # stressed open-mid vowel
+					elif raw_v in [2, 18, 30]:
+						desired_v = 2 if ac_sm < 0.40 else 30  # crisp F/V labiodental!
+					elif raw_v in [8, 19, 31]:
+						desired_v = 8 if ac_sm < 0.42 else 31  # crisp TH/L lingual!
+					elif raw_v in [7, 11, 22, 28]:
+						desired_v = 7 if ac_sm >= 0.32 else 28  # clean rounded OO/UW/W!
+					elif raw_v in [6, 12, 26, 27, 38]:
+						desired_v = 6 if ac_sm >= 0.38 else 26  # clean rounded OH/AO/SH!
+					elif raw_v in [3, 9, 20, 25, 39]:
+						desired_v = 25  # clean natural spread EE/IH/S (zero clenched-teeth snarl)
+					elif raw_v in [5, 10, 13, 14, 21, 40]:
+						desired_v = 5 if ac_sm >= 0.62 else 40  # bold open AA/AE vowel!
+					elif raw_v in [4, 15, 16, 24, 33, 35, 37]:
+						desired_v = mid_cel if ac_sm >= 0.34 else 24  # clear conversational mid vowel!
 					else:
-						desired_v = 5                           # bold full AA vowel peak!
+						desired_v = soft_cel if ac_sm < 0.26 else 24
 		else:
 			state.voice_open = false
 			state.sil_frames = 0
@@ -1182,15 +1181,15 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 			state.cel_target = desired_v
 
 	# Fluid 24fps anime lip-sync through dense coherent 20/40/60/80% NB3 passing cels:
-	# step ON ONES (41.7ms) across intermediate passing cels and hold calmly ON TWOS/THREES (104ms) on landed vowels!
-	var step_need := (ANIM_DT - 0.002) if q_tiles.size() >= 2 else (ANIM_DT * 1.9 - 0.002)
+	# step ON ONES (41.7ms) across intermediate passing cels and hold cleanly (50ms) so every syllable flows naturally!
+	var step_need := (ANIM_DT - 0.002) if q_tiles.size() >= 2 else (ANIM_DT * 1.4 - 0.002)
 	if not q_tiles.is_empty() and step_dt > 0.0 and float(state.cel_step_t) >= step_need:
 		state.cel_step_t = 0.0
 		var nxt_tile := int(q_tiles.pop_front())
 		state.cel_cur = nxt_tile
 		cur_tile = nxt_tile
 		if q_tiles.is_empty() and nxt_tile != rest_tile:
-			state.cel_lock_t = ANIM_DT * 2.5  # confident 2.5-frame anime key hold (104ms)
+			state.cel_lock_t = ANIM_DT * 1.2  # crisp natural 50ms syllable arrival hold (never freezes for 10 frames!)
 
 	# 100% PURE SINGLE HAND-DRAWN CEL PER FRAME (vis_blend = 0.0 — ZERO optical-flow sludge, ZERO crossfade ghosting!)
 	var vis_a := cur_tile
@@ -1304,9 +1303,9 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 		var max_xy := 0.015 if jostle_active else 0.0068
 		var max_roll := 0.022 if jostle_active else 0.0110
 
-		rig_dx = clampf((road_x * 0.0014 + jud_v.x * 0.0008) * crisis_mul + hull_dx * 0.65 + jostle_dx * 0.62 + phrase_v.x * 0.0018 + head_v.x * 0.0010, -max_xy, max_xy)
-		rig_dy = clampf((road_y * 0.0017 + jud_v.y * 0.0010) * crisis_mul + hull_dy * 0.65 + jostle_dy * 0.62 + nod_v.x * 0.0038 * char_nod_mul + phrase_v.y * 0.0012 - inh_v.x * 0.0012 * char_inh_mul + head_v.y * 0.0010, -max_xy, max_xy)
-		rig_roll = clampf((0.0032 * sin(t_dyn * 1.05 + 0.4) + jud_v.x * 0.0012) * crisis_mul * motion_mul + roll_v.x * 0.0070 + phrase_v.x * 0.0024 + rec_roll * 0.58, -max_roll, max_roll)
+		rig_dx = clampf((road_x * 0.0007 + jud_v.x * 0.0006) * crisis_mul + hull_dx * 0.30 + jostle_dx * 0.58 + phrase_v.x * 0.0014 + head_v.x * 0.0007, -max_xy, max_xy)
+		rig_dy = clampf((road_y * 0.0009 + jud_v.y * 0.0008) * crisis_mul + hull_dy * 0.30 + jostle_dy * 0.58 + nod_v.x * 0.0034 * char_nod_mul + phrase_v.y * 0.0010 - inh_v.x * 0.0010 * char_inh_mul + head_v.y * 0.0007, -max_xy, max_xy)
+		rig_roll = clampf((0.0018 * sin(t_dyn * 1.05 + 0.4) + jud_v.x * 0.0009) * crisis_mul * motion_mul + roll_v.x * 0.0055 + phrase_v.x * 0.0018 + rec_roll * 0.52, -max_roll, max_roll)
 		lean_scale = clampf(1.0 + maxf(0.0, phrase_v.y) * 0.004 + breath * 0.0010, 0.998, 1.006)
 		para_x = 0.0
 		para_y = 0.0
@@ -1562,9 +1561,9 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 			if not aq.is_empty():
 				if not arm_just_seeded:
 					state.arm_step_t = float(state.arm_step_t) + step_dt
-				# True 24fps silky animation ON ONES (41.7ms/cel) for dense 7-8 frame arcs (0.29-0.33s total, ZERO ghosting!),
+				# True 24fps silky animation ON ONES (41.7ms/cel) for dense 6-7 frame arcs (0.25-0.29s total, ZERO ghosting!),
 				# and ON TWOS (83.3ms/cel) for shorter 3-4 frame transitions!
-				var dur_cel := ANIM_DT if int(state.arm_q_total) >= 7 else (ANIM_DT * 2.0)
+				var dur_cel := ANIM_DT if int(state.arm_q_total) >= 6 else (ANIM_DT * 2.0)
 				if float(state.arm_step_t) >= dur_cel - 0.002:
 					state.arm_step_t = 0.0
 					aq.pop_front()
@@ -1630,46 +1629,35 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 	var pr_blink_w := blink_w if use_pr_blink else 0.0
 	var neutral_blink_w := 0.0 if (use_al_blink or use_pr_blink) else blink_w
 
-	# Compute smooth continuous subtle upper-face mode & weights driven by vocal pitch, phrase arc, & energy:
+	# Compute smooth, slow, naturalistic phrase-level upper-face envelope (NEVER snapping eyes sideways mid-word
+	# and NEVER fluttering brows on every syllable!). Keeps eye contact steady during speech and glides gently!
 	var sub_mode := 0.0
 	var tgt_sub_brow := 0.0
 	var tgt_sub_crinkle := 0.0
 	var tgt_sub_gaze := 0.0
 	var voice_act_f := float(state.ac_e_smooth) if speaking else 0.0
-	var pitch_lift := clampf((ac_pitch - 0.46) * 1.45, 0.0, 0.55) if (speaking and ac_pitch > 0.05) else 0.0
-	var phrase_wave := 0.5 + 0.5 * sin(t_dyn * 1.15 + seed_v * 2.1)
+	var pitch_lift := clampf((ac_pitch - 0.50) * 1.20, 0.0, 0.42) if (speaking and ac_pitch > 0.05) else 0.0
+	var slow_wave := 0.5 + 0.5 * sin(t_dyn * 0.85 + seed_v * 2.1)
 	if active_expr_slot == "proud" and bool(entry.get("has_proud_upper_tiles", false)):
 		sub_mode = 1.0
-		# Gentle warm conversational brow rise on pitch peaks & stressed phrases (never startling!)
-		tgt_sub_brow = clampf(0.14 + voice_act_f * 0.42 + pitch_lift * 0.48 + maxf(0.0, p_brow) * 0.35, 0.0, 0.88) if speaking else (0.18 * phrase_wave)
-		# Natural Duchenne eye-crinkle smile gently warming during smiling speech on clear-eyed proud Wilson
+		# Slow warm conversational brow rise on main phrase arcs (1-2 gentle stages, never manic!)
+		tgt_sub_brow = clampf(0.16 + voice_act_f * 0.30 + pitch_lift * 0.40 + 0.14 * slow_wave, 0.0, 0.72) if speaking else (0.14 * slow_wave)
+		# Warm steady Duchenne eye-crinkle smile gently warming during proud speech
 		if not is_crew and not is_opaque_glasses:
-			tgt_sub_crinkle = clampf(0.22 + voice_act_f * 0.52 + 0.14 * phrase_wave, 0.0, 0.85) if speaking else (0.28 + 0.14 * phrase_wave)
-		if bool(entry.get("has_proud_gaze_tiles", false)):
-			var g_cyc := sin(t_dyn * 0.62 + seed_v * 3.1) * sin(t_dyn * 0.29 + seed_v)
-			# Subtle thoughtful glance during softer phrasing / pauses; return to viewer on loud emphasis
-			tgt_sub_gaze = clampf(g_cyc * 0.58, -0.48, 0.48) if (not speaking or voice_act_f < 0.42) else 0.0
+			tgt_sub_crinkle = clampf(0.28 + voice_act_f * 0.32 + 0.14 * slow_wave, 0.18, 0.72) if speaking else (0.24 + 0.10 * slow_wave)
 	elif active_expr_slot == "alarmed" and bool(entry.get("has_alarmed_focus_tiles", false)):
 		sub_mode = 2.0
-		# Grounded subtle tactical brow focus (calmer, sharper focus — ZERO bug-eyed stare!)
-		tgt_sub_brow = clampf(0.24 + voice_act_f * 0.48 + accent_eff * 0.28 + 0.12 * phrase_wave, 0.0, 0.90) if speaking else (0.22 + 0.16 * phrase_wave)
-		if bool(entry.get("has_alarmed_gaze_tiles", false)):
-			var ag_cyc := sin(t_dyn * 0.85 + seed_v * 4.3)
-			# Subtle tactical instrument/sight scan on quieter beats
-			tgt_sub_gaze = clampf(ag_cyc * 0.62, -0.52, 0.52) if (not speaking or voice_act_f < 0.46) else 0.0
+		# Continuously grounded tactical focus (stays in stages 2..4 -> heroic calm-under-fire eyes, ZERO panic pop!)
+		tgt_sub_brow = clampf(0.42 + voice_act_f * 0.34 + 0.14 * slow_wave, 0.35, 0.88) if speaking else (0.40 + 0.12 * slow_wave)
 	elif active_expr_slot == "stern" and bool(entry.get("has_stern_micro_tiles", false)):
 		sub_mode = 3.0
-		# Authoritative subtle brow knit & focused lower-lid tension on stressed words
-		tgt_sub_brow = clampf(0.18 + voice_act_f * 0.50 + accent_eff * 0.25 + maxf(0.0, -p_brow) * 0.30, 0.0, 0.88) if speaking else (0.16 * phrase_wave)
-		if bool(entry.get("has_stern_gaze_tiles", false)):
-			var sg_cyc := sin(t_dyn * 0.58 + seed_v * 2.7) * sin(t_dyn * 0.27 + seed_v)
-			tgt_sub_gaze = clampf(sg_cyc * 0.55, -0.46, 0.46) if (not speaking or voice_act_f < 0.40) else 0.0
+		# Dignified slow authoritative brow knit across stressed clauses
+		tgt_sub_brow = clampf(0.22 + voice_act_f * 0.38 + 0.12 * slow_wave, 0.12, 0.76) if speaking else (0.16 * slow_wave)
 
-	var sub_r := (step_dt / 0.28) if step_dt > 0.0 else 1.0
-	var sub_g_r := (step_dt / 0.18) if step_dt > 0.0 else 1.0
+	var sub_r := (step_dt / 0.55) if step_dt > 0.0 else 1.0
 	state.subtle_brow_w = move_toward(float(state.subtle_brow_w), tgt_sub_brow, sub_r)
 	state.subtle_crinkle_w = move_toward(float(state.subtle_crinkle_w), tgt_sub_crinkle, sub_r)
-	state.subtle_gaze_x = move_toward(float(state.subtle_gaze_x), tgt_sub_gaze, sub_g_r)
+	state.subtle_gaze_x = 0.0
 
 	var want_sb := 1.0 if (use_st_brow and sub_mode < 0.5 and speaking and bool(state.voice_open) and float(state.ac_e_smooth) > 0.44) else 0.0
 	state.stern_brow_w = move_toward(float(state.stern_brow_w), want_sb, (step_dt / 0.35 if want_sb > 0.5 else step_dt / 0.45) if step_dt > 0.0 else 1.0)

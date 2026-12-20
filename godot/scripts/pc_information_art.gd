@@ -2,13 +2,15 @@ extends Control
 ## Genesis illustrations over complete verified original START information pages.
 ## Original contents, page order and navigation stay PC-owned. Full-page crew art
 ## additionally requires the complete frame, including its otherwise variable footer.
-const CATALOG_SHA := "0fe07f51bc5d56cbef6daab2860b4efc99d6c3cfd4a2e6fc2b9567cff7fb073c"
-const COMPLETION_SHA := "06a8a963d0900b8fb2b606d5da75b7fbdc9c5a2b409c03efba1d99ecaa2476be"
+const CATALOG_SHA := "358e52aed05074bf217746cf16e9cdc2c4cc843836f47cbb3f6db7921dcd68aa"
+const COMPLETION_SHA := "34819e814f8c26ea3a1950e1b7ac258693047eb306308def0e4a475cdf76aa3d"
 const Outlines = preload("res://scripts/pc_outline_fonts.gd")
 var caption_text_enabled := true
 var caption_fonts: Dictionary = {}
 var catalog: Dictionary = {}
 var textures: Dictionary = {}
+var modern_textures: Dictionary = {}
+var modern_art_enabled := false
 var active: Dictionary = {}
 var overlays: Dictionary = {}
 var _last_bytes := PackedByteArray()
@@ -30,7 +32,7 @@ func clear() -> void:
 	queue_redraw()
 
 func load_sources(root_path: String) -> bool:
-	clear(); catalog.clear(); textures.clear(); overlays.clear(); caption_fonts.clear()
+	clear(); catalog.clear(); textures.clear(); modern_textures.clear(); overlays.clear(); caption_fonts.clear()
 	_last_bytes.clear(); _last_fingerprint = ""; _last_full_sha = ""; _last_footer_sha = ""
 	var path := root_path.path_join("local-art/pc-information-v3/information.json")
 	if not FileAccess.file_exists(path) or FileAccess.get_sha256(path)!=CATALOG_SHA: return false
@@ -56,7 +58,42 @@ func load_sources(root_path: String) -> bool:
 		caption_fonts.clear()
 		return false
 	catalog = data; textures = loaded
+	_load_modern_art(root_path)
 	return true
+
+func _load_modern_art(root_path: String) -> void:
+	modern_textures.clear()
+	var dir := root_path.path_join("local-art/pc-tactical-art-v1")
+	var manifest_path := dir.path_join("manifest.json")
+	if not FileAccess.file_exists(manifest_path): return
+	var manifest = JSON.parse_string(FileAccess.get_file_as_string(manifest_path))
+	if not manifest is Dictionary or not manifest.get("assets") is Dictionary: return
+	var mapping := {
+		"ax": "ammo_ax",
+		"heat": "ammo_heat",
+		"sabot": "ammo_sabot",
+		"coax": "weapon_coax",
+		"cannon": "weapon_cannon",
+		"smoke": "weapon_smoke",
+		"coax-topdown": "topdown_coax",
+		"cannon-topdown": "topdown_cannon",
+		"smoke-topdown": "topdown_smoke",
+	}
+	for key in mapping:
+		if not textures.has(key): continue
+		var entry = manifest.assets.get(mapping[key])
+		if not entry is Dictionary: continue
+		var path := dir.path_join(str(entry.get("file", "")))
+		if not FileAccess.file_exists(path) or FileAccess.get_sha256(path) != str(entry.get("sha256", "")): continue
+		var img := Image.load_from_file(path)
+		if img == null or Vector2(img.get_size()) != textures[key].get_size(): continue
+		img.generate_mipmaps()
+		modern_textures[key] = ImageTexture.create_from_image(img)
+
+func set_modern_art(enabled: bool) -> void:
+	if modern_art_enabled != enabled:
+		modern_art_enabled = enabled
+		queue_redraw()
 
 func load_completion(root_path: String, data: Dictionary, loaded: Dictionary) -> bool:
 	# The supplement adds only independently source-checked diagram rectangles.
@@ -181,7 +218,8 @@ func _draw() -> void:
 		var rgb=item.get("frame_rgb",[238,68,65])
 		if rgb!=null:
 			draw_rect(target,Color8(rgb[0],rgb[1],rgb[2]));target=target.grow(-1)
-		draw_texture_rect_region(textures[item.name],target,donor_rect(item))
+		var tex: Texture2D = modern_textures.get(item.name, textures[item.name]) if modern_art_enabled else textures[item.name]
+		draw_texture_rect_region(tex,target,donor_rect(item))
 	for overlay in overlays[active.name]:
 		draw_mesh(overlay.mesh,null,Transform2D.IDENTITY,overlay.colour)
 	for caption in active.get("captions",[]):
