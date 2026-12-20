@@ -18,7 +18,8 @@ uniform float u_v_expr_mix = 0.0;
 uniform float u_v_action_mix = 0.0; // when 1.0 on crew, vance_expr_tex carries the hand-inked nod/brace action cel (0 extra samplers!)
 uniform float u_v_edge_lock = 0.0;
 uniform float u_comic_bg_enabled = 0.0;
-uniform vec4 u_comic_expr_upper = vec4(0.0, 0.0, 0.0, 0.0); // x=alarmed_blink_w, y=alarmed_tense_w, z=stern_brow_w, w=stern_calm_w
+uniform vec4 u_comic_expr_upper = vec4(0.0, 0.0, 0.0, 0.0); // x=alarmed_blink_w, y=alarmed_tense_w, z=stern_brow_w, w=proud_blink_w
+uniform vec4 u_comic_subtle_upper = vec4(0.0, 0.0, 0.0, 0.0); // x=mode(1=proud,2=alarmed,3=stern), y=brow_w, z=crinkle_w, w=gaze_x
 
 // Comic-native animation uniforms:
 // u_comic_mouth_rect: vec4(x0, y0, w, h) in portrait UV space
@@ -228,17 +229,39 @@ vec4 vance_evaluate_portrait(sampler2D src_tex, vec2 uv, bool premul_src) {
 	float sk_idx = 232.0 + clamp(floor(sk_w * 8.0 - 0.001), 0.0, 7.0);
 	vec4 skeptical_tile = _sample_comic_tile(e_local, _comic_tile_cr(sk_idx));
 
-	// Expression-matched crew alarmed blinks (184..186), alarmed tense brow (187), & stern micro-brows (188..191)
+	// Expression-matched alarmed blinks (184..186), stern micro-brows (188..191), proud blinks (160..163),
+	// AND v22 expression-matched subtle upper-face micro-acting + subtle eye glances (152..183)!
 	float ab_w = clamp(u_comic_expr_upper.x, 0.0, 1.0);
 	float ab_on = step(0.08, ab_w);
 	float ab_idx = 184.0 + clamp(floor(ab_w * 3.0 - 0.001), 0.0, 2.0);
 	vec4 al_blink_tile = _sample_comic_tile(e_local, _comic_tile_cr(ab_idx));
-	float at_on = step(0.45, u_comic_expr_upper.y) * (1.0 - ab_on);
-	vec4 al_tense_tile = _sample_comic_tile(e_local, _comic_tile_cr(187.0));
+	float pb_w = clamp(u_comic_expr_upper.w, 0.0, 1.0);
+	float pb_on = step(0.08, pb_w);
+	float pb_idx = 160.0 + clamp(floor(pb_w * 4.0 - 0.001), 0.0, 3.0);
+	vec4 pr_blink_tile = _sample_comic_tile(e_local, _comic_tile_cr(pb_idx));
 	float sb_w = clamp(u_comic_expr_upper.z, 0.0, 1.0);
 	float sb_on = step(0.10, sb_w);
-	float sb_idx = (u_comic_expr_upper.w > 0.5) ? 191.0 : (188.0 + clamp(floor(sb_w * 3.0 - 0.001), 0.0, 2.0));
+	float sb_idx = 188.0 + clamp(floor(sb_w * 3.0 - 0.001), 0.0, 2.0);
 	vec4 st_brow_tile = _sample_comic_tile(e_local, _comic_tile_cr(sb_idx));
+
+	float sub_mode = floor(u_comic_subtle_upper.x + 0.5); // 1=proud, 2=alarmed, 3=stern
+	float sub_bw = clamp(u_comic_subtle_upper.y, 0.0, 1.0);
+	float sub_bon = step(0.08, sub_bw) * step(0.5, sub_mode);
+	float sub_bbase = (sub_mode < 1.5) ? 152.0 : ((sub_mode < 2.5) ? 168.0 : 176.0);
+	float sub_bidx = sub_bbase + clamp(floor(sub_bw * 4.0 - 0.001), 0.0, 3.0);
+	vec4 sub_brow_tile = _sample_comic_tile(e_local, _comic_tile_cr(sub_bidx));
+
+	float sub_cw = clamp(u_comic_subtle_upper.z, 0.0, 1.0);
+	float sub_con = step(0.08, sub_cw) * step(0.5, sub_mode) * step(sub_mode, 1.5) * (1.0 - pb_on) * (1.0 - bl_on);
+	float sub_cidx = 156.0 + clamp(floor(sub_cw * 4.0 - 0.001), 0.0, 3.0);
+	vec4 sub_crinkle_tile = _sample_comic_tile(e_local, _comic_tile_cr(sub_cidx));
+
+	float sub_gx = u_comic_subtle_upper.w;
+	float sub_ga = abs(sub_gx);
+	float sub_gon = step(0.16, sub_ga) * step(0.5, sub_mode) * has_clear_eyes * (1.0 - ab_on) * (1.0 - pb_on) * (1.0 - bl_on);
+	float sub_gbase = (sub_mode < 1.5) ? 164.0 : ((sub_mode < 2.5) ? 172.0 : 180.0);
+	float sub_gidx = sub_gbase + ((sub_gx < 0.0) ? (sub_ga >= 0.55 ? 1.0 : 0.0) : (sub_ga >= 0.55 ? 3.0 : 2.0));
+	vec4 sub_gaze_tile = _sample_comic_tile(e_local, _comic_tile_cr(sub_gidx));
 
 	if (!vance_enabled) {
 		return orig_src;
@@ -307,13 +330,19 @@ vec4 vance_evaluate_portrait(sampler2D src_tex, vec2 uv, bool premul_src) {
 	vec3 b_rgb = blink_tile.a > 0.002 ? clamp(blink_tile.rgb / blink_tile.a, vec3(0.0), vec3(1.0)) : rgb;
 	rgb = mix(rgb, b_rgb, clamp(blink_tile.a, 0.0, 1.0) * bl_on * in_eye * has_atlas * expr_gate);
 
-	// Expression-matched alarmed tense/blink & stern micro-brow composites (100% matched to active expression plate!)
-	vec3 at_rgb = al_tense_tile.a > 0.002 ? clamp(al_tense_tile.rgb / al_tense_tile.a, vec3(0.0), vec3(1.0)) : rgb;
-	rgb = mix(rgb, at_rgb, clamp(al_tense_tile.a, 0.0, 1.0) * at_on * in_eye * has_atlas * expr_gate);
+	// Expression-matched subtle upper-face micro-acting, subtle eye glances, & expression-matched blinks!
+	vec3 sg_rgb = sub_gaze_tile.a > 0.002 ? clamp(sub_gaze_tile.rgb / sub_gaze_tile.a, vec3(0.0), vec3(1.0)) : rgb;
+	rgb = mix(rgb, sg_rgb, clamp(sub_gaze_tile.a, 0.0, 1.0) * sub_gon * in_eye * has_atlas * expr_gate);
+	vec3 sc_rgb = sub_crinkle_tile.a > 0.002 ? clamp(sub_crinkle_tile.rgb / sub_crinkle_tile.a, vec3(0.0), vec3(1.0)) : rgb;
+	rgb = mix(rgb, sc_rgb, clamp(sub_crinkle_tile.a, 0.0, 1.0) * sub_con * in_eye * has_atlas * expr_gate);
+	vec3 su_rgb = sub_brow_tile.a > 0.002 ? clamp(sub_brow_tile.rgb / sub_brow_tile.a, vec3(0.0), vec3(1.0)) : rgb;
+	rgb = mix(rgb, su_rgb, clamp(sub_brow_tile.a, 0.0, 1.0) * sub_bon * in_eye * has_atlas * expr_gate * (1.0 - ab_on) * (1.0 - pb_on) * (1.0 - bl_on));
+	vec3 sb_rgb = st_brow_tile.a > 0.002 ? clamp(st_brow_tile.rgb / st_brow_tile.a, vec3(0.0), vec3(1.0)) : rgb;
+	rgb = mix(rgb, sb_rgb, clamp(st_brow_tile.a, 0.0, 1.0) * sb_on * in_eye * has_atlas * expr_gate * (1.0 - sub_bon));
 	vec3 ab_rgb = al_blink_tile.a > 0.002 ? clamp(al_blink_tile.rgb / al_blink_tile.a, vec3(0.0), vec3(1.0)) : rgb;
 	rgb = mix(rgb, ab_rgb, clamp(al_blink_tile.a, 0.0, 1.0) * ab_on * in_eye * has_atlas * expr_gate);
-	vec3 sb_rgb = st_brow_tile.a > 0.002 ? clamp(st_brow_tile.rgb / st_brow_tile.a, vec3(0.0), vec3(1.0)) : rgb;
-	rgb = mix(rgb, sb_rgb, clamp(st_brow_tile.a, 0.0, 1.0) * (sb_on + step(0.5, u_comic_expr_upper.w)) * in_eye * has_atlas * expr_gate);
+	vec3 pb_rgb = pr_blink_tile.a > 0.002 ? clamp(pr_blink_tile.rgb / pr_blink_tile.a, vec3(0.0), vec3(1.0)) : rgb;
+	rgb = mix(rgb, pb_rgb, clamp(pr_blink_tile.a, 0.0, 1.0) * pb_on * in_eye * has_atlas * expr_gate);
 
 	// 6. Crisp 3D Corneal Catchlight Glint on Clear Eyes (curved-cornea parallax + cockpit light tint, vanishes on blink)
 	if (has_clear_eyes > 0.5 && eye_open > 0.05) {

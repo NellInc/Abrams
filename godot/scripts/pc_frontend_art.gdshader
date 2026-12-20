@@ -51,12 +51,12 @@ void fragment() {
 		vec4 body = in_face > 0.5 ? face : vec4(0.0);
 		float body_active = in_face;
 		if (vance_enabled && u_v_arm_meta.w > 0.5 && u_v_arm_meta.x > 0.5) {
-			// Strict collar, name-tag, AND chest-pocket-safe 2-zone seam:
-			// Above y=128: strictly left of x=122 (zero overlap with head, collar eagle, name tag, or chest pocket!)
-			// Below y=134: widens to x=147 where non-hand shirt pixels in the packed tile are pixel-locked to Pose 0!
+			// Seam stays cleanly INSIDE the canonical Pose-0-locked olive torso (x=122..126 above y=123),
+			// completely away from the red chair back (x=112..126, y<104 -> already pixel-locked in tile!)
+			// and chest pocket/name-tag, widening below y=129 only for open-palm fingertips!
 			float collar_t = smoothstep(123.0, 129.0, p_rig.y);
-			float sx_lo = mix(117.0, 142.0, collar_t);
-			float sx_hi = mix(122.0, 147.0, collar_t);
+			float sx_lo = mix(122.0, 142.0, collar_t);
+			float sx_hi = mix(126.0, 147.0, collar_t);
 			float arm_w = (1.0 - smoothstep(sx_lo, sx_hi, p_rig.x)) * in_arm;
 			body = mix(body, arm_cel, arm_w);
 			body_active = max(body_active, step(0.002, arm_w));

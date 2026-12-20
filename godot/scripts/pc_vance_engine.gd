@@ -125,17 +125,19 @@ const MAX_CACHED_PORTRAITS := 4
 # Dense 16x16 pure hand-inked NB3 anime atlas graph (loaded from catalog.json; ZERO optical flow!)
 var _edge_tiles: Dictionary = {}     # "a-b" -> [mid, mid, mid] (both directions)
 var _anime_mids: Dictionary = {}     # "a-b" -> pure hand-inked NB3 50% midpoint tile (41..74)
+var _anime_spines: Dictionary = {}   # "a-b" -> Array of 4 coherent 20/40/60/80% NB3 spine tiles (75..106)
 var _adj: Dictionary = {}            # key_id -> Array[int]
 var _path_cache: Dictionary = {}     # "a|b|p" -> Array[int]
-var _tile_openness: Dictionary = {}  # tile_idx (0..74) -> float
-var _tile_width: Dictionary = {}     # tile_idx (0..74) -> float
-var _tile_nearest_key: Dictionary = {} # tile_idx (0..74) -> nearest key_id (0..40)
-var atlas_mouth_positions := 75
+var _tile_openness: Dictionary = {}  # tile_idx (0..106) -> float
+var _tile_width: Dictionary = {}     # tile_idx (0..106) -> float
+var _tile_nearest_key: Dictionary = {} # tile_idx (0..106) -> nearest key_id (0..40)
+var atlas_mouth_positions := 107
 
 
-func _build_interstitial_graph(edges_raw: Dictionary, anime_mids_raw: Dictionary = {}) -> void:
+func _build_interstitial_graph(edges_raw: Dictionary, anime_mids_raw: Dictionary = {}, anime_spines_raw: Dictionary = {}) -> void:
 	_edge_tiles.clear()
 	_anime_mids.clear()
+	_anime_spines.clear()
 	_adj.clear()
 	_path_cache.clear()
 	_tile_openness.clear()
@@ -160,6 +162,27 @@ func _build_interstitial_graph(edges_raw: Dictionary, anime_mids_raw: Dictionary
 		_tile_openness[tid] = 0.5 * (oa + ob)
 		_tile_width[tid] = 0.5 * (wa + wb)
 		_tile_nearest_key[tid] = b
+	for sk: String in anime_spines_raw:
+		var sparts := sk.split("-")
+		if sparts.size() != 2: continue
+		var sa := int(sparts[0])
+		var sb := int(sparts[1])
+		var sarr = anime_spines_raw[sk]
+		if not sarr is Array or (sarr as Array).size() != 4: continue
+		var fwd4 := [int(sarr[0]), int(sarr[1]), int(sarr[2]), int(sarr[3])]
+		var rev4 := [int(sarr[3]), int(sarr[2]), int(sarr[1]), int(sarr[0])]
+		_anime_spines["%d-%d" % [sa, sb]] = fwd4
+		_anime_spines["%d-%d" % [sb, sa]] = rev4
+		var soa := float(VIS_OPENNESS[sa]) if sa < VIS_OPENNESS.size() else 0.0
+		var sob := float(VIS_OPENNESS[sb]) if sb < VIS_OPENNESS.size() else 0.0
+		var swa := float(VIS_WIDTH[sa]) if sa < VIS_WIDTH.size() else 0.0
+		var swb := float(VIS_WIDTH[sb]) if sb < VIS_WIDTH.size() else 0.0
+		var sfr := [0.20, 0.40, 0.60, 0.80]
+		for si in 4:
+			var stid := int(fwd4[si])
+			_tile_openness[stid] = lerpf(soa, sob, float(sfr[si]))
+			_tile_width[stid] = lerpf(swa, swb, float(sfr[si]))
+			_tile_nearest_key[stid] = sa if si < 2 else sb
 	for ek: String in edges_raw:
 		var parts := ek.split("-")
 		if parts.size() != 2: continue
@@ -291,7 +314,13 @@ func _plan_anime_path(from_key: int, to_key: int, is_proud: bool, mood_cls: Stri
 		var p_prev := a
 		for p_nxt in seq:
 			var pmk := "%d-%d" % [p_prev, int(p_nxt)]
-			if _anime_mids.has(pmk) and p_exp.size() < 4:
+			if _anime_spines.has(pmk) and seq.size() == 1:
+				var sp4: Array = _anime_spines[pmk]
+				p_exp.append(int(sp4[0]))
+				p_exp.append(int(sp4[2]))
+			elif _anime_spines.has(pmk):
+				p_exp.append(int((_anime_spines[pmk] as Array)[1]))
+			elif _anime_mids.has(pmk) and p_exp.size() < 4:
 				p_exp.append(int(_anime_mids[pmk]))
 			p_exp.append(int(p_nxt))
 			p_prev = int(p_nxt)
@@ -336,12 +365,18 @@ func _plan_anime_path(from_key: int, to_key: int, is_proud: bool, mood_cls: Stri
 
 	if seq.is_empty() or int(seq[seq.size() - 1]) != b:
 		seq.append(b)
-	# Expand each adjacent key hop with our REAL hand-inked NB3 50% midpoint cel (slots 41..74, ZERO optical flow!)
+	# Expand each adjacent key hop with our REAL hand-inked NB3 4-step spines (75..106) or 50% midpoints (41..74)!
 	var expanded: Array = []
 	var prev_k := a
 	for nxt_k in seq:
 		var mk := "%d-%d" % [prev_k, int(nxt_k)]
-		if _anime_mids.has(mk) and expanded.size() < 4:
+		if _anime_spines.has(mk) and seq.size() == 1:
+			var sp4: Array = _anime_spines[mk]
+			expanded.append(int(sp4[0]))
+			expanded.append(int(sp4[2]))
+		elif _anime_spines.has(mk):
+			expanded.append(int((_anime_spines[mk] as Array)[1]))
+		elif _anime_mids.has(mk) and expanded.size() < 4:
 			expanded.append(int(_anime_mids[mk]))
 		expanded.append(int(nxt_k))
 		prev_k = int(nxt_k)
@@ -470,11 +505,16 @@ func load_sources(root_path: String, only_keys: Array = [], lazy: bool = false) 
 	catalog = portraits
 	var edges_raw = cat_parsed.get("interstitial_edges", {})
 	var anime_mids_raw = cat_parsed.get("anime_mouth_midpoints", {})
-	if edges_raw is Dictionary or anime_mids_raw is Dictionary:
-		_build_interstitial_graph(edges_raw if edges_raw is Dictionary else {}, anime_mids_raw if anime_mids_raw is Dictionary else {})
+	var anime_spines_raw = cat_parsed.get("anime_mouth_spines", {})
+	if edges_raw is Dictionary or anime_mids_raw is Dictionary or anime_spines_raw is Dictionary:
+		_build_interstitial_graph(
+			edges_raw if edges_raw is Dictionary else {},
+			anime_mids_raw if anime_mids_raw is Dictionary else {},
+			anime_spines_raw if anime_spines_raw is Dictionary else {},
+		)
 	var layout_raw = cat_parsed.get("atlas_layout", {})
 	if layout_raw is Dictionary:
-		atlas_mouth_positions = int(layout_raw.get("mouth_positions", 75))
+		atlas_mouth_positions = int(layout_raw.get("mouth_positions", 107))
 	var war_raw = cat_parsed.get("wilson_arms", {})
 	if war_raw is Dictionary:
 		wilson_arm_meta = war_raw
@@ -662,6 +702,9 @@ func _get_state(key: String) -> Dictionary:
 			"larm_cd": 1.40,
 			"larm_idx": 0,
 			"stern_brow_w": 0.0,
+			"subtle_brow_w": 0.0,
+			"subtle_crinkle_w": 0.0,
+			"subtle_gaze_x": 0.0,
 		}
 	return _states[key]
 
@@ -1121,8 +1164,8 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 	if want_close:
 		if cur_target != rest_tile:
 			var close_p := _plan_anime_path(cur_tile, rest_tile, is_proud, mood_cls)
-			if close_p.size() > 2:
-				close_p = [int(close_p[close_p.size() / 2]), rest_tile]
+			if close_p.size() > 3:
+				close_p = [int(close_p[0]), int(close_p[close_p.size() / 2]), rest_tile]
 			state.cel_queue = close_p
 			q_tiles = close_p
 			state.cel_target = rest_tile
@@ -1132,15 +1175,15 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 		var can_switch := float(state.cel_lock_t) <= 0.0 or (is_urgent and float(state.cel_lock_t) <= ANIM_DT * 1.5)
 		if can_switch:
 			var new_p := _plan_anime_path(cur_tile, desired_v, is_proud, mood_cls)
-			if new_p.size() > 2:
-				new_p = [int(new_p[new_p.size() / 2]), desired_v]
+			if new_p.size() > 3:
+				new_p = [int(new_p[0]), int(new_p[new_p.size() / 2]), desired_v]
 			state.cel_queue = new_p
 			q_tiles = new_p
 			state.cel_target = desired_v
 
-	# Calm 1989 OVA anime lip-sync strictly ON TWOS (83.3ms per cel on 24fps clock),
-	# holding landed vowel keys cleanly (104ms) with zero frantic mouth chatter!
-	var step_need := ANIM_DT * 1.9 - 0.002
+	# Fluid 24fps anime lip-sync through dense coherent 20/40/60/80% NB3 passing cels:
+	# step ON ONES (41.7ms) across intermediate passing cels and hold calmly ON TWOS/THREES (104ms) on landed vowels!
+	var step_need := (ANIM_DT - 0.002) if q_tiles.size() >= 2 else (ANIM_DT * 1.9 - 0.002)
 	if not q_tiles.is_empty() and step_dt > 0.0 and float(state.cel_step_t) >= step_need:
 		state.cel_step_t = 0.0
 		var nxt_tile := int(q_tiles.pop_front())
@@ -1499,6 +1542,7 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 				larm_grid_v = Vector2(float(lgr_arr[0]), float(lgr_arr[1]))
 
 			var prev_pose := int(speech.get("prev_pose", -1))
+			var arm_just_seeded := false
 			if bool(speech.get("pose_changed", false)) and prev_pose >= 0 and prev_pose != pose_idx:
 				var tr_key := "%d-%d" % [prev_pose, pose_idx]
 				var tr_map: Dictionary = arm_m.get("transitions", {})
@@ -1513,11 +1557,14 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 					state.arm_step_t = 0.0
 					state.arm_hold_t = 0.0
 					state.arm_beat_cd = 0.75
+					arm_just_seeded = true
 			var aq: Array = state.arm_queue
 			if not aq.is_empty():
-				state.arm_step_t = float(state.arm_step_t) + step_dt
-				# Pure crisp 1989 anime twos (83.3ms per hand-inked cel, ZERO double-exposure ghosting!)
-				var dur_cel := ANIM_DT * 2.0
+				if not arm_just_seeded:
+					state.arm_step_t = float(state.arm_step_t) + step_dt
+				# True 24fps silky animation ON ONES (41.7ms/cel) for dense 7-8 frame arcs (0.29-0.33s total, ZERO ghosting!),
+				# and ON TWOS (83.3ms/cel) for shorter 3-4 frame transitions!
+				var dur_cel := ANIM_DT if int(state.arm_q_total) >= 7 else (ANIM_DT * 2.0)
 				if float(state.arm_step_t) >= dur_cel - 0.002:
 					state.arm_step_t = 0.0
 					aq.pop_front()
@@ -1573,17 +1620,61 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 			mat.set_shader_parameter("u_v_arm_blend", Vector4.ZERO)
 			mat.set_shader_parameter("u_v_larm_meta", Vector4(0.0, 10.0, 4.0, 0.0))
 
-	# Expression-matched alarmed blinks (184..186) & stern micro-brows (188..191).
-	# Keep al_tense_w=0.0 (avoids bug-eyed stare) and u_v_action_mix=0.0 (avoids grotesque brace grimace pops;
-	# impacts use crisp alarmed-matched flinch blink + rigid-body physical jolt!).
+	# Expression-matched subtle, natural upper-face micro-acting, blinks, & gentle eye glances (v22)!
+	# Every active expression plate (proud, alarmed, stern) gets smooth, organic, vocal-coupled micro-movement
+	# through its own plate-matched 4-stage hand-inked cels (NEVER frozen, NEVER bug-eyed, NEVER abrupt!).
 	var use_al_blink := is_crew and active_expr_slot == "alarmed" and bool(entry.get("has_alarmed_blink_tiles", false))
+	var use_pr_blink := (not is_crew) and active_expr_slot == "proud" and bool(entry.get("has_proud_blink_tiles", false))
 	var use_st_brow := is_crew and active_expr_slot == "stern" and bool(entry.get("has_stern_brow_tiles", false))
 	var al_blink_w := blink_w if use_al_blink else 0.0
-	var neutral_blink_w := 0.0 if use_al_blink else blink_w
-	var al_tense_w := 0.0
-	var want_sb := 1.0 if (use_st_brow and speaking and bool(state.voice_open) and float(state.ac_e_smooth) > 0.44) else 0.0
+	var pr_blink_w := blink_w if use_pr_blink else 0.0
+	var neutral_blink_w := 0.0 if (use_al_blink or use_pr_blink) else blink_w
+
+	# Compute smooth continuous subtle upper-face mode & weights driven by vocal pitch, phrase arc, & energy:
+	var sub_mode := 0.0
+	var tgt_sub_brow := 0.0
+	var tgt_sub_crinkle := 0.0
+	var tgt_sub_gaze := 0.0
+	var voice_act_f := float(state.ac_e_smooth) if speaking else 0.0
+	var pitch_lift := clampf((ac_pitch - 0.46) * 1.45, 0.0, 0.55) if (speaking and ac_pitch > 0.05) else 0.0
+	var phrase_wave := 0.5 + 0.5 * sin(t_dyn * 1.15 + seed_v * 2.1)
+	if active_expr_slot == "proud" and bool(entry.get("has_proud_upper_tiles", false)):
+		sub_mode = 1.0
+		# Gentle warm conversational brow rise on pitch peaks & stressed phrases (never startling!)
+		tgt_sub_brow = clampf(0.14 + voice_act_f * 0.42 + pitch_lift * 0.48 + maxf(0.0, p_brow) * 0.35, 0.0, 0.88) if speaking else (0.18 * phrase_wave)
+		# Natural Duchenne eye-crinkle smile gently warming during smiling speech on clear-eyed proud Wilson
+		if not is_crew and not is_opaque_glasses:
+			tgt_sub_crinkle = clampf(0.22 + voice_act_f * 0.52 + 0.14 * phrase_wave, 0.0, 0.85) if speaking else (0.28 + 0.14 * phrase_wave)
+		if bool(entry.get("has_proud_gaze_tiles", false)):
+			var g_cyc := sin(t_dyn * 0.62 + seed_v * 3.1) * sin(t_dyn * 0.29 + seed_v)
+			# Subtle thoughtful glance during softer phrasing / pauses; return to viewer on loud emphasis
+			tgt_sub_gaze = clampf(g_cyc * 0.58, -0.48, 0.48) if (not speaking or voice_act_f < 0.42) else 0.0
+	elif active_expr_slot == "alarmed" and bool(entry.get("has_alarmed_focus_tiles", false)):
+		sub_mode = 2.0
+		# Grounded subtle tactical brow focus (calmer, sharper focus — ZERO bug-eyed stare!)
+		tgt_sub_brow = clampf(0.24 + voice_act_f * 0.48 + accent_eff * 0.28 + 0.12 * phrase_wave, 0.0, 0.90) if speaking else (0.22 + 0.16 * phrase_wave)
+		if bool(entry.get("has_alarmed_gaze_tiles", false)):
+			var ag_cyc := sin(t_dyn * 0.85 + seed_v * 4.3)
+			# Subtle tactical instrument/sight scan on quieter beats
+			tgt_sub_gaze = clampf(ag_cyc * 0.62, -0.52, 0.52) if (not speaking or voice_act_f < 0.46) else 0.0
+	elif active_expr_slot == "stern" and bool(entry.get("has_stern_micro_tiles", false)):
+		sub_mode = 3.0
+		# Authoritative subtle brow knit & focused lower-lid tension on stressed words
+		tgt_sub_brow = clampf(0.18 + voice_act_f * 0.50 + accent_eff * 0.25 + maxf(0.0, -p_brow) * 0.30, 0.0, 0.88) if speaking else (0.16 * phrase_wave)
+		if bool(entry.get("has_stern_gaze_tiles", false)):
+			var sg_cyc := sin(t_dyn * 0.58 + seed_v * 2.7) * sin(t_dyn * 0.27 + seed_v)
+			tgt_sub_gaze = clampf(sg_cyc * 0.55, -0.46, 0.46) if (not speaking or voice_act_f < 0.40) else 0.0
+
+	var sub_r := (step_dt / 0.28) if step_dt > 0.0 else 1.0
+	var sub_g_r := (step_dt / 0.18) if step_dt > 0.0 else 1.0
+	state.subtle_brow_w = move_toward(float(state.subtle_brow_w), tgt_sub_brow, sub_r)
+	state.subtle_crinkle_w = move_toward(float(state.subtle_crinkle_w), tgt_sub_crinkle, sub_r)
+	state.subtle_gaze_x = move_toward(float(state.subtle_gaze_x), tgt_sub_gaze, sub_g_r)
+
+	var want_sb := 1.0 if (use_st_brow and sub_mode < 0.5 and speaking and bool(state.voice_open) and float(state.ac_e_smooth) > 0.44) else 0.0
 	state.stern_brow_w = move_toward(float(state.stern_brow_w), want_sb, (step_dt / 0.35 if want_sb > 0.5 else step_dt / 0.45) if step_dt > 0.0 else 1.0)
-	mat.set_shader_parameter("u_comic_expr_upper", Vector4(al_blink_w, al_tense_w, float(state.stern_brow_w) if use_st_brow else 0.0, 0.0))
+	mat.set_shader_parameter("u_comic_expr_upper", Vector4(al_blink_w, 0.0, float(state.stern_brow_w) if use_st_brow else 0.0, pr_blink_w))
+	mat.set_shader_parameter("u_comic_subtle_upper", Vector4(sub_mode, float(state.subtle_brow_w), float(state.subtle_crinkle_w), float(state.subtle_gaze_x)))
 	mat.set_shader_parameter("u_v_action_mix", 0.0)
 
 	# Upgrade #5: Wilson pose-specific hand/pistol/thumbs-up gesture emphasis!

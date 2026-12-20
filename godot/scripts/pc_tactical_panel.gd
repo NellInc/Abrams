@@ -7,9 +7,9 @@ const SHADOW := Color("111710")
 const RUBBER := Color("090f0c")
 const FACE := Color("0c1210")
 const ASSETS := {
-	"housing":"f9aa666b1c9556fa20050167d7c8fcf099d79a8d239b8cc0d78b9200b6419c3f",
-	"driver":"a76cb48f484a4cb60dfd992c5ffa1c09e176ebc0736882b4cdaf695bb1814854",
-	"cupola":"6bae3fcb05734d3e16b58e36e287bf427eb39ce338390acb9adfd2952bf22ce5"}
+	"housing":"5a3b563ee49b4ed984009bc2b50bd3fbb63694c3ad5b561209e23a2496fef5c6",
+	"driver":"31c23aef586d4ff32f691297aaf7bd3ffc755948748834660d55952ffa40a3b1",
+	"cupola":"824e73f723c92089859a34b8eb4961daf25c0006a9a73a9f838bf81e02046473"}
 static var textures: Dictionary = {}
 
 static func load_sources(root: String) -> void:

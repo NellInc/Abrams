@@ -2,8 +2,8 @@ extends Control
 ## Genesis illustrations over complete verified original START information pages.
 ## Original contents, page order and navigation stay PC-owned. Full-page crew art
 ## additionally requires the complete frame, including its otherwise variable footer.
-const CATALOG_SHA := "358e52aed05074bf217746cf16e9cdc2c4cc843836f47cbb3f6db7921dcd68aa"
-const COMPLETION_SHA := "34819e814f8c26ea3a1950e1b7ac258693047eb306308def0e4a475cdf76aa3d"
+const CATALOG_SHA := "0fe07f51bc5d56cbef6daab2860b4efc99d6c3cfd4a2e6fc2b9567cff7fb073c"
+const COMPLETION_SHA := "06a8a963d0900b8fb2b606d5da75b7fbdc9c5a2b409c03efba1d99ecaa2476be"
 const Outlines = preload("res://scripts/pc_outline_fonts.gd")
 var caption_text_enabled := true
 var caption_fonts: Dictionary = {}

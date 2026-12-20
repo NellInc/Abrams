@@ -305,7 +305,7 @@ func run() -> void:
 		"emotion": "stern", "expr_slot": "stern", "pose_changed": true, "prev_pose": 0, "snap_emotion": true,
 	}
 	var st_arm0: Dictionary = engine.apply_to_material(arm_mat, "wilson:classic:1", 1.0 / 24.0, w_tr_sp, true)
-	check(int(st_arm0.get("arm_tile", 0)) == 21, "Wilson 0->1 fine pose transition starts on hand-inked arm cel #21 (got %d)" % int(st_arm0.get("arm_tile", 0)))
+	check(int(st_arm0.get("arm_tile", 0)) == 41, "Wilson 0->1 desk-anchored pose transition starts on hand-inked arm cel #41 (got %d)" % int(st_arm0.get("arm_tile", 0)))
 	w_tr_sp["pose_changed"] = false
 	w_tr_sp["prev_pose"] = -1
 	w_tr_sp["snap_emotion"] = false
@@ -316,7 +316,7 @@ func run() -> void:
 		var at_v := int(st_af.get("arm_tile", 0))
 		if not (at_v in saw_arm_seq):
 			saw_arm_seq.append(at_v)
-	check(saw_arm_seq.has(22) and saw_arm_seq.has(23) and saw_arm_seq.has(24) and saw_arm_seq.has(0), "Wilson 0->1 steps smoothly through strictly monotonic 4-frame arc 21->22->23->24->0 (saw %s)" % [str(saw_arm_seq)])
+	check(saw_arm_seq.has(42) and saw_arm_seq.has(44) and saw_arm_seq.has(46) and saw_arm_seq.has(48) and saw_arm_seq.has(0), "Wilson 0->1 steps smoothly through strictly monotonic 7-frame desk-anchored arc 41..48->0 (saw %s)" % [str(saw_arm_seq)])
 	engine = null
 
 	# Verify 25Hz spectral sibilant boost snaps S/SH cleanly during high-frequency bursts & plosive P/B emits mbp_release (29)!
@@ -454,13 +454,13 @@ func run() -> void:
 			var va_live := int(portraits.vance_state.get("vis_a", 0))
 			if va_live > 0:
 				saw_drawn_motion = true
-			if va_live > 74 or (va_live in VanceEngine.ANIME_BANNED_KEYS):
+			if va_live > 106 or (va_live in VanceEngine.ANIME_BANNED_KEYS):
 				saw_banned_or_flow = true
 			max_vis_blend = maxf(max_vis_blend, float(portraits.vance_state.get("vis_blend", 0.0)))
 			if float(portraits.vance_state.get("blink", 0.0)) > 0.15:
 				saw_blink = true
 
-		check(saw_drawn_motion and not saw_banned_or_flow, "crew %s uses 100%% pure hand-drawn NB3 anime cels (1..74, zero optical-flow or banned plates)" % item.name)
+		check(saw_drawn_motion and not saw_banned_or_flow, "crew %s uses 100%% pure hand-drawn NB3 anime cels (1..106, zero optical-flow or banned plates)" % item.name)
 		check(max_vis_blend < 0.001, "crew %s renders 100%% pure single crisp anime cel per frame (blend=%.3f)" % [item.name, max_vis_blend])
 		var moust_u: Vector4 = portraits.material.get_shader_parameter("u_comic_moust")
 		if id == 0:

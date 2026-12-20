@@ -29,7 +29,7 @@ const BLACK_WILSON_POSES := [
 ]
 var catalog: Dictionary = {}
 const MOTOR_CATALOG_SHA := "a34ebc4d9a81d48c58c34024845b03c2362555f2d818040578cceeed3e3f5c7e"
-const MOTOR_ART_SHA := "d32baa65a71d8b3d2f2a0de2f0d93e6e7298a7de8247c696873bfabeff3b84fb"
+const MOTOR_ART_SHA := "50a4b3dd0fd86b6653edf9502a6a8e2087aee20cdbda5a43dbff2d352f15ad21"
 const MOTOR_PALETTE = [[0,0,0],[255,255,255],[170,170,170],[85,85,85],[85,85,255],[85,255,255],
 	[170,0,0],[170,85,0],[0,170,0],[85,255,85],[255,255,85],[0,0,0],[255,85,85],[0,0,170],[85,255,255],[255,255,255]]
 static var _motor_json_palette: Array = JSON.parse_string(JSON.stringify(MOTOR_PALETTE))

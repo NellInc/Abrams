@@ -1,6 +1,6 @@
 extends TextureRect
 ## Extracted native donors only. No high-resolution art or world rerendering.
-const CATALOG_SHA := "47b3dc051db02d84d54a1ab0e11d5776c7504ca89dfee51e47ef5791aa7dcdf3"
+const CATALOG_SHA := "7496f0e4a52641f06b0f4e356df48d162d381bc5820fa2541d311dec0fe0f618"
 const EXPECTED_PIXELS_SHA:="154d489c50054d7c96ea3ce6b7cead02179a4aac652d0780da9c72a6886012c9"
 const SplashAftermathArt = preload("res://scripts/pc_splash_aftermath_art.gd")
 const NewspaperArt = preload("res://scripts/pc_newspaper_art.gd")

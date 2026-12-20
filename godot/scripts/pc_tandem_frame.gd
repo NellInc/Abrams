@@ -33,16 +33,16 @@ var genesis_art_enabled := false
 # Empty after a verified load; otherwise names the first failing donor or step.
 var genesis_art_reason := "Genesis cockpit donors not loaded"
 const GENESIS_ART = {
-	1:["gunner","59e5c5a76fa3e8a09534ccf1e73d6e4d0e578cc1217e0ba1da527f1261cffb3d"],
-	2:["commander","254506f7f715a7791fc9793c62e2501d0b89f2249d6b4ec454e7283df6497810"],
-	3:["cupola","eb8fd1be41934a93b5a2486e7736d479077e7f7fa4e9cb873168ff52e193ce54"],
-	4:["driver","3ddb34cc51c0cd566afad23ebad783f2db28c0e6f9f8ec871c57e4eeca59d988"],
-	5:["systems-status","e52f76863d3a60681af1e8b6bdf9dfb789b62f456676096ce39c2fd6f01d6fa3"]}
+	1:["gunner","5b1c2a36ce8f8ebe679ec271ccfc85d6eb11c8dfde87d6ce42748a8d443240b2"],
+	2:["commander","0b356acaef10cea3d499be5eab8aa16d0822fe3301eec2bfcafc32e087ad775b"],
+	3:["cupola","681a19d13ef6b288f40ff6bb2c08264739db77aa418f84d7b1c0fe12cc48b8e4"],
+	4:["driver","2661afc55a8fd27205ab8bba067d47e856d426683d4724918ab249bec8e75ff8"],
+	5:["systems-status","d867dff623d9baf595c3eb5ebcd884b47598ebd2780a66a24ae0ef34da10112c"]}
 # Authored RGB sheets use the established driver/cupola registration, without
 # enabling the optional Genesis atlas or its instrument/label substitutions.
 const TACTICAL_ART = {
-	3:["cupola","6bae3fcb05734d3e16b58e36e287bf427eb39ce338390acb9adfd2952bf22ce5",Vector2i(1672,941)],
-	4:["driver","a76cb48f484a4cb60dfd992c5ffa1c09e176ebc0736882b4cdaf695bb1814854",Vector2i(1672,941)]}
+	3:["cupola","824e73f723c92089859a34b8eb4961daf25c0006a9a73a9f838bf81e02046473",Vector2i(1672,941)],
+	4:["driver","31c23aef586d4ff32f691297aaf7bd3ffc755948748834660d55952ffa40a3b1",Vector2i(1672,941)]}
 var tactical_art_textures: Dictionary = {}
 var tactical_art_reason := "Tactical interior donors not loaded"
 var graphics_mode := "upscaled"
