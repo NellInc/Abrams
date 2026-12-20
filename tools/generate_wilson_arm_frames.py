@@ -277,8 +277,8 @@ def chroma_key_magenta(rgb: np.ndarray, desk_bg_rgb: np.ndarray | None = None, d
     rb_min = np.minimum(r, b)
     mag_excess = rb_min - g
     # Tighter magenta rejection to kill soft pink/purple halo before erosion/despill
-    bg_prob = np.clip((mag_excess - 14.0) / 40.0, 0.0, 1.0)
-    bright_mag = np.clip((rb_min - 95.0) / 55.0, 0.0, 1.0)
+    bg_prob = np.clip((mag_excess - 26.0) / 50.0, 0.0, 1.0)
+    bright_mag = np.clip((rb_min - 125.0) / 55.0, 0.0, 1.0)
     alpha = 1.0 - bg_prob * bright_mag
 
     if desk_bg_rgb is not None:
@@ -295,6 +295,7 @@ def chroma_key_magenta(rgb: np.ndarray, desk_bg_rgb: np.ndarray | None = None, d
 
     fg_bin = alpha > 0.55
     fg_bin = ndimage.binary_closing(fg_bin, iterations=1)
+    fg_bin = ndimage.binary_fill_holes(fg_bin)
     fg_bin = ndimage.binary_opening(fg_bin, iterations=1)
     # Drop disconnected tiny desk/binder/border crumbs (< 1.5% of main body area)
     lbl, n_lbl = ndimage.label(fg_bin)
@@ -477,17 +478,21 @@ def lock_canonical_torso(
     g = out[..., 1]
     b = out[..., 2]
     a = out[..., 3]
-    # Protect raised thumb/pistol entering x=106..117 above y=106, and gesturing fingers below y=123!
+    # Protect raised hand/thumb/pistol (both Classic peach-tan AND EGA deep brown/bright highlights!)
+    # plus olive shoulder/sleeve so canonical chair/torso locking NEVER clips a thumb tip or shaded wrist!
     lower_hand_zone = (oy >= 123.0) & (ox >= 118.5) & (ox <= 148.0)
-    upper_arm_zone = (oy < 106.0) & (ox >= 101.0) & (ox <= 116.5)
-    # Warm skin (Classic peach-tan or EGA warm brown) — note red chair has B < 56 and G < 54 while R > 70
-    is_red_chair = (r > 65.0) & (g < 56.0) & (b < 58.0) & ((r - g) > 22.0)
-    is_skin = (a > 120.0) & (~is_red_chair) & ((r - g) >= 11.0) & (r >= 48.0) & ((r - b) >= 12.0)
-    is_pistol = upper_arm_zone & (a > 120.0) & (~is_red_chair) & (b >= r - 8.0) & (np.maximum(np.maximum(r, g), b) < 155.0)
-    # Olive shoulder/sleeve contour (preserve Wilson's crisp olive shoulder + its black ink border!)
+    upper_arm_zone = (oy < 108.0) & (ox >= 92.0) & (ox <= 118.0)
+    # Red chair pixels are distinctly crimson/maroon (high R, very low G & B, with G <= B + 5 —
+    # NEVER warm orange-brown EGA skin where G > B + 8!)
+    is_red_chair = (r > 62.0) & (g < 56.0) & (b < 60.0) & ((r - g) > 25.0) & ((g - b) <= 5.0)
     is_olive_shoulder = (a > 120.0) & (oy >= 82.0) & (g > r - 6.0) & (g > b + 8.0)
     olive_u8 = cv2.dilate(is_olive_shoulder.astype(np.uint8) * 255, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7)), iterations=1)
-    fg_core = (lower_hand_zone & is_skin) | (upper_arm_zone & is_skin) | is_pistol
+    # Broad skin detector covering Classic light highlights, midtones, AND EGA dark-brown shaded skin!
+    is_skin_lower = (a > 120.0) & (~is_red_chair) & (~is_olive_shoulder) & ((r - g) >= 8.0) & (r >= 38.0) & ((r - b) >= 10.0)
+    # In the upper arm/hand/pistol zone (above the shoulder), ANY opaque non-chair, non-olive foreground pixel
+    # belongs to Wilson's raised hand, thumb (including bright white/cool highlights), wrist, or pistol!
+    is_upper_fg = upper_arm_zone & (a > 120.0) & (~is_red_chair) & (~is_olive_shoulder)
+    fg_core = (lower_hand_zone & is_skin_lower) | is_upper_fg
 
     k_close = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
     k_dil = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
@@ -500,9 +505,9 @@ def lock_canonical_torso(
             clean_hand[lbls == li] = 255
     hand_f = cv2.GaussianBlur(clean_hand.astype(np.float32) / 255.0, (5, 5), 0.9)
 
-    # Full red-chair-back replacement lock: above the olive shoulder (y < 105, x >= 100.5),
-    # anything that is NOT olive shoulder and NOT raised hand/pistol snaps 100% to canonical Pose 0!
-    in_chair_zone = ((oy < 105.0) & (ox >= 100.5) & (olive_u8 == 0)).astype(np.float32)
+    # Tight red-chair-back replacement lock strictly inside the actual chair band (y=74..105, x>=106.5)
+    # and strictly OUTSIDE foreground raised hand/thumb/pistol (clean_hand) and olive shoulder (olive_u8)!
+    in_chair_zone = ((oy >= 74.0) & (oy < 105.0) & (ox >= 106.5) & (olive_u8 == 0) & (clean_hand == 0)).astype(np.float32)
     chair_zone_f = cv2.GaussianBlur(in_chair_zone, (5, 5), 0.8)
     base_lock = np.maximum(torso_x, chair_zone_f)
 
@@ -516,7 +521,7 @@ def lock_canonical_torso(
 
     # Exact blue-binder / desk-surface occlusion clip (desk top = y=148.5, binder back = y=151.5!)
     if slot_1b in RAISED_OR_LOWERED_SLOTS:
-        binder_clip = 1.0 - np.clip((oy - 149.2) / 1.0, 0.0, 1.0)
+        binder_clip = 1.0 - np.clip((oy - 148.4) / 0.9, 0.0, 1.0)
         res_pm *= binder_clip[..., None]
     else:
         bot_clip = 1.0 - np.clip((oy - 156.4) / 1.0, 0.0, 1.0)
@@ -525,6 +530,18 @@ def lock_canonical_torso(
 
     # Trim any stray 1-2px sheet-border line along the outer left edge (x < 79.5, where Wilson's arm never reaches!)
     res_pm[:, ox[0] < 79.5, :] = 0.0
+    # Drop any tiny disconnected desk slivers left behind after binder clipping
+    fg_post = res_pm[..., 3] > 32.0
+    lbl_p, n_p = ndimage.label(fg_post)
+    if n_p > 1:
+        sz_p = ndimage.sum(fg_post, lbl_p, range(1, n_p + 1))
+        max_p = float(np.max(sz_p))
+        keep_p = np.zeros_like(fg_post)
+        for ci, sz in enumerate(sz_p, start=1):
+            if sz >= max_p * 0.01:
+                keep_p |= (lbl_p == ci)
+        keep_p = ndimage.binary_dilation(keep_p, iterations=1)
+        res_pm *= keep_p[..., None].astype(np.float32)
 
     res_a = np.clip(res_pm[..., 3:4], 0.0, 255.0)
     res_rgb = np.where(res_a > 1.0, np.clip(res_pm[..., :3] / np.maximum(res_a / 255.0, 1e-4), 0.0, 255.0), 0.0)

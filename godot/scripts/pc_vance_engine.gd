@@ -1154,20 +1154,21 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 				var raw_v := desired_v
 				var cur_t_h := int(state.cel_target)
 				if is_proud:
-					# Strictly cohesive proud smiling family: 36 (closed) / 37 (soft) / 16 (open) / 38 (oh) / 11 (oo)
-					# NEVER mixes neutral tile 24 into proud speech!
+					# Visually verified proud smiling ladder (ZERO grotesque buck-tooth #11, ZERO neutral #24!):
+					# 16 = closed warm smile (M/B/P) | 36 = soft teeth smile (EE/S/F) | 38 = mid-open smile (EH/IH)
+					# 37 = open proud vowel (AA/AH) | 6/28 = clean natural rounded vowels (OH/OO/W)
 					if raw_v in [1, 17, 18, 29]:
-						desired_v = 36
+						desired_v = 16
 					elif raw_v in [7, 11, 22, 28]:
-						desired_v = 11 if (ac_sm >= 0.46 or (cur_t_h == 11 and ac_sm >= 0.30)) else 38
+						desired_v = 6 if (ac_sm >= 0.44 or (cur_t_h == 6 and ac_sm >= 0.28)) else 28
 					elif raw_v in [6, 12, 26, 27, 38]:
-						desired_v = 38
+						desired_v = 6 if (ac_sm >= 0.48 or (cur_t_h == 6 and ac_sm >= 0.30)) else 38
 					elif raw_v in [5, 10, 13, 14, 16, 21, 40]:
-						desired_v = 16 if (ac_sm >= 0.38 or (cur_t_h == 16 and ac_sm >= 0.24)) else 37
+						desired_v = 37 if (ac_sm >= 0.36 or (cur_t_h == 37 and ac_sm >= 0.22)) else 38
 					elif raw_v in [2, 3, 4, 8, 9, 15, 19, 20, 23, 24, 25, 30, 31, 33, 35, 37, 39]:
-						desired_v = 37
+						desired_v = 38 if (ac_sm >= 0.42 or (cur_t_h == 38 and ac_sm >= 0.26)) else 36
 					else:
-						desired_v = 36 if ac_sm < 0.20 else 37
+						desired_v = 36 if ac_sm < 0.22 else 38
 				else:
 					var soft_cel := 32 if mood_cls == "stern" else (34 if mood_cls == "alarmed" else 23)
 					var mid_cel := 33 if mood_cls == "stern" else 4
