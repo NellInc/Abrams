@@ -248,15 +248,21 @@ def phase_align(ref_rgb: np.ndarray, mov_rgb: np.ndarray, mask: np.ndarray, max_
 
 
 def match_perimeter_color(ref_rgb: np.ndarray, src_rgb: np.ndarray, alpha: np.ndarray) -> np.ndarray:
-    ring = (alpha > 0.05) & (alpha < 0.70)
+    ring = (alpha > 0.04) & (alpha < 0.74)
     if ring.sum() < 40:
         return src_rgb
     out = src_rgb.astype(np.float32).copy()
     ref_f = ref_rgb.astype(np.float32)
     for c in range(3):
-        delta = float(np.median(ref_f[..., c][ring] - out[..., c][ring]))
-        delta = max(-14.0, min(14.0, delta))
-        out[..., c] = np.clip(out[..., c] + delta, 0.0, 255.0)
+        rv = ref_f[..., c][ring]
+        sv = out[..., c][ring]
+        r_med = float(np.median(rv))
+        s_med = float(np.median(sv))
+        r_iqr = float(np.percentile(rv, 75) - np.percentile(rv, 25))
+        s_iqr = float(np.percentile(sv, 75) - np.percentile(sv, 25))
+        gain = max(0.86, min(1.16, r_iqr / max(s_iqr, 6.0))) if s_iqr > 8.0 else 1.0
+        bias = max(-26.0, min(26.0, r_med - gain * s_med))
+        out[..., c] = np.clip(out[..., c] * gain + bias, 0.0, 255.0)
     return out.astype(np.uint8)
 
 
@@ -276,8 +282,8 @@ def build_mouth_mask(h: int, w: int, cx: float, cy: float, rx: float, ry_up: flo
     r = np.power(np.abs(dx) ** 2.4 + np.abs(dy_n) ** 2.4, 1.0 / 2.4)
     alpha = 1.0 - smoothstep(0.68, 1.0, r)
     if has_moustache:
-        top_cut = cy - ry_up * 0.78
-        alpha *= smoothstep(top_cut - 6.0, top_cut + 10.0, yy)
+        top_cut = cy - ry_up * 0.56
+        alpha *= smoothstep(top_cut - 3.0, top_cut + 5.0, yy)
     if face_active is not None:
         alpha *= np.clip(face_active, 0.0, 1.0)
     if boom_mic_mask is not None:
@@ -697,10 +703,10 @@ def main() -> int:
         lwh = lip["w_half"] * W
         has_moust = bool(lip.get("has_moustache", False))
 
-        # Tightened lip-core mask: keeps cheeks, jawline outline, and chin edges 100% pixel-locked across mouth frames!
-        m_rx = lwh * (1.46 if not is_wilson else 1.60)
-        m_ry_up = lwh * (0.80 if has_moust else 0.90)
-        m_ry_dn = lwh * (1.44 if not is_wilson else 1.52)
+        # Broadcast-tight lip-core mask: keeps moustache, cheeks, jawline, and chin 100% locked across mouth cels!
+        m_rx = lwh * (1.36 if not is_wilson else 1.40)
+        m_ry_up = lwh * (0.76 if has_moust else 0.86)
+        m_ry_dn = lwh * (1.34 if not is_wilson else 1.38)
 
         pad_x = m_rx * 1.45
         pad_u = m_ry_up * 1.65
@@ -731,7 +737,7 @@ def main() -> int:
         if elip_proud and not is_wilson:
             pcx, pcy = elip_proud["cx"] * W, elip_proud["cy"] * H
             pwh = elip_proud["w_half"] * W
-            p_alpha = build_mouth_mask(H, W, pcx, pcy, pwh * 1.46, pwh * (0.80 if has_moust else 0.90), pwh * 1.44, has_moust, face_active, boom_mask)
+            p_alpha = build_mouth_mask(H, W, pcx, pcy, pwh * 1.36, pwh * (0.76 if has_moust else 0.86), pwh * 1.34, has_moust, face_active, boom_mask)
         else:
             p_alpha = mouth_alpha
         p_anchor = ((p_alpha < 0.22) & (face_active > 0.35)).astype(np.float32)
@@ -739,8 +745,10 @@ def main() -> int:
         if not is_wilson:
             actor = entry["actor"]
             base_ref = donor_rgb
+            stern_ref = np.asarray(Image.open(VANCE_DIR / entry["expressions"]["stern"]).convert("RGB"), dtype=np.uint8) if (entry.get("expressions") or {}).get("stern") else donor_rgb
+            alarmed_ref = np.asarray(Image.open(VANCE_DIR / entry["expressions"]["alarmed"]).convert("RGB"), dtype=np.uint8) if (entry.get("expressions") or {}).get("alarmed") else donor_rgb
             if actor == "gunner":
-                base_ref = np.asarray(Image.open(VANCE_DIR / entry["expressions"]["stern"]).convert("RGB"), dtype=np.uint8)
+                base_ref = stern_ref
             proud_ref = np.asarray(Image.open(VANCE_DIR / entry["expressions"]["proud"]).convert("RGB"), dtype=np.uint8)
             crew_cache = preload_rgb_dict({kn: RAW_DIR / f"crew_{actor}_{kn}.png" for kn in all_plate_names}, workers=4)
             def load_plate(kname: str, is_p: bool = False) -> np.ndarray | None:
@@ -767,6 +775,16 @@ def main() -> int:
                 im0 = place_wilson_crop_on_canvas(raw_crop, crop_box, ctx["proud"] if is_p else ctx["base"])
                 return im0 if pose == 0 else warp_wilson_pose0_to_target(im0, p0_entry, entry, W, H, p0_w, p0_h)
             base_ref = donor_rgb
+            stern_expr_rel = (entry.get("expressions") or {}).get("stern")
+            if stern_expr_rel and (VANCE_DIR / stern_expr_rel).is_file():
+                stern_ref_rgba = np.asarray(Image.open(VANCE_DIR / stern_expr_rel).convert("RGBA"), dtype=np.uint8)
+                a_s = stern_ref_rgba[..., 3:4].astype(np.float32) / 255.0
+                stern_ref = (stern_ref_rgba[..., :3].astype(np.float32) * a_s + bg * (1.0 - a_s)).astype(np.uint8)
+            else:
+                stern_ref = donor_rgb
+            if pose in (3, 4):
+                base_ref = stern_ref
+            alarmed_ref = base_ref
             proud_expr_rel = (entry.get("expressions") or {}).get("proud")
             if proud_expr_rel and (VANCE_DIR / proud_expr_rel).is_file():
                 proud_ref_rgba = np.asarray(Image.open(VANCE_DIR / proud_expr_rel).convert("RGBA"), dtype=np.uint8)
@@ -782,7 +800,14 @@ def main() -> int:
         # 1. Pack all 40 hand-inked NB3 mouth key tiles (indices 1..40, streamed 1-by-1 for low RAM)
         aligned_mouth_crops: dict[int, np.ndarray] = {}
         for idx, kind, is_p in MOUTH_KEY_SPEC:
-            ref_use = proud_ref if is_p else base_ref
+            if is_p:
+                ref_use = proud_ref
+            elif idx in (32, 33):
+                ref_use = stern_ref
+            elif idx in (34, 35):
+                ref_use = alarmed_ref
+            else:
+                ref_use = base_ref
             alp_use = p_alpha if is_p else mouth_alpha
             anc_use = p_anchor if is_p else mouth_anchor
             raw_im = load_plate(kind, is_p)

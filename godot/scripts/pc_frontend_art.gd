@@ -747,7 +747,7 @@ func advance(delta: float, voice_state: Dictionary = {}, dialogue_override: Stri
 		material.set_shader_parameter("portrait", _wilson_fp_queue[0])
 		material.set_shader_parameter("portrait_rect", WILSON_LOCKED_RECTS[2])
 		_wilson_fp_step_t += step_dt
-		var fp_dur := VanceEngine.ANIM_DT if _wilson_fp_queue.size() > 2 else (VanceEngine.ANIM_DT * 2.0)
+		var fp_dur := VanceEngine.ANIM_DT * 2.0
 		if _wilson_fp_step_t >= fp_dur - 0.002:
 			_wilson_fp_step_t = 0.0
 			_wilson_fp_queue.pop_front()

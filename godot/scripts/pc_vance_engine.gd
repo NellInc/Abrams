@@ -1096,7 +1096,7 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 					elif raw_v in [2, 18, 30]:
 						desired_v = 2
 					elif raw_v in [7, 11, 22, 28]:
-						desired_v = 7 if (ac_sm >= 0.42 or (cur_t_h == 7 and ac_sm >= 0.26)) else 28
+						desired_v = 28 if actor == "loader" else (7 if (ac_sm >= 0.42 or (cur_t_h == 7 and ac_sm >= 0.26)) else 28)
 					elif raw_v in [6, 12, 26, 27, 38]:
 						desired_v = 6 if (ac_sm >= 0.44 or (cur_t_h == 6 and ac_sm >= 0.28)) else 26
 					elif raw_v in [3, 8, 9, 19, 20, 25, 31, 39]:
@@ -1616,7 +1616,7 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 	# Every active expression plate (proud, alarmed, stern) gets smooth, organic, vocal-coupled micro-movement
 	# through its own plate-matched 4-stage hand-inked cels (NEVER frozen, NEVER bug-eyed, NEVER abrupt!).
 	var use_al_blink := is_crew and active_expr_slot == "alarmed" and bool(entry.get("has_alarmed_blink_tiles", false))
-	var use_pr_blink := (not is_crew) and active_expr_slot == "proud" and bool(entry.get("has_proud_blink_tiles", false))
+	var use_pr_blink := false  # Wilson's 8-stage lens-masked 200..207 blink is crisp & closes fully across proud/stern/neutral!
 	var use_st_brow := is_crew and active_expr_slot == "stern" and bool(entry.get("has_stern_brow_tiles", false))
 	var al_blink_w := blink_w if use_al_blink else 0.0
 	var pr_blink_w := blink_w if use_pr_blink else 0.0

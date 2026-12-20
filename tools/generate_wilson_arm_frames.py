@@ -980,12 +980,12 @@ def main() -> int:
         if has_v22:
             if style == "classic":
                 t_0_1 = [41, 42, 43, 44, 46, 47]            # 6 strictly monotonic desk->open-palm cels (L1: 11.2->3.3->0)
-                t_3_4 = [53, 54, 57, 55, 58, 59, 60]        # 7 strictly monotonic pistol-draw cels (top_y: 86->50)
+                t_3_4 = [53, 54, 55, 58, 59, 60]            # 6 strictly rising pistol-draw cels (drops #57 wrist-angle hitch!)
                 t_0_5 = [61, 62, 63, 66, 67, 68]            # 6 strictly monotonic thumbs-up cels (cy: 138.8->109.9->109.2)
             else:
                 t_0_1 = [41, 42, 43, 44, 46, 48]            # 6 strictly monotonic desk->open-palm cels (L1: 7.9->3.9->0)
                 t_3_4 = [53, 54, 55, 58, 59, 60]            # 6 strictly monotonic pistol-draw cels (drops off-center #57!)
-                t_0_5 = [61, 62, 63, 65, 64, 67]            # 6 strictly monotonic thumbs-up cels (L1: 19.0->4.8->0)
+                t_0_5 = [61, 62, 63, 64, 65, 67]            # 6 strictly rising thumbs-up cels (fixes #65->#64 dip!)
             t_0_3 = [11, 34, 12]
             t_1_5 = [46] + t_0_5[2:]
             t_1_3 = [36, 34, 12]
