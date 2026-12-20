@@ -1,21 +1,31 @@
 extends RefCounted
 ## Presentation-only glass surfaces. No blur passes or per-frame processing.
-const INK := Color("0c1510")
-const TEXT := Color("e8ead7")
-const MUTED := Color("9aa592")
-const ACCENT := Color("e7b566")
+const INK := Color("0c1513")
+const TEXT := Color("fff5df")
+const MUTED := Color("c9cec3")
+const ACCENT := Color("f0c57c")
+const BRASS := Color("a58a59")
+const SURFACE := Color("15241f")
 const HeadingFont = preload("res://assets/fonts/BarlowCondensed-SemiBold.ttf")
 const MonoFont = preload("res://assets/fonts/IBMPlexMono-Regular.ttf")
 
 static var _slider_grabbers: Dictionary = {}
 static var _checkbox_icons: Dictionary = {}
 
+# Corner marks from the trailer plate. Decorations never receive focus or input.
+static func registration(canvas: CanvasItem, box: Rect2, length: float, tint: Color) -> void:
+	for corner in [Vector2.ZERO,Vector2.RIGHT,Vector2.DOWN,Vector2.ONE]:
+		var point: Vector2 = box.position + box.size * corner
+		var arm: Vector2 = (Vector2.ONE - 2.0 * corner) * length
+		canvas.draw_line(point,point+Vector2(arm.x,0),tint,2.0,true)
+		canvas.draw_line(point,point+Vector2(0,arm.y),tint,2.0,true)
+
 static func surface(opacity: float = 0.94) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
 	style.bg_color=Color(INK,opacity)
-	style.set_corner_radius_all(6)
+	style.set_corner_radius_all(2)
 	style.set_border_width_all(1)
-	style.border_color=Color(0.46,0.56,0.43,0.42)
+	style.border_color=Color(BRASS,0.76)
 	style.content_margin_left=18; style.content_margin_right=18
 	style.content_margin_top=14; style.content_margin_bottom=14
 	style.shadow_color=Color(0,0,0,0.36)
@@ -24,11 +34,11 @@ static func surface(opacity: float = 0.94) -> StyleBoxFlat:
 
 static func card_style(opacity: float = 0.94, compact: bool = false) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
-	style.bg_color=Color(0.068,0.112,0.084,opacity)
-	style.border_color=Color(0.35,0.46,0.35,0.56)
+	style.bg_color=Color(SURFACE,opacity)
+	style.border_color=Color(BRASS,0.58)
 	style.set_border_width_all(1)
 	style.border_width_top=2
-	style.set_corner_radius_all(6)
+	style.set_corner_radius_all(2)
 	style.content_margin_left=14 if compact else 20
 	style.content_margin_right=14 if compact else 20
 	style.content_margin_top=12 if compact else 16
@@ -39,11 +49,11 @@ static func card_style(opacity: float = 0.94, compact: bool = false) -> StyleBox
 
 static func reference_card_style(narrow: bool = false) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
-	style.bg_color=Color(0.082,0.138,0.102,0.95)
-	style.border_color=Color("3e533f")
+	style.bg_color=Color(SURFACE,0.95)
+	style.border_color=Color(BRASS,0.58)
 	style.set_border_width_all(1)
 	style.border_width_left=3
-	style.set_corner_radius_all(5)
+	style.set_corner_radius_all(2)
 	style.content_margin_left=10 if narrow else 14
 	style.content_margin_right=10 if narrow else 14
 	style.content_margin_top=9 if narrow else 11
@@ -52,11 +62,11 @@ static func reference_card_style(narrow: bool = false) -> StyleBoxFlat:
 
 static func _armor_button(state: String) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
-	style.bg_color=Color(0.055,0.084,0.065,0.94)
-	style.border_color=Color(0.45,0.55,0.42,0.48)
+	style.bg_color=Color(INK,0.94)
+	style.border_color=Color(BRASS,0.58)
 	style.set_border_width_all(1)
 	style.border_width_left=3
-	style.set_corner_radius_all(4)
+	style.set_corner_radius_all(2)
 	style.content_margin_left=16; style.content_margin_right=16
 	style.content_margin_top=9; style.content_margin_bottom=9
 	style.shadow_color=Color(0,0,0,0.32)
@@ -219,7 +229,7 @@ static func build() -> Theme:
 			box.bg_color=Color(0.14,0.12,0.06,0.42) if state in ["hover","hover_pressed"] else Color.TRANSPARENT
 			box.border_color=ACCENT if state=="focus" else Color(0.45,0.55,0.42,0.34) if state in ["hover","hover_pressed"] else Color.TRANSPARENT
 			box.set_border_width_all(1 if state in ["hover","hover_pressed","focus"] else 0)
-			box.set_corner_radius_all(4)
+			box.set_corner_radius_all(2)
 			box.content_margin_left=8; box.content_margin_right=8
 			box.content_margin_top=6; box.content_margin_bottom=6
 			theme.set_stylebox(state,type,box)
@@ -231,7 +241,7 @@ static func build() -> Theme:
 	trough.set_corner_radius_all(3)
 	trough.content_margin_top=4; trough.content_margin_bottom=4
 	var fill := StyleBoxFlat.new()
-	fill.bg_color=Color("c5944b")
+	fill.bg_color=Color("d9ad6b")
 	fill.border_color=ACCENT
 	fill.set_border_width_all(1)
 	fill.set_corner_radius_all(3)
@@ -259,7 +269,7 @@ static func build() -> Theme:
 	theme.set_stylebox("fill","ProgressBar",prog_fill)
 	theme.set_color("font_color","ProgressBar",TEXT)
 	var rule := StyleBoxLine.new()
-	rule.color=Color("344733"); rule.thickness=1
+	rule.color=Color(BRASS,0.46); rule.thickness=1
 	rule.content_margin_top=4; rule.content_margin_bottom=4
 	theme.set_stylebox("separator","HSeparator",rule)
 	return theme
@@ -267,7 +277,7 @@ static func build() -> Theme:
 static func reference_theme(tactical: bool) -> Theme:
 	var result := build()
 	if not tactical:return result
-	var cream := Color("e3e4cd")
+	var cream := TEXT
 	var amber := Color("e7b566")
 	var muted := Color("a7b09a")
 	var heading := HeadingFont
@@ -282,11 +292,11 @@ static func reference_theme(tactical: bool) -> Theme:
 	result.set_font_size("font_size","Button",20)
 	for state in ["normal","hover","pressed","hover_pressed","disabled","focus"]:
 		var box := StyleBoxFlat.new()
-		box.bg_color=Color("292313") if state in ["pressed","hover_pressed"] else Color("233424") if state=="hover" else Color("101d15")
+		box.bg_color=Color("292313") if state in ["pressed","hover_pressed"] else Color("233424") if state=="hover" else SURFACE
 		box.border_color=amber if state in ["hover","pressed","hover_pressed","focus"] else Color("4f6653")
 		box.set_border_width_all(1)
 		box.border_width_left=3 if state in ["pressed","hover_pressed","hover","focus"] else 2
-		box.set_corner_radius_all(4)
+		box.set_corner_radius_all(2)
 		box.content_margin_left=14;box.content_margin_right=14
 		box.content_margin_top=8;box.content_margin_bottom=8
 		if state=="focus":
@@ -300,7 +310,7 @@ static func reference_theme(tactical: bool) -> Theme:
 		field.border_color=amber if state=="focus" else Color("4e6451")
 		field.set_border_width_all(1)
 		field.border_width_left=3 if state=="focus" else 2
-		field.set_corner_radius_all(4)
+		field.set_corner_radius_all(2)
 		field.content_margin_left=14;field.content_margin_right=14
 		field.content_margin_top=8;field.content_margin_bottom=8
 		result.set_stylebox(state,"LineEdit",field)
@@ -313,12 +323,12 @@ static func reference_theme(tactical: bool) -> Theme:
 	result.set_color("clear_button_color","LineEdit",muted)
 	result.set_color("clear_button_color_pressed","LineEdit",amber)
 	var panel := surface(1.0)
-	panel.bg_color=Color("0e1a13");panel.border_color=Color("4f6651")
-	panel.shadow_size=0;panel.set_corner_radius_all(6)
+	panel.bg_color=INK;panel.border_color=BRASS
+	panel.shadow_size=0;panel.set_corner_radius_all(2)
 	result.set_stylebox("panel","PanelContainer",panel)
 	var border := ThemeDB.get_default_theme().get_stylebox("embedded_border","Window").duplicate() as StyleBoxFlat
 	if border!=null:
-		border.bg_color=Color("0e1a13");border.border_color=Color("283b2a")
+		border.bg_color=INK;border.border_color=Color("283b2a")
 		result.set_stylebox("embedded_border","Window",border)
 	result.set_color("title_color","Window",cream)
 	result.set_font("title_font","Window",heading)

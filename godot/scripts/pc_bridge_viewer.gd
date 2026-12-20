@@ -394,9 +394,13 @@ func _complete_startup(directory: String, args: Array, paint_first: bool) -> voi
 		if capture:
 			audio_menu.config_path=""
 			audio_menu.quality_config_path=""
+		if draw_view is DrawPass:
+			audio_menu.model_quality_tiers=draw_view.tactical_vehicle_assets.tripo_pack.available_tiers.duplicate()
 		audio_menu.load_settings()
 		audio_menu.load_quality_settings()
-		if draw_view is DrawPass:draw_view.tactical_effects.air.bounce.quality=audio_menu.surface_bounce
+		if draw_view is DrawPass:
+			draw_view.tactical_effects.air.bounce.quality=audio_menu.surface_bounce
+			draw_view.tactical_vehicle_assets.set_model_quality(audio_menu.model_quality)
 		if audio_menu.reduced_motion_override>=0:
 			reduced_motion_preferred=audio_menu.reduced_motion
 		else:
@@ -416,6 +420,7 @@ func _complete_startup(directory: String, args: Array, paint_first: bool) -> voi
 		audio_menu.hud_style_selected.connect(_choose_hud_style)
 		audio_menu.wilson_style_selected.connect(_choose_wilson_style)
 		audio_menu.quality_selected.connect(_choose_graphics_quality)
+		audio_menu.model_quality_selected.connect(_choose_model_quality)
 		audio_menu.speed_selected.connect(_choose_speed)
 		audio_menu.state_requested.connect(_request_state)
 		audio_menu.control_notice.connect(_show_control_notice)
@@ -1168,6 +1173,13 @@ func _choose_graphics_quality(samples: int, anisotropy: int) -> void:
 		frontdoor.stage.anisotropic_filtering_level=PlayDisplay.ANISOTROPY_LEVELS[anisotropy]
 	if play_display:
 		play_display.set_graphics_quality(tandem_frame.graphics_mode,samples,anisotropy)
+		invalidate_presentation_cache()
+
+func _choose_model_quality(level: int) -> void:
+	if draw_view is DrawPass and draw_view.tactical_vehicle_assets.set_model_quality(level):
+		draw_view.clear_mesh_cache()
+		if frontdoor and is_instance_valid(frontdoor.main) and frontdoor.main.has_method("refresh_tactical_models"):
+			frontdoor.main.refresh_tactical_models()
 		invalidate_presentation_cache()
 
 func _choose_speed(multiplier: int) -> void:

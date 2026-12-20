@@ -52,7 +52,7 @@ func _ready() -> void:
 	menu.mix_changed.connect(_apply_mix)
 	menu.mix_changed.connect(sync_settings)
 	menu.focus_mute_state_changed.connect(_apply_focus_mute)
-	for changed: Signal in [menu.graphics_selected,menu.hud_style_selected,menu.wilson_style_selected,menu.quality_selected,menu.fullscreen_toggled,menu.reduced_motion_toggled,menu.focus_mute_changed]:
+	for changed: Signal in [menu.graphics_selected,menu.hud_style_selected,menu.wilson_style_selected,menu.quality_selected,menu.model_quality_selected,menu.fullscreen_toggled,menu.reduced_motion_toggled,menu.focus_mute_changed]:
 		changed.connect(func(_a=null,_b=null):sync_settings.call_deferred())
 	_apply_mix()
 	resized.connect(_resize_settings)
@@ -88,14 +88,23 @@ func set_active(active: bool) -> void:
 func _panel() -> MarginContainer:
 	var panel := PanelContainer.new()
 	var style := StyleBoxFlat.new()
-	style.bg_color=Color("0a120d")
+	style.bg_color=InterfaceTheme.INK
 	panel.add_theme_stylebox_override("panel",style)
 	add_child(panel)
 	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	panel.draw.connect(_draw_panel_frame.bind(panel))
 	var margin := MarginContainer.new()
 	for side in ["left","right","top","bottom"]: margin.add_theme_constant_override("margin_"+side,28)
 	panel.add_child(margin)
 	return margin
+
+func _draw_panel_frame(panel: PanelContainer) -> void:
+	InterfaceTheme.registration(panel,Rect2(Vector2(10,10),panel.size-Vector2(20,20)),22,InterfaceTheme.BRASS)
+	# Fine graduations at the far end of the title rail.
+	for i in 21:
+		var x := panel.size.x-32.0-i*8.0
+		var h := 12 if i%5==0 else 5
+		panel.draw_line(Vector2(x,62-h),Vector2(x,62),InterfaceTheme.BRASS,1.0)
 
 func _label(value: String, font_size := 20) -> Label:
 	var label := Label.new()
@@ -119,8 +128,8 @@ func _console_button(text: String, min_height := 40, font_size := 15) -> Button:
 	var btn := Button.new()
 	btn.text=text
 	btn.custom_minimum_size.y=min_height
-	btn.add_theme_font_override("font",MonoFont)
-	btn.add_theme_font_size_override("font_size",font_size)
+	btn.add_theme_font_override("font",HeadingFont)
+	btn.add_theme_font_size_override("font_size",font_size+5)
 	return btn
 
 func _amber_divider() -> ColorRect:
@@ -204,6 +213,10 @@ func open_settings(overlay := false) -> void:
 	if not OS.has_feature("web"):
 		_toggle(display,"Fullscreen",func():return menu.fullscreen_enabled,func(enabled):if enabled!=menu.fullscreen_enabled: menu.toggle_fullscreen())
 	_choice(display,"Surface bounce",[0,1,2],menu.BOUNCE_NAMES,func():return menu.surface_bounce,menu.choose_bounce)
+	if menu.model_quality_tiers.size()>1:
+		var mq_names: Array=[]
+		for lvl in menu.model_quality_tiers: mq_names.append(menu.MODEL_QUALITY_NAMES[lvl])
+		_choice(display,"Model quality",menu.model_quality_tiers,mq_names,func():return menu.model_quality,menu.choose_model_quality)
 	_toggle(display,"Reduced motion",func():return menu.reduced_motion,menu.choose_reduced_motion)
 	_toggle(display,"Mute audio when unfocused",func():return menu.mute_when_unfocused,menu.choose_focus_mute)
 	var reset_display := _console_button("RESTORE FULL-QUALITY DEFAULTS",38,14)
@@ -213,7 +226,7 @@ func open_settings(overlay := false) -> void:
 	var reset_audio := _console_button("RESTORE DEFAULT MIX",38,14)
 	reset_audio.pressed.connect(func():menu.reset_mix();_show_settings_error())
 	audio.add_child(reset_audio)
-	var core_heading := _heading_label("CORE MIX",19,Color("d5bc84"))
+	var core_heading := _heading_label("CORE MIX",19,InterfaceTheme.ACCENT)
 	audio.add_child(core_heading)
 	var individual_toggle := _console_button("",38,14)
 	individual_toggle.toggle_mode=true
@@ -238,7 +251,7 @@ func open_settings(overlay := false) -> void:
 		var group: String = "" if is_core else ("world" if channel in world_channels else "combat")
 		if group!=current_group and not group.is_empty():
 			current_group = group
-			var heading := _heading_label(group_titles[group],19,Color("d5bc84"))
+			var heading := _heading_label(group_titles[group],19,InterfaceTheme.ACCENT)
 			individual_box.add_child(heading)
 			section_headings[group] = heading
 		var row := VBoxContainer.new()

@@ -20,6 +20,9 @@ var cow_proof_status:="cow proof unavailable"
 const Cabin = preload("res://scripts/hind_crew.gd")
 const CrewPose=preload("res://scripts/pc_tactical_crew_pose.gd")
 const MeshFinish=preload("res://scripts/pc_tactical_mesh_finish.gd")
+const TripoPack=preload("res://scripts/pc_tactical_tripo.gd")
+var tripo_pack=TripoPack.new()
+var model_quality:=0
 var grounding_bounds:Dictionary={}
 var cpu_geometry_released:=false
 ## Authored material family per catalogue triangle, keyed shape -> primitive ->
@@ -91,6 +94,7 @@ var decoded_texture_bytes:=0
 
 func clear_detail() -> void:
 	cpu_geometry_released=false
+	tripo_pack.clear_cache()
 	hind_shell.clear()
 	fragment_sets.clear()
 	ready=false;models.clear();gpu_faces.clear();gpu_groups.clear();gpu_heads.clear();gpu_poses.clear();grounding_bounds.clear();triangle_families.clear()
@@ -133,6 +137,8 @@ func load_detail(root: String) -> bool:
 	var roster:=root.path_join("local-art/pc-tactical-roster-v1")
 	if FileAccess.file_exists(roster.path_join("manifest.json")):
 		if load_candidate(roster,base,true):
+			tripo_pack.load_manifest(root)
+			tripo_pack.set_quality(model_quality)
 			detail_status="Blender-authored full Tactical vehicle roster preloaded"
 			return true
 		var failure:=last_reason
@@ -394,6 +400,17 @@ func reject_detail(reason:String) -> bool:
 
 func bank_for_shape(shape:int) -> Array:
 	return texture_banks.get(shape_banks.get(shape,""),[])
+
+func has_tripo_shape(shape:int) -> bool:
+	return ready and model_quality>0 and tripo_pack.has_shape(shape)
+
+func set_model_quality(level:int) -> bool:
+	var clamped:int=level if level in tripo_pack.available_tiers else 0
+	var changed:bool=(clamped!=model_quality)
+	model_quality=clamped
+	if tripo_pack.set_quality(clamped): changed=true
+	if changed: revision+=1
+	return changed
 
 func grounding_height(shape:int,point:Vector3) -> float:
 	# Independently observed bridges, flat crews, and aircraft keep neutral grounding;
@@ -749,7 +766,19 @@ func compile_gpu_poses(data:Dictionary) -> void:
 	for model:Dictionary in data.models:
 		if not model.has("presentation_pose"):continue
 		var positions:=PackedVector3Array();var uvs:=PackedVector2Array();var heights:=PackedVector2Array()
+		var uniform := CrewPose.new()
+		var fitted := uniform.tailor(model)
+		if fitted:
+			for mat: String in uniform.panels:
+				var panel: PackedVector3Array = uniform.panels[mat]
+				var sample_uv: PackedVector2Array = uniform.samples[mat]
+				var surface := Vector2(float(material_family(mat))*FAMILY_STRIDE,1)
+				positions.append_array(panel)
+				for i in panel.size():
+					uvs.append(sample_uv[i%3])
+					heights.append(surface)
 		for triangle:Dictionary in model.triangles:
+			if fitted and triangle.get("component") in CrewPose.REPLACE: continue
 			var family:=float(material_family(str(triangle.get("material",""))))*FAMILY_STRIDE
 			for i in 3:
 				positions.append(vec(triangle.vertices[i]));uvs.append(Vector2(triangle.uvs[i][0],triangle.uvs[i][1]));heights.append(Vector2(family,1))
@@ -760,7 +789,9 @@ func compile_gpu_poses(data:Dictionary) -> void:
 		for triangle:Dictionary in model.command_head.triangles:
 			var head_family:=float(material_family(str(triangle.get("material",""))))*FAMILY_STRIDE
 			for i in 3:
-				positions.append(head_basis*(vec(triangle.vertices[i])*head_scale)+head_origin);uvs.append(Vector2(triangle.uvs[i][0],triangle.uvs[i][1]));heights.append(Vector2(head_family,1))
+				var point := head_basis*(vec(triangle.vertices[i])*head_scale)+head_origin
+				if fitted: point = CrewPose.fit_head(point,str(triangle.get("component","")))
+				positions.append(point);uvs.append(Vector2(triangle.uvs[i][0],triangle.uvs[i][1]));heights.append(Vector2(head_family,1))
 		var arrays:=[];arrays.resize(Mesh.ARRAY_MAX)
 		arrays[Mesh.ARRAY_VERTEX]=positions;arrays[Mesh.ARRAY_TEX_UV]=uvs;arrays[Mesh.ARRAY_TEX_UV2]=heights
 		var mesh:=ArrayMesh.new();mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)

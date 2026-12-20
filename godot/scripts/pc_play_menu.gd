@@ -6,6 +6,7 @@ signal graphics_selected(mode: String)
 signal hud_style_selected(style: String)
 signal wilson_style_selected(style: String)
 signal quality_selected(msaa_samples: int, anisotropic_samples: int)
+signal model_quality_selected(level: int)
 signal speed_selected(multiplier: int)
 signal state_requested(operation: String, slot: int)
 signal control_notice(message: String)
@@ -43,6 +44,17 @@ const BOUNCE_NAMES:=["Off","Standard","High"]
 const DEFAULT_BOUNCE := 2
 var surface_bounce := DEFAULT_BOUNCE
 var bounce_popup:PopupMenu
+const MODEL_QUALITY_NAMES := ["Standard (8k)","High (45k · 2K)","Ultra (100k · 4K)","Maximum (300k · 8K)"]
+const MODEL_QUALITY_TOOLTIPS := [
+	"Classic 8k-tri tactical models and shared 4K texture banks (lowest VRAM, Web-safe).",
+	"Tripo H3.5 45k-tri models with 2K PBR maps (~250 MB active VRAM).",
+	"Tripo H3.5 100k-tri models with 4K albedo and 2K PBR (~700 MB active VRAM).",
+	"Full 300k-tri Tripo H3.5 masters with 8K albedo and 4K PBR (lazy-loaded; for serious systems)."
+]
+const DEFAULT_MODEL_QUALITY := 2
+var model_quality_tiers: Array[int] = [0]
+var model_quality := 0
+var model_quality_popup: PopupMenu
 var quality_error := ""
 var genesis_available := true
 # The ROM was imported, even if this edition cannot load the native pack.
@@ -92,23 +104,24 @@ func _apply_hud_theme() -> void:
 		theme.set_font("font",type,CondensedFont)
 		theme.set_font_size("font_size",type,18)
 		for name in ["font_color","font_hover_color","font_focus_color","font_pressed_color","font_hover_pressed_color"]:
-			theme.set_color(name,type,Color("e3e4cd"))
+			theme.set_color(name,type,InterfaceTheme.TEXT)
 	for state in ["normal","hover","pressed","hover_pressed","disabled"]:
 		var style:=StyleBoxFlat.new()
-		style.bg_color=Color("253827") if state in ["hover","pressed","hover_pressed"] else Color("0c1812")
+		style.bg_color=Color("253827") if state in ["hover","pressed","hover_pressed"] else InterfaceTheme.INK
 		style.content_margin_left=12;style.content_margin_right=12
 		style.content_margin_top=5;style.content_margin_bottom=5
 		style.border_width_bottom=1
-		style.border_color=Color("e7b566") if state in ["hover","pressed","hover_pressed"] else Color("344733")
+		style.border_color=Color("e7b566") if state in ["hover","pressed","hover_pressed"] else Color("554b36")
 		theme.set_stylebox(state,"MenuBar",style)
 	var panel:=InterfaceTheme.surface()
-	panel.bg_color=Color("101e16");panel.border_color=Color("61785b")
+	panel.bg_color=InterfaceTheme.SURFACE;panel.border_color=InterfaceTheme.BRASS
+	panel.border_width_top=2
 	panel.content_margin_left=14;panel.content_margin_right=14
 	panel.content_margin_top=12;panel.content_margin_bottom=12
 	theme.set_stylebox("panel","PopupMenu",panel)
 	# One popup theme is inherited by every audio/session/graphics/help submenu.
 	# Preserve the bar's 32px allocation and all original menu IDs/input routing.
-	theme.set_color("font_hover_color","PopupMenu",Color("f3cf8e"))
+	theme.set_color("font_hover_color","PopupMenu",InterfaceTheme.ACCENT)
 	for name in ["font_disabled_color","font_accelerator_color","font_separator_color"]:
 		theme.set_color(name,"PopupMenu",Color("a7b09a"))
 	theme.set_constant("v_separation","PopupMenu",10)
@@ -117,10 +130,10 @@ func _apply_hud_theme() -> void:
 	theme.set_constant("item_end_padding","PopupMenu",6)
 	var hover:=StyleBoxFlat.new()
 	hover.bg_color=Color("253827");hover.border_color=Color("65764e")
-	hover.set_border_width_all(1);hover.set_corner_radius_all(4)
+	hover.set_border_width_all(1);hover.set_corner_radius_all(2)
 	theme.set_stylebox("hover","PopupMenu",hover)
 	var separator:=StyleBoxLine.new()
-	separator.color=Color("3c4e35");separator.thickness=1
+	separator.color=Color("665b43");separator.thickness=1
 	separator.content_margin_top=5;separator.content_margin_bottom=5
 	for name in ["separator","labeled_separator_left","labeled_separator_right"]:
 		theme.set_stylebox(name,"PopupMenu",separator)
@@ -130,7 +143,7 @@ func _apply_hud_theme() -> void:
 	theme.set_stylebox("panel","TooltipPanel",tooltip_panel)
 	theme.set_font("font","TooltipLabel",CondensedFont)
 	theme.set_font_size("font_size","TooltipLabel",18)
-	theme.set_color("font_color","TooltipLabel",Color("e3e4cd"))
+	theme.set_color("font_color","TooltipLabel",InterfaceTheme.TEXT)
 	for name in ["checked","radio_checked","unchecked","radio_unchecked","checked_disabled","radio_checked_disabled","unchecked_disabled","radio_unchecked_disabled","submenu","submenu_mirrored"]:
 		var tint:=Color("e7b566") if name in ["checked","radio_checked"] else Color("a7b09a")
 		_tint_menu_icon(name,tint)
@@ -187,7 +200,7 @@ static func _altgr_is_ctrl_alt() -> bool:
 func _ready() -> void:
 	_tactical_bar.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	_tactical_bar.show_behind_parent=true
-	_tactical_bar.color=Color("0c1812")
+	_tactical_bar.color=InterfaceTheme.INK
 	resized.connect(_place_tactical_bar)
 	get_viewport().size_changed.connect(_place_tactical_bar)
 	_apply_hud_theme()
@@ -254,6 +267,9 @@ func _ready() -> void:
 	bounce_popup=_submenu(graphics_popup,"Surface bounce")
 	for level in BOUNCE_NAMES.size():bounce_popup.add_radio_check_item(BOUNCE_NAMES[level],level)
 	bounce_popup.id_pressed.connect(choose_bounce)
+	model_quality_popup=_submenu(graphics_popup,"Model quality")
+	for level in MODEL_QUALITY_NAMES.size():model_quality_popup.add_radio_check_item(MODEL_QUALITY_NAMES[level],level)
+	model_quality_popup.id_pressed.connect(choose_model_quality)
 	graphics_popup.add_item("Restore full-quality defaults (4× / 16×)",102)
 	graphics_popup.add_separator()
 	if not OS.has_feature("web"):
@@ -291,8 +307,15 @@ func _reader_changed(open: bool) -> void:
 	if open:open_menus["reference"]=true
 	else:open_menus.erase("reference")
 
+func default_model_quality() -> int:
+	if DEFAULT_MODEL_QUALITY in model_quality_tiers: return DEFAULT_MODEL_QUALITY
+	for lvl in [1, 3, 0]:
+		if lvl in model_quality_tiers: return lvl
+	return 0
+
 func load_quality_settings() -> bool:
 	surface_bounce=DEFAULT_BOUNCE
+	model_quality=default_model_quality()
 	quality=QUALITY_DEFAULTS.duplicate()
 	hud_style=DEFAULT_HUD_STYLE
 	wilson_style=DEFAULT_WILSON_STYLE
@@ -325,6 +348,14 @@ func load_quality_settings() -> bool:
 	else:
 		valid=false
 		quality_error="Invalid surface bounce setting; using High"
+	if file.has_section_key("graphics","model_quality"):
+		var mq:Variant=file.get_value("graphics","model_quality",default_model_quality())
+		if mq is int and mq>=0 and mq<MODEL_QUALITY_NAMES.size():
+			model_quality=mq if mq in model_quality_tiers else default_model_quality()
+		else:
+			valid=false
+			if quality_error.is_empty():
+				quality_error="Invalid model quality setting; using default"
 	if file.has_section_key("graphics","hud_style"):
 		var saved_style: Variant = file.get_value("graphics","hud_style")
 		if saved_style is String and String(saved_style) in HUD_STYLES:
@@ -366,6 +397,7 @@ func _save_graphics_settings(failure_message: String) -> void:
 	var file := ConfigFile.new()
 	for setting in quality: file.set_value("graphics",setting,quality[setting])
 	file.set_value("graphics","surface_bounce",surface_bounce)
+	file.set_value("graphics","model_quality",model_quality)
 	file.set_value("graphics","hud_style",hud_style)
 	file.set_value("graphics","wilson_style",wilson_style)
 	if not preferred_graphics_mode.is_empty():
@@ -425,13 +457,24 @@ func choose_bounce(level:int) -> bool:
 	refresh_controls()
 	return true
 
+func choose_model_quality(level:int) -> bool:
+	if level<0 or level>=MODEL_QUALITY_NAMES.size() or level not in model_quality_tiers:return false
+	model_quality=level
+	_save_graphics_settings("Model quality changed, but could not save settings")
+	model_quality_selected.emit(model_quality)
+	refresh_controls()
+	control_notice.emit("Model quality: "+MODEL_QUALITY_NAMES[model_quality])
+	return true
+
 func reset_quality() -> bool:
 	surface_bounce=DEFAULT_BOUNCE
+	model_quality=default_model_quality()
 	quality=QUALITY_DEFAULTS.duplicate()
 	_save_graphics_settings("Quality restored, but could not save settings")
 	quality_selected.emit(quality.msaa,quality.anisotropy)
+	model_quality_selected.emit(model_quality)
 	refresh_controls()
-	control_notice.emit("Full-quality defaults: 4× MSAA / 16× anisotropic filtering")
+	control_notice.emit("Full-quality defaults: 4× MSAA / 16× anisotropic / "+MODEL_QUALITY_NAMES[model_quality])
 	return true
 
 func shortcut_prefix() -> String:
@@ -683,6 +726,12 @@ func refresh_controls() -> void:
 	graphics_popup.set_item_text(MODES.find("tactical"),"Tactical (Range-inspired 3D)" if modern_available else "Tactical (assets unavailable)")
 	for index in MODES.size():graphics_popup.set_item_checked(index,MODES[index]==graphics_mode)
 	for level in BOUNCE_NAMES.size():bounce_popup.set_item_checked(level,level==surface_bounce)
+	if model_quality_popup!=null:
+		for level in MODEL_QUALITY_NAMES.size():
+			var ok_lvl:bool=level in model_quality_tiers
+			model_quality_popup.set_item_checked(level,level==model_quality)
+			model_quality_popup.set_item_disabled(level,not ok_lvl)
+			model_quality_popup.set_item_tooltip(level,(MODEL_QUALITY_TOOLTIPS[level] if ok_lvl else "Install local-art/pc-tactical-tripo-v1 to enable.") if hud_style=="tactical" else "")
 	for index in HUD_STYLES.size():hud_popup.set_item_checked(index,HUD_STYLES[index]==hud_style)
 	if wilson_popup!=null:
 		for index in WILSON_STYLES.size():

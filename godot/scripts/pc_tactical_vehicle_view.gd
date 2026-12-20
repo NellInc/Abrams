@@ -5,6 +5,10 @@ const VehicleShader=preload("res://scripts/pc_tactical_vehicles.gdshader")
 const Commands=preload("res://scripts/pc_modern_source_commands.gd")
 var instances:Array[MeshInstance3D]=[]
 var active_count:=0
+var tripo_instances:Array[MeshInstance3D]=[]
+var tripo_active:=0
+var _tripo_anim:Array[Dictionary]=[]
+var _tripo_rotor_seconds:=0.0
 var visible_tosses:Array[Node3D]=[]
 var covered:Dictionary={}
 var group_count:=0
@@ -29,25 +33,56 @@ func advance_pasture(delta: float) -> bool:
 
 func advance_crew(delta: float) -> bool:
 	var changed := false
-	if cabins.is_empty(): return false
-	for key in cabins.keys():
-		var crew: HindCrew = cabins[key]
-		if crew.materials.is_empty():
-			cabins.erase(key)
-			continue
-		crew.advance(delta)
-		changed = true
+	if is_finite(delta) and delta>0.0 and not _tripo_anim.is_empty():
+		_tripo_rotor_seconds=fposmod(_tripo_rotor_seconds+minf(delta,0.1),3600.0)
+	if not cabins.is_empty():
+		for key in cabins.keys():
+			var crew: HindCrew = cabins[key]
+			if crew.materials.is_empty() and not _tripo_anim.any(func(a):return a.get("crew")==crew):
+				cabins.erase(key)
+				continue
+			crew.advance(delta)
+			changed = true
+	for anim:Dictionary in _tripo_anim:
+		var part_name:String=str(anim.name)
+		var rest:Transform3D=anim.rest
+		var rot:=Basis.IDENTITY
+		if part_name=="main_rotor":
+			rot=Basis(Vector3.UP,_tripo_rotor_seconds*8.5)
+		elif part_name=="tail_rotor":
+			rot=Basis(Vector3.RIGHT,_tripo_rotor_seconds*26.0)
+		elif part_name=="copilot_head" or part_name=="passenger_head":
+			var crew:HindCrew=anim.get("crew")
+			if crew!=null:
+				rot=Basis.from_euler(Vector3(-crew.gaze.y,crew.gaze.x,0.0),EULER_ORDER_YXZ)
+		elif part_name=="gunner_head":
+			var phase:=fposmod(_tripo_rotor_seconds,24.0)*0.261799388
+			var s3:=sin(phase*3.0-0.8)
+			var t3:=clampf((s3-0.38)/0.57,0.0,1.0)
+			var glance:=t3*t3*(3.0-2.0*t3)
+			var s4:=sin(phase*4.0+0.2)
+			var t4:=clampf((s4-0.6)/0.4,0.0,1.0)
+			var nod:=t4*t4*(3.0-2.0*t4)
+			rot=Basis.from_euler(Vector3(0.04+0.11*nod,0.14-0.26*glance+0.025*sin(phase*5.0),0.0),EULER_ORDER_YXZ)
+		var xf:=Transform3D(rest.basis*rot,rest.origin)
+		for mat:ShaderMaterial in anim.materials:
+			mat.set_shader_parameter("node_basis",xf.basis)
+			mat.set_shader_parameter("node_origin",xf.origin)
+		changed=true
 	return changed
 
 func clear() -> void:
 	# Rebuilds can swap the rotor mesh and reorder the material pool.
 	for crew: HindCrew in cabins.values(): crew.materials.clear()
+	_tripo_anim.clear()
 	_cow_generation+=1;_cow_submissions.clear()
 	for child in visible_tosses:
 		if is_instance_valid(child):child.hide()
 	visible_tosses.clear()
 	for instance in instances:instance.visible=false
 	active_count=0
+	for ti in tripo_instances:ti.visible=false
+	tripo_active=0
 	group_count=0
 	head_count=0
 	covered.clear()
@@ -235,7 +270,14 @@ static func dynamic_pose_context_fit(model:Dictionary,object:Dictionary,frame:Di
 
 func submit_pose(assets:RefCounted,owner:int,ownership:Texture2D,basis:Dictionary) -> int:
 	if owner not in pose_admitted:return 0
-	var pose:Dictionary=pose_admitted[owner];var instance:=acquire()
+	var pose:Dictionary=pose_admitted[owner]
+	if assets.has_tripo_shape(pose.shape):
+		var tripo_rec:Dictionary=assets.tripo_pack.get_shape(pose.shape)
+		if not tripo_rec.is_empty():
+			var tris:=_submit_tripo_record(assets,tripo_rec,pose.shape,{"basis":pose.basis,"origin":pose.origin},owner,ownership,basis,true,null)
+			head_count+=1;group_count+=1
+			return tris
+	var instance:=acquire()
 	var pose_mesh:Mesh=assets.gpu_poses[pose.shape].mesh
 	if instance.mesh!=pose_mesh:instance.mesh=pose_mesh
 	var material:ShaderMaterial=instance.material_override
@@ -246,12 +288,53 @@ func submit_pose(assets:RefCounted,owner:int,ownership:Texture2D,basis:Dictionar
 	head_count+=1;group_count+=1
 	return int(assets.gpu_poses[pose.shape].triangles)
 
+func _acquire_tripo() -> MeshInstance3D:
+	if tripo_active==tripo_instances.size():
+		var inst:=MeshInstance3D.new()
+		inst.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		inst.custom_aabb=AABB(Vector3(-100000,-100000,-100000),Vector3(200000,200000,200000))
+		add_child(inst);tripo_instances.append(inst)
+	var inst:MeshInstance3D=tripo_instances[tripo_active];tripo_active+=1
+	inst.visible=true
+	return inst
+
+func _submit_tripo_record(assets:RefCounted,rec:Dictionary,shape:int,fit:Dictionary,owner:int,ownership:Texture2D,basis:Dictionary,strict_cov:bool,crew:HindCrew) -> int:
+	var pack=assets.tripo_pack
+	for part:Dictionary in rec.parts:
+		var inst:=_acquire_tripo()
+		var mesh:Mesh=part.mesh
+		if inst.mesh!=mesh:
+			inst.mesh=mesh
+		var rest:Transform3D=part.rest_transform
+		var part_name:String=str(part.name)
+		var part_mats:Array[ShaderMaterial]=[]
+		for s in part.surfaces.size():
+			var mat:ShaderMaterial=inst.get_surface_override_material(s) as ShaderMaterial
+			if mat==null:
+				mat=ShaderMaterial.new()
+				inst.set_surface_override_material(s,mat)
+			pack.bind_surface_material(mat,part.surfaces[s],rec,rest,false)
+			mat.set_shader_parameter("source_group_basis",fit.basis)
+			mat.set_shader_parameter("source_group_origin",fit.origin)
+			mat.set_shader_parameter("strict_source_coverage",strict_cov)
+			mat.set_shader_parameter("instance_owner",float(owner))
+			mat.set_shader_parameter("source_ownership",ownership)
+			mat.set_shader_parameter("camera_basis_ready",not basis.is_empty())
+			if not basis.is_empty():
+				mat.set_shader_parameter("camera_to_local",basis.inverse)
+				mat.set_shader_parameter("world_origin",basis.origin)
+			mat.set_shader_parameter("fire_glow",Vector4.ZERO)
+			part_mats.append(mat)
+		if part_name in ["main_rotor","tail_rotor","copilot_head","gunner_head","passenger_head"]:
+			_tripo_anim.append({"name":part_name,"rest":rest,"materials":part_mats,"crew":crew})
+	return int(rec.triangles)
+
 func prepare_object(assets:RefCounted,object:Dictionary,frame:Dictionary,owner:int,ownership:Texture2D,basis:Dictionary) -> int:
 	var shape:=int(object.get("shape_index",-1));var source_root:=int(object.get("root",-1));var count:=0
 	if shape in assets.gpu_poses:return 0
 	if shape not in assets.gpu_groups or source_root not in assets.models[shape].roots:return 0
 	var model:Dictionary=assets.models[shape]
-	if shape in assets.PER_FACE_SHAPES:
+	if shape in assets.PER_FACE_SHAPES and not assets.has_tripo_shape(shape):
 		# Keep unsupported commands in the complete common fallback. Bridges
 		# retain painter order; crew parts use depth inside original coverage.
 		var commands:Array=Commands.ordered(object)
@@ -267,6 +350,63 @@ func prepare_object(assets:RefCounted,object:Dictionary,frame:Dictionary,owner:i
 			if assets.face_has_geometry(face) and primitive not in assets.gpu_faces[shape]:return 0
 		flat_admitted[owner]=true
 		return 0
+	if assets.has_tripo_shape(shape):
+		var tripo_rec:Dictionary=assets.tripo_pack.get_shape(shape)
+		if not tripo_rec.is_empty():
+			var fit:Dictionary={}
+			var all_prims:Array[int]=[]
+			for group:Dictionary in assets.gpu_groups[shape].values():
+				var allowed:=true
+				for primitive in group.primitives:
+					if int(primitive) not in model.roots[source_root]:allowed=false;break
+				if not allowed:continue
+				for primitive in group.primitives:
+					if int(primitive) not in all_prims: all_prims.append(int(primitive))
+				if fit.is_empty():
+					fit=rigid_group_fit(model,group,object,frame)
+			if fit.is_empty() and shape==47:
+				# Hangar 47 (PER_FACE_SHAPES): compute rigid fit directly from observed model polygons.
+				var cands:Array=[];var prims:Array=[]
+				for polygon:Dictionary in object.get("polygons",[]):
+					var pid:=int(polygon.get("primitive",-1))
+					if int(polygon.get("fill_mode",0))==1 and pid in model.faces and pid in model.roots[source_root]:
+						prims.append(pid);cands.append({"primitive":pid,"area":1.0})
+				if not prims.is_empty():
+					fit=rigid_group_fit(model,{"primitives":prims,"candidates":cands},object,frame)
+					for pid in prims:
+						if pid not in all_prims: all_prims.append(pid)
+			if not fit.is_empty():
+				var crew:HindCrew=null
+				if bool(tripo_rec.get("has_cabin",false)):
+					var key := int(object.get("pointer",-owner))
+					if not cabins.has(key): cabins[key] = HindCrew.new()
+					crew = cabins[key]
+					if crew.materials.is_empty():
+						var gb: Basis = fit.basis
+						var go: Vector3 = fit.origin
+						crew.observe(-(gb.inverse()*go)-HindCrew.pivot(shape))
+				var strict_cov:bool=shape not in assets.ROSTER_SHAPES
+				count=_submit_tripo_record(assets,tripo_rec,shape,fit,owner,ownership,basis,strict_cov,crew)
+				# Attach live breathing/grazing MillOS cow atop the Tripo Farm grass!
+				if shape==157:
+					var cow_data:Dictionary=assets.tripo_pack.get_animated_cow()
+					if not cow_data.is_empty():
+						var c_inst:=acquire()
+						if c_inst.mesh!=cow_data.mesh: c_inst.mesh=cow_data.mesh
+						var c_mat:ShaderMaterial=c_inst.material_override
+						c_mat.set_shader_parameter("source_group",true)
+						c_mat.set_shader_parameter("source_group_basis",fit.basis)
+						c_mat.set_shader_parameter("source_group_origin",fit.origin)
+						bind_material(c_mat,assets,157,owner,ownership,basis)
+						c_mat.set_shader_parameter("farm_skin",true)
+						c_mat.set_shader_parameter("cow_albedo",cow_data.albedo)
+						c_mat.set_shader_parameter("pasture_seconds",pasture_seconds)
+						_cow_submissions.append({"owner":owner,"node":c_inst,"mesh":c_inst.mesh})
+						count+=1266
+				for primitive in all_prims:covered[Vector2i(owner,int(primitive))]=true
+				assets.max_anchor_error=maxf(assets.max_anchor_error,float(fit.error))
+				group_count+=1
+				return count
 	for group:Dictionary in assets.gpu_groups[shape].values():
 		var allowed:=true
 		for primitive in group.primitives:

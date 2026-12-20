@@ -159,6 +159,9 @@ func _warm_impact_materials() -> void:
 	RenderingServer.force_draw(false)
 
 func _notification(what: int) -> void:
+	# Quitting on the cover leaves the field layer outside the deferred range tree.
+	if what == NOTIFICATION_PREDELETE and is_instance_valid(air) and air.get_parent() == null:
+		air.free()
 	if not embedded and what == NOTIFICATION_WM_CLOSE_REQUEST:
 		request_quit()
 	# Leaving the window pauses a running exercise, as Escape does.
@@ -346,6 +349,48 @@ func _ensure_range_world() -> void:
 				wreck.hide()
 				add_child(wreck)
 		target_wrecks.append(wreck)
+	thermal_overlay_state = -1
+	_update_targets()
+
+func refresh_tactical_models() -> void:
+	if reference_range or not range_art or not range_art.roster or not range_art.roster.ready: return
+	if is_instance_valid(range_farm):
+		range_farm.queue_free()
+		range_farm = range_art.model(157) as RangeArt.PastureActor
+		if range_farm:
+			range_farm.position = Vector3(28.0, 0.0, 321.0)
+			range_farm.rotation.y = -PI / 2.0
+			landscape.add_child(range_farm)
+	if is_instance_valid(cottage):
+		cottage.queue_free()
+		cottage = range_art.model(147)
+		if cottage:
+			cottage.position = Vector3(41, 0, 332)
+			cottage.scale = Vector3.ONE * 1.55
+			landscape.add_child(cottage)
+	if is_instance_valid(range_player):
+		var was_vis := range_player.visible
+		var xf := range_player.transform
+		range_player.queue_free()
+		range_player = range_art.model(125)
+		if range_player:
+			range_player.transform = xf
+			range_player.visible = was_vis
+			add_child(range_player)
+	for i in target_nodes.size():
+		if i >= sim.targets.size(): break
+		var old_n: Node3D = target_nodes[i]
+		if not is_instance_valid(old_n) or not old_n.has_meta("tactical_shape"): continue
+		var shape: int = int(old_n.get_meta("tactical_shape"))
+		var xf := old_n.transform
+		var vis := old_n.visible
+		old_n.queue_free()
+		var fresh: Node3D = range_art.model(shape)
+		if fresh:
+			fresh.transform = xf
+			fresh.visible = vis
+			add_child(fresh)
+			target_nodes[i] = fresh
 	thermal_overlay_state = -1
 	_update_targets()
 

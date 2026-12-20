@@ -1,5 +1,6 @@
 extends Control
 ## Resolution-independent instrument panel; actual buttons retain keyboard focus.
+const FieldTheme = preload("res://scripts/pc_interface_theme.gd")
 const FieldPanel = preload("res://scripts/pc_tactical_panel.gd")
 const Chrome = preload("res://scripts/pc_tactical_chrome.gd")
 const HeadingFont = preload("res://assets/fonts/BarlowCondensed-SemiBold.ttf")
@@ -39,11 +40,9 @@ const MISSIONS := [
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var shade := Color(0.014,0.024,0.017)
-	var claret := Color(0.28,0.021,0.028)
-	gradient_texture = veil([Color(claret,0.46),Color(claret,0.51),Color(shade,0)],[0.0,0.69,1.0],Vector2(0,0),Vector2(1,0))
-	var umber := Color(0.04,0.018,0.016)
-	menu_well = veil([Color(umber,0.91),Color(umber,0.85),Color(umber,0.0)],[0.0,0.49,1.0],Vector2(0.14,0.87),Vector2(0.99,0.87))
+	var shade := FieldTheme.INK
+	gradient_texture = veil([Color(shade,0.95),Color(shade,0.74),Color(shade,0)],[0.0,0.57,1.0],Vector2(0,0),Vector2(1,0))
+	menu_well = veil([Color(shade,0.91),Color(shade,0.85),Color(shade,0.0)],[0.0,0.49,1.0],Vector2(0.14,0.87),Vector2(0.99,0.87))
 	menu_well.fill = GradientTexture2D.FILL_RADIAL
 	top_veil = veil([Color(shade,0.3),Color(shade,0)],[0.0,1.0],Vector2(0,0),Vector2(0,1))
 	bottom_veil = veil([Color(shade,0),Color(shade,0.35)],[0.0,1.0],Vector2(0,0),Vector2(0,1))
@@ -77,7 +76,10 @@ func rect(r: Rect2, color: Color, outline := false) -> void:
 
 func rebuild_buttons(focus_index: int = 0) -> void:
 	var tactical: bool = main.screen == "range" and not main.reference_range
-	muted = Chrome.MUTED if tactical else Color("9aa592")
+	var field_menu: bool = main.screen != "range"
+	cream = FieldTheme.TEXT if field_menu else Color("e3e4cd")
+	amber = FieldTheme.ACCENT if field_menu else Color("e7b566")
+	muted = Chrome.MUTED if tactical else (FieldTheme.MUTED if field_menu else Color("9aa592"))
 	green = Chrome.TacticalInstruments.GREEN if tactical else Color("c5e1ac")
 	texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS if tactical or main.screen in ["menu","extras"] else TEXTURE_FILTER_PARENT_NODE
 	for entry in buttons:
@@ -152,7 +154,9 @@ func button(label: String, area: Rect2, action: Callable, focusable := true, fon
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	if not focusable:
 		b.focus_mode = Control.FOCUS_NONE
-	b.add_theme_font_override("font",mono)
+	var title_row: bool = main.screen in ["menu","extras"]
+	if title_row: font_size = 25
+	b.add_theme_font_override("font",heading_font if title_row else mono)
 	b.add_theme_font_size_override("font_size",font_size)
 	b.add_theme_color_override("font_color",cream)
 	b.add_theme_color_override("font_hover_color",amber)
@@ -163,8 +167,8 @@ func button(label: String, area: Rect2, action: Callable, focusable := true, fon
 		for state in ["normal","hover","pressed","focus"]:
 			# Recessed M1A1 armor-glass console row; backlit amber spine marks focus/hover cleanly.
 			var style := StyleBoxFlat.new()
-			style.bg_color = Color(0.036,0.054,0.042,0.76)
-			style.border_color = Color(0.46,0.55,0.42,0.44)
+			style.bg_color = Color(FieldTheme.INK,0.88)
+			style.border_color = Color(FieldTheme.BRASS,0.55)
 			style.border_width_top = 1
 			style.border_width_bottom = 1
 			style.border_width_right = 1
@@ -177,7 +181,7 @@ func button(label: String, area: Rect2, action: Callable, focusable := true, fon
 			style.shadow_size = 3
 			style.shadow_offset = Vector2(0,2)
 			if state == "hover":
-				style.bg_color = Color(0.16,0.125,0.055,0.84)
+				style.bg_color = Color("263c32")
 				style.border_color = amber
 				style.border_width_left = 5
 				style.shadow_color = Color(amber,0.22)
@@ -201,6 +205,13 @@ func button(label: String, area: Rect2, action: Callable, focusable := true, fon
 		_button_styles["hover_pressed"] = _button_styles["pressed"]
 	for state in _button_styles:
 		b.add_theme_stylebox_override(state,_button_styles[state])
+	if title_row:
+		# A solid brass selection survives smoke, firelight and reduced motion.
+		b.add_theme_stylebox_override("focus",_button_styles.pressed)
+		b.add_theme_color_override("font_focus_color",FieldTheme.INK)
+		b.focus_entered.connect(_title_focus.bind(b,true))
+		b.focus_exited.connect(_title_focus.bind(b,false))
+		b.draw.connect(_title_pointer.bind(b))
 	b.pressed.connect(action)
 	if main.screen in ["menu","extras","manual","record"]:
 		b.focus_entered.connect(_accent_row.bind(b))
@@ -208,6 +219,16 @@ func button(label: String, area: Rect2, action: Callable, focusable := true, fon
 	b.mouse_entered.connect(func(): main.sound.play("switch"))
 	add_child(b)
 	buttons.append({"node":b,"rect":area,"font_size":font_size})
+
+func _title_focus(row: Button, active: bool) -> void:
+	row.add_theme_color_override("font_hover_color",FieldTheme.INK if active else FieldTheme.ACCENT)
+	row.queue_redraw()
+
+func _title_pointer(row: Button) -> void:
+	if not row.has_focus(): return
+	var mid := Vector2(row.size.x-16,row.size.y*0.5)
+	var r := clampf(row.size.y*0.15,3.0,8.0)
+	row.draw_polyline(PackedVector2Array([mid-Vector2(r,r),mid,mid+Vector2(-r,r)]),FieldTheme.INK,2.0,true)
 
 func _accent_row(row: Button) -> void:
 	if main.reduced_motion or not row.is_visible_in_tree(): return
@@ -228,7 +249,7 @@ func _layout_buttons() -> void:
 		var title_row: bool = main.screen in ["menu","extras"]
 		var fs := maxi(12 if title_row else 10,int(round(float(base_size)*uniform)) if title_row else int(floor(float(base_size)*uniform)))
 		var pad: float = b.get_theme_stylebox("normal").get_minimum_size().x
-		while fs > 10 and mono.get_string_size(b.text,HORIZONTAL_ALIGNMENT_LEFT,-1,fs).x + pad > b.size.x:
+		while fs > 10 and b.get_theme_font("font").get_string_size(b.text,HORIZONTAL_ALIGNMENT_LEFT,-1,fs).x + pad > b.size.x:
 			fs -= 1
 		b.add_theme_font_size_override("font_size",fs)
 
@@ -246,7 +267,8 @@ func _draw() -> void:
 		text(Vector2(452,notice_y+30.0),main.notice,16,amber)
 
 func _page_header(kicker: String, title: String, description: String) -> void:
-	rect(Rect2(0,0,1600,900),Color(0.034,0.051,0.04,0.96))
+	rect(Rect2(0,0,1600,900),Color(FieldTheme.INK,0.97))
+	FieldTheme.registration(self,Rect2(32,28,1536,844),36,FieldTheme.BRASS)
 	text(Vector2(90,67),"ABRAMS  /  " + kicker,16,amber)
 	line(Vector2(90,88),Vector2(1510,88))
 	text(Vector2(86,173),title,68,cream,true)
@@ -316,6 +338,23 @@ static func _print_jacket() -> ImageTexture:
 	ink.generate_mipmaps()
 	return ImageTexture.create_from_image(ink)
 
+func _sight_marks() -> void:
+	# Keep the framing fixed in screen space, independent of the animated rig.
+	FieldTheme.registration(self,Rect2(21,20,1558,860),36,Color(FieldTheme.ACCENT,0.82))
+	for tick in range(-8,9):
+		var y := 450.0 + tick * 16.0
+		var length := 20 if tick == 0 else (12 if tick % 4 == 0 else 6)
+		line(Vector2(1579-length,y),Vector2(1579,y),Color(FieldTheme.ACCENT,0.78),1.6)
+	var cy := 543.0 if main.screen == "extras" and main.embedded else 487.0
+	if not main.embedded: return # Standalone practice uses this space for its Extras heading.
+	for side in [-1,1]:
+		line(Vector2(300+side*22,cy),Vector2(300+side*210,cy),FieldTheme.BRASS,1.6)
+		line(Vector2(300+side*22,cy+5),Vector2(300+side*80,cy+5),FieldTheme.BRASS)
+	var star := PackedVector2Array()
+	for i in 10:
+		star.append(Vector2(300,cy)+Vector2.UP.rotated(i*PI/5.0)*(13 if i%2==0 else 5.5))
+	draw_colored_polygon(star,FieldTheme.ACCENT)
+
 func _menu() -> void:
 	# Graduated legibility veils darken the title column only and leave the tank, smoke and
 	# dust to the right as the cover photograph has them; no hard bands.
@@ -324,12 +363,13 @@ func _menu() -> void:
 	# The photograph is anchored right. Lift the imprint off the pack
 	# at 4:3, and preserve circular type details on ultrawide displays.
 	var narrow := smoothstep(0.0,0.25,1.0-aspect)
-	# Once the crew sits under the imprint, keep the claret wash off their faces.
+	# Once the crew sits under the imprint, keep the ink wash off their faces.
 	var wash := smoothstep(0.56,0.75,aspect)
 	draw_texture_rect(gradient_texture,Rect2(0,0,680-214*narrow,900),false,Color(1,1,1,wash))
 	draw_texture_rect(menu_well,Rect2(0,280,710,650),false)
 	draw_texture_rect(top_veil,Rect2(0,0,1600,120),false)
 	draw_texture_rect(bottom_veil,Rect2(0,760,1600,140),false)
+	_sight_marks()
 	# On a taller display the lettering clears the entire moving pack,
 	# including the part of the stroke that swings towards the menu.
 	var tall := clampf((0.75-aspect)*2.79,0.0,0.303)
@@ -341,7 +381,7 @@ func _menu() -> void:
 	var half_width := mono.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,label_size).x*0.5
 	centre.x = maxf(centre.x,half_width+26.0)
 	var print_box := Rect2(centre-0.5*dims,dims)
-	text(Vector2(centre.x-half_width,print_box.position.y-21),label,label_size,Color("ffca65"))
+	text(Vector2(centre.x-half_width,print_box.position.y-21),label,label_size,FieldTheme.ACCENT)
 	if _jacket:
 		var scale_px := dims.x*size.x/(1600.0*640.0)
 		if 16.0*scale_px >= 10.0:
@@ -362,8 +402,11 @@ func _menu() -> void:
 		text(Vector2(91,410),"B A T T L E   T A N K",32,cream,true)
 		text(Vector2(90,450),"F A N   R E M A S T E R",22,amber,true)
 
-	if main.screen == "extras" or not main.embedded:
-		text(Vector2(90,488),"EXTRAS",22,amber,true)
+	if main.screen == "extras" and main.embedded:
+		text(Vector2(90,506),"EXTRAS",30,amber,true)
+	elif not main.embedded:
+		text(Vector2(90,492),"EXTRAS",26,amber,true)
+		line(Vector2(198,482),Vector2(510,482),FieldTheme.BRASS,1.6)
 
 func _manual() -> void:
 	_page_header("PRACTICE RANGE","CONTROLS","")
@@ -690,7 +733,7 @@ static func map_point(world: Vector2, inner: Rect2, extent: Rect2) -> Vector2:
 func _pause() -> void:
 	rect(Rect2(0,0,1600,900),Color(0.01,0.018,0.012,0.80))
 	rect(Rect2(516,128,568,566),panel)
-	rect(Rect2(516,128,568,566),Color(0.54,0.6,0.47,0.32),true)
+	FieldTheme.registration(self,Rect2(516,128,568,566),24,FieldTheme.ACCENT)
 	text(Vector2(556,198),"EXERCISE PAUSED",47,cream,true)
 	line(Vector2(556,214),Vector2(1044,214),amber)
 
