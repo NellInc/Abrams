@@ -638,6 +638,7 @@ func _get_state(key: String) -> Dictionary:
 			"anim_acc": 0.0,
 			"anim_seeded": false,
 			"last_pose": -1,
+			"last_occluded": false,
 			"last_speaking": false,
 			"last_hit_flag": false,
 			"last_result": {},
@@ -759,7 +760,7 @@ static func classify_text_emotion(text: String, fallback_emotion: String = "firm
 		return "excited" if ("!" in text or "three" in low or "done it" in low or "outstanding" in low or "congratulations" in low) else "proud"
 	if "road is clear" in low or "good hit" in low or "good work" in low or "good job" in low or "nice job" in low or "nice work" in low or "succeeded" in low or "accomplished" in low or "victory" in low or "escort completed" in low or "escort concluded" in low or "both bases are destroyed" in low or "base and comstation destroyed" in low or "bridge is destroyed" in low or "killed him" in low:
 		return "proud"
-	if "destroyed" in low and not ("main gun" in low or "halon" in low or "turret" in low or "radio" in low or "convoy" in low or "computer" in low or "gps" in low or "coax" in low or "thermal" in low or "smoke" in low or "tread" in low or "engine" in low or "bridge" in low):
+	if "destroyed" in low and not ("main gun" in low or "halon" in low or "turret" in low or "radio" in low or "convoy" in low or "computer" in low or "gps" in low or "coax" in low or "thermal" in low or "smoke" in low or "tread" in low or "engine" in low or "bridge" in low or "m1" in low or "m one" in low or "m60" in low or "m2" in low or "m two" in low or "a-10" in low or "a one zero" in low or "building" in low or "farm" in low or "haven't" in low):
 		return "proud"
 	if "overheating" in low or "to our rear" in low or "emergency" in low or "out of fuel" in low or "getting really bad" in low or "we've been hit" in low:
 		return "anxious"
@@ -924,7 +925,9 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 	var speaking := bool(speech.get("active", false))
 	var c_imp_chk = speech.get("combat_impulse")
 	var has_hit_now: bool = (c_imp_chk is Dictionary and not (c_imp_chk as Dictionary).is_empty())
-	var force_tick := (not bool(state.anim_seeded)) or dt <= 0.0 or bool(speech.get("snap_emotion", false)) or bool(speech.get("pose_changed", false)) or (speaking != bool(state.last_speaking)) or (has_hit_now and not bool(state.last_hit_flag))
+	var fp_transition_pre := bool(speech.get("fp_transition", false))
+	var occluded_now := bool(entry.get("face_occluded", false)) or fp_transition_pre
+	var force_tick := (not bool(state.anim_seeded)) or dt <= 0.0 or bool(speech.get("snap_emotion", false)) or bool(speech.get("pose_changed", false)) or (speaking != bool(state.last_speaking)) or (occluded_now != bool(state.last_occluded)) or (has_hit_now and not bool(state.last_hit_flag))
 
 	# Lock ALL portrait animations cleanly to exact 24 fps film cadence!
 	var step_dt := 0.0
@@ -943,6 +946,7 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 
 	var prev_speaking := bool(state.last_speaking)
 	state.last_speaking = speaking
+	state.last_occluded = occluded_now
 	state.last_hit_flag = has_hit_now
 	state.t = float(state.t) + step_dt
 	var phase_t := float(state.t)
@@ -1790,7 +1794,7 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 
 	mat.set_shader_parameter("u_v3d_eye_l", Vector4(el[0], el[1], el[2], el[3]))
 	mat.set_shader_parameter("u_v3d_eye_r", Vector4(er_e[0], er_e[1], er_e[2], er_e[3]))
-	if glasses is Dictionary:
+	if glasses is Dictionary and not face_occluded:
 		var gl_l: Array = glasses.l
 		var gl_r: Array = glasses.r
 		mat.set_shader_parameter("u_v8_glass_l", Vector4(gl_l[0], gl_l[1], gl_l[2], gl_l[3]))
