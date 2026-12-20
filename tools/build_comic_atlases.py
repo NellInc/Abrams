@@ -149,6 +149,14 @@ ANIME_MOUTH_EDGES: list[tuple[int, int, str, str, bool]] = [
 assert len(ANIME_MOUTH_EDGES) == 34
 ANIME_MID_START_IDX = 41  # 41..74 inclusive (34 pure hand-inked NB3 mouth midpoints)
 
+# Expression-matched crew upper-face slots (184..191, aligned directly to alarmed/stern expression plates!)
+ALARMED_BLINK_SLOTS = [184, 185, 186]     # 3-stage hand-inked alarmed blink (33/67/100)
+ALARMED_TENSE_SLOT = 187                  # hand-inked alarmed micro-tension brow
+STERN_BROW_SLOTS = [188, 189, 190, 191]   # 3-stage hand-inked stern brow tension + calm check
+
+ALARMED_BLINK_SUFFIXES = ["alarmed_blink_33", "alarmed_blink_67", "alarmed_blink_100"]
+STERN_BROW_SUFFIXES = ["stern_brow_33", "stern_brow_67", "stern_brow_100", "stern_calm"]
+
 # 100% Pure Hand-Inked NB3 Upper-Face, Blink, & Gaze Slots (200..251, 1-based — ZERO optical flow!)
 BLINK_SLOTS = list(range(200, 208))       # 8-stage hand-inked blink (12/25/37/50/62/75/87/100)
 BROW_UP_SLOTS = list(range(208, 216))     # 8-stage hand-inked brow_up (12..100)
@@ -600,6 +608,9 @@ def main() -> int:
         + [f"ib_{a_id}_{b_id}" for a_id, b_id, _, _, _ in ANIME_MOUTH_EDGES]
         + all_upper_suffixes
         + GRIT_SUFFIXES
+        + ALARMED_BLINK_SUFFIXES
+        + ["alarmed_tense"]
+        + STERN_BROW_SUFFIXES
     )
 
     for key, entry in sorted(portraits.items()):
@@ -632,9 +643,10 @@ def main() -> int:
         lwh = lip["w_half"] * W
         has_moust = bool(lip.get("has_moustache", False))
 
-        m_rx = lwh * (1.72 if not is_wilson else 1.85)
-        m_ry_up = lwh * (0.82 if has_moust else 0.92)
-        m_ry_dn = lwh * (1.70 if not is_wilson else 1.80)
+        # Tightened lip-core mask: keeps cheeks, jawline outline, and chin edges 100% pixel-locked across mouth frames!
+        m_rx = lwh * (1.46 if not is_wilson else 1.60)
+        m_ry_up = lwh * (0.80 if has_moust else 0.90)
+        m_ry_dn = lwh * (1.44 if not is_wilson else 1.52)
 
         pad_x = m_rx * 1.45
         pad_u = m_ry_up * 1.65
@@ -665,7 +677,7 @@ def main() -> int:
         if elip_proud and not is_wilson:
             pcx, pcy = elip_proud["cx"] * W, elip_proud["cy"] * H
             pwh = elip_proud["w_half"] * W
-            p_alpha = build_mouth_mask(H, W, pcx, pcy, pwh * 1.72, pwh * (0.82 if has_moust else 0.92), pwh * 1.70, has_moust, face_active, boom_mask)
+            p_alpha = build_mouth_mask(H, W, pcx, pcy, pwh * 1.46, pwh * (0.80 if has_moust else 0.90), pwh * 1.44, has_moust, face_active, boom_mask)
         else:
             p_alpha = mouth_alpha
         p_anchor = ((p_alpha < 0.22) & (face_active > 0.35)).astype(np.float32)
@@ -831,6 +843,36 @@ def main() -> int:
         if has_blink and pack_upper_series(GAZE_SUFFIXES, GAZE_SLOTS, e_alpha_crop, e_anchor_crop, "gaze") == 4:
             has_gaze_tiles = True
 
+        # Pack expression-matched alarmed blinks & stern micro-brows aligned directly to their expression plates!
+        has_alarmed_blink_tiles = False
+        has_stern_brow_tiles = False
+        if not is_wilson:
+            expr_map_e = entry.get("expressions") or {}
+            if expr_map_e.get("alarmed") and all(load_plate(sf, False) is not None for sf in ALARMED_BLINK_SUFFIXES):
+                al_rgb = np.asarray(Image.open(VANCE_DIR / expr_map_e["alarmed"]).convert("RGB"), dtype=np.uint8)
+                al_crop_ref = al_rgb[ey0:ey1, ex0:ex1]
+                for sf, slot_id in zip(ALARMED_BLINK_SUFFIXES, ALARMED_BLINK_SLOTS):
+                    raw_ab = load_plate(sf, False)[ey0:ey1, ex0:ex1]
+                    aln_ab, _ = phase_align(al_crop_ref, raw_ab, e_anchor_crop, max_shift=4)
+                    mat_ab = match_perimeter_color(al_crop_ref, aln_ab, e_alpha_crop)
+                    atlas.paste(crop_to_tile(mat_ab, e_alpha_crop), idx_to_xy(slot_id))
+                im_at = load_plate("alarmed_tense", False)
+                if im_at is not None:
+                    raw_at = im_at[ey0:ey1, ex0:ex1]
+                    aln_at, _ = phase_align(al_crop_ref, raw_at, b_anchor_crop, max_shift=4)
+                    mat_at = match_perimeter_color(al_crop_ref, aln_at, b_alpha_crop)
+                    atlas.paste(crop_to_tile(mat_at, b_alpha_crop), idx_to_xy(ALARMED_TENSE_SLOT))
+                has_alarmed_blink_tiles = True
+            if expr_map_e.get("stern") and all(load_plate(sf, False) is not None for sf in STERN_BROW_SUFFIXES):
+                st_rgb = np.asarray(Image.open(VANCE_DIR / expr_map_e["stern"]).convert("RGB"), dtype=np.uint8)
+                st_crop_ref = st_rgb[ey0:ey1, ex0:ex1]
+                for sf, slot_id in zip(STERN_BROW_SUFFIXES, STERN_BROW_SLOTS):
+                    raw_sb = load_plate(sf, False)[ey0:ey1, ex0:ex1]
+                    aln_sb, _ = phase_align(st_crop_ref, raw_sb, b_anchor_crop, max_shift=4)
+                    mat_sb = match_perimeter_color(st_crop_ref, aln_sb, b_alpha_crop)
+                    atlas.paste(crop_to_tile(mat_sb, b_alpha_crop), idx_to_xy(slot_id))
+                has_stern_brow_tiles = True
+
         grit_avail = (not is_wilson) and any((RAW_DIR / f"crew_{entry['actor']}_{sf}.png").is_file() for sf in GRIT_SUFFIXES)
         if grit_avail:
             yy_g, xx_g = np.mgrid[0:H, 0:W].astype(np.float32)
@@ -889,6 +931,8 @@ def main() -> int:
         entry["has_cheek_grit_tile"] = has_cheek_grit
         entry["has_skeptical_tile"] = has_skeptical_tile
         entry["has_gaze_tiles"] = has_gaze_tiles
+        entry["has_alarmed_blink_tiles"] = has_alarmed_blink_tiles
+        entry["has_stern_brow_tiles"] = has_stern_brow_tiles
         entry["has_closed_tile"] = has_closed_tile
         if not is_wilson:
             bg_rel = f"backgrounds/bg_{entry['actor']}.png"

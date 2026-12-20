@@ -104,9 +104,11 @@ var speech_timings: Dictionary = {}
 var pbr_textures: Dictionary = {}
 var comic_atlases: Dictionary = {}
 var expr_textures: Dictionary = {}
+var action_textures: Dictionary = {}
 var bg_textures: Dictionary = {}
 var wilson_arm_meta: Dictionary = {}
 var wilson_arm_atlases: Dictionary = {}
+var wilson_larm_atlases: Dictionary = {}
 var wilson_fp_textures: Dictionary = {}
 var fallback_atlas: Texture2D
 var fallback_expr: Texture2D
@@ -403,6 +405,20 @@ func _ensure_portrait_loaded(key: String) -> bool:
 				bg_img.generate_mipmaps()
 				bg_textures[key] = ImageTexture.create_from_image(bg_img)
 
+	var act_map = entry.get("actions", {})
+	if act_map is Dictionary and not (act_map as Dictionary).is_empty():
+		var loaded_acts := {}
+		for ak: String in act_map:
+			var ap := _base_dir.path_join(str(act_map[ak]))
+			if not FileAccess.file_exists(ap): continue
+			var ai := Image.load_from_file(ap)
+			if ai == null: continue
+			ai.convert(Image.FORMAT_RGB8)
+			ai.generate_mipmaps()
+			loaded_acts[ak] = ImageTexture.create_from_image(ai)
+		if not loaded_acts.is_empty():
+			action_textures[key] = loaded_acts
+
 	if _lazy_lru:
 		_loaded_order.append(key)
 		var max_cache := 2 if DisplayServer.get_name() == "headless" else MAX_CACHED_PORTRAITS
@@ -414,6 +430,7 @@ func _ensure_portrait_loaded(key: String) -> bool:
 			pbr_textures.erase(evict_k)
 			comic_atlases.erase(evict_k)
 			expr_textures.erase(evict_k)
+			action_textures.erase(evict_k)
 			bg_textures.erase(evict_k)
 	return true
 
@@ -425,9 +442,11 @@ func load_sources(root_path: String, only_keys: Array = [], lazy: bool = false) 
 	pbr_textures.clear()
 	comic_atlases.clear()
 	expr_textures.clear()
+	action_textures.clear()
 	bg_textures.clear()
 	wilson_arm_meta.clear()
 	wilson_arm_atlases.clear()
+	wilson_larm_atlases.clear()
 	wilson_fp_textures.clear()
 	_states.clear()
 	_available_keys.clear()
@@ -505,6 +524,26 @@ func _ensure_wilson_arm_atlas(style: String) -> Texture2D:
 	im.generate_mipmaps()
 	var tex := ImageTexture.create_from_image(im)
 	wilson_arm_atlases[style] = tex
+	return tex
+
+
+func _ensure_wilson_larm_atlas(style: String) -> Texture2D:
+	if wilson_larm_atlases.has(style):
+		return wilson_larm_atlases[style]
+	var meta: Dictionary = wilson_arm_meta.get(style, {})
+	var rel := str(meta.get("left_atlas", ""))
+	if rel.is_empty() or _base_dir.is_empty():
+		return fallback_atlas
+	var ap := _base_dir.path_join(rel)
+	if not FileAccess.file_exists(ap):
+		return fallback_atlas
+	var im := Image.load_from_file(ap)
+	if im == null:
+		return fallback_atlas
+	im.convert(Image.FORMAT_RGBA8)
+	im.generate_mipmaps()
+	var tex := ImageTexture.create_from_image(im)
+	wilson_larm_atlases[style] = tex
 	return tex
 
 
@@ -610,13 +649,19 @@ func _get_state(key: String) -> Dictionary:
 			"cel_queue": [],
 			"cel_step_t": 0.0,
 			"cel_lock_t": 0.0,
-			# Pure 24fps hand-inked NB3 Wilson right-arm cel state (transitions + speech-beat gestures)
+			# Pure 24fps hand-inked NB3 Wilson right-arm + left-arm cel state (5-7f pose transitions + vocal beats)
 			"arm_queue": [],
+			"arm_q_total": 0,
 			"arm_tile": 0,
 			"arm_step_t": 0.0,
 			"arm_hold_t": 0.0,
 			"arm_beat_cd": 0.35,
 			"arm_cycle_idx": 0,
+			"larm_tile": 0,
+			"larm_hold_t": 0.0,
+			"larm_cd": 1.40,
+			"larm_idx": 0,
+			"stern_brow_w": 0.0,
 		}
 	return _states[key]
 
@@ -995,6 +1040,11 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 
 			if not bool(state.voice_open):
 				desired_v = rest_tile
+				# Natural pre-speech breath anticipation (80-110ms before first Whisper word starts!)
+				if words.size() > 0 and words[0] is Array and (words[0] as Array).size() >= 1:
+					var first_t0 := float(words[0][0])
+					if pos >= first_t0 - 0.11 and pos < first_t0 - 0.015:
+						desired_v = soft_part_key
 			else:
 				# 1989 OVA Anime Kuchipaku: real audio loudness drives exact open/mid/soft syllable tier,
 				# while phonetics selects the clean hand-drawn shape family (ZERO banned/grotesque plates!).
@@ -1060,7 +1110,7 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 			state.post_exhale_t = -1.0
 	state.post_speech_hold_t = maxf(0.0, float(state.post_speech_hold_t) - step_dt)
 
-	# 1989 OVA Anime Cel Playback ("On Twos" @ 24fps = 83ms per cel, 125ms vowel/key hold, ZERO boiling/morph/blend!):
+	# 1989 OVA Anime Cel Playback (Tight lip-core mask -> smooth 1-2 passing cels on ones, crisp vowel holds on twos/threes!):
 	state.cel_lock_t = maxf(0.0, float(state.cel_lock_t) - step_dt)
 	state.cel_step_t = float(state.cel_step_t) + step_dt
 	var cur_tile := int(state.cel_cur)
@@ -1071,9 +1121,8 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 	if want_close:
 		if cur_target != rest_tile:
 			var close_p := _plan_anime_path(cur_tile, rest_tile, is_proud, mood_cls)
-			# Cap live close path to at most 1 clean passing cel + rest so mouth closes decisively without boiling
-			if close_p.size() > 2:
-				close_p = [int(close_p[close_p.size() / 2]), rest_tile]
+			if close_p.size() > 3:
+				close_p = [int(close_p[close_p.size() / 3]), int(close_p[(close_p.size() * 2) / 3]), rest_tile]
 			state.cel_queue = close_p
 			q_tiles = close_p
 			state.cel_target = rest_tile
@@ -1083,21 +1132,28 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 		var can_switch := float(state.cel_lock_t) <= 0.0 or (is_urgent and float(state.cel_lock_t) <= ANIM_DT * 1.5)
 		if can_switch:
 			var new_p := _plan_anime_path(cur_tile, desired_v, is_proud, mood_cls)
-			# Cap live syllable transition to at most 1 hand-inked midpoint + target (crisp readable 1989 anime, ZERO chin boil!)
-			if new_p.size() > 2:
-				new_p = [int(new_p[new_p.size() / 2]), desired_v]
+			var cur_op := float(_tile_openness.get(cur_tile, 0.0))
+			var tgt_op := float(_tile_openness.get(desired_v, 0.0))
+			var max_steps := 3 if absf(tgt_op - cur_op) >= 0.44 else 2
+			if new_p.size() > max_steps:
+				if max_steps == 3:
+					new_p = [int(new_p[new_p.size() / 3]), int(new_p[(new_p.size() * 2) / 3]), desired_v]
+				else:
+					new_p = [int(new_p[new_p.size() / 2]), desired_v]
 			state.cel_queue = new_p
 			q_tiles = new_p
 			state.cel_target = desired_v
 
-	# Advance cleanly ON TWOS (83ms per hand-inked cel) and hold landed vowels cleanly ON THREES (125ms)!
-	if not q_tiles.is_empty() and step_dt > 0.0 and float(state.cel_step_t) >= ANIM_DT * 2.0 - 0.002:
+	# Advance passing cels smoothly ON ONES (41.7ms) when traversing a multi-step jaw arc,
+	# and ON TWOS (83.3ms) for small 1-step updates, holding landed key poses cleanly (104-125ms)!
+	var step_need := (ANIM_DT - 0.002) if q_tiles.size() >= 2 else (ANIM_DT * 1.9 - 0.002)
+	if not q_tiles.is_empty() and step_dt > 0.0 and float(state.cel_step_t) >= step_need:
 		state.cel_step_t = 0.0
 		var nxt_tile := int(q_tiles.pop_front())
 		state.cel_cur = nxt_tile
 		cur_tile = nxt_tile
 		if q_tiles.is_empty() and nxt_tile != rest_tile:
-			state.cel_lock_t = ANIM_DT * 2.9  # confident 3-frame anime key hold (125ms)
+			state.cel_lock_t = ANIM_DT * 2.4  # confident 2.5-frame anime key hold (104ms)
 
 	# 100% PURE SINGLE HAND-DRAWN CEL PER FRAME (vis_blend = 0.0 — ZERO optical-flow sludge, ZERO crossfade ghosting!)
 	var vis_a := cur_tile
@@ -1418,11 +1474,16 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 	elif actor == "driver": station_id = 2.0
 	elif actor == "loader": station_id = 3.0
 
-	# Pure 24fps Hand-Inked NB3 Wilson Right-Arm Cel State Machine (pose transitions + vocal-beat emphasis!)
+	# Pure 24fps Hand-Inked NB3 Wilson Right-Arm + Left-Arm Cel State Machine (5-7f ease-in/out pose transitions + vocal beats!)
 	var arm_tile := 0
+	var arm_tile_b := 0
+	var arm_blend_t := 0.0
+	var larm_tile := 0
 	var arm_enabled := false
 	var arm_rect_v := Vector4(74.0, 30.0, 78.0, 138.0)
-	var arm_grid_v := Vector2(5.0, 4.0)
+	var arm_grid_v := Vector2(9.0, 4.0)
+	var larm_rect_v := Vector4(168.0, 118.0, 62.0, 50.0)
+	var larm_grid_v := Vector2(4.0, 1.0)
 	if not is_crew and not face_occluded:
 		var kparts := key.split(":")
 		var w_style := kparts[1] if kparts.size() >= 2 else "classic"
@@ -1433,9 +1494,16 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 			var or_arr = arm_m.get("office_rect", [74.0, 30.0, 78.0, 138.0])
 			if or_arr is Array and or_arr.size() >= 4:
 				arm_rect_v = Vector4(float(or_arr[0]), float(or_arr[1]), float(or_arr[2]), float(or_arr[3]))
-			var gr_arr = arm_m.get("grid", [5, 4])
+			var gr_arr = arm_m.get("grid", [9, 4])
 			if gr_arr is Array and gr_arr.size() >= 2:
 				arm_grid_v = Vector2(float(gr_arr[0]), float(gr_arr[1]))
+			var lor_arr = arm_m.get("left_office_rect", [168.0, 118.0, 62.0, 50.0])
+			if lor_arr is Array and lor_arr.size() >= 4:
+				larm_rect_v = Vector4(float(lor_arr[0]), float(lor_arr[1]), float(lor_arr[2]), float(lor_arr[3]))
+			var lgr_arr = arm_m.get("left_grid", [4, 1])
+			if lgr_arr is Array and lgr_arr.size() >= 2:
+				larm_grid_v = Vector2(float(lgr_arr[0]), float(lgr_arr[1]))
+
 			var prev_pose := int(speech.get("prev_pose", -1))
 			if bool(speech.get("pose_changed", false)) and prev_pose >= 0 and prev_pose != pose_idx:
 				var tr_key := "%d-%d" % [prev_pose, pose_idx]
@@ -1446,20 +1514,29 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 						q_new.append(int(tid_v))
 					q_new.append(0) # settle squarely on target pose's canonical hand
 					state.arm_queue = q_new
+					state.arm_q_total = q_new.size()
 					state.arm_tile = int(q_new[0])
 					state.arm_step_t = 0.0
 					state.arm_hold_t = 0.0
-					state.arm_beat_cd = 0.55
+					state.arm_beat_cd = 0.75
 			var aq: Array = state.arm_queue
 			if not aq.is_empty():
 				state.arm_step_t = float(state.arm_step_t) + step_dt
-				# Crisp anime twos (2 frames @ 24fps = 0.0833s per hand-inked arm cel)
-				if float(state.arm_step_t) >= ANIM_DT * 2.0 - 0.002:
+				# True 1989 anime ease-in/out timing: 2f ease-in at start, fast 1f mid-arc, 2f ease-out settle!
+				var q_tot := maxi(int(state.arm_q_total), aq.size())
+				var q_idx := q_tot - aq.size()
+				var is_edge := (q_idx == 0) or (aq.size() <= 2)
+				var dur_cel := (ANIM_DT * 2.0) if is_edge else ANIM_DT
+				if float(state.arm_step_t) >= dur_cel - 0.002:
 					state.arm_step_t = 0.0
 					aq.pop_front()
 					state.arm_tile = int(aq[0]) if not aq.is_empty() else 0
 				else:
 					state.arm_tile = int(aq[0])
+					# Subtle clean interpolation ONLY on 2-frame ease ticks between adjacent hand cels
+					if is_edge and aq.size() >= 2 and int(aq[1]) > 0 and float(state.arm_step_t) >= ANIM_DT - 0.004:
+						arm_tile_b = int(aq[1])
+						arm_blend_t = 0.35
 			else:
 				state.arm_hold_t = float(state.arm_hold_t) + step_dt
 				state.arm_beat_cd = maxf(0.0, float(state.arm_beat_cd) - step_dt)
@@ -1478,7 +1555,7 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 							state.arm_tile = int(cyc_arr[nidx])
 							state.arm_hold_t = 0.0
 					else:
-						# Dignified, weighty military gesture hold (0.55..0.72s) before settling calmly back to base pose
+						# Dignified, weighty military gesture hold (0.55..0.68s) before settling calmly back to base pose
 						var hold_lim := 0.55 if pose_idx == 1 else 0.68
 						if float(state.arm_hold_t) >= hold_lim:
 							var nidx2: int = (int(state.arm_cycle_idx) + 1) % cyc_arr.size()
@@ -1491,13 +1568,67 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 					if int(state.arm_tile) != 0 and float(state.arm_hold_t) >= 0.24:
 						state.arm_tile = 0
 						state.arm_hold_t = 0.0
-						state.arm_beat_cd = 0.35
+						state.arm_beat_cd = 0.45
+
+			# Subtle Left-Arm Desk-Life State Machine (keeps left hand naturally alive on heavy emphasis!)
+			state.larm_hold_t = float(state.larm_hold_t) + step_dt
+			state.larm_cd = maxf(0.0, float(state.larm_cd) - step_dt)
+			var lcyc_map: Dictionary = arm_m.get("left_speaking_cycles", {})
+			var lcyc_raw = lcyc_map.get(str(pose_idx), [])
+			var lcyc_arr: Array = lcyc_raw if lcyc_raw is Array else []
+			if speaking and bool(state.voice_open) and lcyc_arr.size() >= 2:
+				if int(state.larm_tile) == 0:
+					if float(state.ac_e_smooth) > 0.34 and float(state.larm_cd) <= 0.0:
+						var li: int = (int(state.larm_idx) + 1) % lcyc_arr.size()
+						if int(lcyc_arr[li]) == 0:
+							li = (li + 1) % lcyc_arr.size()
+						state.larm_idx = li
+						state.larm_tile = int(lcyc_arr[li])
+						state.larm_hold_t = 0.0
+				elif float(state.larm_hold_t) >= 0.72:
+					state.larm_tile = 0
+					state.larm_hold_t = 0.0
+					state.larm_cd = 1.85
+			elif int(state.larm_tile) != 0 and float(state.larm_hold_t) >= 0.32:
+				state.larm_tile = 0
+				state.larm_hold_t = 0.0
+				state.larm_cd = 1.10
+
 			arm_tile = int(state.arm_tile)
+			larm_tile = int(state.larm_tile)
 			mat.set_shader_parameter("vance_arm_atlas", _ensure_wilson_arm_atlas(w_style))
 			mat.set_shader_parameter("u_v_arm_rect", arm_rect_v)
 			mat.set_shader_parameter("u_v_arm_meta", Vector4(float(arm_tile), arm_grid_v.x, arm_grid_v.y, 1.0))
+			mat.set_shader_parameter("u_v_arm_blend", Vector4(float(arm_tile_b), arm_blend_t, 0.0, 0.0))
+			mat.set_shader_parameter("u_v_larm_rect", larm_rect_v)
+			mat.set_shader_parameter("u_v_larm_meta", Vector4(float(larm_tile), arm_grid_v.x, arm_grid_v.y, 1.0))
 		else:
-			mat.set_shader_parameter("u_v_arm_meta", Vector4(0.0, 5.0, 4.0, 0.0))
+			mat.set_shader_parameter("u_v_arm_meta", Vector4(0.0, 10.0, 4.0, 0.0))
+			mat.set_shader_parameter("u_v_arm_blend", Vector4.ZERO)
+			mat.set_shader_parameter("u_v_larm_meta", Vector4(0.0, 10.0, 4.0, 0.0))
+
+	# Expression-matched alarmed blinks/tense (184..187), stern micro-brows (188..191), & hand-inked crew impact-brace cels!
+	var use_al_blink := is_crew and active_expr_slot == "alarmed" and bool(entry.get("has_alarmed_blink_tiles", false))
+	var use_st_brow := is_crew and active_expr_slot == "stern" and bool(entry.get("has_stern_brow_tiles", false))
+	var al_blink_w := blink_w if use_al_blink else 0.0
+	var neutral_blink_w := 0.0 if use_al_blink else blink_w
+	var al_tense_w := 1.0 if (use_al_blink and speaking and bool(state.voice_open) and float(state.ac_e_smooth) > 0.56) else 0.0
+	var want_sb := 1.0 if (use_st_brow and speaking and bool(state.voice_open) and float(state.ac_e_smooth) > 0.44) else 0.0
+	state.stern_brow_w = move_toward(float(state.stern_brow_w), want_sb, (step_dt / 0.35 if want_sb > 0.5 else step_dt / 0.45) if step_dt > 0.0 else 1.0)
+	mat.set_shader_parameter("u_comic_expr_upper", Vector4(al_blink_w, al_tense_w, float(state.stern_brow_w) if use_st_brow else 0.0, 0.0))
+
+	# Hand-inked 1989 anime crew combat impact-brace cels (reuses vance_expr_tex -> 0 extra samplers!)
+	var action_mix := 0.0
+	var avail_acts: Dictionary = action_textures.get(key, {})
+	if is_crew and not avail_acts.is_empty() and c_imp_fx is Dictionary and not c_imp_fx.is_empty():
+		var a_kind := str(c_imp_fx.get("kind", ""))
+		var a_age := float(c_imp_fx.get("age", 99.0))
+		if a_kind in ["hit", "cannon", "damage"] and a_age >= 0.01 and a_age < 0.28:
+			var a_slot := "brace_100" if (a_age >= 0.075 and a_age < 0.205 and avail_acts.has("brace_100")) else ("brace_50" if avail_acts.has("brace_50") else "")
+			if not a_slot.is_empty():
+				mat.set_shader_parameter("vance_expr_tex", avail_acts[a_slot])
+				action_mix = 1.0
+	mat.set_shader_parameter("u_v_action_mix", action_mix)
 
 	# Upgrade #5: Wilson pose-specific hand/pistol/thumbs-up gesture emphasis!
 	var gest_vec := Vector4(0.24, 0.72, 0.15, 0.0)
@@ -1515,7 +1646,7 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 	mat.set_shader_parameter("u_comic_mouth_rect", Vector4(float(mr[0]), float(mr[1]), float(mr[2]), float(mr[3])))
 	mat.set_shader_parameter("u_comic_eye_rect", Vector4(float(er[0]), float(er[1]), float(er[2]), float(er[3])))
 	mat.set_shader_parameter("u_comic_viseme", Vector4(float(vis_a), float(vis_b), vis_blend, 1.0 if has_atlas else 0.0))
-	mat.set_shader_parameter("u_comic_eye_state", Vector4(gx_eff, gy_eff, blink_w, catch_gain))
+	mat.set_shader_parameter("u_comic_eye_state", Vector4(gx_eff, gy_eff, neutral_blink_w, catch_gain))
 	mat.set_shader_parameter("u_comic_upper", Vector4(float(state.brow_up_w), float(state.squint_w), 1.0 if has_acting_tiles else 0.0, float(state.glare_w)))
 	mat.set_shader_parameter("u_comic_extra", Vector4(1.0 if has_half_blink else 0.0, float(state.cheek_grit_w), station_id, phase_t))
 	mat.set_shader_parameter("u_comic_rig", Vector4(rig_dx, rig_dy, rig_roll, rig_piv_y))

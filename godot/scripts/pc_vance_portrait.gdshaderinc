@@ -15,8 +15,10 @@ uniform sampler2D vance_atlas : filter_linear_mipmap, repeat_disable; // 5x5 pre
 uniform sampler2D vance_expr_tex : filter_linear_mipmap, repeat_disable;
 uniform sampler2D vance_bg_tex : filter_linear_mipmap, repeat_disable; // bespoke M1 Abrams crew station interior
 uniform float u_v_expr_mix = 0.0;
+uniform float u_v_action_mix = 0.0; // when 1.0 on crew, vance_expr_tex carries the hand-inked nod/brace action cel (0 extra samplers!)
 uniform float u_v_edge_lock = 0.0;
 uniform float u_comic_bg_enabled = 0.0;
+uniform vec4 u_comic_expr_upper = vec4(0.0, 0.0, 0.0, 0.0); // x=alarmed_blink_w, y=alarmed_tense_w, z=stern_brow_w, w=stern_calm_w
 
 // Comic-native animation uniforms:
 // u_comic_mouth_rect: vec4(x0, y0, w, h) in portrait UV space
@@ -172,7 +174,7 @@ vec4 vance_evaluate_portrait(sampler2D src_tex, vec2 uv, bool premul_src) {
 	// Keep painted comic skin & eyes 100% solid (ZERO UV stretching anywhere on the face!)
 	vec2 uv_face = uv_clamped;
 
-	// Uniform-flow portrait + expression + 16x16 dense comic mouth + crisp drawn upper-face/blink cels
+	// Uniform-flow portrait + expression/action cel + 16x16 dense comic mouth + crisp drawn upper-face/blink cels
 	vec4 base_rig = texture(src_tex, uv_face, -0.35);
 	vec4 expr_rig = texture(vance_expr_tex, uv_face, -0.35);
 
@@ -226,6 +228,18 @@ vec4 vance_evaluate_portrait(sampler2D src_tex, vec2 uv, bool premul_src) {
 	float sk_idx = 232.0 + clamp(floor(sk_w * 8.0 - 0.001), 0.0, 7.0);
 	vec4 skeptical_tile = _sample_comic_tile(e_local, _comic_tile_cr(sk_idx));
 
+	// Expression-matched crew alarmed blinks (184..186), alarmed tense brow (187), & stern micro-brows (188..191)
+	float ab_w = clamp(u_comic_expr_upper.x, 0.0, 1.0);
+	float ab_on = step(0.08, ab_w);
+	float ab_idx = 184.0 + clamp(floor(ab_w * 3.0 - 0.001), 0.0, 2.0);
+	vec4 al_blink_tile = _sample_comic_tile(e_local, _comic_tile_cr(ab_idx));
+	float at_on = step(0.45, u_comic_expr_upper.y) * (1.0 - ab_on);
+	vec4 al_tense_tile = _sample_comic_tile(e_local, _comic_tile_cr(187.0));
+	float sb_w = clamp(u_comic_expr_upper.z, 0.0, 1.0);
+	float sb_on = step(0.10, sb_w);
+	float sb_idx = (u_comic_expr_upper.w > 0.5) ? 191.0 : (188.0 + clamp(floor(sb_w * 3.0 - 0.001), 0.0, 2.0));
+	vec4 st_brow_tile = _sample_comic_tile(e_local, _comic_tile_cr(sb_idx));
+
 	if (!vance_enabled) {
 		return orig_src;
 	}
@@ -242,11 +256,21 @@ vec4 vance_evaluate_portrait(sampler2D src_tex, vec2 uv, bool premul_src) {
 
 	float expr_gate = u_v_edge_lock > 0.5 ? step(0.004, face_act) : 1.0;
 	vec4 base_col = mix(base_rig, expr_rig, clamp(u_v_expr_mix, 0.0, 1.0) * expr_gate);
+	float act_on = step(0.5, u_v_action_mix) * (premul_src ? 0.0 : 1.0);
+	if (act_on > 0.5) {
+		// Crew hand-inked action cel (nod / alert / recoil-brace) carried via vance_expr_tex (0 extra samplers!)
+		float b_exc = expr_rig.b - max(expr_rig.r, expr_rig.g);
+		float act_bg = smoothstep(0.14, 0.28, b_exc) * step(0.45, expr_rig.b);
+		if (act_bg > 0.65) {
+			return vec4(backdrop_rgb, orig_src.a);
+		}
+		base_col = expr_rig;
+	}
 
 	float out_alpha = premul_src ? (base_col.a * in_bounds) : orig_src.a;
 	vec3 rgb = premul_src ? (out_alpha > 0.001 ? clamp(base_col.rgb / out_alpha, vec3(0.0), vec3(1.0)) : vec3(0.0)) : base_col.rgb;
 
-	float has_atlas = step(0.5, u_comic_viseme.w);
+	float has_atlas = step(0.5, u_comic_viseme.w) * (1.0 - act_on);
 
 	// 4. Pure Single-Tile 236-Position Hand-Inked + Optical-Flow Cel Mouth Composite (ZERO ghosting!)
 	float m_gate = in_mouth * has_atlas * expr_gate;
@@ -282,6 +306,14 @@ vec4 vance_evaluate_portrait(sampler2D src_tex, vec2 uv, bool premul_src) {
 
 	vec3 b_rgb = blink_tile.a > 0.002 ? clamp(blink_tile.rgb / blink_tile.a, vec3(0.0), vec3(1.0)) : rgb;
 	rgb = mix(rgb, b_rgb, clamp(blink_tile.a, 0.0, 1.0) * bl_on * in_eye * has_atlas * expr_gate);
+
+	// Expression-matched alarmed tense/blink & stern micro-brow composites (100% matched to active expression plate!)
+	vec3 at_rgb = al_tense_tile.a > 0.002 ? clamp(al_tense_tile.rgb / al_tense_tile.a, vec3(0.0), vec3(1.0)) : rgb;
+	rgb = mix(rgb, at_rgb, clamp(al_tense_tile.a, 0.0, 1.0) * at_on * in_eye * has_atlas * expr_gate);
+	vec3 ab_rgb = al_blink_tile.a > 0.002 ? clamp(al_blink_tile.rgb / al_blink_tile.a, vec3(0.0), vec3(1.0)) : rgb;
+	rgb = mix(rgb, ab_rgb, clamp(al_blink_tile.a, 0.0, 1.0) * ab_on * in_eye * has_atlas * expr_gate);
+	vec3 sb_rgb = st_brow_tile.a > 0.002 ? clamp(st_brow_tile.rgb / st_brow_tile.a, vec3(0.0), vec3(1.0)) : rgb;
+	rgb = mix(rgb, sb_rgb, clamp(st_brow_tile.a, 0.0, 1.0) * (sb_on + step(0.5, u_comic_expr_upper.w)) * in_eye * has_atlas * expr_gate);
 
 	// 6. Crisp 3D Corneal Catchlight Glint on Clear Eyes (curved-cornea parallax + cockpit light tint, vanishes on blink)
 	if (has_clear_eyes > 0.5 && eye_open > 0.05) {

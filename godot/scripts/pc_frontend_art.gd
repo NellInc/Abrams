@@ -147,6 +147,8 @@ func clear() -> void:
 	material.set_shader_parameter("scene_enabled",false)
 	material.set_shader_parameter("vance_enabled",false)
 	material.set_shader_parameter("u_v_arm_meta",Vector4.ZERO)
+	material.set_shader_parameter("u_v_arm_blend",Vector4.ZERO)
+	material.set_shader_parameter("u_v_larm_meta",Vector4.ZERO)
 	vance_state.clear()
 
 func reset_motion() -> void:
@@ -165,6 +167,8 @@ func reset_motion() -> void:
 		material.set_shader_parameter("vance_enabled", false)
 		material.set_shader_parameter("u_v_expr_mix", 0.0)
 		material.set_shader_parameter("u_v_arm_meta", Vector4.ZERO)
+		material.set_shader_parameter("u_v_arm_blend", Vector4.ZERO)
+		material.set_shader_parameter("u_v_larm_meta", Vector4.ZERO)
 	queue_redraw()
 
 func set_hud_style(style: String) -> void:
@@ -604,6 +608,8 @@ func advance(delta: float, voice_state: Dictionary = {}, dialogue_override: Stri
 		if material is ShaderMaterial and bool(material.get_shader_parameter("vance_enabled")):
 			material.set_shader_parameter("vance_enabled", false)
 			material.set_shader_parameter("u_v_arm_meta", Vector4.ZERO)
+			material.set_shader_parameter("u_v_arm_blend", Vector4.ZERO)
+			material.set_shader_parameter("u_v_larm_meta", Vector4.ZERO)
 			_restore_static_wilson_rect()
 			vance_state.clear()
 			queue_redraw()
@@ -640,7 +646,11 @@ func advance(delta: float, voice_state: Dictionary = {}, dialogue_override: Stri
 		if pose_changed and (pose == 2 or _wilson_prev_pose == 2):
 			var fp_texs: Array = vance.get_wilson_facepalm_frames(wilson_style)
 			if fp_texs.size() >= 3:
-				_wilson_fp_queue = [fp_texs[0], fp_texs[1], fp_texs[2]] if pose == 2 else [fp_texs[2], fp_texs[1], fp_texs[0]]
+				if pose == 2:
+					_wilson_fp_queue = fp_texs.duplicate()
+				else:
+					_wilson_fp_queue = fp_texs.duplicate()
+					_wilson_fp_queue.reverse()
 	elif dialogue != _wilson_dialogue:
 		# Typewriter-aware speech tracking: BRIEF.EXE & END.EXE print dialogue progressively.
 		# When new characters extend the current text prefix, NEVER reset the speech clock!
@@ -711,7 +721,8 @@ func advance(delta: float, voice_state: Dictionary = {}, dialogue_override: Stri
 		material.set_shader_parameter("portrait", _wilson_fp_queue[0])
 		material.set_shader_parameter("portrait_rect", WILSON_LOCKED_RECTS[2])
 		_wilson_fp_step_t += step_dt
-		if _wilson_fp_step_t >= VanceEngine.ANIM_DT * 2.0 - 0.002:
+		var fp_dur := VanceEngine.ANIM_DT if _wilson_fp_queue.size() > 2 else (VanceEngine.ANIM_DT * 2.0)
+		if _wilson_fp_step_t >= fp_dur - 0.002:
 			_wilson_fp_step_t = 0.0
 			_wilson_fp_queue.pop_front()
 			if _wilson_fp_queue.is_empty() and pose >= 0 and pose < portraits.size():

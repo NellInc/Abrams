@@ -286,13 +286,17 @@ func run() -> void:
 	var st_sub: Dictionary = engine.apply_to_material(lock_mat, "wilson:classic:5", 1.0 / 60.0, w62_sil, true)
 	check(absf(float(st_sub.get("rig_dx", 0.0)) - float(st_sil0.get("rig_dx", 0.0))) < 1e-6 and int(st_sub.get("vis_a", -1)) == 36, "24fps clock lock holds exact frame across 60Hz sub-tick")
 
-	# Verify Col. Wilson pure hand-inked NB3 right-arm & facepalm cel atlases + pose transition + speaking beats
-	check(engine.wilson_arm_meta.has("classic") and engine.wilson_arm_meta.has("ega"), "Wilson Classic & EGA 5x4 hand/arm cel atlases registered in catalog.json")
+	# Verify Col. Wilson pure hand-inked NB3 9x4 right-arm, 4x1 left-arm, & 7-frame facepalm cel atlases + smooth pose transitions
+	check(engine.wilson_arm_meta.has("classic") and engine.wilson_arm_meta.has("ega"), "Wilson Classic & EGA 9x4 hand/arm cel atlases registered in catalog.json")
 	for ws in ["classic", "ega"]:
 		var a_tex: Texture2D = engine._ensure_wilson_arm_atlas(ws)
-		check(a_tex != null and a_tex != engine.fallback_atlas, "Wilson %s 5x4 hand/arm cel atlas loads cleanly" % ws)
+		check(a_tex != null and a_tex != engine.fallback_atlas, "Wilson %s 10x4 unified right+left arm cel atlas loads cleanly" % ws)
+		check(int(engine.wilson_arm_meta[ws].get("left_slot_base", 0)) == 36, "Wilson %s left-arm desk cels packed into slots 37..40" % ws)
 		var fp_arr: Array = engine.get_wilson_facepalm_frames(ws)
-		check(fp_arr.size() >= 3, "Wilson %s 0<->2 facepalm transition frames present (got %d)" % [ws, fp_arr.size()])
+		check(fp_arr.size() >= 6, "Wilson %s 0<->2 7-frame facepalm transition sequence present (got %d)" % [ws, fp_arr.size()])
+		var tr_m: Dictionary = engine.wilson_arm_meta[ws].get("transitions", {})
+		for trk in ["0-1", "1-0", "0-5", "5-0", "3-4", "4-3", "0-4", "4-0", "1-5", "5-1", "1-4", "4-1", "5-4", "4-5"]:
+			check(tr_m.has(trk) and (tr_m[trk] as Array).size() >= 4, "Wilson %s smooth multi-frame transition %s present" % [ws, trk])
 	var arm_mat := ShaderMaterial.new()
 	engine.reset_state("wilson:classic:1")
 	var w_tr_sp := {
@@ -301,7 +305,7 @@ func run() -> void:
 		"emotion": "stern", "expr_slot": "stern", "pose_changed": true, "prev_pose": 0, "snap_emotion": true,
 	}
 	var st_arm0: Dictionary = engine.apply_to_material(arm_mat, "wilson:classic:1", 1.0 / 24.0, w_tr_sp, true)
-	check(int(st_arm0.get("arm_tile", 0)) == 1, "Wilson 0->1 pose transition starts on hand-inked arm cel #1 (got %d)" % int(st_arm0.get("arm_tile", 0)))
+	check(int(st_arm0.get("arm_tile", 0)) == 21, "Wilson 0->1 fine pose transition starts on hand-inked arm cel #21 (got %d)" % int(st_arm0.get("arm_tile", 0)))
 	w_tr_sp["pose_changed"] = false
 	w_tr_sp["prev_pose"] = -1
 	w_tr_sp["snap_emotion"] = false
@@ -312,7 +316,7 @@ func run() -> void:
 		var at_v := int(st_af.get("arm_tile", 0))
 		if not (at_v in saw_arm_seq):
 			saw_arm_seq.append(at_v)
-	check(saw_arm_seq.has(2) and saw_arm_seq.has(3) and saw_arm_seq.has(0), "Wilson 0->1 steps cleanly through arm cels 1->2->3->0 (saw %s)" % [str(saw_arm_seq)])
+	check(saw_arm_seq.has(22) and saw_arm_seq.has(23) and saw_arm_seq.has(3) and saw_arm_seq.has(24) and saw_arm_seq.has(0), "Wilson 0->1 steps smoothly through 5-frame arc 21->22->23->3->24->0 (saw %s)" % [str(saw_arm_seq)])
 	engine = null
 
 	# Verify 25Hz spectral sibilant boost snaps S/SH cleanly during high-frequency bursts & plosive P/B emits mbp_release (29)!

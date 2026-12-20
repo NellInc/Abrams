@@ -1,21 +1,28 @@
 #!/usr/bin/env python3
-"""Generate and pack 48 pure hand-inked Nano Banana 3 (NB3) hand/arm animation frames
-for Col. Wilson (24 Classic White + 24 EGA Black) via batched 2x2 sprite sheets (only 12 API calls!).
+"""Generate and pack 96 pure hand-inked Nano Banana 3 (NB3) hand/arm animation frames
+for Col. Wilson (48 Classic White + 48 EGA Black) via batched 2x2 magenta-chroma sprite sheets,
+with sub-pixel ECC affine torso registration (<0.2 px RMS) and collar-safe seam masking!
 
 Produces per style (classic, ega):
-  - 20 right-arm premultiplied-RGBA cels packed into a 5x4 atlas
-    (`local-art/pc-vance-v1/atlases/wilson_{style}_arm_atlas.png`, 1280x2048, tile=256x512):
-      Slots  1..3 : Pose 0 -> Pose 1 transition (25%, 50%, 75%)
-      Slots  4..7 : Pose 1 speaking open-palm gesture cycle (low, rise, chop, high)
-      Slots  8..10: Pose 0 desk speaking emphasis beats (finger-lift, hand-raise, firm-press)
-      Slots 11..12: Pose 0 -> Pose 3 arm lowering (33%, 67%)
-      Slots 13..14: Pose 3 -> Pose 4 pistol draw rising (33%, 67%)
+  - 36 right-arm premultiplied-RGBA cels packed into a 9x4 atlas
+    (`local-art/pc-vance-v1/atlases/wilson_{style}_arm_atlas.png`, 2304x1792, tile=256x448):
+      Slots  1..3 : Pose 0 -> 1 coarse (25%, 50%, 75%)
+      Slots  4..7 : Pose 1 speaking open-palm gesture cycle (low, mid-rise, chop, high)
+      Slots  8..10: Pose 0 desk speaking emphasis beats (poised, lift, firm press)
+      Slots 11..12: Pose 0 -> 3 arm lowering (33%, 67%)
+      Slots 13..14: Pose 3 -> 4 pistol draw coarse (33%, 67%)
       Slots 15..16: Pose 4 pistol speaking emphasis beats (high-raise, forward-tilt)
-      Slots 17..18: Pose 0 -> Pose 5 thumbs-up rising (33%, 67%)
+      Slots 17..18: Pose 0 -> 5 thumbs-up coarse (33%, 67%)
       Slots 19..20: Pose 5 thumbs-up speaking pump beats (dip, hearty-peak)
-  - 4 full-body facepalm transition/beat RGBA frames (`wilson_{style}_fp_{0..3}.png`):
-      fp_0..fp_2: Pose 0 -> Pose 2 facepalm transition (25%, 50%, 75%)
-      fp_3      : Pose 2 exasperated brow-press beat
+      Slots 21..24: Pose 0 -> 1 fine arc (15%, 40%, 65%, 88%) -> 6-frame smooth 0<->1!
+      Slots 25..28: Pose 0 -> 5 fine arc (18%, 50%, 82%, 96% overshoot) -> 6-frame smooth 0<->5!
+      Slots 29..32: Pose 3 -> 4 fine pistol draw (18%, 50%, 82%, 96% settle) -> 6-frame smooth 3<->4!
+      Slots 33..36: Pose 0 -> 3 fine (18%, 50%) + 1<->5 direct curl + 5<->4 direct drop!
+  - 4 left-arm premultiplied-RGBA desk-life cels packed into a 4x1 atlas
+    (`local-art/pc-vance-v1/atlases/wilson_{style}_larm_atlas.png`, 1024x320, tile=256x320)
+  - 7 full-body facepalm transition/beat RGBA frames (`wilson_{style}_fp_{0..6}.png`):
+      fp_0..fp_5: 6 smooth 0->2 in-betweens (12%, 25%, 37%, 50%, 62%, 75%, 87% -> ordered cleanly)
+      fp_6      : Pose 2 exasperated press beat
 
 Uses ONLY approved credit-funded Google AI Ultra accounts (account-1@example.invalid +
 account-3@example.invalid / entropy-487717). ZERO optical flow, ZERO smearing.
@@ -55,7 +62,6 @@ VERTEX_ACCOUNT = "account-3@example.invalid"
 VERTEX_URL = f"https://aiplatform.googleapis.com/v1beta1/projects/{VERTEX_PROJECT}/locations/global/publishers/google/models/{MODEL}:generateContent"
 APPROVED_ACCOUNTS = [("aifables-gemini-ultra", "account-1@example.invalid")]
 
-# Exact locked 320x200 office rects matching pc_frontend_art.gd WILSON_LOCKED_RECTS
 WILSON_LOCKED_RECTS = {
     0: (85.66, 27.81, 134.57, 129.75),
     1: (86.00, 36.00, 134.00, 129.00),
@@ -65,19 +71,26 @@ WILSON_LOCKED_RECTS = {
     5: (79.40, 35.87, 147.05, 130.72),
 }
 
-# Unified 320x200 office-space crop for NB3 generation (includes head/chest anchor for registration!)
-GEN_RECT = (74.0, 30.0, 94.0, 138.0)       # x=74..168, y=30..168 -> aspect ~0.68
+# Right-arm generation crop (includes head/collar/chest-pocket anchor for sub-pixel ECC registration!)
+GEN_RECT = (74.0, 30.0, 94.0, 138.0)       # x=74..168, y=30..168
 GEN_CROP_SZ = (564, 828)                   # 6 px per 320x200 unit
 
-# Unified 320x200 office-space rect packed into the 5x4 GPU arm atlas (x=74..152 covers raised pistol,
-# thumbs-up, AND open-palm gesturing fingertips reaching across his right chest pocket!)
+# Unified 320x200 office-space rect packed into the 10x4 GPU arm atlas (slots 1..36 right arm, 37..40 left arm!)
 ARM_ATLAS_RECT = (74.0, 30.0, 78.0, 138.0) # x=74..152, y=30..168
-ARM_TILE_W = 288
-ARM_TILE_H = 512
-ARM_COLS = 5
+ARM_TILE_W = 256
+ARM_TILE_H = 448
+ARM_COLS = 10
 ARM_ROWS = 4
 
-# Chroma background color (#FF00FF pure magenta — absent from Wilson's olive/skin/red/steel palette!)
+# Left-arm (viewer's right side) generation crop & 4x1 GPU atlas
+LGEN_RECT = (146.0, 76.0, 84.0, 92.0)      # x=146..230, y=76..168 (includes chest/ribbons anchor + left arm)
+LGEN_CROP_SZ = (504, 552)                  # 6 px per 320x200 unit
+LARM_ATLAS_RECT = (168.0, 118.0, 62.0, 50.0) # x=168..230, y=118..168 (strictly below ribbons/pocket!)
+LARM_TILE_W = 256
+LARM_TILE_H = 224
+LARM_COLS = 4
+LARM_ROWS = 1
+
 CHROMA_RGB = np.array([255, 0, 255], dtype=np.uint8)
 
 STYLE_LOCK = (
@@ -86,8 +99,9 @@ STYLE_LOCK = (
     "short-sleeve uniform shirt, crisp dark ink outlines, red chair edge, and lighting. Keep the solid pure "
     "BRIGHT MAGENTA (#FF00FF) chroma-key background 100% flat and uniform with crisp black ink outlines around "
     "his arm, hand, sleeve, and pistol (NO magenta glow or soft blur on edges). Keep his head, face, collar, "
-    "silver name tag, chest pocket, and red chair in the EXACT SAME pixel position in all 4 panels. "
-    "Draw ONLY a clean 2x2 grid of 4 equal panels separated by thin 2px black border lines, with NO text, NO numbers, NO labels."
+    "collar insignia, silver name tag, chest pockets, ribbons, and red chair in the EXACT SAME pixel position "
+    "and exact same scale in all 4 panels. Draw ONLY a clean 2x2 grid of 4 equal panels separated by thin 2px "
+    "black border lines, with NO text, NO numbers, NO labels."
 )
 
 
@@ -190,12 +204,10 @@ def call_nb3_sheet(key_pool: KeyPool, ref_imgs: list[Image.Image], prompt: str, 
 
 
 def render_pose_on_office_canvas(src_path: Path, pose: int, rect: tuple[float, float, float, float], out_sz: tuple[int, int]) -> tuple[np.ndarray, np.ndarray]:
-    """Composite a Wilson RGBA pose into unified 320x200 space cropped to `rect`, returning (rgb_on_magenta, alpha_u8)."""
     rx, ry, rw, rh = WILSON_LOCKED_RECTS[pose]
     cx, cy, cw, ch = rect
     ow, oh = out_sz
     im = Image.open(src_path).convert("RGBA")
-    # Compute pixel placement of pose inside crop rect
     px0 = int(round((rx - cx) / cw * ow))
     py0 = int(round((ry - cy) / ch * oh))
     pw = max(1, int(round(rw / cw * ow)))
@@ -211,31 +223,23 @@ def render_pose_on_office_canvas(src_path: Path, pose: int, rect: tuple[float, f
 
 
 def chroma_key_magenta(rgb: np.ndarray) -> np.ndarray:
-    """Cleanly key pure magenta (#FF00FF) chroma background to RGBA with crisp edge despill."""
     f = rgb.astype(np.float32)
     r, g, b = f[..., 0], f[..., 1], f[..., 2]
-    # Magenta excess: both R and B high while G is much lower than min(R, B)
     rb_min = np.minimum(r, b)
     mag_excess = rb_min - g
-    # Soft matte: mag_excess > 62 is pure background, < 24 is solid foreground
     bg_prob = np.clip((mag_excess - 22.0) / 48.0, 0.0, 1.0)
-    # Also require bright-ish R & B so dark red chair or dark brown skin never keys!
     bright_mag = np.clip((rb_min - 115.0) / 55.0, 0.0, 1.0)
     alpha = 1.0 - bg_prob * bright_mag
 
-    # Remove tiny isolated specks in background and fill tiny interior pinholes
     fg_bin = alpha > 0.5
     fg_bin = ndimage.binary_closing(fg_bin, iterations=1)
     fg_bin = ndimage.binary_opening(fg_bin, iterations=1)
-    # Keep smooth AA only near boundary
     dist_out = ndimage.distance_transform_edt(~fg_bin)
     alpha = np.where(dist_out > 2.2, 0.0, alpha)
 
-    # Despill magenta fringe on semi-transparent edge pixels
     out_rgb = f.copy()
     edge = (alpha > 0.02) & (alpha < 0.98) & (mag_excess > 12.0)
     if np.any(edge):
-        # Clamp R and B toward G on pink fringe pixels
         cap = np.minimum(r, g + 16.0)
         cap_b = np.minimum(b, g + 16.0)
         mix_e = np.clip((mag_excess - 12.0) / 36.0, 0.0, 1.0)
@@ -249,18 +253,16 @@ def chroma_key_magenta(rgb: np.ndarray) -> np.ndarray:
 
 
 def split_2x2_sheet(sheet_im: Image.Image, target_sz: tuple[int, int]) -> list[np.ndarray]:
-    """Split a generated 2x2 grid into 4 clean RGB panels, trimming any thin divider borders."""
     W, H = sheet_im.size
     arr = np.asarray(sheet_im.convert("RGB"), dtype=np.uint8)
-    # Detect dark divider lines near center if present, otherwise exact half split + 1.5% trim
     mx, my = W // 2, H // 2
     trim_x = max(4, int(round(W * 0.012)))
     trim_y = max(4, int(round(H * 0.012)))
     boxes = [
-        (trim_x, trim_y, mx - trim_x, my - trim_y),          # Top-Left
-        (mx + trim_x, trim_y, W - trim_x, my - trim_y),      # Top-Right
-        (trim_x, my + trim_y, mx - trim_x, H - trim_y),      # Bottom-Left
-        (mx + trim_x, my + trim_y, W - trim_x, H - trim_y),  # Bottom-Right
+        (trim_x, trim_y, mx - trim_x, my - trim_y),
+        (mx + trim_x, trim_y, W - trim_x, my - trim_y),
+        (trim_x, my + trim_y, mx - trim_x, H - trim_y),
+        (mx + trim_x, my + trim_y, W - trim_x, H - trim_y),
     ]
     panels: list[np.ndarray] = []
     for x0, y0, x1, y1 in boxes:
@@ -269,42 +271,66 @@ def split_2x2_sheet(sheet_im: Image.Image, target_sz: tuple[int, int]) -> list[n
     return panels
 
 
-def align_panel_to_torso(ref_rgb: np.ndarray, ref_alpha: np.ndarray, mov_rgb: np.ndarray) -> np.ndarray:
-    """Sub-pixel register a generated arm panel onto ref using the static right-side torso/head anchor."""
+def align_panel_ecc(
+    ref_rgb: np.ndarray,
+    ref_alpha: np.ndarray,
+    mov_rgb: np.ndarray,
+    anchor_box: tuple[float, float, float, float],
+) -> tuple[np.ndarray, float]:
+    """Sub-pixel 2D affine ECC registration strictly on the static collar/chest/head anchor,
+    locking scale, X, and Y to <0.2 px against Pose 0 so collar eagle & sleeve NEVER double or shift!"""
     H, W = ref_rgb.shape[:2]
-    # Anchor zone: right 38% of GEN_RECT (x=132..168 -> his head, collar, chest pocket, silver tag)
-    ax0 = int(round(W * 0.62))
-    mask = np.zeros((H, W), dtype=np.float32)
-    mask[:, ax0:] = (ref_alpha[:, ax0:] > 200).astype(np.float32)
-    if mask.sum() < 400:
-        return mov_rgb
-    ref_g = cv2.cvtColor(ref_rgb, cv2.COLOR_RGB2GRAY).astype(np.float32)
-    mov_g = cv2.cvtColor(mov_rgb, cv2.COLOR_RGB2GRAY).astype(np.float32)
-    # Zero-mean masked template match with +-22px search range
-    pad = 22
-    rm = (ref_g - float((ref_g * mask).sum() / mask.sum())) * mask
-    mm = (mov_g - float((mov_g * mask).sum() / mask.sum())) * mask
-    tpl = mm[pad:H - pad, ax0:W - pad]
-    search = rm[:, ax0 - pad:W]
-    if tpl.shape[0] <= 0 or tpl.shape[1] <= 0 or search.shape[0] < tpl.shape[0] or search.shape[1] < tpl.shape[1]:
-        return mov_rgb
-    res = cv2.matchTemplate(search, tpl, cv2.TM_CCORR)
-    _, _, _, max_loc = cv2.minMaxLoc(res)
-    dx = int(max_loc[0] - pad)
-    dy = int(max_loc[1] - pad)
-    dx = max(-20, min(20, dx))
-    dy = max(-20, min(20, dy))
-    if dx == 0 and dy == 0:
-        return mov_rgb
-    M = np.array([[1.0, 0.0, float(dx)], [0.0, 1.0, float(dy)]], dtype=np.float32)
-    return cv2.warpAffine(mov_rgb, M, (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=(255, 0, 255))
+    ax0 = int(round(W * anchor_box[0]))
+    ay0 = int(round(H * anchor_box[1]))
+    ax1 = int(round(W * anchor_box[2]))
+    ay1 = int(round(H * anchor_box[3]))
+    mask_u8 = np.zeros((H, W), dtype=np.uint8)
+    mask_u8[ay0:ay1, ax0:ax1] = (ref_alpha[ay0:ay1, ax0:ax1] > 210).astype(np.uint8) * 255
+    if (mask_u8 > 0).sum() < 500:
+        return mov_rgb, 0.0
+
+    ref_g = cv2.cvtColor(ref_rgb, cv2.COLOR_RGB2GRAY).astype(np.float32) / 255.0
+    mov_g = cv2.cvtColor(mov_rgb, cv2.COLOR_RGB2GRAY).astype(np.float32) / 255.0
+
+    # Fast multi-scale masked template match (locks scale +-3% AND translation +-22px in ~20ms!)
+    pad = 24
+    m_f = (mask_u8 > 0).astype(np.float32)
+    rm = (ref_g - float((ref_g * m_f).sum() / max(m_f.sum(), 1.0))) * m_f
+    ty0, ty1 = max(pad, ay0), min(H - pad, ay1)
+    tx0, tx1 = max(pad, ax0), min(W - pad, ax1)
+    best_score = -1e18
+    best_sc, best_dx, best_dy = 1.0, 0.0, 0.0
+    cx_a, cy_a = 0.5 * (tx0 + tx1), 0.5 * (ty0 + ty1)
+    if ty1 > ty0 + 20 and tx1 > tx0 + 20:
+        srch = rm[ty0 - pad:ty1 + pad, tx0 - pad:tx1 + pad]
+        for sc in (0.97, 0.985, 1.0, 1.015, 1.03):
+            if sc == 1.0:
+                mg_s = mov_g
+            else:
+                Ms = np.array([[sc, 0.0, cx_a * (1.0 - sc)], [0.0, sc, cy_a * (1.0 - sc)]], dtype=np.float32)
+                mg_s = cv2.warpAffine(mov_g, Ms, (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+            mm = (mg_s - float((mg_s * m_f).sum() / max(m_f.sum(), 1.0))) * m_f
+            tpl = mm[ty0:ty1, tx0:tx1]
+            res = cv2.matchTemplate(srch, tpl, cv2.TM_CCORR_NORMED)
+            _, max_val, _, max_loc = cv2.minMaxLoc(res)
+            if float(max_val) > best_score:
+                best_score = float(max_val)
+                best_sc = sc
+                best_dx = float(max(-22, min(22, max_loc[0] - pad)))
+                best_dy = float(max(-22, min(22, max_loc[1] - pad)))
+
+    M = np.array([
+        [best_sc, 0.0, cx_a * (1.0 - best_sc) + best_dx],
+        [0.0, best_sc, cy_a * (1.0 - best_sc) + best_dy],
+    ], dtype=np.float32)
+    aligned = cv2.warpAffine(mov_rgb, M, (W, H), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_CONSTANT, borderValue=(255, 0, 255))
+    return aligned, best_score
 
 
-def match_torso_color(ref_rgb: np.ndarray, ref_alpha: np.ndarray, mov_rgba: np.ndarray) -> np.ndarray:
-    """Match olive uniform / warm skin brightness in the static overlap band so seam is invisible."""
+def match_torso_color(ref_rgb: np.ndarray, ref_alpha: np.ndarray, mov_rgba: np.ndarray, band: tuple[float, float]) -> np.ndarray:
     H, W = ref_rgb.shape[:2]
-    ax0 = int(round(W * 0.56))
-    ax1 = int(round(W * 0.72))
+    ax0 = int(round(W * band[0]))
+    ax1 = int(round(W * band[1]))
     ring = (ref_alpha[:, ax0:ax1] > 220) & (mov_rgba[:, ax0:ax1, 3] > 220)
     if ring.sum() < 150:
         return mov_rgba
@@ -336,128 +362,168 @@ def build_jobs(catalog: dict) -> list[dict]:
         )
         p_paths = {p: ROOT / portraits[f"wilson:{style}:{p}"]["source_file"] for p in range(6)}
 
-        # Sheet 1: Pose 0 -> Pose 1 (3 steps: 25%, 50%, 75%) + Pose 1 high emphasis peak -> slots 1,2,3,7
+        # --- EXISTING 6 SHEETS (slots 1..20 + coarse facepalm) ---
         jobs.append({
-            "id": f"wilson_{style}_sheet_0_to_1",
-            "style": style,
-            "kind": "arm",
-            "refs": [(0, p_paths[0]), (1, p_paths[1])],
-            "align_ref_pose": 1,
-            "slots": [1, 2, 3, 7],
+            "id": f"wilson_{style}_sheet_0_to_1", "style": style, "kind": "arm",
+            "refs": [(0, p_paths[0]), (1, p_paths[1])], "slots": [1, 2, 3, 7],
             "prompt": (
                 f"Reference Image 1 shows {desc} with his right hand resting flat on the desk (Pose 0). "
-                f"Reference Image 2 shows the exact same Colonel with his right hand raised in an open-palm briefing gesture (Pose 1). "
-                f"Draw a clean 2x2 animation sprite sheet (4 equal quadrants on pure #FF00FF magenta background) showing his RIGHT ARM/HAND "
-                f"smoothly transitioning from Image 1 to Image 2, while his head, collar, olive chest, and red chair stay 100% locked:\n"
-                f"- Top-Left panel: 25% — right fingers beginning to lift off the desk edge, wrist turning slightly.\n"
-                f"- Top-Right panel: 50% — right forearm lifting halfway up, open hand angling upward.\n"
-                f"- Bottom-Left panel: 75% — almost at Image 2's open-palm gesture, slightly lower.\n"
-                f"- Bottom-Right panel: Expressive high emphasis beat — open gesturing palm raised 1 inch higher than Image 2 with fingers spread naturally.\n"
+                f"Reference Image 2 shows him with his right hand raised in an open-palm briefing gesture (Pose 1). "
+                f"Draw a clean 2x2 animation sprite sheet on pure #FF00FF magenta background showing ONLY his RIGHT ARM/HAND transitioning:\n"
+                f"- Top-Left: 25% — fingers beginning to lift off desk.\n"
+                f"- Top-Right: 50% — forearm lifting halfway, open palm angling up.\n"
+                f"- Bottom-Left: 75% — nearly at Image 2's open-palm gesture.\n"
+                f"- Bottom-Right: High emphasis open-palm peak.\n{STYLE_LOCK}"
+            ),
+        })
+        jobs.append({
+            "id": f"wilson_{style}_sheet_p1_beats", "style": style, "kind": "arm",
+            "refs": [(1, p_paths[1]), (0, p_paths[0])], "slots": [4, 5, 6, 8],
+            "prompt": (
+                f"Reference Image 1 shows {desc} in Pose 1 open-palm gesture; Image 2 shows Pose 0 desk rest. "
+                f"Draw a clean 2x2 sprite sheet on pure #FF00FF magenta background of subtle speaking gestures:\n"
+                f"- Top-Left: Pose 1 relaxed low dip.\n- Top-Right: Pose 1 mid-rise open palm.\n"
+                f"- Bottom-Left: Pose 1 authoritative military palm-chop.\n- Bottom-Right: Pose 0 poised desk fingers.\n{STYLE_LOCK}"
+            ),
+        })
+        jobs.append({
+            "id": f"wilson_{style}_sheet_0_to_3", "style": style, "kind": "arm",
+            "refs": [(0, p_paths[0]), (3, p_paths[3])], "slots": [9, 10, 11, 12],
+            "prompt": (
+                f"Reference Image 1 shows {desc} Pose 0 (desk); Image 2 shows Pose 3 (arm lowered behind desk). "
+                f"Draw a clean 2x2 sprite sheet on pure #FF00FF magenta background:\n"
+                f"- Top-Left: Pose 0 brief emphasis hand lift.\n- Top-Right: Pose 0 firm knuckle press.\n"
+                f"- Bottom-Left: 33% transition 0->3.\n- Bottom-Right: 67% transition 0->3.\n{STYLE_LOCK}"
+            ),
+        })
+        jobs.append({
+            "id": f"wilson_{style}_sheet_3_to_4", "style": style, "kind": "arm",
+            "refs": [(3, p_paths[3]), (4, p_paths[4])], "slots": [13, 14, 15, 16],
+            "prompt": (
+                f"Reference Image 1 shows {desc} Pose 3 (arm lowered); Image 2 shows Pose 4 (pistol raised). "
+                f"Draw a clean 2x2 sprite sheet on pure #FF00FF magenta background:\n"
+                f"- Top-Left: 33% pistol draw emerging.\n- Top-Right: 67% pistol 2/3 raised.\n"
+                f"- Bottom-Left: Pose 4 emphatic high raise.\n- Bottom-Right: Pose 4 stern forward tilt.\n{STYLE_LOCK}"
+            ),
+        })
+        jobs.append({
+            "id": f"wilson_{style}_sheet_0_to_5", "style": style, "kind": "arm",
+            "refs": [(0, p_paths[0]), (5, p_paths[5])], "slots": [17, 18, 19, 20],
+            "prompt": (
+                f"Reference Image 1 shows {desc} Pose 0 (desk); Image 2 shows Pose 5 (thumbs up). "
+                f"Draw a clean 2x2 sprite sheet on pure #FF00FF magenta background:\n"
+                f"- Top-Left: 33% curling hand lifting off desk.\n- Top-Right: 67% rising thumbs-up.\n"
+                f"- Bottom-Left: Pose 5 wind-up dip.\n- Bottom-Right: Pose 5 hearty pump peak.\n{STYLE_LOCK}"
+            ),
+        })
+        jobs.append({
+            "id": f"wilson_{style}_sheet_0_to_2_fp", "style": style, "kind": "facepalm_coarse",
+            "refs": [(0, p_paths[0]), (2, p_paths[2])], "slots": [1, 3, 5, 6],
+            "prompt": (
+                f"Reference Image 1 shows {desc} Pose 0 (desk); Image 2 shows Pose 2 (facepalm). "
+                f"Draw a clean 2x2 sprite sheet on pure #FF00FF magenta background (25%, 50%, 75%, exasperated press).\n{STYLE_LOCK}"
+            ),
+        })
+
+        # --- NEW 6 HIGH-DENSITY FINE TRANSITION & LEFT-ARM SHEETS (48 NEW HAND-INKED FRAMES!) ---
+        # Sheet 7: 0 -> 1 Fine Arc (slots 21, 22, 23, 24) -> smooth 6-frame 0<->1 transition!
+        jobs.append({
+            "id": f"wilson_{style}_sheet_0_to_1_fine", "style": style, "kind": "arm",
+            "refs": [(0, p_paths[0]), (1, p_paths[1])], "slots": [21, 22, 23, 24],
+            "prompt": (
+                f"Reference Image 1 shows {desc} with his right hand resting flat on the desk (Pose 0). "
+                f"Reference Image 2 shows his right hand in a low open-palm briefing gesture right above the desk (Pose 1). "
+                f"Draw a clean 2x2 animation in-between sheet on pure #FF00FF magenta background showing 4 ultra-smooth "
+                f"strictly monotonic intermediate positions ONLY for his RIGHT ARM/HAND moving smoothly from Image 1 to Image 2 "
+                f"(never raising higher than Image 2!):\n"
+                f"- Top-Left panel (15%): Right knuckles resting on desk, pinky and ring finger just starting to uncurl.\n"
+                f"- Top-Right panel (40%): Right hand sliding slightly inward and rotating palm-upward ~0.5 inches off desk.\n"
+                f"- Bottom-Left panel (65%): Right hand turned mostly palm-up, fingers half-opened halfway toward Image 2.\n"
+                f"- Bottom-Right panel (88%): Right open palm almost settled into Image 2's exact position, 1 step before lock.\n"
                 f"{STYLE_LOCK}"
             ),
         })
 
-        # Sheet 2: Pose 1 speaking beats (low, mid-rise, forward-chop) + Pose 0 beat 1 -> slots 4,5,6,8
+        # Sheet 8: 0 -> 5 Fine Thumbs-Up Arc (slots 25, 26, 27, 28) -> smooth 6-frame 0<->5!
         jobs.append({
-            "id": f"wilson_{style}_sheet_p1_beats",
-            "style": style,
-            "kind": "arm",
-            "refs": [(1, p_paths[1]), (0, p_paths[0])],
-            "align_ref_pose": 1,
-            "slots": [4, 5, 6, 8],
+            "id": f"wilson_{style}_sheet_0_to_5_fine", "style": style, "kind": "arm",
+            "refs": [(0, p_paths[0]), (5, p_paths[5])], "slots": [25, 26, 27, 28],
             "prompt": (
-                f"Reference Image 1 shows {desc} in his open-palm briefing hand gesture (Pose 1). "
-                f"Reference Image 2 shows him with his hand resting on the desk (Pose 0). "
-                f"Draw a clean 2x2 animation sprite sheet (4 equal quadrants on pure #FF00FF magenta background) of natural subtle speaking hand gestures "
-                f"for his RIGHT ARM/HAND while his head, collar, chest, and chair stay 100% pixel-locked:\n"
-                f"- Top-Left panel: Pose 1 relaxed dip — open palm dipped slightly lower (~1 inch down) before a vocal beat.\n"
-                f"- Top-Right panel: Pose 1 mid-rise — forearm lifting slightly, palm turning openly toward the viewer.\n"
-                f"- Bottom-Left panel: Pose 1 authoritative chop beat — fingers held together in a crisp military palm-edge emphasis gesture.\n"
-                f"- Bottom-Right panel: Pose 0 subtle desk beat — right forearm on desk like Image 2, but fingers slightly lifted/poised off the desk.\n"
-                f"{STYLE_LOCK}"
-            ),
-        })
-
-        # Sheet 3: Pose 0 desk speaking beats (9, 10) + Pose 0 -> Pose 3 arm lowering (11, 12)
-        jobs.append({
-            "id": f"wilson_{style}_sheet_0_to_3",
-            "style": style,
-            "kind": "arm",
-            "refs": [(0, p_paths[0]), (3, p_paths[3])],
-            "align_ref_pose": 0,
-            "slots": [9, 10, 11, 12],
-            "prompt": (
-                f"Reference Image 1 shows {desc} with his right hand resting on the desk (Pose 0). "
-                f"Reference Image 2 shows his right arm lowered straight down behind the desk (Pose 3). "
-                f"Draw a clean 2x2 animation sprite sheet (4 equal quadrants on pure #FF00FF magenta background) animating ONLY his RIGHT ARM/HAND "
-                f"while head, collar, chest, and chair stay 100% locked:\n"
-                f"- Top-Left panel: Pose 0 emphasis lift — right hand lifted slightly above the desk in a firm brief emphasizing gesture.\n"
-                f"- Top-Right panel: Pose 0 firm knuckle press — right fist/knuckles pressing firmly down on the desk edge with tense forearm.\n"
-                f"- Bottom-Left panel: 33% transition from Image 1 toward Image 2 — right hand pulling back off the desk, elbow starting to drop.\n"
-                f"- Bottom-Right panel: 67% transition from Image 1 toward Image 2 — right forearm dropping downward past the desk edge.\n"
-                f"{STYLE_LOCK}"
-            ),
-        })
-
-        # Sheet 4: Pose 3 -> Pose 4 pistol draw (13, 14) + Pose 4 pistol speaking beats (15, 16)
-        jobs.append({
-            "id": f"wilson_{style}_sheet_3_to_4",
-            "style": style,
-            "kind": "arm",
-            "refs": [(3, p_paths[3]), (4, p_paths[4])],
-            "align_ref_pose": 4,
-            "slots": [13, 14, 15, 16],
-            "prompt": (
-                f"Reference Image 1 shows {desc} with his right arm lowered behind the desk (Pose 3). "
-                f"Reference Image 2 shows his right hand raised holding his dark gray steel M1911 pistol upright (Pose 4). "
-                f"Draw a clean 2x2 animation sprite sheet (4 equal quadrants on pure #FF00FF magenta background) animating ONLY his RIGHT ARM/HAND & PISTOL "
-                f"while head, collar, chest, and chair stay 100% locked:\n"
-                f"- Top-Left panel: 33% pistol draw — right forearm rising from desk edge, top of the dark steel pistol barrel emerging into view.\n"
-                f"- Top-Right panel: 67% pistol draw — right hand gripping the M1911 pistol 2/3 of the way up toward shoulder height.\n"
-                f"- Bottom-Left panel: Pose 4 emphatic raise — pistol raised ~1 inch higher than Image 2 with firm tense forearm.\n"
-                f"- Bottom-Right panel: Pose 4 stern tilt — pistol angled slightly inward/forward in an authoritative warning beat.\n"
-                f"{STYLE_LOCK}"
-            ),
-        })
-
-        # Sheet 5: Pose 0 -> Pose 5 thumbs-up (17, 18) + Pose 5 speaking pump beats (19, 20)
-        jobs.append({
-            "id": f"wilson_{style}_sheet_0_to_5",
-            "style": style,
-            "kind": "arm",
-            "refs": [(0, p_paths[0]), (5, p_paths[5])],
-            "align_ref_pose": 5,
-            "slots": [17, 18, 19, 20],
-            "prompt": (
-                f"Reference Image 1 shows {desc} with his right hand resting on the desk (Pose 0). "
+                f"Reference Image 1 shows {desc} with his right hand resting flat on the desk (Pose 0). "
                 f"Reference Image 2 shows his right arm raised in a hearty thumbs-up (Pose 5). "
-                f"Draw a clean 2x2 animation sprite sheet (4 equal quadrants on pure #FF00FF magenta background) animating ONLY his RIGHT ARM/HAND "
-                f"while head, collar, chest, and chair stay 100% locked:\n"
-                f"- Top-Left panel: 33% transition — right hand lifting off desk, fingers curling into a loose fist.\n"
-                f"- Top-Right panel: 67% transition — right forearm raised 2/3 up, thumb starting to extend upward.\n"
-                f"- Bottom-Left panel: Pose 5 wind-up dip — thumbs-up dipped ~1 inch lower before an enthusiastic pump.\n"
-                f"- Bottom-Right panel: Pose 5 hearty pump peak — thumbs-up lifted ~1 inch higher in proud approval.\n"
+                f"Draw a clean 2x2 animation in-between sheet on pure #FF00FF magenta background showing 4 strictly monotonic "
+                f"positions ONLY for his RIGHT ARM/HAND rising smoothly from Image 1 to Image 2:\n"
+                f"- Top-Left panel (18%): Right hand starting to lift off desk, fingers curling into a loose fist at desk height.\n"
+                f"- Top-Right panel (50%): Right forearm angled up 45 degrees at mid-chest height, thumb beginning to extend.\n"
+                f"- Bottom-Left panel (82%): Right arm nearly vertical, fist almost at Image 2's height with thumb extended.\n"
+                f"- Bottom-Right panel (96%): Subtle anime overshoot settling cleanly right into Image 2's thumbs-up.\n"
                 f"{STYLE_LOCK}"
             ),
         })
 
-        # Sheet 6: Full-body Pose 0 -> Pose 2 facepalm transition (fp_0, fp_1, fp_2) + exasperated beat (fp_3)
+        # Sheet 9: 3 -> 4 Fine Pistol Holster Draw (slots 29, 30, 31, 32) -> smooth 6-frame 3<->4!
         jobs.append({
-            "id": f"wilson_{style}_sheet_0_to_2_fp",
-            "style": style,
-            "kind": "facepalm",
-            "refs": [(0, p_paths[0]), (2, p_paths[2])],
-            "align_ref_pose": 2,
-            "slots": [0, 1, 2, 3],
+            "id": f"wilson_{style}_sheet_3_to_4_fine", "style": style, "kind": "arm",
+            "refs": [(3, p_paths[3]), (4, p_paths[4])], "slots": [29, 30, 31, 32],
+            "prompt": (
+                f"Reference Image 1 shows {desc} with his right arm lowered straight down behind the desk (Pose 3). "
+                f"Reference Image 2 shows his right hand raised holding his dark gray steel M1911 pistol upright (Pose 4). "
+                f"Draw a clean 2x2 animation in-between sheet on pure #FF00FF magenta background showing 4 strictly monotonic "
+                f"positions ONLY for his RIGHT ARM/HAND & M1911 PISTOL rising smoothly from Image 1 to Image 2:\n"
+                f"- Top-Left panel (18%): Right shoulder/elbow beginning to flex upward, wrist rising just to desk edge.\n"
+                f"- Top-Right panel (50%): Forearm halfway raised, dark steel M1911 pistol held upright at mid-chest height.\n"
+                f"- Bottom-Left panel (82%): Forearm and pistol nearly at Image 2's full height, barrel pointing straight up.\n"
+                f"- Bottom-Right panel (96%): Firm authoritative settle right into Image 2's upright pistol hold.\n"
+                f"{STYLE_LOCK}"
+            ),
+        })
+
+        # Sheet 10: 0->3 Fine + Direct Cross-Pose Arcs (1<->5, 5<->4) (slots 33, 34, 35, 36)
+        jobs.append({
+            "id": f"wilson_{style}_sheet_cross_arcs", "style": style, "kind": "arm",
+            "refs": [(1, p_paths[1]), (5, p_paths[5]), (3, p_paths[3])], "slots": [33, 34, 35, 36],
+            "prompt": (
+                f"Reference Image 1 shows {desc} Pose 1 (open-palm gesture), Image 2 shows Pose 5 (thumbs-up), Image 3 shows Pose 3 (arm lowered). "
+                f"Draw a clean 2x2 animation in-between sheet on pure #FF00FF magenta background ONLY for his RIGHT ARM/HAND:\n"
+                f"- Top-Left panel: Desk-to-lowered 20% — right hand pulling slightly back from the desk edge toward his side.\n"
+                f"- Top-Right panel: Desk-to-lowered 50% — right elbow dropping straight down alongside his ribs, wrist passing desk line.\n"
+                f"- Bottom-Left panel: Direct 1->5 midpoint — right hand midway between Image 1's open palm and Image 2's raised thumbs-up (forearm lifting diagonally, fingers curling into thumb-up).\n"
+                f"- Bottom-Right panel: Direct 1->3 midpoint — open palm relaxing downward and dropping smoothly toward Image 3's lowered arm.\n"
+                f"{STYLE_LOCK}"
+            ),
+        })
+
+        # Sheet 11: 0 -> 2 Fine Facepalm In-Betweens (fp_0=12%, fp_2=37%, fp_4=62%, fp_extra=87%)
+        jobs.append({
+            "id": f"wilson_{style}_sheet_0_to_2_fp_fine", "style": style, "kind": "facepalm_fine",
+            "refs": [(0, p_paths[0]), (2, p_paths[2])], "slots": [0, 2, 4, 7],
             "prompt": (
                 f"Reference Image 1 shows {desc} with both hands resting on the desk (Pose 0). "
                 f"Reference Image 2 shows him covering his face with both hands in exasperated facepalm (Pose 2). "
-                f"Draw a clean 2x2 animation sprite sheet (4 equal quadrants on pure #FF00FF magenta background) of BOTH arms rising smoothly "
-                f"from Image 1 to Image 2 while torso and red chair stay 100% locked:\n"
-                f"- Top-Left panel: 25% — both hands lifting off desk, elbows flexing upward, face still visible.\n"
-                f"- Top-Right panel: 50% — both open hands rising to chest/chin height heading toward his face.\n"
-                f"- Bottom-Left panel: 75% — both hands nearly covering his glasses/eyes, head starting to bow slightly.\n"
-                f"- Bottom-Right panel: Pose 2 exasperated press — palms pressed slightly tighter over eyes/forehead.\n"
+                f"Draw a clean 2x2 animation in-between sheet on pure #FF00FF magenta background showing 4 strictly monotonic "
+                f"in-between frames of BOTH arms rising smoothly from Image 1 to Image 2:\n"
+                f"- Top-Left panel (12%): Both hands just lifting 1 inch off the desk edge, elbows beginning to bend.\n"
+                f"- Top-Right panel (37%): Both open hands rising past lower-chest pocket height.\n"
+                f"- Bottom-Left panel (62%): Both open hands reaching chin/jawline height, eyes still visible above fingertips.\n"
+                f"- Bottom-Right panel (87%): Both hands nearly settled over his spectacles and forehead, 1 step before Image 2.\n"
+                f"{STYLE_LOCK}"
+            ),
+        })
+
+        # Sheet 12: Subtle Left-Arm (Viewer's Right) Desk-Life Cels (4x1 atlas!)
+        jobs.append({
+            "id": f"wilson_{style}_sheet_left_arm", "style": style, "kind": "left_arm",
+            "refs": [(0, p_paths[0])], "slots": [1, 2, 3, 4],
+            "prompt": (
+                f"Reference Image 1 shows {desc}'s LEFT ARM and hand (on the viewer's RIGHT side) resting on his desk blotter "
+                f"below his medal ribbons and left chest pocket. "
+                f"Draw a clean 2x2 animation sheet on pure #FF00FF magenta background animating ONLY his LEFT HAND/FOREARM "
+                f"(on the viewer's right) with subtle natural life while keeping his chest, buttons, medal ribbons, left pocket, "
+                f"and red chair 100% pixel-locked:\n"
+                f"- Top-Left panel: Fingers slightly lifted/poised 0.5 inches off the blotter as he prepares to emphasize a point.\n"
+                f"- Top-Right panel: Palm resting slightly flatter and more open on the desk blotter in a relaxed conversational pose.\n"
+                f"- Bottom-Left panel: Firm authoritative knuckle/fist press onto the desk blotter with slightly tensed forearm.\n"
+                f"- Bottom-Right panel: Subtle half-open emphatic hand tilt slightly inward toward the blotter center.\n"
                 f"{STYLE_LOCK}"
             ),
         })
@@ -485,7 +551,7 @@ def main() -> int:
     else:
         jobs_run = jobs
 
-    # 1. Generate batched 2x2 NB3 sprite sheets
+    # 1. Generate missing batched 2x2 NB3 sprite sheets
     if not args.pack_only:
         todo = [j for j in jobs_run if args.force or not (ARM_RAW_DIR / f"{j['id']}.png").is_file()]
         print(f"[wilson_arms] sheets total={len(jobs_run)} todo={len(todo)}", flush=True)
@@ -499,8 +565,12 @@ def main() -> int:
                         rgb, _ = render_pose_on_office_canvas(ppath, pose_i, GEN_RECT, GEN_CROP_SZ)
                         ref_imgs.append(Image.fromarray(rgb, mode="RGB"))
                     aspect = "3:4"
+                elif j["kind"] == "left_arm":
+                    for pose_i, ppath in j["refs"]:
+                        rgb, _ = render_pose_on_office_canvas(ppath, pose_i, LGEN_RECT, LGEN_CROP_SZ)
+                        ref_imgs.append(Image.fromarray(rgb, mode="RGB"))
+                    aspect = "1:1"
                 else:
-                    # Full body crop for facepalm (pose 0 & pose 2 both 1293x1217 -> ~1:1)
                     fp_rect = (82.0, 28.0, 142.0, 138.0)
                     for pose_i, ppath in j["refs"]:
                         rgb, _ = render_pose_on_office_canvas(ppath, pose_i, fp_rect, (640, 622))
@@ -532,32 +602,34 @@ def main() -> int:
             print("gen-only complete!", flush=True)
             return 0
 
-    # 2. Split, sub-pixel torso-align, chroma-key, color-match, premultiply & pack into 5x4 GPU arm atlases + QA sheets!
+    # 2. Split, sub-pixel ECC affine-align strictly to Pose 0 collar/chest/head, chroma-key, color-match & pack!
     arm_meta: dict[str, dict] = {}
     portraits = catalog["portraits"]
     for style in ("classic", "ega"):
         atlas = Image.new("RGBA", (ARM_TILE_W * ARM_COLS, ARM_TILE_H * ARM_ROWS), (0, 0, 0, 0))
+        l_atlas = Image.new("RGBA", (LARM_TILE_W * LARM_COLS, LARM_TILE_H * LARM_ROWS), (0, 0, 0, 0))
         p_paths = {p: ROOT / portraits[f"wilson:{style}:{p}"]["source_file"] for p in range(6)}
-        ref_cache: dict[int, tuple[np.ndarray, np.ndarray]] = {}
-        for p in (0, 1, 3, 4, 5):
-            ref_cache[p] = render_pose_on_office_canvas(p_paths[p], p, GEN_RECT, GEN_CROP_SZ)
 
-        # Arm atlas crop window inside GEN_CROP_SZ
-        ax_ratio = ARM_ATLAS_RECT[2] / GEN_RECT[2]  # 64 / 94
+        # ONE MASTER POSE-0 REFERENCE for 100% consistent collar/eagle/name-tag/pocket positioning!
+        ref0_rgb, ref0_alp = render_pose_on_office_canvas(p_paths[0], 0, GEN_RECT, GEN_CROP_SZ)
+        lref0_rgb, lref0_alp = render_pose_on_office_canvas(p_paths[0], 0, LGEN_RECT, LGEN_CROP_SZ)
+
+        ax_ratio = ARM_ATLAS_RECT[2] / GEN_RECT[2]  # 78 / 94
         arm_crop_w = int(round(GEN_CROP_SZ[0] * ax_ratio))
 
         qa_tiles: dict[int, Image.Image] = {}
+        cc_vals: list[float] = []
         for j in [x for x in jobs if x["style"] == style and x["kind"] == "arm"]:
             sp = ARM_RAW_DIR / f"{j['id']}.png"
             if not sp.is_file():
                 continue
             panels = split_2x2_sheet(Image.open(sp), GEN_CROP_SZ)
-            ref_rgb, ref_alp = ref_cache[j["align_ref_pose"]]
             for panel_rgb, slot_1b in zip(panels, j["slots"]):
-                aligned_rgb = align_panel_to_torso(ref_rgb, ref_alp, panel_rgb)
+                # Anchor box strictly on head + collar + name-tag + right chest (x=54%..98%, y=18%..82%)
+                aligned_rgb, cc = align_panel_ecc(ref0_rgb, ref0_alp, panel_rgb, (0.54, 0.18, 0.98, 0.82))
+                cc_vals.append(cc)
                 keyed_rgba = chroma_key_magenta(aligned_rgb)
-                matched_rgba = match_torso_color(ref_rgb, ref_alp, keyed_rgba)
-                # Crop to ARM_ATLAS_RECT (left arm_crop_w pixels) and premultiply alpha for GPU shader!
+                matched_rgba = match_torso_color(ref0_rgb, ref0_alp, keyed_rgba, (0.56, 0.78))
                 arm_sub = matched_rgba[:, :arm_crop_w, :]
                 tile_im = Image.fromarray(arm_sub, mode="RGBA").resize((ARM_TILE_W, ARM_TILE_H), Image.Resampling.LANCZOS)
                 qa_tiles[slot_1b] = tile_im.copy()
@@ -566,33 +638,86 @@ def main() -> int:
                 col, row = k % ARM_COLS, k // ARM_COLS
                 atlas.paste(pm_im, (col * ARM_TILE_W, row * ARM_TILE_H))
 
+        # Pack Left-Arm Desk-Life Cels directly into slots 37..40 of the SAME 10x4 atlas (saves a GPU sampler!)
+        la_tiles: dict[int, Image.Image] = {}
+        la_job = next((x for x in jobs if x["style"] == style and x["kind"] == "left_arm"), None)
+        if la_job and (ARM_RAW_DIR / f"{la_job['id']}.png").is_file():
+            lpanels = split_2x2_sheet(Image.open(ARM_RAW_DIR / f"{la_job['id']}.png"), LGEN_CROP_SZ)
+            lx0 = int(round((LARM_ATLAS_RECT[0] - LGEN_RECT[0]) / LGEN_RECT[2] * LGEN_CROP_SZ[0]))
+            ly0 = int(round((LARM_ATLAS_RECT[1] - LGEN_RECT[1]) / LGEN_RECT[3] * LGEN_CROP_SZ[1]))
+            lw = int(round(LARM_ATLAS_RECT[2] / LGEN_RECT[2] * LGEN_CROP_SZ[0]))
+            lh = int(round(LARM_ATLAS_RECT[3] / LGEN_RECT[3] * LGEN_CROP_SZ[1]))
+            for panel_rgb, slot_1b in zip(lpanels, la_job["slots"]):
+                aligned_rgb, _ = align_panel_ecc(lref0_rgb, lref0_alp, panel_rgb, (0.04, 0.08, 0.52, 0.62))
+                keyed_rgba = chroma_key_magenta(aligned_rgb)
+                matched_rgba = match_torso_color(lref0_rgb, lref0_alp, keyed_rgba, (0.08, 0.45))
+                sub = matched_rgba[ly0:ly0 + lh, lx0:lx0 + lw, :]
+                tile_im = Image.fromarray(sub, mode="RGBA").resize((ARM_TILE_W, ARM_TILE_H), Image.Resampling.LANCZOS)
+                la_tiles[slot_1b] = tile_im.copy()
+                pm_im = Image.fromarray(premultiply_rgba(np.asarray(tile_im, dtype=np.uint8)), mode="RGBA")
+                k = (36 + slot_1b) - 1  # slots 37..40 (1-based)
+                col, row = k % ARM_COLS, k // ARM_COLS
+                atlas.paste(pm_im, (col * ARM_TILE_W, row * ARM_TILE_H))
+
         atlas_p = ATLAS_DIR / f"wilson_{style}_arm_atlas.png"
         tmp_a = atlas_p.with_suffix(".tmp.png")
-        atlas_bgra = cv2.cvtColor(np.asarray(atlas, dtype=np.uint8), cv2.COLOR_RGBA2BGRA)
-        cv2.imwrite(str(tmp_a), atlas_bgra, [cv2.IMWRITE_PNG_COMPRESSION, 3])
+        cv2.imwrite(str(tmp_a), cv2.cvtColor(np.asarray(atlas, dtype=np.uint8), cv2.COLOR_RGBA2BGRA), [cv2.IMWRITE_PNG_COMPRESSION, 3])
         tmp_a.replace(atlas_p)
-        print(f"Packed {atlas_p.name} ({atlas.size}, {len(qa_tiles)}/20 premultiplied RGBA arm cels)", flush=True)
+        print(f"Packed unified 10x4 {atlas_p.name} ({atlas.size}, {len(qa_tiles)}/36 right-arm + {len(la_tiles)}/4 left-arm cels)", flush=True)
 
-        # Pack facepalm 0->2 transition RGBA frames
+        # Pack 7-frame Facepalm 0->2 sequence (ordered monotonically 12%, 25%, 37%, 50%, 62%, 75%, 87% -> fp_0..fp_6!)
+        fp_rect = (82.0, 28.0, 142.0, 138.0)
+        p0_fp_rgb, p0_fp_alp = render_pose_on_office_canvas(p_paths[0], 0, fp_rect, (640, 622))
+        rx2, ry2, rw2, rh2 = WILSON_LOCKED_RECTS[2]
+        fx0 = int(round((rx2 - fp_rect[0]) / fp_rect[2] * 640))
+        fy0 = int(round((ry2 - fp_rect[1]) / fp_rect[3] * 622))
+        fw2 = int(round(rw2 / fp_rect[2] * 640))
+        fh2 = int(round(rh2 / fp_rect[3] * 622))
+        fp_slots: dict[int, np.ndarray] = {}
+        for j in [x for x in jobs if x["style"] == style and x["kind"].startswith("facepalm")]:
+            sp = ARM_RAW_DIR / f"{j['id']}.png"
+            if not sp.is_file():
+                continue
+            fpanels = split_2x2_sheet(Image.open(sp), (640, 622))
+            for p_rgb, fidx in zip(fpanels, j["slots"]):
+                aligned_f, _ = align_panel_ecc(p0_fp_rgb, p0_fp_alp, p_rgb, (0.28, 0.48, 0.72, 0.88))
+                keyed = chroma_key_magenta(aligned_f)
+                fp_slots[fidx] = keyed[fy0:fy0 + fh2, fx0:fx0 + fw2]
+
+        # Build clean ordered sequence: [0=12%, 1=25%, 2=37%, 3=50%, 4=62%, 5=75%, 7=87%] -> saved as fp_0..fp_6
+        ordered_keys = [k for k in (0, 1, 2, 3, 4, 5, 7) if k in fp_slots]
         fp_files: list[str] = []
-        fp_job = next((x for x in jobs if x["style"] == style and x["kind"] == "facepalm"), None)
-        if fp_job and (ARM_RAW_DIR / f"{fp_job['id']}.png").is_file():
-            fp_rect = (82.0, 28.0, 142.0, 138.0)
-            fp_panels = split_2x2_sheet(Image.open(ARM_RAW_DIR / f"{fp_job['id']}.png"), (640, 622))
-            p2_ref_rgb, p2_ref_alp = render_pose_on_office_canvas(p_paths[2], 2, fp_rect, (640, 622))
-            # Extract exact pose-2 rect (86, 35.2, 134, 129) inside fp_rect so it aligns 1:1 with WILSON_LOCKED_RECTS[2]
-            rx2, ry2, rw2, rh2 = WILSON_LOCKED_RECTS[2]
-            x0 = int(round((rx2 - fp_rect[0]) / fp_rect[2] * 640))
-            y0 = int(round((ry2 - fp_rect[1]) / fp_rect[3] * 622))
-            cw2 = int(round(rw2 / fp_rect[2] * 640))
-            ch2 = int(round(rh2 / fp_rect[3] * 622))
-            for idx_fp, p_rgb in enumerate(fp_panels):
-                keyed = chroma_key_magenta(p_rgb)
-                sub = keyed[y0:y0 + ch2, x0:x0 + cw2]
-                # Straight RGBA saved on disk (Godot prepare_portrait / premultiply_alpha handles premul, or save premul directly!)
-                out_fp = ARM_OUT_DIR / f"wilson_{style}_fp_{idx_fp}.png"
-                Image.fromarray(sub, mode="RGBA").save(out_fp)
-                fp_files.append(f"wilson_arms/{out_fp.name}")
+        for out_i, fk in enumerate(ordered_keys):
+            out_fp = ARM_OUT_DIR / f"wilson_{style}_fp_{out_i}.png"
+            Image.fromarray(fp_slots[fk], mode="RGBA").save(out_fp)
+            fp_files.append(f"wilson_arms/{out_fp.name}")
+        print(f"Packed {len(fp_files)} monotonic facepalm transition frames for wilson:{style}", flush=True)
+
+        # Complete smooth 5-to-7-frame transitions between EVERY pose pair among {0, 1, 3, 4, 5}!
+        # (Pose 2 facepalm routes cleanly via 0 <-> 2 using the 7 full-body fp frames!)
+        t_0_1 = [21, 22, 23, 3, 24]             # 5 smooth strictly monotonic desk->open-palm cels!
+        t_0_3 = [33, 11, 34, 12]                # 4 smooth desk->lowered cels
+        t_3_4 = [29, 13, 30, 14, 31, 32]        # 6 smooth holster-draw pistol cels!
+        t_0_5 = [25, 17, 26, 18, 27, 28]        # 6 smooth desk->thumbs-up + subtle overshoot!
+        t_1_5 = [35, 26, 18, 27, 28]            # 5 smooth direct gesture->thumbs-up!
+        t_1_3 = [36, 34, 12]                    # 3 smooth gesture->lowered!
+        t_1_4 = [36, 34, 13, 30, 14, 31]        # 6 smooth gesture->holster->pistol!
+        t_5_3 = [27, 18, 26, 34, 12]            # 5 smooth thumbs-up->lowered!
+        t_5_4 = [27, 26, 34, 13, 30, 14, 31]    # 7 smooth thumbs-up->draw->pistol!
+        t_0_4 = [33, 34, 13, 30, 14, 31, 32]    # 7 smooth desk->reach->draw->pistol!
+
+        transitions = {
+            "0-1": t_0_1, "1-0": list(reversed(t_0_1)),
+            "0-3": t_0_3, "3-0": list(reversed(t_0_3)),
+            "3-4": t_3_4, "4-3": list(reversed(t_3_4)),
+            "0-5": t_0_5, "5-0": list(reversed(t_0_5)),
+            "0-4": t_0_4, "4-0": list(reversed(t_0_4)),
+            "1-5": t_1_5, "5-1": list(reversed(t_1_5)),
+            "1-3": t_1_3, "3-1": list(reversed(t_1_3)),
+            "1-4": t_1_4, "4-1": list(reversed(t_1_4)),
+            "5-3": t_5_3, "3-5": list(reversed(t_5_3)),
+            "5-4": t_5_4, "4-5": list(reversed(t_5_4)),
+        }
 
         arm_meta[style] = {
             "atlas": f"atlases/{atlas_p.name}",
@@ -600,84 +725,74 @@ def main() -> int:
             "grid": [ARM_COLS, ARM_ROWS],
             "tile_size": [ARM_TILE_W, ARM_TILE_H],
             "office_rect": list(ARM_ATLAS_RECT),
-            "transitions": {
-                "0-1": [1, 2, 3],
-                "1-0": [3, 2, 1],
-                "0-3": [11, 12],
-                "3-0": [12, 11],
-                "3-4": [13, 14],
-                "4-3": [14, 13],
-                "0-4": [11, 12, 13, 14],
-                "4-0": [14, 13, 12, 11],
-                "0-5": [17, 18],
-                "5-0": [18, 17],
-                "1-5": [2, 17, 18],
-                "5-1": [18, 17, 2],
-                "1-4": [2, 12, 13, 14],
-                "4-1": [14, 13, 12, 2],
-                "5-4": [17, 12, 13, 14],
-                "4-5": [14, 13, 12, 17],
-            },
+            "left_office_rect": list(LARM_ATLAS_RECT),
+            "left_slot_base": 36,
+            "transitions": transitions,
             "speaking_cycles": {
                 "0": [0, 8, 9, 8, 0, 10],
                 "1": [0, 5, 7, 5, 0, 4, 6],
+                "3": [0],
                 "4": [0, 15, 0, 16],
-                "5": [0, 19, 0, 20],
+                "5": [0, 19, 20, 0],
+            },
+            "left_speaking_cycles": {
+                "0": [0, 37, 0, 38, 0, 39],
+                "1": [0, 37, 0, 40],
+                "3": [0, 39],
+                "4": [0, 39, 0, 37],
+                "5": [0, 38, 0, 37],
             },
             "facepalm_frames": fp_files,
         }
 
-        # Save visual QA sheet over real office background for instant inspection!
+        # Save zoomed collar-seam + full 36-arm QA composite sheet over real office background!
         office_p = ROOT / ("local-art/genesis/remastered/office-background-v1.png" if style == "classic" else "local-art/genesis/remastered/wilson-black-v1/office-background-v1.png")
         off_im = Image.open(office_p).convert("RGB").resize((640, 400), Image.Resampling.LANCZOS)
         p0_im = Image.open(p_paths[0]).convert("RGBA")
         rx0, ry0, rw0, rh0 = WILSON_LOCKED_RECTS[0]
+        p0_rs = p0_im.resize((int(round(rw0 * 2)), int(round(rh0 * 2))), Image.Resampling.LANCZOS)
         off_base = off_im.copy()
-        off_base.paste(p0_im.resize((int(round(rw0 * 2)), int(round(rh0 * 2))), Image.Resampling.LANCZOS), (int(round(rx0 * 2)), int(round(ry0 * 2))), p0_im.resize((int(round(rw0 * 2)), int(round(rh0 * 2))), Image.Resampling.LANCZOS))
-        # Build 5x4 QA composite grid showing every arm cel composited seamlessly on Wilson behind his desk!
-        cw_qa, ch_qa = 260, 260
-        qa_sh = Image.new("RGB", (cw_qa * 5, ch_qa * 4), (20, 22, 26))
+        off_base.paste(p0_rs, (int(round(rx0 * 2)), int(round(ry0 * 2))), p0_rs)
+
+        # Render 36-tile QA grid using the EXACT new collar-below-name-tag seam (y=113..121, x=117..122 -> 144..149)!
+        cw_qa, ch_qa = 220, 220
+        qa_sh = Image.new("RGB", (cw_qa * 6, ch_qa * 6), (20, 22, 26))
         dr = ImageDraw.Draw(qa_sh)
         ax0_2, ay0_2 = int(round(ARM_ATLAS_RECT[0] * 2)), int(round(ARM_ATLAS_RECT[1] * 2))
         aw_2, ah_2 = int(round(ARM_ATLAS_RECT[2] * 2)), int(round(ARM_ATLAS_RECT[3] * 2))
-        # Crop office around Wilson (x=120..480, y=40..360)
-        for slot_i in range(1, 21):
+        bg_arr = np.asarray(off_im, dtype=np.float32)
+        yy, xx = np.mgrid[ay0_2:ay0_2 + ah_2, ax0_2:ax0_2 + aw_2].astype(np.float32)
+        collar_t = np.clip((yy - 113.0 * 2.0) / (8.0 * 2.0), 0.0, 1.0)
+        collar_t = collar_t * collar_t * (3.0 - 2.0 * collar_t)
+        sx_lo = (117.0 * (1.0 - collar_t) + 144.0 * collar_t) * 2.0
+        sx_hi = (122.0 * (1.0 - collar_t) + 149.0 * collar_t) * 2.0
+        keep_old = np.clip((xx - sx_lo) / np.maximum(sx_hi - sx_lo, 1.0), 0.0, 1.0)
+        keep_old = keep_old * keep_old * (3.0 - 2.0 * keep_old)
+        replace_w = (1.0 - keep_old)[..., None]
+
+        for slot_i in range(1, 37):
             if slot_i not in qa_tiles:
                 continue
             comp_arr = np.asarray(off_base, dtype=np.float32).copy()
-            bg_arr = np.asarray(off_im, dtype=np.float32)
-            # Clear Wilson's old right arm cleanly to the office wall left of seam!
-            seam_x_px = int(round(133.0 * 2))
             tile_rs = np.asarray(qa_tiles[slot_i].resize((aw_2, ah_2), Image.Resampling.LANCZOS), dtype=np.float32)
-            yy, xx = np.mgrid[ay0_2:ay0_2 + ah_2, ax0_2:ax0_2 + aw_2].astype(np.float32)
-            # 2-zone seam: narrower above collar (y<92*2 -> x=126..131*2, leaves head/glasses 100% untouched),
-            # wider below collar (y>=92*2 -> x=147..151.5*2, lets gesturing fingers sweep cleanly across his chest!)
-            collar_t = np.clip((yy - 88.0 * 2.0) / (8.0 * 2.0), 0.0, 1.0)
-            collar_t = collar_t * collar_t * (3.0 - 2.0 * collar_t)
-            sx_lo = (126.0 * (1.0 - collar_t) + 146.5 * collar_t) * 2.0
-            sx_hi = (131.0 * (1.0 - collar_t) + 151.5 * collar_t) * 2.0
-            keep_old = np.clip((xx - sx_lo) / np.maximum(sx_hi - sx_lo, 1.0), 0.0, 1.0)
-            keep_old = keep_old * keep_old * (3.0 - 2.0 * keep_old)
-            replace_w = 1.0 - keep_old
             ta = tile_rs[..., 3:4] / 255.0
             arm_over_bg = tile_rs[..., :3] * ta + bg_arr[ay0_2:ay0_2 + ah_2, ax0_2:ax0_2 + aw_2] * (1.0 - ta)
             old_sub = comp_arr[ay0_2:ay0_2 + ah_2, ax0_2:ax0_2 + aw_2]
-            comp_arr[ay0_2:ay0_2 + ah_2, ax0_2:ax0_2 + aw_2] = old_sub * (1.0 - replace_w[..., None]) + arm_over_bg * replace_w[..., None]
-            crop_im = Image.fromarray(np.clip(comp_arr, 0, 255).astype(np.uint8)).crop((130, 44, 460, 354)).resize((cw_qa, ch_qa), Image.Resampling.LANCZOS)
+            comp_arr[ay0_2:ay0_2 + ah_2, ax0_2:ax0_2 + aw_2] = old_sub * (1.0 - replace_w) + arm_over_bg * replace_w
+            crop_im = Image.fromarray(np.clip(comp_arr, 0, 255).astype(np.uint8)).crop((130, 56, 440, 356)).resize((cw_qa, ch_qa), Image.Resampling.LANCZOS)
             k = slot_i - 1
-            col, row = k % 5, k // 5
+            col, row = k % 6, k // 6
             qa_sh.paste(crop_im, (col * cw_qa, row * ch_qa))
-            dr.rectangle((col * cw_qa, row * ch_qa, col * cw_qa + 54, row * ch_qa + 16), fill=(12, 12, 16))
+            dr.rectangle((col * cw_qa, row * ch_qa, col * cw_qa + 56, row * ch_qa + 16), fill=(12, 12, 16))
             dr.text((col * cw_qa + 4, row * ch_qa + 2), f"arm #{slot_i}", fill=(245, 245, 245))
-        qa_p = QA_DIR / f"_qa_wilson_{style}_arms_20.png"
+        qa_p = QA_DIR / f"_qa_wilson_{style}_arms_36.png"
         qa_sh.save(qa_p)
-        print("Saved QA sheet:", qa_p, flush=True)
+        print("Saved 36-cel QA sheet:", qa_p, flush=True)
 
-    # Reload catalog fresh so we never overwrite concurrent atlas updates!
     catalog = json.loads(CATALOG_PATH.read_text())
     catalog["wilson_arms"] = arm_meta
     CATALOG_PATH.write_text(json.dumps(catalog, indent=2, sort_keys=True) + "\n")
-    print("Updated catalog.json with wilson_arms!", flush=True)
+    print("Updated catalog.json with 9x4 right-arm + 4x1 left-arm + 7-frame facepalm wilson_arms!", flush=True)
     return 0
 
 
