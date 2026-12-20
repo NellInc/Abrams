@@ -568,7 +568,7 @@ func _ensure_wilson_larm_atlas(style: String) -> Texture2D:
 
 func get_wilson_facepalm_frames(style: String) -> Array:
 	if wilson_fp_textures.has(style):
-		return wilson_fp_textures[style]
+		return (wilson_fp_textures[style] as Array).duplicate()
 	var out: Array = []
 	var meta: Dictionary = wilson_arm_meta.get(style, {})
 	var files = meta.get("facepalm_frames", [])
@@ -585,7 +585,7 @@ func get_wilson_facepalm_frames(style: String) -> Array:
 			im.generate_mipmaps()
 			out.append(ImageTexture.create_from_image(im))
 	wilson_fp_textures[style] = out
-	return out
+	return out.duplicate()
 
 
 static func _state_key_for(key: String) -> String:

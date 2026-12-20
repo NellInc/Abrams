@@ -1161,11 +1161,11 @@ def main() -> int:
                 t_0_1 = [41, 42, 43, 44, 46, 48]            # 6 strictly monotonic desk->open-palm cels (L1: 7.9->3.9->0)
                 t_3_4 = [53, 54, 55, 58, 59, 60]            # 6 strictly monotonic pistol-draw cels (drops off-center #57!)
                 t_0_5 = [61, 62, 63, 64, 65, 67]            # 6 strictly rising thumbs-up cels (fixes #65->#64 dip!)
-            t_0_3 = [41, 42, 53]
+            t_0_3 = [41, 42]
             t_1_5 = [46] + t_0_5[2:]
-            t_1_3 = [46, 43, 42, 53]
+            t_1_3 = [46, 43, 42]
             t_1_4 = [46, 43] + t_3_4
-            t_5_3 = list(reversed(t_0_5[1:4])) + [53]
+            t_5_3 = list(reversed(t_0_5[:4]))
             t_5_4 = list(reversed(t_0_5[2:4])) + t_3_4[1:]
             t_0_4 = [41] + t_3_4
             sp_cycles = {

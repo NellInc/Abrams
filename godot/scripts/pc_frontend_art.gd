@@ -85,6 +85,7 @@ var information_art = InformationArt.new()
 var arming_panel = ArmingPanelArt.new()
 var typography = Typography.new()
 var flow_typography = Typography.new()
+var _print_type: Typography
 var original_cursor = OriginalCursor.new()
 var vance = VanceEngine.new()
 var motion_enabled := false
@@ -168,7 +169,7 @@ func reset_motion() -> void:
 	_wilson_clock = 0.0
 	_wilson_duration = 0.0
 	_wilson_typing_age = 99.0
-	_wilson_fp_frames.clear()
+	_wilson_fp_frames = []
 	_wilson_fp_idx = -1
 	_wilson_fp_dir = 0
 	_wilson_fp_step_t = 0.0
@@ -479,6 +480,37 @@ static func _upload(current: ImageTexture, image: Image) -> ImageTexture:
 func _show(source: Image) -> void:
 	texture=_upload(texture as ImageTexture,source)
 
+# Native Genesis menus and journal snapshots have no scalable type layer.
+# Reuse the same proof and original glyph shapes on their private copies.
+func print_place_names(target: Image, source: Image, presentation: Dictionary, program: Dictionary) -> void:
+	if target==source or program.get("name") not in ["START","BRIEF","END"] or presentation.get("frontend_program")!=program: return
+	var candidates=presentation.get("text_runs")
+	if not candidates is Array or candidates.is_empty() or flow_typography.fonts.is_empty(): return
+	if not candidates.any(func(r): return r is Dictionary and r.get("text") is String and (r.text.containsn("mossel") or r.text.containsn("nuremburg") or (program.name=="BRIEF" and r.text.length()==1))): return
+	var overlay=presentation.get("ui_overlay")
+	if not overlay is Dictionary or not overlay.get("mask_png") is String: return
+	var mask:=_decode_l8("ui",overlay.mask_png)
+	if mask==null: return
+	if _print_type==null:
+		_print_type=Typography.new()
+		_print_type.hide()
+		add_child(_print_type)
+	_print_type.fonts=flow_typography.fonts
+	_print_type.font_geometry=flow_typography.font_geometry
+	_print_type.set_frame(source,mask,presentation)
+	_print_type.merge_frontend_runs(source,mask)
+	for run in _print_type.runs:
+		var words: String=Typography.display_run(run).text
+		if words==run.text: continue
+		var box:=Rect2i(run.rect)
+		var at:=box.position
+		if run.get("heading",false): at.x+=(box.size.x-words.length()*run.cell_size.x)/2
+		target.fill_rect(box,run.background)
+		for i in words.length():
+			for span: Rect2 in run.glyphs[words.unicode_at(i)]:
+				target.fill_rect(Rect2i(at+Vector2i(span.position),Vector2i(span.size)),run.foreground)
+			at.x+=run.cell_size.x
+
 func set_frame(source: Image, program: Dictionary, presentation: Dictionary={}, paired_world: bool=false) -> bool:
 	var restored := _set_art_frame(source,program,presentation)
 	if source==null or source.get_size()!=Vector2i(320,200) or source.get_format()!=Image.FORMAT_RGB8: return restored
@@ -679,7 +711,7 @@ func advance(delta: float, voice_state: Dictionary = {}, dialogue_override: Stri
 		_wilson_typing_age = 0.0 if not dialogue.is_empty() else 99.0
 		_wilson_voiced_this_line = false
 		if style_changed:
-			_wilson_fp_frames.clear()
+			_wilson_fp_frames = []
 			_wilson_fp_idx = -1
 			_wilson_fp_dir = 0
 			_wilson_fp_step_t = 0.0
@@ -743,6 +775,11 @@ func advance(delta: float, voice_state: Dictionary = {}, dialogue_override: Stri
 					_wilson_fp_step_t = 0.0
 					if pose == 2:
 						fp_sigh_now = true
+					elif pose != 0:
+						# Hands just lowered smoothly back onto the desk (fp_0);
+						# hand off into a smooth 0 -> pose right-arm arc instead of snapping!
+						pose_changed = true
+						_wilson_prev_pose = 0
 					if pose >= 0 and pose < portraits.size():
 						material.set_shader_parameter("portrait", portraits[pose])
 						if WILSON_LOCKED_RECTS.has(pose):

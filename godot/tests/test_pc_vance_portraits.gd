@@ -783,7 +783,7 @@ func run() -> void:
 	# 7a. Atomic reversible 0->2->0 facepalm & 0->4->1->0 rapid interruptions at 24/30/60/120 Hz
 	frontend.set_wilson_style("classic")
 	if fixture_map.has(0) and fixture_map.has(2):
-		for hz in [24.0, 30.0, 60.0, 120.0]:
+		for hz: float in [24.0, 30.0, 60.0, 120.0]:
 			frontend.reset_motion()
 			frontend.motion_enabled = true
 			frontend.set_frame(fixture_map[0].image, {"name": "BRIEF"})
@@ -791,7 +791,7 @@ func run() -> void:
 			frontend.set_frame(fixture_map[2].image, {"name": "BRIEF"})
 			var fp_elapsed := 0.0
 			var fp_suppressed_ok := true
-			var fp_dt := 1.0 / hz
+			var fp_dt: float = 1.0 / hz
 			for _fi in int(round(hz * 0.9)):
 				frontend.advance(fp_dt, {}, "")
 				fp_elapsed += fp_dt
@@ -805,10 +805,25 @@ func run() -> void:
 			frontend.set_frame(fixture_map[0].image, {"name": "BRIEF"})
 			for _ri in int(round(hz * 0.25)):
 				frontend.advance(fp_dt, {}, "Listening.")
-			var mid_idx := frontend._wilson_fp_idx
+			var mid_idx: int = int(frontend._wilson_fp_idx)
 			frontend.set_frame(fixture_map[2].image, {"name": "BRIEF"})
 			frontend.advance(fp_dt, {}, "")
 			check(frontend._wilson_fp_active and frontend._wilson_fp_dir == 1 and frontend._wilson_fp_idx >= mid_idx, "facepalm mid-arc reversal continues cleanly from displayed cel at %.0fHz" % hz)
+
+		# 7a2. Smooth 2 -> 1 facepalm exit handoff: lowering hands to desk seeds 0 -> 1 right-arm raise cleanly!
+		if fixture_map.has(1):
+			frontend.reset_motion()
+			frontend.motion_enabled = true
+			frontend.set_frame(fixture_map[2].image, {"name": "BRIEF"})
+			frontend.advance(1.0 / 24.0, {}, "")
+			frontend.set_frame(fixture_map[1].image, {"name": "BRIEF"})
+			var exit_arm_seeded := false
+			for _ei in 24:
+				frontend.advance(1.0 / 24.0, {}, "Let's review your orders.")
+				if not frontend._wilson_fp_active:
+					exit_arm_seeded = float(frontend.material.get_shader_parameter("u_v_arm_meta").x) >= 41.0
+					break
+			check(exit_arm_seeded, "facepalm 2 -> 1 exit hands off cleanly into desk-anchored 0 -> 1 right-arm raise")
 
 	# 7b. Zero phantom caption speech after recorded wilson_classic_160 finishes!
 	if fixture_map.has(0):
