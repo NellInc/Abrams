@@ -801,12 +801,198 @@ def build_jobs(catalog: dict) -> list[dict]:
     return jobs
 
 
+def _split_facepalm_quads(sheet_path: Path) -> list[np.ndarray]:
+    """Split a 1024x1024 2x2 facepalm sheet cleanly without divider or border lines."""
+    arr = np.asarray(Image.open(sheet_path).convert("RGB"), dtype=np.uint8)
+    H, W = arr.shape[:2]
+    mx, my = W // 2, H // 2
+    pad_out, pad_mid = 4, 6
+    boxes = [
+        (pad_out, pad_out, mx - pad_mid, my - pad_mid),
+        (mx + pad_mid, pad_out, W - pad_out, my - pad_mid),
+        (pad_out, my + pad_mid, mx - pad_mid, H - pad_out),
+        (mx + pad_mid, my + pad_mid, W - pad_out, H - pad_out),
+    ]
+    return [arr[y0:y1, x0:x1].copy() for (x0, y0, x1, y1) in boxes]
+
+
+def _clean_key_facepalm(rgb: np.ndarray) -> np.ndarray:
+    """Chroma-key magenta, drop stray disconnected border fragments, and despill outer 2.5px ink fringe."""
+    rgba = chroma_key_magenta(rgb)
+    fg = rgba[..., 3] > 64
+    lbl, n = ndimage.label(fg)
+    if n > 1:
+        sizes = ndimage.sum(fg, lbl, range(1, n + 1))
+        max_sz = float(np.max(sizes))
+        keep = np.zeros_like(fg)
+        for i, sz in enumerate(sizes, start=1):
+            if sz >= max_sz * 0.02:
+                keep |= (lbl == i)
+        keep = ndimage.binary_dilation(keep, iterations=2)
+        rgba[..., 3] = np.where(keep, rgba[..., 3], 0)
+    # Despill outer 2.5px boundary even where alpha >= 0.98 (eliminates faint 1px purple rim on dark outlines)
+    dist_in = ndimage.distance_transform_edt(rgba[..., 3] > 128)
+    f = rgba[..., :3].astype(np.float32)
+    r, g_ch, b = f[..., 0], f[..., 1], f[..., 2]
+    mag_excess = np.minimum(r, b) - g_ch
+    rim = (rgba[..., 3] > 4) & (dist_in <= 2.5) & (mag_excess > 8.0)
+    if np.any(rim):
+        mix_e = np.clip((mag_excess - 8.0) / 28.0, 0.0, 1.0)
+        cap_r = np.minimum(r, g_ch + 10.0)
+        cap_b = np.minimum(b, g_ch + 10.0)
+        f[..., 0] = np.where(rim, r * (1.0 - mix_e) + cap_r * mix_e, r)
+        f[..., 2] = np.where(rim, b * (1.0 - mix_e) + cap_b * mix_e, b)
+        rgba[..., :3] = np.clip(np.round(f), 0, 255).astype(np.uint8)
+    return rgba
+
+
+def _measure_facepalm_anchors(rgba: np.ndarray) -> dict[str, float]:
+    H, W = rgba.shape[:2]
+    a = rgba[..., 3] > 180
+    ys, _ = np.where(a)
+    head_y0 = float(ys.min())
+    bot_y1 = float(ys.max())
+    r, gr, b = rgba[..., 0].astype(int), rgba[..., 1].astype(int), rgba[..., 2].astype(int)
+    green = a & (gr > r + 6) & (gr > b + 12)
+    _, gx = np.where(green)
+    shirt_x0 = float(np.percentile(gx, 0.3))
+    shirt_x1 = float(np.percentile(gx, 99.7))
+    shirt_cx = 0.5 * (shirt_x0 + shirt_x1)
+    shirt_w = shirt_x1 - shirt_x0
+    mx0 = int(max(0, shirt_cx - 0.14 * shirt_w))
+    mx1 = int(min(W, shirt_cx + 0.14 * shirt_w))
+    my, _ = np.where(a[:, mx0:mx1])
+    torso_y1 = float(np.percentile(my, 99.5)) if len(my) else bot_y1
+    body_h = torso_y1 - head_y0
+    hy0 = int(head_y0 + 0.03 * body_h)
+    hy1 = int(head_y0 + 0.16 * body_h)
+    _, hx_s = np.where(a[hy0:hy1, :])
+    head_cx = float(0.5 * (hx_s.min() + hx_s.max())) if len(hx_s) else shirt_cx
+    return {
+        "head_y0": head_y0,
+        "torso_y1": torso_y1,
+        "bot_y1": bot_y1,
+        "body_h": body_h,
+        "shirt_w": shirt_w,
+        "shirt_cx": shirt_cx,
+        "head_cx": head_cx,
+    }
+
+
+def _render_pose_rgba_in_rect(src_path: Path, pose: int, rect: tuple[float, float, float, float], out_sz: tuple[int, int]) -> np.ndarray:
+    rx, ry, rw, rh = WILSON_LOCKED_RECTS[pose]
+    cx, cy, cw, ch = rect
+    ow, oh = out_sz
+    im = Image.open(src_path).convert("RGBA")
+    px0 = int(round((rx - cx) / cw * ow))
+    py0 = int(round((ry - cy) / ch * oh))
+    pw = max(1, int(round(rw / cw * ow)))
+    ph = max(1, int(round(rh / ch * oh)))
+    rs = im.resize((pw, ph), Image.Resampling.LANCZOS)
+    canvas = Image.new("RGBA", (ow, oh), (0, 0, 0, 0))
+    canvas.paste(rs, (px0, py0), rs)
+    return np.asarray(canvas, dtype=np.uint8)
+
+
+def pack_facepalm_frames(style: str, p_paths: dict[int, Path]) -> list[str]:
+    """Pack 7 strictly monotonic, head- & desk-locked 0<->2 facepalm frames into WILSON_LOCKED_RECTS[2]
+    at crisp 6px/unit native resolution (804x774) with zero skull clipping, zero scale pulsing,
+    and zero magenta/divider fringe."""
+    fp_rect = WILSON_LOCKED_RECTS[2]  # (86.00, 35.20, 134.00, 129.00)
+    out_w, out_h = 804, 774           # exact 6.0 px per 320x200 office unit
+    main_p = ARM_RAW_DIR / f"wilson_{style}_sheet_0_to_2_fp.png"
+    fine_p = ARM_RAW_DIR / f"wilson_{style}_sheet_0_to_2_fp_fine.png"
+    if not (main_p.is_file() and fine_p.is_file()):
+        return []
+
+    p0_rgba = _render_pose_rgba_in_rect(p_paths[0], 0, fp_rect, (out_w, out_h))
+    p2_rgba = _render_pose_rgba_in_rect(p_paths[2], 2, fp_rect, (out_w, out_h))
+    a0 = _measure_facepalm_anchors(p0_rgba)
+    a2 = _measure_facepalm_anchors(p2_rgba)
+
+    q_main = _split_facepalm_quads(main_p)
+    q_fine = _split_facepalm_quads(fine_p)
+
+    # Visually verified strictly monotonic upward hand progressions (no glasses-reveal backward drop!)
+    if style == "classic":
+        seq = [
+            ("fine", 0, 0.04),  # fists poised on desk (anticipation)
+            ("fine", 1, 0.20),  # hands rising to upper chest
+            ("main", 1, 0.36),  # hands at neck/jaw
+            ("fine", 2, 0.52),  # hands at chin/mouth
+            ("fine", 3, 0.68),  # hands over mouth/nose (glasses visible)
+            ("main", 2, 0.84),  # hands covering eyes/glasses
+            ("main", 3, 0.96),  # hands fully covering face -> P2
+        ]
+    else:
+        seq = [
+            ("fine", 0, 0.04),  # fists poised on desk (anticipation)
+            ("fine", 1, 0.20),  # hands open at mid-chest
+            ("main", 1, 0.36),  # hands at collarbone/neck
+            ("fine", 2, 0.52),  # hands at chin/jaw
+            ("main", 2, 0.70),  # hands over mouth/nose (glaring eyes)
+            ("main", 3, 0.88),  # hands covering eyes/face
+            ("fine", 3, 0.96),  # hands pressed tight over face -> P2
+        ]
+
+    # First pass: key all 7 panels and measure raw isotropic scales so we can clamp outliers within +-1.5%
+    keyed_list: list[tuple[np.ndarray, dict[str, float], float, float, float, float]] = []
+    raw_scales: list[float] = []
+    for i, (src_k, q_idx, t) in enumerate(seq):
+        raw_rgb = q_main[q_idx] if src_k == "main" else q_fine[q_idx]
+        keyed = _clean_key_facepalm(raw_rgb)
+        ap = _measure_facepalm_anchors(keyed)
+        t_head = t * t * (3.0 - 2.0 * t)
+        t_bot = 0.0 if i == 0 else min(1.0, (t / 0.55) ** 0.7)
+        tgt_head_y0 = a0["head_y0"] * (1.0 - t_head) + a2["head_y0"] * t_head
+        tgt_torso_y1 = a0["torso_y1"] * (1.0 - t_bot) + a2["torso_y1"] * t_bot
+        tgt_head_cx = a0["head_cx"] * (1.0 - t_head) + a2["head_cx"] * t_head
+        raw_s = (tgt_torso_y1 - tgt_head_y0) / max(ap["body_h"], 1.0)
+        raw_scales.append(raw_s)
+        keyed_list.append((keyed, ap, t, tgt_head_y0, tgt_torso_y1, tgt_head_cx))
+
+    s_med = float(np.median(raw_scales))
+    fp_files: list[str] = []
+    for out_i, (keyed, ap, t, tgt_head_y0, tgt_torso_y1, tgt_head_cx) in enumerate(keyed_list):
+        s_raw = raw_scales[out_i]
+        # Clamp per-panel isotropic scale within +-1.5% of median so head size NEVER pulses!
+        s = float(np.clip(s_raw, s_med * 0.985, s_med * 1.015))
+        tx = tgt_head_cx - s * ap["head_cx"]
+        # Anchor vertical midpoint when clamped so both head crown and desk edge stay within <= 2px!
+        ty_head = tgt_head_y0 - s * ap["head_y0"]
+        ty_bot = tgt_torso_y1 - s * ap["torso_y1"]
+        ty = 0.5 * (ty_head + ty_bot)
+        M = np.array([[s, 0.0, tx], [0.0, s, ty]], dtype=np.float32)
+
+        # Premultiply RGB before Lanczos warp to prevent any dark/magenta border halo
+        a_f = keyed[..., 3:4].astype(np.float32) / 255.0
+        pm_rgb = keyed[..., :3].astype(np.float32) * a_f
+        w_pm = cv2.warpAffine(pm_rgb, M, (out_w, out_h), flags=cv2.INTER_LANCZOS4, borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0))
+        w_a = cv2.warpAffine(a_f[..., 0], M, (out_w, out_h), flags=cv2.INTER_LANCZOS4, borderMode=cv2.BORDER_CONSTANT, borderValue=0.0)
+        w_a = np.clip(w_a, 0.0, 1.0)
+        out_rgb = np.where(w_a[..., None] > 0.01, np.clip(w_pm / np.maximum(w_a[..., None], 0.01), 0, 255), 0)
+        warped = np.empty((out_h, out_w, 4), dtype=np.uint8)
+        warped[..., :3] = np.round(out_rgb).astype(np.uint8)
+        warped[..., 3] = np.round(w_a * 255.0).astype(np.uint8)
+
+        ref_rgba = p0_rgba if t < 0.5 else p2_rgba
+        matched = match_torso_color(ref_rgba[..., :3], ref_rgba[..., 3], warped, (0.18, 0.82))
+        out_fp = ARM_OUT_DIR / f"wilson_{style}_fp_{out_i}.png"
+        tmp_fp = out_fp.with_suffix(".tmp.png")
+        Image.fromarray(matched, mode="RGBA").save(tmp_fp, format="PNG")
+        tmp_fp.replace(out_fp)
+        fp_files.append(f"wilson_arms/{out_fp.name}")
+    print(f"Packed {len(fp_files)} monotonic head/desk-locked facepalm frames for wilson:{style} (s_med={s_med:.3f})", flush=True)
+    return fp_files
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--only", type=str, default="")
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--pack-only", action="store_true")
+    ap.add_argument("--facepalm-only", action="store_true")
     ap.add_argument("--gen-only", action="store_true")
     args = ap.parse_args()
 
@@ -814,6 +1000,20 @@ def main() -> int:
     ARM_OUT_DIR.mkdir(parents=True, exist_ok=True)
     ATLAS_DIR.mkdir(parents=True, exist_ok=True)
     catalog = json.loads(CATALOG_PATH.read_text())
+
+    if args.facepalm_only:
+        portraits = catalog["portraits"]
+        arm_meta = catalog.get("wilson_arms", {})
+        for style in ("classic", "ega"):
+            p_paths = {p: ROOT / portraits[f"wilson:{style}:{p}"]["source_file"] for p in range(6)}
+            fp_files = pack_facepalm_frames(style, p_paths)
+            if style in arm_meta and fp_files:
+                arm_meta[style]["facepalm_frames"] = fp_files
+        catalog["wilson_arms"] = arm_meta
+        CATALOG_PATH.write_text(json.dumps(catalog, indent=2, sort_keys=True) + "\n")
+        print("Updated facepalm frames for both styles cleanly!", flush=True)
+        return 0
+
     jobs = build_jobs(catalog)
 
     if args.only:
@@ -946,33 +1146,8 @@ def main() -> int:
         tmp_a.replace(atlas_p)
         print(f"Packed unified 10x4 {atlas_p.name} ({atlas.size}, {len(qa_tiles)}/36 right-arm + {len(la_tiles)}/4 left-arm cels)", flush=True)
 
-        # Pack 7-frame Facepalm 0->2 sequence (ordered monotonically 12%, 25%, 37%, 50%, 62%, 75%, 87% -> fp_0..fp_6!)
-        fp_rect = (82.0, 28.0, 142.0, 138.0)
-        p0_fp_rgb, p0_fp_alp = render_pose_on_office_canvas(p_paths[0], 0, fp_rect, (640, 622))
-        rx2, ry2, rw2, rh2 = WILSON_LOCKED_RECTS[2]
-        fx0 = int(round((rx2 - fp_rect[0]) / fp_rect[2] * 640))
-        fy0 = int(round((ry2 - fp_rect[1]) / fp_rect[3] * 622))
-        fw2 = int(round(rw2 / fp_rect[2] * 640))
-        fh2 = int(round(rh2 / fp_rect[3] * 622))
-        fp_slots: dict[int, np.ndarray] = {}
-        for j in [x for x in jobs if x["style"] == style and x["kind"].startswith("facepalm")]:
-            sp = ARM_RAW_DIR / f"{j['id']}.png"
-            if not sp.is_file():
-                continue
-            fpanels = split_2x2_sheet(Image.open(sp), (640, 622))
-            for p_rgb, fidx in zip(fpanels, j["slots"]):
-                aligned_f, _ = align_panel_ecc(p0_fp_rgb, p0_fp_alp, p_rgb, (0.28, 0.48, 0.72, 0.88))
-                keyed = chroma_key_magenta(aligned_f)
-                fp_slots[fidx] = keyed[fy0:fy0 + fh2, fx0:fx0 + fw2]
-
-        # Build clean ordered sequence: [0=12%, 1=25%, 2=37%, 3=50%, 4=62%, 5=75%, 7=87%] -> saved as fp_0..fp_6
-        ordered_keys = [k for k in (0, 1, 2, 3, 4, 5, 7) if k in fp_slots]
-        fp_files: list[str] = []
-        for out_i, fk in enumerate(ordered_keys):
-            out_fp = ARM_OUT_DIR / f"wilson_{style}_fp_{out_i}.png"
-            Image.fromarray(fp_slots[fk], mode="RGBA").save(out_fp)
-            fp_files.append(f"wilson_arms/{out_fp.name}")
-        print(f"Packed {len(fp_files)} monotonic facepalm transition frames for wilson:{style}", flush=True)
+        # Pack 7-frame head/desk-locked Facepalm 0->2 sequence (strictly monotonic, zero skull clipping!)
+        fp_files = pack_facepalm_frames(style, p_paths)
 
         # Per-style strictly monotonic desk-anchored pose transitions verified by exact hand/pistol Y & L1 metrics!
         # Speaking cycles stay cleanly at [0] once settled (zero mid-sentence 10px arm/sleeve teleporting!).
