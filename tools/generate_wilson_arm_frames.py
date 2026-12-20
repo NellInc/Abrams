@@ -276,38 +276,66 @@ def chroma_key_magenta(rgb: np.ndarray, desk_bg_rgb: np.ndarray | None = None, d
     r, g, b = f[..., 0], f[..., 1], f[..., 2]
     rb_min = np.minimum(r, b)
     mag_excess = rb_min - g
-    bg_prob = np.clip((mag_excess - 22.0) / 48.0, 0.0, 1.0)
-    bright_mag = np.clip((rb_min - 115.0) / 55.0, 0.0, 1.0)
+    # Tighter magenta rejection to kill soft pink/purple halo before erosion/despill
+    bg_prob = np.clip((mag_excess - 14.0) / 40.0, 0.0, 1.0)
+    bright_mag = np.clip((rb_min - 95.0) / 55.0, 0.0, 1.0)
     alpha = 1.0 - bg_prob * bright_mag
 
     if desk_bg_rgb is not None:
-        # Cleanly key out the static beige desk & blue binder below y=148.0!
+        # Cleanly key out the static beige/white desk & blue binder (including dark top bevel) below y=148.0!
         H, W = rgb.shape[:2]
         oy = GEN_RECT[1] + (np.arange(H, dtype=np.float32)[:, None] + 0.5) / H * GEN_RECT[3]
         in_desk = oy >= (desk_y - 1.0)
         diff_desk = np.abs(f - desk_bg_rgb.astype(np.float32)).mean(axis=2)
-        is_blue_binder = (b - r) > 10.0
-        is_beige_desk = (r > 150.0) & (g > 140.0) & (b > 115.0) & (np.abs(r - g) < 22.0)
-        desk_bg_mask = in_desk & ((diff_desk < 22.0) | is_blue_binder | is_beige_desk)
+        is_blue_binder = (b - r) > 4.0
+        is_beige_desk = (r > 130.0) & (g > 125.0) & (b > 102.0) & (np.abs(r - g) < 26.0)
+        is_olive_blotter = (oy >= 149.2) & (r < 115.0) & (g < 110.0) & (b < 85.0) & ((r - b) > 12.0) & ((r - g) < 16.0)
+        desk_bg_mask = in_desk & ((diff_desk < 28.0) | is_blue_binder | is_beige_desk | is_olive_blotter)
         alpha = np.where(desk_bg_mask, 0.0, alpha)
 
-    fg_bin = alpha > 0.5
+    fg_bin = alpha > 0.55
     fg_bin = ndimage.binary_closing(fg_bin, iterations=1)
     fg_bin = ndimage.binary_opening(fg_bin, iterations=1)
-    dist_out = ndimage.distance_transform_edt(~fg_bin)
-    alpha = np.where(dist_out > 2.2, 0.0, alpha)
+    # Drop disconnected tiny desk/binder/border crumbs (< 1.5% of main body area)
+    lbl, n_lbl = ndimage.label(fg_bin)
+    if n_lbl > 1:
+        sizes = ndimage.sum(fg_bin, lbl, range(1, n_lbl + 1))
+        max_sz = float(np.max(sizes))
+        keep = np.zeros_like(fg_bin)
+        for ci, sz in enumerate(sizes, start=1):
+            if sz >= max_sz * 0.015:
+                keep |= (lbl == ci)
+        fg_bin = keep
 
+    # Trim outer 0.85px magenta-contaminated anti-alias skirt so the edge terminates cleanly ON the comic ink outline!
+    dist_in = ndimage.distance_transform_edt(fg_bin)
+    dist_out = ndimage.distance_transform_edt(~fg_bin)
+    alpha = np.where(dist_out > 0.5, 0.0, alpha)
+    alpha = np.minimum(alpha, np.clip((dist_in - 0.75) / 1.15, 0.0, 1.0))
+
+    # Pixar edge-color pull: replace RGB on every outer-rim pixel (dist_in < 2.6 or alpha < 0.98)
+    # with the nearest clean interior foreground pixel (dist_in >= 2.6 & mag_excess <= 8.0),
+    # eliminating 100% of pink halos AND white/grey despill dots!
+    clean_core = (dist_in >= 2.6) & (mag_excess <= 8.0)
     out_rgb = f.copy()
-    edge = (alpha > 0.02) & (alpha < 0.98) & (mag_excess > 12.0)
-    if np.any(edge):
-        cap = np.minimum(r, g + 16.0)
-        cap_b = np.minimum(b, g + 16.0)
-        mix_e = np.clip((mag_excess - 12.0) / 36.0, 0.0, 1.0)
-        out_rgb[..., 0] = np.where(edge, r * (1.0 - mix_e) + cap * mix_e, r)
-        out_rgb[..., 2] = np.where(edge, b * (1.0 - mix_e) + cap_b * mix_e, b)
+    if np.any(clean_core):
+        _, idx = ndimage.distance_transform_edt(~clean_core, return_indices=True)
+        pulled_rgb = f[idx[0], idx[1]]
+        rim = (alpha > 0.005) & ((dist_in < 2.6) | (alpha < 0.98) | (mag_excess > 8.0))
+        out_rgb = np.where(rim[..., None], pulled_rgb, out_rgb)
+
+    # Secondary safety despill on any remaining high-magenta pixel inside the core
+    r2, g2, b2 = out_rgb[..., 0], out_rgb[..., 1], out_rgb[..., 2]
+    mag2 = np.minimum(r2, b2) - g2
+    fix2 = (alpha > 0.005) & (mag2 > 10.0)
+    if np.any(fix2):
+        out_rgb[..., 0] = np.where(fix2, np.minimum(r2, g2 + 4.0), r2)
+        out_rgb[..., 2] = np.where(fix2, np.minimum(b2, g2 + 4.0), b2)
+    # Zero out fully transparent RGB so downstream filters can NEVER bleed #FF00FF magenta!
+    out_rgb = np.where(alpha[..., None] > 0.005, out_rgb, 0.0)
 
     rgba = np.empty((rgb.shape[0], rgb.shape[1], 4), dtype=np.uint8)
-    rgba[..., :3] = np.clip(out_rgb, 0, 255).astype(np.uint8)
+    rgba[..., :3] = np.clip(np.round(out_rgb), 0, 255).astype(np.uint8)
     rgba[..., 3] = np.round(np.clip(alpha, 0.0, 1.0) * 255.0).astype(np.uint8)
     return rgba
 
@@ -383,7 +411,8 @@ def align_panel_ecc(
         [best_sc, 0.0, cx_a * (1.0 - best_sc) + best_dx],
         [0.0, best_sc, cy_a * (1.0 - best_sc) + best_dy],
     ], dtype=np.float32)
-    aligned = cv2.warpAffine(mov_rgb, M, (W, H), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_CONSTANT, borderValue=(255, 0, 255))
+    # Use INTER_LINEAR (zero cubic overshoot ringing!) so #FF00FF never rings inside dark outlines
+    aligned = cv2.warpAffine(mov_rgb, M, (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=(255, 0, 255))
     return aligned, best_score
 
 
@@ -407,7 +436,7 @@ def match_torso_color(ref_rgb: np.ndarray, ref_alpha: np.ndarray, mov_rgba: np.n
 # Slots whose hand is raised above the desk or lowered behind the desk (nothing rests on the desk below y=150.5!)
 RAISED_OR_LOWERED_SLOTS = {
     12, 14, 15, 16, 18, 19, 20, 26, 27, 28, 30, 31, 32, 34, 35, 36,
-    45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60,
+    43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60,
     62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72,
 }
 
@@ -430,9 +459,10 @@ def lock_canonical_torso(
     ox = GEN_RECT[0] + (np.arange(W, dtype=np.float32)[None, :] + 0.5) / W * GEN_RECT[2]
     oy = GEN_RECT[1] + (np.arange(H, dtype=np.float32)[:, None] + 0.5) / H * GEN_RECT[3]
 
-    # Upper red-chair-back protection (y <= 104): starts at x=109..112 so the entire red chair back
-    # (x=113..129, y=78..102) stays 100% locked to canonical ref0 (eliminates horizontal red-chair smear!).
-    # Mid torso lock (y=104..140): starts at x=119..122 (strictly left of collar/nametag/pocket).
+    # Upper red-chair-back protection (y <= 105): lock the ENTIRE red chair arch (x >= 100.5, y < 105)
+    # cleanly to canonical Pose 0 everywhere outside actual foreground skin/pistol/olive-shoulder!
+    # This eliminates the x=109 double-stepped red chair notch and any shifted chair outline completely.
+    # Mid torso lock (y=105..140): starts at x=118.5..122 (strictly left of collar/nametag/pocket).
     # Lower desk/waist lock (y >= 142): shifts right to x=135..139 (strictly right of Pose 0's desk hand!).
     chair_t = np.clip((oy - 98.0) / 8.0, 0.0, 1.0)
     chair_t = chair_t * chair_t * (3.0 - 2.0 * chair_t)
@@ -440,20 +470,23 @@ def lock_canonical_torso(
     desk_t = desk_t * desk_t * (3.0 - 2.0 * desk_t)
     x_upper = 108.5 * (1.0 - chair_t) + 118.5 * chair_t
     x_start = x_upper * (1.0 - desk_t) + 135.0 * desk_t
-    torso_x = np.clip((ox - x_start) / 3.5, 0.0, 1.0)
+    torso_x = np.clip((ox - x_start) / 4.0, 0.0, 1.0)
     torso_x = torso_x * torso_x * (3.0 - 2.0 * torso_x)
 
     r = out[..., 0]
     g = out[..., 1]
     b = out[..., 2]
     a = out[..., 3]
-    # Protect raised thumb/pistol entering x=108..116 above y=104, and gesturing fingers below y=123!
+    # Protect raised thumb/pistol entering x=106..117 above y=106, and gesturing fingers below y=123!
     lower_hand_zone = (oy >= 123.0) & (ox >= 118.5) & (ox <= 148.0)
-    upper_arm_zone = (oy < 106.0) & (ox >= 106.0) & (ox <= 116.5)
-    # Warm skin (Classic peach-tan or EGA warm brown) — note red chair has B < 50 and G < 48 while R > 90
-    is_red_chair = (r > 70.0) & (g < 56.0) & (b < 58.0) & ((r - g) > 28.0)
+    upper_arm_zone = (oy < 106.0) & (ox >= 101.0) & (ox <= 116.5)
+    # Warm skin (Classic peach-tan or EGA warm brown) — note red chair has B < 56 and G < 54 while R > 70
+    is_red_chair = (r > 65.0) & (g < 56.0) & (b < 58.0) & ((r - g) > 22.0)
     is_skin = (a > 120.0) & (~is_red_chair) & ((r - g) >= 11.0) & (r >= 48.0) & ((r - b) >= 12.0)
     is_pistol = upper_arm_zone & (a > 120.0) & (~is_red_chair) & (b >= r - 8.0) & (np.maximum(np.maximum(r, g), b) < 155.0)
+    # Olive shoulder/sleeve contour (preserve Wilson's crisp olive shoulder + its black ink border!)
+    is_olive_shoulder = (a > 120.0) & (oy >= 82.0) & (g > r - 6.0) & (g > b + 8.0)
+    olive_u8 = cv2.dilate(is_olive_shoulder.astype(np.uint8) * 255, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7)), iterations=1)
     fg_core = (lower_hand_zone & is_skin) | (upper_arm_zone & is_skin) | is_pistol
 
     k_close = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
@@ -467,8 +500,14 @@ def lock_canonical_torso(
             clean_hand[lbls == li] = 255
     hand_f = cv2.GaussianBlur(clean_hand.astype(np.float32) / 255.0, (5, 5), 0.9)
 
+    # Full red-chair-back replacement lock: above the olive shoulder (y < 105, x >= 100.5),
+    # anything that is NOT olive shoulder and NOT raised hand/pistol snaps 100% to canonical Pose 0!
+    in_chair_zone = ((oy < 105.0) & (ox >= 100.5) & (olive_u8 == 0)).astype(np.float32)
+    chair_zone_f = cv2.GaussianBlur(in_chair_zone, (5, 5), 0.8)
+    base_lock = np.maximum(torso_x, chair_zone_f)
+
     # Blend in PREMULTIPLIED RGBA space so ref0_alp==0 contributes (0,0,0,0), NEVER #FF00FF magenta!
-    lock_w = np.clip(torso_x * (1.0 - hand_f), 0.0, 1.0)[..., None]
+    lock_w = np.clip(base_lock * (1.0 - hand_f), 0.0, 1.0)[..., None]
     out_a = out[..., 3:4] / 255.0
     out_pm = np.concatenate([out[..., :3] * out_a, out[..., 3:4]], axis=-1)
     ref_a = ref0_alp.astype(np.float32)[..., None] / 255.0
@@ -477,7 +516,7 @@ def lock_canonical_torso(
 
     # Exact blue-binder / desk-surface occlusion clip (desk top = y=148.5, binder back = y=151.5!)
     if slot_1b in RAISED_OR_LOWERED_SLOTS:
-        binder_clip = 1.0 - np.clip((oy - 150.2) / 1.0, 0.0, 1.0)
+        binder_clip = 1.0 - np.clip((oy - 149.2) / 1.0, 0.0, 1.0)
         res_pm *= binder_clip[..., None]
     else:
         bot_clip = 1.0 - np.clip((oy - 156.4) / 1.0, 0.0, 1.0)
@@ -1112,9 +1151,11 @@ def main() -> int:
                 matched_rgba = match_torso_color(ref0_rgb, ref0_alp, keyed_rgba, (0.56, 0.78))
                 matched_rgba = lock_canonical_torso(ref0_rgb, ref0_alp, matched_rgba, slot_1b=slot_1b)
                 arm_sub = matched_rgba[:, :arm_crop_w, :]
-                tile_im = Image.fromarray(arm_sub, mode="RGBA").resize((ARM_TILE_W, ARM_TILE_H), Image.Resampling.LANCZOS)
-                qa_tiles[slot_1b] = tile_im.copy()
-                pm_im = Image.fromarray(premultiply_rgba(np.asarray(tile_im, dtype=np.uint8)), mode="RGBA")
+                # Premultiply BEFORE area-resizing so ZERO transparent-pixel color rings onto outlines!
+                pm_sub = premultiply_rgba(arm_sub)
+                pm_rs = cv2.resize(pm_sub, (ARM_TILE_W, ARM_TILE_H), interpolation=cv2.INTER_AREA)
+                qa_tiles[slot_1b] = Image.fromarray(arm_sub, mode="RGBA").resize((ARM_TILE_W, ARM_TILE_H), Image.Resampling.LANCZOS)
+                pm_im = Image.fromarray(pm_rs, mode="RGBA")
                 k = slot_1b - 1
                 col, row = k % ARM_COLS, k // ARM_COLS
                 atlas.paste(pm_im, (col * ARM_TILE_W, row * ARM_TILE_H))
