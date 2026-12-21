@@ -229,10 +229,10 @@
   "media": [
     {
       "file": "dist/assets/video/abrams-fan-remaster-trailer.mp4",
-      "source": "artifacts/promo-20261221-v25/Abrams-v25.mp4",
-      "output_sha256": "42c80df9a1a5493519a271391136c4165fd797b2e4304b133dbea2d4b4f27842",
-      "origin": "V25 opens the remastered office with Black Wilson in EGA Remastered, then shows White Wilson in Genesis Remastered. Fresh Godot Tactical gameplay captures show regional horizons and Blue Hour lighting. Original PC comparisons use full Tripo models with Abrams turret and main gun motion, animated Hind, AT-4 Spigot operator and grazing MillOS cow. Visual firing effects on the three weapon demonstrations. Preserves v24 audio, crew, original Omni Flash hatch closure, dedication and timing. H.264/AAC, 1920x1080, 30 fps.",
-      "source_sha256": "42c80df9a1a5493519a271391136c4165fd797b2e4304b133dbea2d4b4f27842",
+      "source": "artifacts/promo-20261221-v26/master/Abrams-v26.mp4",
+      "output_sha256": "43cf01b90a7333445b3faf227f6ceebfc89b105e31844a059444056bdca0c407",
+      "origin": "V26 uses the game’s Object Viewer firing system for the Abrams, Mi-24 Hind and AT-4 Spigot in full-width shots captured in Godot. Full-resolution Tripo turntables precede each firing shot. The game supplies the recoil, muzzle blast, reflected light, smoke and missile flight. Retains the v25 Tactical gameplay, EGA Remastered Wilson first, Genesis Remastered Wilson second, animated farm, narration, music, mechanical effects, hatch closure and dedication. H.264/AAC, 1920x1080, 30 fps.",
+      "source_sha256": "43cf01b90a7333445b3faf227f6ceebfc89b105e31844a059444056bdca0c407",
       "duration_seconds": 58.5,
       "captions_burned_in": true
     },
