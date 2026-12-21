@@ -17,7 +17,7 @@ Key facts:
 - [Trailer](https://abramsremastered.com/#trailer): One-minute project trailer, with a full transcript.
 - [Restoration](https://abramsremastered.com/#restoration): The same original PC briefing in EGA, Genesis and Genesis Upscaled graphics.
 - [Features](https://abramsremastered.com/#features): Stations, sound and crew voices, save states, fast-forward and player references.
-- [Scenarios](https://abramsremastered.com/#scenarios): The eight original scenarios, with restored maps and briefs.
+- [Scenarios](https://abramsremastered.com/#scenarios): Eight original scenarios with restored maps, objectives and the real viewpoints used for the remastered scenery. The two Mosel missions share one view. The Practice Range uses the Fulda basin.
 - [Installation](https://abramsremastered.com/#install): Downloads, requirements and installation steps.
 - [Before you download](https://abramsremastered.com/#faq): Questions about the required game, the Genesis ROM, signing, upgrades and bug reports.
 - [Credits](https://abramsremastered.com/#credits): The original Dynamix creators.
@@ -26,8 +26,8 @@ Key facts:
 ## Downloads
 
 - [Releases](https://github.com/NellInc/Abrams/releases): macOS, Windows and Linux packages, checksums and corresponding source.
-- [Keyboard controls (PDF)](https://abramsremastered.com/assets/guides/keyboard-controls.pdf): Three-page remaster keyboard reference.
-- [Field guide (PDF)](https://abramsremastered.com/assets/guides/field-guide.pdf): 31 illustrated pages of scenarios and vehicles.
+- [Keyboard controls (PDF)](https://abramsremastered.com/assets/guides/keyboard-controls.pdf): Three pages of station controls, remaster shortcuts and map guidance.
+- [Field guide (PDF)](https://abramsremastered.com/assets/guides/field-guide.pdf): 31 illustrated pages with paired scenario maps, landscape references, 16 vehicle profiles, weapons and crew stations.
 
 ## Optional
 

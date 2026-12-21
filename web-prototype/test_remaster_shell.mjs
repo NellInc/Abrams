@@ -78,7 +78,7 @@ function fixture({missingManifest = false, engineFailure = false, capability = t
     sha256: async () => 'a'.repeat(64), installRemasterAssets: async (_engine, _progress, options) => { installs.push(options); },
     derivePcArt: async () => new Map([['local-art/pc-portraits-v1/faces.json', new Uint8Array(1)], ['local-art/pc-modern/source-shapes.json', new Uint8Array(1)]]),
     deriveGenesisArt: async () => new Map([['local-art/genesis/source/effects-v1/effects.json', new Uint8Array(1)]]),
-    createBridgeHost: (_zip, _catalog, _build, onStatus) => { const host = {first: Promise.resolve().then(() => { if (readyMessage) onStatus(readyMessage); }), viewerReady: Promise.resolve(), queueControl: value => {sent.push(value); return true;}, close() {this.closed = true;}}; host.status = onStatus; hosts.push(host); return host; }});
+    createBridgeHost: (_zip, _catalog, _build, onStatus, _controls, gameFixes) => { const host = {gameFixes, first: Promise.resolve().then(() => { if (readyMessage) onStatus(readyMessage); }), viewerReady: Promise.resolve(), queueControl: value => {sent.push(value); return true;}, close() {this.closed = true;}}; host.status = onStatus; hosts.push(host); return host; }});
   vm.runInContext(source + '\nglobalThis.testAPI = {updateToolbar, command};', ctx);
   return {ctx, el, events, sent, engines, hosts, replaced, storage, installs, copies, workers};
 }
@@ -129,6 +129,64 @@ test('form editing owns shortcuts; canvas shortcut, focus and fullscreen work', 
   await f.el('#web-fullscreen').listeners.click(); assert.equal(f.el('#web-fullscreen').attrs['aria-pressed'], 'false');
   f.el('#web-focus').listeners.click(); assert.equal(f.el('#game-canvas').focused, true);
 });
+test('real slot labels do not squeeze the canvas; short windows keep the last row', async () => {
+  const f = fixture(); await start(f);
+  const canvas = f.el('#game-canvas'), panel = f.el('#web-checkpoints');
+  canvas.parentElement = {clientWidth: 768};
+  canvas.style = {};
+  canvas.classList.contains = f.ctx.document.body.classList.contains = () => true;
+  let top = 130;
+  canvas.getBoundingClientRect = () => ({top});
+  f.ctx.window.innerHeight = 432;
+  f.ctx.testAPI.updateToolbar(state(false));
+  assert.equal(canvas.style.height, '301px');
+  const collapsed = {...canvas.style};
+  panel.open = true;
+  top = 310;
+  f.ctx.testAPI.updateToolbar(state(false));
+  assert.deepEqual(canvas.style, collapsed);
+  assert.match(f.el('#web-save-slot').options[0].textContent, /overwrite SIM/);
+  panel.open = false;
+  f.ctx.window.innerHeight = 410;
+  f.events.resize();
+  assert.ok(parseInt(canvas.style.height) > 0 && top + parseInt(canvas.style.height) <= 410);
+});
+test('checkpoint panel keeps refused actions visible and returns keyboard on success or Escape', async () => {
+  const f = fixture(); await start(f);
+  const panel = f.el('#web-checkpoints'), canvas = f.el('#game-canvas');
+  f.ctx.testAPI.updateToolbar(state(true));
+  panel.open = true;
+  f.el('#web-save').listeners.click();
+  assert.equal(panel.open, true); assert.equal(f.sent.length, 0);
+  f.ctx.testAPI.updateToolbar(state(false));
+  f.el('#web-save').listeners.click();
+  assert.deepEqual(plain(f.sent.at(-1)), {op: 'save_state', slot: 1});
+  assert.equal(panel.open, false); assert.ok(canvas.focused);
+  for (const item of [panel, f.el('#web-extended')]) {
+    item.open = true; canvas.focused = false;
+    let stopped = false;
+    item.listeners.keydown({key: 'Escape', preventDefault() {}, stopPropagation() { stopped = true; }});
+    assert.ok(stopped && canvas.focused); assert.equal(item.open, false);
+  }
+  assert.equal(f.sent.length, 1);
+});
+test('narrow checkpoint times follow the selected row and clear on an empty or incompatible selection', async () => {
+  const f = fixture(); await start(f);
+  const current = state(false);
+  f.ctx.testAPI.updateToolbar(current);
+  const stamp = new Date(current.slots[0].saved_at).toLocaleString();
+  assert.equal(f.el('#web-save-time').textContent, stamp);
+  assert.equal(f.el('#web-load-time').textContent, stamp);
+  for (const slot of ['2', '3']) {
+    f.el('#web-save-slot').value = slot;
+    f.el('#web-save-slot').listeners.change();
+    assert.equal(f.el('#web-save-time').textContent, '');
+    assert.equal(f.el('#web-load-time').textContent, stamp);
+  }
+  current.slots[0].saved_at = 'bad date';
+  f.ctx.testAPI.updateToolbar(current);
+  assert.equal(f.el('#web-load-time').textContent, '');
+});
 test('pre-engine failure is retryable; partial engine failure requires clean reload', async () => {
   const early = fixture({missingManifest: true}); await start(early);
   assert.equal(early.engines.length, 0); assert.equal(early.el('#start-game').disabled, false); assert.match(early.el('#status').textContent, /connection/); assert.equal(early.el('#start-game').focused, true);
@@ -137,6 +195,22 @@ test('pre-engine failure is retryable; partial engine failure requires clean rel
   assert.equal(late.el('#reload-page').hidden, false); assert.equal(late.el('#start-game').disabled, true);
   late.engines[0].config.onExit(1); late.el('#game-folder').listeners.change();
   assert.equal(late.el('#start-game').disabled, true); assert.equal(late.ctx.AbramsWebHost, undefined);
+});
+
+test('blocked persistence cannot strand startup; a throwing engine cannot strand recovery', async () => {
+  const denied = fixture();
+  Object.defineProperty(denied.ctx.navigator, 'storage', {get() { throw new Error('storage denied'); }});
+  await start(denied);
+  assert.equal(denied.engines[0].starts, 1);
+  const broken = fixture({engineFailure: true});
+  const errors = [];
+  broken.ctx.console = {error: (...args) => errors.push(args)};
+  broken.ctx.Engine.prototype.requestQuit = () => { throw new Error('runtime unavailable'); };
+  await start(broken);
+  assert.match(errors[0][1].message, /runtime unavailable/);
+  assert.equal(broken.hosts[0].closed, true);
+  assert.equal(broken.el('#reload-page').hidden, false);
+  assert.match(broken.el('#status').textContent, /engine failed/);
 });
 
 test('extended quality and all five gains dispatch incumbent controls and report status', async () => {
@@ -187,6 +261,26 @@ test('runtime failure exposes reload and retains real error through engine exit'
   f.el('#game-folder').listeners.change(); assert.equal(f.el('#start-game').disabled, true);
 });
 
+
+test('PC folder comes first and setup guidance tracks the current selection', async () => {
+  const html = await readFile(new URL('./remaster.html', import.meta.url), 'utf8');
+  assert.match(html, /id="game-folder"[^>]* required[^>]*>[\s\S]*id="genesis-rom"/);
+  const f = fixture();
+  const folder = f.el('#game-folder');
+  assert.equal(f.el('#clear-genesis').hidden, true);
+  folder.files = [{name: 'ABRAMS.COM'}, {name: 'SIM.EXE'}];
+  folder.listeners.change();
+  assert.equal(f.el('#start-game').disabled, false);
+  assert.equal(f.el('#pc-selection').textContent, '2 files selected. Exact original files are verified when you start.');
+  assert.match(f.el('#status').textContent, /verify your files locally/);
+  f.el('#genesis-rom').files = [{name: 'example.md'}];
+  f.el('#genesis-rom').listeners.change();
+  assert.equal(f.el('#clear-genesis').hidden, false);
+  folder.files = [];
+  folder.listeners.change();
+  assert.equal(f.el('#start-game').disabled, true);
+  assert.match(f.el('#status').textContent, /Choose your original PC/);
+});
 
 test('unsupported optional ROM clears without losing PC files and retries PC-only', async () => {
   const f = fixture();
@@ -272,6 +366,16 @@ test('a worker that never claims hits the bounded deadline', async () => {
   assert.ok(deadline); deadline.fn(); await settle();
   assert.match(f.el('#status').textContent, /did not become ready/);
   assert.equal(f.replaced.length, 0); assert.equal(f.el('#reload-page').hidden, false);
+});
+
+test('Play defaults to bug fixes and honours Original DOS before boot', async () => {
+  for (const choice of ['', 'original', 'fixed']) {
+    const f = fixture();
+    f.el('#simulation').value = choice;
+    await start(f);
+    assert.equal(f.hosts[0].gameFixes, choice !== 'original');
+    assert.equal(f.el('#simulation').disabled, true);
+  }
 });
 
 test('build templates match the deployed audio-capability controls', async () => {
@@ -361,3 +465,58 @@ test('startup storage_warning is announced in status and synced to storage statu
   assert.ok(writes.some(entry => entry.toolbarHidden === false && entry.value === expected), 'warning re-synced after toolbar became visible');
 });
 
+
+test('older recovery needs selection and checkpoint feedback survives unrelated notices', async () => {
+  const f = fixture(); await start(f);
+  const current = state(false);
+  current.slots.unshift({slot: 0, valid: true, exists: true, earlier_recovery: true, undo_unavailable: true,
+    stage: 'Briefing', saved_at: '2026-10-14T12:00:00Z'});
+  f.ctx.testAPI.updateToolbar(current);
+  assert.match(f.el('#web-recovery-status').textContent, /Cannot undo.*Earlier recovery.*Briefing/);
+  assert.match(f.el('#web-load-slot').options.at(-1).textContent, /Earlier recovery.*Briefing/);
+  f.events.keydown({target: f.el('#game-canvas'), code: 'KeyL', shiftKey: true, ctrlKey: true, altKey: true,
+    preventDefault() {}, stopImmediatePropagation() {}});
+  assert.equal(f.sent.length, 0);
+  assert.equal(f.el('#web-checkpoints').open, true);
+  assert.equal(f.el('#web-load-slot').value, '0');
+  f.ctx.testAPI.updateToolbar({...current, busy: true, message: 'Loading state...'});
+  assert.match(f.el('#web-checkpoint-status').textContent, /Loading/);
+  f.hosts[0].status({type: 'state_result', success: false, message: 'Capture failed'});
+  f.ctx.testAPI.updateToolbar({...current, message: 'Audio changed'});
+  assert.match(f.el('#web-checkpoint-status').textContent, /Progress unchanged.*retry.*Capture failed/);
+  assert.equal(f.el('#web-load-slot').value, '0');
+});
+
+test('mission guide chord respects text entry, repeats and AltGr, and speed names the mute', async () => {
+  const f = fixture();
+  await start(f);
+  f.ctx.testAPI.updateToolbar({...state(false), speed: 8});
+  assert.equal(f.el('#web-speed').textContent, '8× muted');
+  const chord = {target: f.el('#game-canvas'), code: 'KeyJ', key: 'j', ctrlKey: true, altKey: true,
+    preventDefault() {}, stopImmediatePropagation() {}};
+  f.events.keydown({...chord, target: {closest: () => true}});
+  f.events.keydown({...chord, repeat: true});
+  f.events.keydown({...chord, getModifierState: name => name === 'AltGraph'});
+  assert.equal(f.sent.length, 0);
+  f.events.keydown(chord);
+  assert.deepEqual(plain(f.sent), [{op: 'mission_guide'}]);
+  f.ctx.testAPI.updateToolbar(state(false));
+  assert.equal(f.el('#web-speed').textContent, '8× speed');
+});
+
+test('choosing a PC ZIP or folder replaces the previous source', () => {
+  const f = fixture();
+  const folder = f.el('#game-folder'), archive = f.el('#game-zip');
+  folder.files = [{name: 'ABRAMS.COM'}];
+  folder.listeners.change();
+  archive.files = [{name: 'Game.ZIP'}];
+  archive.listeners.change();
+  assert.equal(folder.files.length, 0);
+  assert.equal(folder.required, false);
+  assert.equal(f.el('#pc-selection').textContent, 'Game.ZIP');
+  assert.equal(f.el('#start-game').disabled, false);
+  folder.files = [{name: 'SIM.EXE'}];
+  folder.listeners.change();
+  assert.equal(archive.files.length, 0);
+  assert.equal(folder.required, true);
+});

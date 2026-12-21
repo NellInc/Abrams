@@ -96,6 +96,7 @@ export async function packOriginals(files, manifest, progress = () => {}) {
       throw new Error('Invalid original PC manifest entry');
     names.add(row.name);
   }
+  if (files.length === 1 && /\.zip$/i.test(files[0].name)) files = await gameArchive(files[0], names);
   const selected = new Map();
   for (const file of files) {
     const path = file.webkitRelativePath || file.name;
@@ -136,4 +137,69 @@ export async function packOriginals(files, manifest, progress = () => {}) {
   const catalog = buildClaimCatalog(originalBytes);
   progress(manifest.files.length, manifest.files.length);
   return { zip, catalog, originalBytes };
+}
+
+// Read only requested members in memory. Never turn archive paths into disk paths.
+export async function gameArchive(file, required) {
+  const invalid = () => { throw new Error('Choose a valid, unencrypted ZIP with stored or deflated files.'); };
+  if (!Number.isSafeInteger(file.size) || file.size < 22 || file.size > 32 * 1024 * 1024) invalid();
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (bytes.length !== file.size) invalid();
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
+  const u16 = i => view.getUint16(i, true), u32 = i => view.getUint32(i, true);
+  let end = bytes.length - 22;
+  const floor = Math.max(0, end - 65535);
+  while (end >= floor && (u32(end) !== 0x06054b50 || end + 22 + u16(end + 20) !== bytes.length)) end--;
+  if (end < floor || u32(end + 4) || u16(end + 8) !== u16(end + 10) || u16(end + 10) > 2048) invalid();
+  const central = u32(end + 16);
+  if (central + u32(end + 12) !== end) invalid();
+  let at = central, folder, total = 0;
+  const decoder = new TextDecoder(), selected = new Map();
+  for (let i = 0; i < u16(end + 10); i++) {
+    if (at + 46 > end || u32(at) !== 0x02014b50 || u16(at + 34)) invalid();
+    const flags = u16(at + 8), method = u16(at + 10), crc = u32(at + 16);
+    const length = u32(at + 20), size = u32(at + 24), n = u16(at + 28);
+    const local = u32(at + 42), mode = u16(at + 40) & 0xf000;
+    const raw = bytes.subarray(at + 46, at + 46 + n);
+    at += 46 + n + u16(at + 30) + u16(at + 32);
+    if (at > end || !n || n > 1024) invalid();
+    const path = decoder.decode(raw).replaceAll('\\', '/');
+    const parts = path.split('/'), name = parts.pop().toUpperCase();
+    if (parts.includes('__MACOSX') || !name || name.startsWith('._')) continue;
+    if (required ? !required.has(name) : !/\.(MD|BIN|GEN|ROM)$/.test(name)) continue;
+    if (path.includes(':') || path.includes('\0') || parts.some(p => !p || p === '.' || p === '..') ||
+        (mode && mode !== 0x8000) || flags & 1 || ![0, 8].includes(method) || size > MAX_ORIGINAL_BYTES ||
+        (total += size) > 4 * MAX_ORIGINAL_BYTES || local + 30 > central || u32(local) !== 0x04034b50 ||
+        u16(local + 6) !== flags || u16(local + 8) !== method || u16(local + 26) !== n ||
+        raw.some((b, j) => bytes[local + 30 + j] !== b)) invalid();
+    const start = local + 30 + n + u16(local + 28);
+    if (start + length > central || (!method && length !== size)) invalid();
+    if (selected.has(name) || (folder !== undefined && folder !== parts.join('/')))
+      throw new Error('Choose a ZIP containing one copy of the game.');
+    folder = parts.join('/');
+    selected.set(name, {name, size, async arrayBuffer() {
+      const compressed = bytes.subarray(start, start + length);
+      if (!method) {
+        if (crc32(compressed) !== crc) invalid();
+        return compressed.slice().buffer;
+      }
+      const output = new Uint8Array(size);
+      const reader = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+      let used = 0;
+      try {
+        while (true) {
+          const {value, done} = await reader.read();
+          if (done) break;
+          if (used + value.length > size) invalid();
+          output.set(value, used);
+          used += value.length;
+        }
+      } finally { await reader.cancel().catch(() => {}); }
+      if (used !== size || crc32(output) !== crc) invalid();
+      return output.buffer;
+    }});
+  }
+  if (at !== end) invalid();
+  if (!required && selected.size !== 1) throw new Error('Choose a ZIP containing one Genesis ROM.');
+  return [...selected.values()];
 }

@@ -15,6 +15,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import sys
 import tempfile
 import zipfile
@@ -99,12 +100,14 @@ _cc_copyfile, _cc_copy, _cc_copy2, _cc_copytree = _cc_build()
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from tools.source_guard import inside_source
 from tools.standalone.runtime import ROM_SHA
 OUT = ROOT / 'web-prototype/.generated'
 PUBLICATION = ROOT / 'tools/package/web-publication.json'
 KINDS = {'.png', '.json', '.ttf', '.svg', '.wav'}
-# Text members are deflated; PNG/TTF/WAV gain little and stay stored.
-DEFLATED = {'.json', '.svg'}
+# Deflate the PCM soundtrack as well as text to keep the full Pages site
+# under 1 GB. The browser inflates each track to its reviewed WAV bytes.
+DEFLATED = {'.json', '.svg', '.wav'}
 # Git accepts objects up to 100 MB; one part stays near 48 MB so the browser
 # holds a bounded archive in memory while it verifies and installs it.
 MAX_PART_BYTES = 48_000_000
@@ -117,9 +120,18 @@ FAMILY_POOL_BYTES = 8_000_000
 ZIP_EPOCH = (1980, 1, 1, 0, 0, 0)
 GODOT_FILES = ('index.js', 'index.wasm', 'index.pck', 'index.icon.png',
                'index.audio.worklet.js', 'index.audio.position.worklet.js')
+# This receipt participates in local promotion and rollback, never publication.
+GODOT_RECEIPT = 'abrams-export.json'
 STALE_GODOT_FILES = ('index.html', 'index.service.worker.js', 'index.manifest.json',
                      'index.offline.html', 'index.144x144.png', 'index.180x180.png',
                      'index.512x512.png')
+
+
+def guard_output(path, root):
+    if inside_source(path, root):
+        raise SystemExit('Refusing Web output inside original sources or pinned evidence')
+
+
 def publication():
     """The reviewed public list; the desktop private allowlist is never used."""
     from tools.package.git_boundary import load_publication
@@ -145,12 +157,31 @@ def _safe_asset_path(name: str) -> Path:
     return cur
 
 
+# The browser uses separately reviewed office, damage and cockpit sheets.
+# Keep the desktop originals intact and verify the same publication pins below.
+WEB_ART = Path('.runtime/reviewed-web-art')
+def reviewed_path(name):
+    variant = WEB_ART / name
+    # A portrait batch may still be rendering in local-art. Use the reviewed
+    # snapshot only for a build that explicitly requests it. selected() checks
+    # every member against the same publication hashes as a normal build.
+    if os.environ.get("ABRAMS_WEB_PORTRAIT_SNAPSHOT") == "1" and name.startswith(
+            ('local-art/pc-vance-modern-v1/', 'local-art/pc-tactical-art-v1/')):
+        return _safe_asset_path(variant.as_posix())
+    if (name.startswith(('local-art/pc-tactical-interior-v1/', 'local-art/genesis/status-damage-v1/'))
+            or name in ('local-art/genesis/remastered/office-background-v1.png',
+                        'local-art/genesis/remastered/wilson-black-v1/office-background-v1.png')):
+        if (ROOT / variant).is_file():
+            return _safe_asset_path(variant.as_posix())
+    return _safe_asset_path(name)
+
+
 def selected():
     # Only exact reviewed paths and bytes publish. The private desktop kit's
     # allowlist includes original GAME files and decodes; it is not a source.
     reviewed = publication()
     for name, row in sorted(reviewed['files'].items()):
-        path = _safe_asset_path(name)
+        path = reviewed_path(name)
         if path.suffix.lower() not in KINDS:
             raise SystemExit(f'Unsupported published Web asset format: {name}')
         if fingerprint(path)[-1] != row['sha256']:
@@ -214,6 +245,7 @@ def plan_parts(rows, deflated_sizes=None):
 
 def update_publication():
     """Re-pin reviewed paths after a human has reviewed their changed bytes."""
+    guard_output(PUBLICATION, ROOT)
     from tools.package.git_boundary import (
         _parse_publication, asset_member_unsafe, decoded_payload, known_inputs, secret_match,
     )
@@ -223,7 +255,7 @@ def update_publication():
     originals = known_inputs()
     changed = []
     for name, row in data['files'].items():
-        path = _safe_asset_path(name)
+        path = reviewed_path(name)
         if path.suffix.lower() not in KINDS:
             raise SystemExit(f'Unsupported published Web asset format: {name}')
         if asset_member_unsafe(name) or name.lower().startswith(('game/', 'genesis/')):
@@ -280,15 +312,28 @@ def fingerprint(path):
 def generated_lock(out, exclusive=True):
     """Cooperating writers/readers hold one stable lock inode; never unlink it."""
     import fcntl  # These pinned local Web build tools run on POSIX hosts.
+    guard_output(out, ROOT)
     if out.is_symlink() or (out.exists() and not out.is_dir()):
         raise SystemExit('Refusing a linked or non-directory generated target')
     out.mkdir(parents=True, exist_ok=True)
-    descriptor = os.open(out / '.abrams-build.lock', os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    # Writers can replace or retire existing children. Checking the directory
+    # alone cannot see a gate pin on a file below it.
+    if exclusive:
+        for child in out.rglob('*'):
+            guard_output(child, ROOT)
+    path = out / '.abrams-build.lock'
+    guard_output(path, ROOT)
+    if path.is_symlink() or (path.exists() and not path.is_file()):
+        raise SystemExit('Invalid generated build lock')
+    descriptor = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
     try:
+        opened = os.fstat(descriptor)
+        if not stat.S_ISREG(opened.st_mode) or not os.path.samestat(opened, path.lstat()):
+            raise SystemExit('Invalid generated build lock')
         try:
             fcntl.flock(descriptor, (fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH) | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise SystemExit('Generated build is in use by another builder or packager')
+        except BlockingIOError as error:
+            raise SystemExit('Generated build is in use by another builder or packager') from error
         yield
     finally:
         os.close(descriptor)
@@ -301,7 +346,7 @@ def output_identity(out, include_godot=False):
     names.update(p.name for p in out.glob('remaster-assets-*.zip')
                  if re.fullmatch(r'remaster-assets-\d{2}\.zip', p.name))
     if include_godot:
-        names.update('godot/' + name for name in GODOT_FILES + STALE_GODOT_FILES)
+        names.update('godot/' + name for name in GODOT_FILES + (GODOT_RECEIPT,) + STALE_GODOT_FILES)
     return {name: fingerprint(out / name) if (out / name).exists() or (out / name).is_symlink() else None
             for name in sorted(names)}
 
@@ -314,10 +359,14 @@ def install_outputs(inputs, out, expected, include_godot=False):
     its journal and backup. Working if: failed promotion restores old bytes,
     concurrent target edits are refused, and foreign generated files stay exact.
     """
+    guard_output(out, ROOT)
     allowed = {'remaster-assets.json', 'genesis-input.json'}
-    if include_godot: allowed.update('godot/' + name for name in GODOT_FILES)
+    if include_godot: allowed.update('godot/' + name for name in GODOT_FILES + (GODOT_RECEIPT,))
     if not inputs or any(name not in allowed and not re.fullmatch(r'remaster-assets-\d{2}\.zip', name) for name in inputs):
         raise SystemExit('Unsafe generated output name')
+    # Retiring an obsolete part also writes to its original location.
+    for name in expected.keys() | inputs.keys():
+        guard_output(out / name, ROOT)
     temporary = Path(tempfile.mkdtemp(prefix='.abrams-promotion-', dir=out))
     candidate, backup = temporary / 'candidate', temporary / 'previous'
     moved, installed, rows = [], [], {}
@@ -379,6 +428,9 @@ def stage_assets(out):
     from tools.package.git_boundary import (
         asset_member_unsafe, decoded_payload, known_inputs, secret_match,
     )
+    guard_output(out, ROOT)
+    if out.is_symlink() or (out.exists() and (not out.is_dir() or any(out.iterdir()))):
+        raise SystemExit('Asset staging requires an empty private directory')
     out.mkdir(parents=True, exist_ok=True)
     control = PUBLICATION
     control_identity = fingerprint(control)
@@ -390,7 +442,8 @@ def stage_assets(out):
     originals = known_inputs()
     by_name = {}
     for path in paths:
-        name = path.relative_to(ROOT).as_posix()
+        base = ROOT / WEB_ART if path.is_relative_to(ROOT / WEB_ART) else ROOT
+        name = path.relative_to(base).as_posix()
         if (not re.fullmatch(r'[A-Za-z0-9_./-]+', name) or
                 any(p in ('', '.', '..') for p in name.split('/')) or
                 name.lower().startswith(('game/', 'genesis/')) or

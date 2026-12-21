@@ -7,19 +7,19 @@
       <video:thumbnail_loc>https://abramsremastered.com/assets/images/trailer-poster.jpg?v=ff314da4bf19</video:thumbnail_loc>
       <video:title>M1 Abrams Battle Tank Fan Remaster trailer</video:title>
       <video:description>A one-minute project trailer showing restored artwork, crew voices, graphics modes and the original PC simulation running in tandem with Godot.</video:description>
-      <video:content_loc>https://abramsremastered.com/assets/video/abrams-fan-remaster-trailer.mp4?v=a382ddf2c2af</video:content_loc>
+      <video:content_loc>https://abramsremastered.com/assets/video/abrams-fan-remaster-trailer.mp4?v=42c80df9a1a5</video:content_loc>
       <video:duration>59</video:duration>
       <video:publication_date>2026-10-14</video:publication_date>
     </video:video>
     <image:image><image:loc>https://abramsremastered.com/assets/images/abrams-cover-remastered.webp?v=centred-1</image:loc></image:image>
-    <image:image><image:loc>https://abramsremastered.com/assets/maps/manual-map-the-mossel-defense.webp</image:loc></image:image>
+    <image:image><image:loc>https://abramsremastered.com/assets/maps/manual-map-the-mosel-defense.webp</image:loc></image:image>
     <image:image><image:loc>https://abramsremastered.com/assets/maps/manual-map-siegen-infiltration.webp</image:loc></image:image>
     <image:image><image:loc>https://abramsremastered.com/assets/maps/manual-map-nuremberg-highway.webp</image:loc></image:image>
     <image:image><image:loc>https://abramsremastered.com/assets/maps/manual-map-mass-destruction.webp</image:loc></image:image>
     <image:image><image:loc>https://abramsremastered.com/assets/maps/manual-map-the-road-to-bonn.webp</image:loc></image:image>
     <image:image><image:loc>https://abramsremastered.com/assets/maps/manual-map-hannover-push.webp</image:loc></image:image>
     <image:image><image:loc>https://abramsremastered.com/assets/maps/manual-map-convoy.webp</image:loc></image:image>
-    <image:image><image:loc>https://abramsremastered.com/assets/maps/manual-map-the-mossel-intercept.webp</image:loc></image:image>
+    <image:image><image:loc>https://abramsremastered.com/assets/maps/manual-map-the-mosel-intercept.webp</image:loc></image:image>
     <image:image><image:loc>https://abramsremastered.com/assets/images/colonel-ega.webp</image:loc></image:image>
     <image:image><image:loc>https://abramsremastered.com/assets/images/colonel-genesis.webp</image:loc></image:image>
     <image:image><image:loc>https://abramsremastered.com/assets/images/colonel-upscaled.webp</image:loc></image:image>

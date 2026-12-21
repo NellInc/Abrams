@@ -7,7 +7,7 @@ import {webcrypto} from 'node:crypto';
 globalThis.crypto ??= webcrypto;
 const root = new URL('../', import.meta.url);
 const source = new URL('web-prototype/', root);
-const {packOriginals, buildStoredZip, sha256} = await import('./zip_store.mjs');
+const {packOriginals, buildStoredZip, sha256, gameArchive} = await import('./zip_store.mjs');
 const {installRemasterAssets} = await import('./remaster_assets.mjs');
 const manifest = JSON.parse(await readFile(new URL('tools/package/game-inputs.json', root)));
 let reads = 0;
@@ -29,11 +29,22 @@ const extras = ['notes.txt', 'NOTES.TXT'].map(name => ({name, size: 1, arrayBuff
 // Required-file validation still runs when unrelated collisions are present.
 await assert.rejects(packOriginals([...files.slice(1), ...extras], manifest), /Missing original PC file/);
 
+const archiveFile = bytes => ({name: 'Game.ZIP', size: bytes.length, arrayBuffer: async () => bytes});
+const sample = Uint8Array.of(1, 2, 3);
+const entries = [['Game/ABRAMS.COM', sample]];
+for (const name of ['Game/abrams.com', '../ABRAMS.COM', 'Other/ABRAMS.COM']) {
+  await assert.rejects(gameArchive(archiveFile(buildStoredZip([...entries, [name, sample]])), new Set(['ABRAMS.COM'])));
+}
+const [zippedRom] = await gameArchive(archiveFile(buildStoredZip([['Game/rom.md', sample]])));
+assert.deepEqual(new Uint8Array(await zippedRom.arrayBuffer()), sample);
+
 if (originalsAvailable) {
 const originalProgress = [];
 const prepared = await packOriginals(files, manifest, (...values) => originalProgress.push(values));
 assert.equal(await sha256(prepared.zip), 'c1821239d91a23883a44c4484ca13091479bf0c75347f01b8cb7b3a089565d05');
 assert.deepEqual(originalProgress.at(-1), [68, 68]);
+const zipped = await packOriginals([archiveFile(prepared.zip)], manifest);
+assert.deepEqual(zipped.zip, prepared.zip);
 const withExtras = await packOriginals([...files, ...extras], manifest);
 assert.equal(await sha256(withExtras.zip), await sha256(prepared.zip));
 assert.deepEqual([...withExtras.originalBytes.keys()], [...prepared.originalBytes.keys()]);

@@ -79,15 +79,19 @@ export async function captureCheckpoint(core, frames) {
   return { version: 1, frames, state, overlay, ramSha256: await sha256(currentRam(core)), ...(observer ? {observer} : {}) };
 }
 
-export async function restoreCheckpoint(core, checkpoint) {
+export function validCheckpoint(checkpoint) {
   const { state, overlay, ramSha256, frames } = checkpoint || {};
-  if (checkpoint?.version !== 1 || !(state instanceof Uint8Array) ||
+  return !(checkpoint?.version !== 1 || !(state instanceof Uint8Array) ||
       !(overlay instanceof Uint8Array) || !state.byteLength ||
       state.byteLength > maxState || overlay.byteLength > maxOverlay ||
       !Number.isSafeInteger(frames) || frames < 0 ||
-      !/^[0-9a-f]{64}$/.test(ramSha256) ||
-      (checkpoint.observer !== undefined && (!(checkpoint.observer instanceof Uint8Array) || checkpoint.observer.byteLength > maxObserver)))
-    throw new Error('Invalid local checkpoint');
+      typeof ramSha256 !== 'string' || !/^[0-9a-f]{64}$/.test(ramSha256) ||
+      (checkpoint.observer !== undefined && (!(checkpoint.observer instanceof Uint8Array) || checkpoint.observer.byteLength > maxObserver)));
+}
+
+export async function restoreCheckpoint(core, checkpoint) {
+  if (!validCheckpoint(checkpoint)) throw new Error('Invalid local checkpoint');
+  const {state, overlay, ramSha256, frames} = checkpoint;
   if (overlay.byteLength) core.FS.writeFile(overlayPath, overlay);
   else if (core.FS.analyzePath(overlayPath).exists) core.FS.unlink(overlayPath);
   const pointer = core._malloc(state.byteLength);

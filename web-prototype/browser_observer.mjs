@@ -5,7 +5,7 @@
 // observer source tree and the manifest-verified originals are installed once.
 // Each original timeline (cold boot or checkpoint restore) gets its own fresh
 // BrowserObserver inside that runtime; destroy() releases the old one.
-export async function loadObserverRuntime(gameZip) {
+export async function loadObserverRuntime(gameZip, gameFixes = false) {
   const runtime = new URL('./.generated/pyodide/', import.meta.url);
   const node = typeof process !== 'undefined' && process.versions?.node;
   const {loadPyodide} = await import(node
@@ -26,6 +26,7 @@ export async function loadObserverRuntime(gameZip) {
   pyodide.FS.mkdir('/repo');
   pyodide.FS.writeFile('/source.zip', new Uint8Array(await source.arrayBuffer()));
   pyodide.FS.writeFile('/original.zip', gameZip);
+  pyodide.globals.set('game_fixes', gameFixes);
   pyodide.globals.set('manifest_json', JSON.stringify(manifest));
   pyodide.globals.set('build_info_json', buildInfo);
   pyodide.runPython(`
@@ -36,7 +37,12 @@ with zipfile.ZipFile('/source.zip') as source:
 os.remove('/source.zip')
 sys.path.insert(0, '/repo')
 from browser_observer import BrowserObserver, install_originals
-install_originals(Path('/original.zip').read_bytes(), json.loads(manifest_json))
+original_zip = Path('/original.zip').read_bytes()
+install_originals(original_zip, json.loads(manifest_json))
+if game_fixes:
+    from tools.pc_game_fixes import fixed_archive
+    Path('/play.zip').write_bytes(fixed_archive(original_zip))
+del original_zip, game_fixes
 os.remove('/original.zip')
 del manifest_json
 build_info = json.loads(build_info_json)
@@ -65,7 +71,10 @@ class ObserverSession:
         return json.dumps(sample, separators=(',', ':'))
 `);
   const Session = pyodide.globals.get('ObserverSession');
+  const playZip = gameFixes ? pyodide.FS.readFile('/play.zip') : gameZip;
+  if (gameFixes) pyodide.FS.unlink('/play.zip');
   return {
+    playZip,
     // Returns a fresh observer timeline that starts counting at frameBase.
     createObserver(frameBase = 0) {
       let session = Session(frameBase);

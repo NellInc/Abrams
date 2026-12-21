@@ -3,7 +3,7 @@
 const graphics = {
   ega: { name: "EGA", description: "The original PC artwork and palette, preserved for the familiar look you remember.", alt: "EGA graphics: the original pixel-art Colonel in his office and original briefing lettering." },
   genesis: { name: "Genesis", description: "Original-resolution Genesis artwork where available, while the PC version remains the gameplay source.", alt: "Genesis graphics: the donor Colonel portrait and office artwork, displaying the same original PC briefing." },
-  upscaled: { name: "Genesis Upscaled", description: "The remastered artwork in high resolution, with carefully rebuilt lettering. Genesis Upscaled was called Upscaled in alpha\u00a04, where it was the default; the Web edition and Alpha\u00a010 downloads now open in Tactical.", alt: "Genesis Upscaled graphics: the Colonel in his office, with restored portrait, desk and briefing lettering." }
+  upscaled: { name: "Genesis Upscaled", description: "Restored portraits and lettering. Choose Genesis Upscaled for White Wilson or EGA Upscaled for Black Wilson.", alt: "Genesis Upscaled graphics: the Colonel in his office, with restored portrait, desk and briefing lettering." }
 };
 
 const comparisonImage = document.querySelector("#comparison-image");
@@ -11,6 +11,18 @@ const comparisonStatus = document.querySelector("#comparison-status");
 const comparisonPanel = document.querySelector("#comparison-panel");
 let comparisonSequence = 0;
 let currentMode = "upscaled";
+
+const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function animateSwap(node) {
+  if (!node || reducedMotion() || typeof node.animate !== "function") return;
+  try {
+    node.animate([{ opacity: 0.45 }, { opacity: 1 }], {
+      duration: 220,
+      easing: "cubic-bezier(0.16, 1, 0.3, 1)"
+    });
+  } catch {}
+}
 
 async function loadImage(src) {
   const image = new Image();
@@ -32,6 +44,7 @@ document.querySelectorAll('input[name="graphics"]').forEach(input => {
       if (sequence !== comparisonSequence) return;
       comparisonImage.src = src;
       comparisonImage.alt = graphics[mode].alt;
+      animateSwap(comparisonImage);
       document.querySelector("#comparison-caption").textContent = graphics[mode].name;
       document.querySelector("#mode-description").textContent = graphics[mode].description;
       currentMode = mode;
@@ -56,7 +69,7 @@ const mapImages = new Map();
 const initialMapSource = mapImage.src;
 let mapSequence = 0;
 
-function showMapImage(image, alt) {
+function showMapImage(image, alt, animate = false) {
   image.id = mapImage.id;
   image.width = mapImage.width;
   image.height = mapImage.height;
@@ -64,6 +77,7 @@ function showMapImage(image, alt) {
   if (image !== mapImage) {
     mapImage.replaceWith(image);
     mapImage = image;
+    if (animate) animateSwap(image);
   }
 }
 
@@ -117,8 +131,6 @@ if (!saveData) {
   }
 }
 
-const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-
 // Each picker link carries its mission's slug and name, so map switching needs no
 // second copy of the scenario content and no network request beyond the map itself.
 const scenarioOf = link => ({ slug: link.dataset.scenario, name: link.textContent.trim() });
@@ -132,7 +144,7 @@ async function enableMaps() {
     try {
       const image = await loadMap(link.href);
       if (sequence !== mapSequence) return;
-      showMapImage(image, `Restored manual map of ${scenario.name}, showing its roads, terrain, river crossings and marked positions.`);
+      showMapImage(image, `Restored manual map of ${scenario.name}, showing its roads, terrain, river crossings and marked positions.`, true);
       mapFull.href = link.href;
       mapFull.setAttribute("aria-label", `Open full-size restored map of ${scenario.name}`);
       document.querySelectorAll("[data-brief]").forEach(brief => {
@@ -156,16 +168,29 @@ async function enableMaps() {
       if (sequence === mapSequence) mapPanel.setAttribute("aria-busy", "false");
     }
   }
-  mapLinks.forEach(link => {
+  mapLinks.forEach((link, index) => {
     link.addEventListener("click", async event => {
       if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
       await select(link, scenarioOf(link), true);
     });
+    link.addEventListener("keydown", async event => {
+      let nextIndex = -1;
+      if (event.key === "ArrowDown" || event.key === "ArrowRight") nextIndex = (index + 1) % mapLinks.length;
+      else if (event.key === "ArrowUp" || event.key === "ArrowLeft") nextIndex = (index - 1 + mapLinks.length) % mapLinks.length;
+      else if (event.key === "Home") nextIndex = 0;
+      else if (event.key === "End") nextIndex = mapLinks.length - 1;
+      if (nextIndex === -1) return;
+      event.preventDefault?.();
+      const target = mapLinks[nextIndex];
+      target.focus?.();
+      await select(target, scenarioOf(target), false);
+    });
   });
   // A shared #scenario-<slug> link opens that mission's map.
   const requested = typeof location !== "undefined" && location.hash.startsWith("#scenario-") ? location.hash.slice(10) : "";
-  const sharedLink = requested && mapLinks.find(link => link.dataset.scenario === requested);
+  const canonical = requested.replace(/^the-mossel-/, "the-mosel-").replace(/^nuremburg-/, "nuremberg-");
+  const sharedLink = canonical && mapLinks.find(link => link.dataset.scenario === canonical);
   if (sharedLink) {
     scenarioSection?.scrollIntoView?.();
     await select(sharedLink, scenarioOf(sharedLink), false);
@@ -228,3 +253,55 @@ desktopPlatform().then(platform => {
     if (platform && button.dataset.platform === platform) button.classList.replace("button-outline", "button-primary");
   });
 }).catch(() => {});
+
+// Scroll-spy: mark the current section's header navigation link with aria-current="location".
+function enableScrollSpy() {
+  const navLinks = [...document.querySelectorAll('.site-header nav a[href^="#"]')];
+  if (!navLinks.length || typeof IntersectionObserver !== "function") return;
+  const linkById = new Map();
+  navLinks.forEach(link => {
+    const href = link.getAttribute?.("href") || "";
+    if (href.length > 1) linkById.set(href.slice(1), link);
+  });
+  const sectionMap = [
+    { id: "top", target: "" },
+    { id: "trailer", target: "trailer" },
+    { id: "restoration", target: "restoration" },
+    { id: "features", target: "restoration" },
+    { id: "scenarios", target: "scenarios" },
+    { id: "install", target: "install" },
+    { id: "credits", target: "credits" },
+    { id: "dedication", target: "credits" }
+  ].map(entry => ({ ...entry, element: document.querySelector(`#${entry.id}`) })).filter(entry => entry.element);
+  if (!sectionMap.length) return;
+  const activeElements = new Set();
+  let currentId = "";
+  const setCurrent = nextId => {
+    if (nextId === currentId) return;
+    currentId = nextId;
+    const activeLink = linkById.get(nextId);
+    navLinks.forEach(link => {
+      if (link === activeLink) link.setAttribute("aria-current", "location");
+      else link.removeAttribute("aria-current");
+    });
+  };
+  navLinks.forEach(link => {
+    link.addEventListener("click", () => {
+      const href = link.getAttribute?.("href") || "";
+      if (href.length > 1) setCurrent(href.slice(1));
+    });
+  });
+  const spy = new IntersectionObserver(entries => {
+    entries.forEach(entry => {
+      if (entry.isIntersecting) activeElements.add(entry.target);
+      else activeElements.delete(entry.target);
+    });
+    let chosen = null;
+    for (const entry of sectionMap) {
+      if (activeElements.has(entry.element)) chosen = entry.target;
+    }
+    if (chosen !== null) setCurrent(chosen);
+  }, { rootMargin: "-18% 0px -68% 0px", threshold: 0 });
+  sectionMap.forEach(entry => spy.observe(entry.element));
+}
+enableScrollSpy();

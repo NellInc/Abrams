@@ -1,0 +1,4 @@
+{
+  "prompt": "A meticulous cartographic typesetting correction to this existing historical game manual map. Reproduce the provided square map intact and identical, changing ONLY the following lettering: The vertical river name in the upper right must read \"Mosel\" (M-o-s-e-l, just one s), italic as before. At middle left change the arrow caption to \"Mosel Crossing\" (one s in Mosel). Keep \"M1 Base\" and \"Bridge\". Preserve orientation, size, style, font weight, and the positions of everything. Retain every fine beige grid line, exact road and river path, contour hatching, bridge position and symbols, scale, paper tint and thin double frame. No new text. No annotations, no title, no legend. Return only the complete square map, no cropping.",
+  "source": "website/artwork/maps/the-mosel-defense-nato.png"
+}

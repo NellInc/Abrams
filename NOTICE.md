@@ -14,6 +14,12 @@ Third-party software and fonts retain their own licences. The application includ
 
 Optional free-pack sound design: Designed by [Bluezone Corporation](https://www.bluezone-corporation.com/). Its sound files retain the producer's licence and are not supplied as standalone recordings.
 
+Regional skyline profiles were produced using Copernicus WorldDEM-90 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.
+
+The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-90.
+
+Land-cover profiles for the Tactical landscapes were generated using European Union's Copernicus Land Monitoring Service information. The [CORINE Land Cover 1990 raster](https://doi.org/10.2909/c89324ef-7729-4477-9f1b-623f5f88eaa1) from the European Environment Agency was sampled and aggregated by direction for the game.
+
 The software is supplied as is, without warranty. Save states depend on the supported game and core versions. Back up your profile before upgrading.
 
 Dedicated to the memory of **David “Ming” Kenny**.

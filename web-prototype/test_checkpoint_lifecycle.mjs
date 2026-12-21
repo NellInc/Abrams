@@ -1,8 +1,22 @@
 import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
 import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
 import {test} from 'node:test';
+import {validCheckpoint} from './checkpoint_core.mjs';
 import {createBridgeHost} from './bridge_host.mjs';
+
+test('a bridge run cannot report success without exercising a restore', () => {
+  for (const loads of ['0', '-1', '1.5', 'NaN', 'Infinity', '9007199254740992']) {
+    const result = spawnSync(process.execPath, ['test_bridge.mjs'], {
+      cwd: new URL('.', import.meta.url), encoding: 'utf8',
+      env: {...process.env, ABRAMS_WEB_LOADS: loads}, timeout: 10000,
+    });
+    assert.equal(result.status, 1, loads);
+    assert.match(result.stderr, /ABRAMS_WEB_LOADS must be a positive decimal integer/);
+    assert.doesNotMatch(result.stdout, /step-save-load-step|SKIP:/);
+  }
+});
 
 class FakeWorker {
   static last;
@@ -13,6 +27,10 @@ class FakeWorker {
 }
 globalThis.Worker = FakeWorker;
 const host = () => createBridgeHost(new Uint8Array(1), new Uint8Array(1), 'a'.repeat(64));
+function framePacket(id = -1) {
+  const packet = id === -1 ? {type: 'ready', id, protocol: 4} : {type: 'sample', id};
+  return {type: 'packet', packet, json: JSON.stringify(packet), rgb: new Uint8Array(192000)};
+}
 
 test('close settles startup promises, clears data, and ignores captured late handlers', async () => {
   const bridge = host();
@@ -31,7 +49,7 @@ test('close settles startup promises, clears data, and ignores captured late han
 
 test('malformed sends/controls refuse safely, only one request is outstanding, queues bounded', async () => {
   const bridge = host();
-  FakeWorker.last.emit({type: 'packet', packet: {type: 'ready'}});
+  FakeWorker.last.emit(framePacket());
   await bridge.first;
   bridge.take();
   for (const json of ['{', 'null', '[]', '"step"']) {
@@ -45,13 +63,17 @@ test('malformed sends/controls refuse safely, only one request is outstanding, q
   const request = JSON.stringify({op: 'step', id: 1, frames: 1, keys: []});
   assert.equal(bridge.send(request), true);
   assert.equal(bridge.send(request), false);
-  FakeWorker.last.emit({type: 'packet', packet: {type: 'sample', id: 1}});
+  FakeWorker.last.emit(framePacket(1));
   assert.equal(bridge.send(request), true);
   const cyclic = {}; cyclic.self = cyclic;
   assert.equal(bridge.queueControl(cyclic), false);
   for (let i = 0; i < 8; i++) assert.equal(bridge.queueControl({op: 'pause'}), true);
   assert.equal(bridge.queueControl({op: 'pause'}), false);
-  for (let i = 0; i < 8; i++) FakeWorker.last.emit({type: 'packet', packet: {type: 'sample'}});
+  for (let i = 0; i < 7; i++) {
+    FakeWorker.last.emit(framePacket(1));
+    assert.equal(bridge.send(request), i < 6);
+  }
+  FakeWorker.last.emit(framePacket(1));
   assert.equal(bridge.attach(), false);
   assert.match(bridge.take(), /queue is full/);
   await assert.rejects(bridge.viewerReady, /queue is full/);
@@ -61,23 +83,69 @@ test('malformed sends/controls refuse safely, only one request is outstanding, q
 test('pre-serialised sample JSON passes through take() unchanged; malformed JSON fails closed', async () => {
   const statuses = [];
   const bridge = createBridgeHost(new Uint8Array(1), new Uint8Array(1), 'a'.repeat(64), value => statuses.push(value));
-  const json = '{"type":"ready","id":-1,"sequence":0,"program":{"name":"START"},"state":null}';
+  const json = '{"type":"ready","id":-1,"protocol":4,"sequence":0,"program":{"name":"START"},"state":null}';
   FakeWorker.last.emit({type: 'packet', packet: {type: 'ready', id: -1, sequence: 0, program: {name: 'START'}},
     json, rgb: new Uint8Array(192000)});
   await bridge.first;
   assert.equal(statuses[0].program.name, 'START');
   assert.equal(bridge.take(), json);
   assert.equal(bridge.takeFrame().byteLength, 192000);
-  FakeWorker.last.emit({type: 'packet', packet: {type: 'sample', id: 0}, json: 42});
+  assert.equal(bridge.send(JSON.stringify({op: 'step', id: 0, frames: 1, keys: []})), true);
+  FakeWorker.last.emit({...framePacket(0), json: 42});
   assert.equal(bridge.attach(), false);
   assert.match(bridge.take(), /Invalid original worker packet/);
   bridge.close();
 });
 
+test('malformed boot, mismatched replies and unpaired frames fail before delivery', async () => {
+  for (const json of ['{broken}', '{"type":"ready","id":1,"protocol":4}', '{"type":"ready","id":-1,"protocol":2}']) {
+    const bridge = host();
+    FakeWorker.last.emit({...framePacket(), json});
+    await assert.rejects(bridge.first, /Invalid original worker ready/);
+    assert.equal(FakeWorker.last.stops, 1);
+  }
+  for (const reply of [framePacket(), framePacket(2), {...framePacket(1), rgb: null},
+    {...framePacket(1), json: '{"x":"' + 'x'.repeat(8 * 1024 * 1024) + '"}'},
+    {type: 'packet', packet: {type: 'state_result', id: 1, success: true}}]) {
+    const bridge = host();
+    FakeWorker.last.emit(framePacket());
+    await bridge.first;
+    bridge.take();
+    assert.equal(bridge.send(JSON.stringify({op: 'step', id: 1, frames: 1, keys: []})), true);
+    FakeWorker.last.emit(reply);
+    assert.equal(JSON.parse(bridge.take()).type, 'error');
+    assert.equal(bridge.takeFrame(), null);
+    assert.equal(FakeWorker.last.stops, 1);
+  }
+});
+
+test('loads require their own restored sample and frame, saves have neither', async () => {
+  for (const op of ['save_state', 'load_state', 'load_previous']) {
+    const bridge = host();
+    FakeWorker.last.emit(framePacket());
+    bridge.take();
+    const packet = {type: 'state_result', id: 1, success: true};
+    const reply = {type: 'packet', packet};
+    if (op !== 'save_state') {
+      packet.restored = {type: 'sample', id: 1};
+      reply.rgb = new Uint8Array(192000);
+    }
+    const request = JSON.stringify({op, id: 1, slot: 1});
+    assert.equal(bridge.send(request), true);
+    FakeWorker.last.emit(reply);
+    assert.deepEqual(JSON.parse(bridge.take()), packet);
+    assert.equal(bridge.takeFrame(), reply.rgb ?? null);
+    assert.equal(bridge.send(request), true);
+    packet.restored = {type: 'sample', id: 2};
+    FakeWorker.last.emit(reply);
+    assert.equal(JSON.parse(bridge.take()).type, 'error');
+  }
+});
+
 test('a failure Godot detects reaches the page recovery once', async () => {
   const statuses = [];
   const bridge = createBridgeHost(new Uint8Array(1), new Uint8Array(1), 'a'.repeat(64), value => statuses.push(value));
-  FakeWorker.last.emit({type: 'packet', packet: {type: 'ready'}, rgb: new Uint8Array(192000)});
+  FakeWorker.last.emit(framePacket());
   await bridge.first;
   assert.equal(bridge.reportFailure('PC bridge response timed out'), true);
   bridge.reportFailure('a second report');
@@ -115,6 +183,8 @@ const workerSource = (await readFile(new URL('./bridge_worker.mjs', import.meta.
 
 const RAM = 640 * 1024;
 const VIDEO = RAM + 4096;
+const checkpoint = frames => ({version: 1, frames, state: new Uint8Array([1]),
+  overlay: new Uint8Array(), ramSha256: '0'.repeat(64)});
 // A core worker double speaking the core_worker.mjs protocol. Its heap marks
 // current RAM with 2; the separately returned VGA-paired RAM is marked 1.
 function fakeCores(failures = {}) {
@@ -136,7 +206,7 @@ function fakeCores(failures = {}) {
         const ram = {heap: this.heap, ram: 0};
         const result = {
           start: {}, run: {}, keys: {}, attach: {}, ram,
-          capture: {version: 1, frames: message.frames},
+          capture: checkpoint(message.frames),
           restore: {frames: 20, ...ram},
           advance: {heap: this.heap, pairedRam: new Uint8Array(RAM).fill(1), current: 0,
             trace: [0, 0], claims: [0, 0], video: [VIDEO, 320, 200, 1280]},
@@ -167,7 +237,7 @@ function fakeObservers(failure = false) {
 }
 
 function workerContext(overrides = {}) {
-  const context = vm.createContext({Uint8Array, Set, Map, URL, structuredClone, console,
+  const context = vm.createContext({validCheckpoint, Uint8Array, Set, Map, URL, structuredClone, console,
     setTimeout, clearTimeout, queueMicrotask, self: {}, postMessage() {}, ...overrides});
   vm.runInContext(workerSource + `
 self.inspect = () => ({core, observer, frames, sequence, held, lastSample, lastRgb, undo,
@@ -227,7 +297,7 @@ function restoreContext({observerFail = false, presentationFail = false, writeFa
   const replies = [];
   const ctx = workerContext({indexedDB: storage.indexedDB, Worker: FakeCoreWorker,
     postMessage: message => replies.push(message)});
-  const saved = {checkpoint: {version: 1}, sample: {program: {name: 'saved'}},
+  const saved = {checkpoint: checkpoint(20), sample: {program: {name: 'saved'}},
     rgb: new Uint8Array(192000).fill(5), sequence: 4};
   if (presentationFail) saved.sample.bad = () => {};
   ctx.self.seed(runtime, saved);
@@ -268,6 +338,41 @@ test('every pre-commit restore failure keeps the session and terminates the prep
   }
 });
 
+test('a failed transaction start preserves the storage error even if abort fails', async () => {
+  const {ctx, storage} = restoreContext();
+  let aborted = 0;
+  storage.db.transaction = () => ({
+    objectStore() { throw Error('open failed'); },
+    abort() { aborted++; throw Error('already closed'); },
+  });
+  await assert.rejects(ctx.self.state({op: 'save_state', id: 1, slot: 1}), /open failed/);
+  assert.equal(aborted, 1);
+  assert.equal(storage.writes.length, 0);
+});
+
+test('cleanup errors cannot mask a failed undo write or undo a committed load', async () => {
+  for (const writeFail of [true, false]) {
+    const {ctx, observers, cores, storage} = restoreContext({writeFail});
+    const active = ctx.self.inspect();
+    const retiring = writeFail ? 1 : 0;
+    const transaction = storage.db.transaction.bind(storage.db);
+    storage.db.transaction = (...args) => {
+      if (observers.length === 2) {
+        observers[retiring].destroy = function () { this.destroyed++; throw Error('observer cleanup'); };
+        cores[retiring].terminate = function () { this.terminated++; throw Error('core cleanup'); };
+      }
+      return transaction(...args);
+    };
+    const load = ctx.self.state({op: 'load_state', id: 1, slot: 1});
+    if (writeFail) await assert.rejects(load, /quota/);
+    else await load;
+    assert.equal(ctx.self.inspect().core === active.core, writeFail);
+    assert.equal(observers[retiring].destroyed, 1);
+    assert.equal(cores[retiring].terminated, 1);
+    assert.equal(cores[1 - retiring].terminated, 0);
+  }
+});
+
 test('successful loads retire the old core and observer, so repeated loads stay bounded', async () => {
   const {ctx, storage, cores, seeded, observers} = restoreContext();
   for (let load = 1; load <= 5; load++) {
@@ -297,6 +402,17 @@ test('successful loads retire the old core and observer, so repeated loads stay 
   assert.equal(current.undo.savedAt, storage.writes.at(-1).value.savedAt);
   assert.equal(current.undo.checkpoint, undefined);
   assert.equal(storage.writes[0].value.sample.program.name, 'current');
+});
+
+test('undo names the restored session rather than exposing internal slot zero', async () => {
+  const {ctx, replies, storage} = restoreContext();
+  await ctx.self.state({op: 'load_state', id: 1, slot: 1});
+  await ctx.self.state({op: 'load_state', id: 2, slot: 0});
+  const result = replies.at(-1).packet;
+  assert.equal(result.success, true);
+  assert.equal(result.restored.program.name, 'current');
+  assert.equal(storage.rows.get(0).sample.program.name, 'saved');
+  assert.equal(result.message, 'Restored previous session');
 });
 
 test('after a load the stale first framebuffer is held, as on desktop', async () => {
@@ -422,6 +538,32 @@ test('a previous row from another build is kept on disk but never offered', asyn
   assert.equal(storage.writes.length, 2);
 });
 
+const malformedPresentations = [
+  {presentation: []}, {presentation: new Date(0)}, {state: new Map()}, {audio: new Uint8Array(1)},
+  {slots: []}, {storage_warning: 'stale'}, {restored: {}}, {rgb_bytes: []}, {rgb_raw: true},
+  {rgb_same: true}, {original_exited: 'false'}, {static_wire_geometry: {}},
+  {protocol: 4}, {backend: 'trace'}, {startup: 'cold'},
+].map(fields => ({program: null, ...fields}));
+
+test('an invalid same-build row never displaces a loadable previous save', async () => {
+  const cyclic = {program: null};
+  cyclic.self = cyclic;
+  for (const bad of [{sample: []}, {rgb: new Uint8Array(1)}, {sequence: -1},
+    {checkpoint: {version: 1}}, {sample: cyclic}, {sample: {program: null, value: 1n}},
+    ...malformedPresentations.map(sample => ({sample}))]) {
+    const {ctx, storage, replies, saved} = restoreContext();
+    Object.assign(saved, {buildId: 'a'.repeat(64), savedAt: '2026-10-01T00:00:00.000Z'});
+    storage.rows.set(1, {...saved, ...bad});
+    storage.rows.set('previous-1', saved);
+    await ctx.self.onmessage({data: {op: 'save_state', id: 1, slot: 1}});
+    assert.equal(replies.at(-1).packet.success, true);
+    assert.deepEqual(storage.writes.map(write => write.slot), [1]);
+    assert.equal(storage.rows.get('previous-1'), saved);
+    await ctx.self.onmessage({data: {op: 'load_previous', id: 2, slot: 1}});
+    assert.equal(replies.at(-1).packet.restored.program.name, 'saved');
+  }
+});
+
 test('a failed save keeps both the slot and its previous row', async () => {
   const {ctx, storage, replies, saved} = restoreContext({failKey: 1});
   Object.assign(saved, {buildId: 'a'.repeat(64), savedAt: '2026-10-01T00:00:00.000Z'});
@@ -509,8 +651,60 @@ test('a checkpoint row without its frame image is refused with a clear message',
   assert.equal(replies.at(-1).packet.message, 'Invalid local checkpoint presentation');
 });
 
+test('a held frame can be saved immediately and read back without its transport envelope', async () => {
+  const {ctx, saved, replies, storage} = restoreContext();
+  saved.sample = {program: null, state: null, presentation: {draw_pass: null}};
+  await ctx.self.state({op: 'load_state', id: 1, slot: 1});
+  await ctx.self.state({op: 'save_state', id: 2, slot: 2});
+  const copy = storage.rows.get(2);
+  assert.equal(copy.sequence, saved.sequence);
+  assert.equal(copy.sample.program, null);
+  assert.equal(copy.sample.state, null);
+  assert.deepEqual(plain(copy.sample.presentation), saved.sample.presentation);
+  assert.ok(!Object.hasOwn(copy.sample, 'timeline_reset') && !Object.hasOwn(copy.sample, 'slots'));
+  await ctx.self.state({op: 'load_state', id: 3, slot: 2});
+  assert.equal(replies.at(-1).packet.restored.id, 3);
+  assert.equal(replies.at(-1).packet.restored.held_frame, true);
+});
+
+test('invalid saved samples cannot rewrite undo, replace the live core or override held packet IDs', async () => {
+  const cyclic = {program: null};
+  cyclic.self = cyclic;
+  for (const sample of [[], {}, {program: null, id: 42}, cyclic, {program: null, value: 1n}, ...malformedPresentations,
+    {program: null, data: 'x'.repeat(8 * 1024 * 1024)}]) {
+    const {ctx, saved, replies, seeded, cores, storage} = restoreContext();
+    saved.sample = sample;
+    await ctx.self.onmessage({data: {op: 'load_state', id: 1, slot: 1}});
+    assert.equal(replies.at(-1).packet.success, false);
+    assert.equal(storage.writes.length, 0);
+    assert.deepEqual(cores.filter(core => !core.terminated), [seeded]);
+    await step(ctx, 2);
+    assert.equal(JSON.parse(replies.at(-1).json).id, 2);
+  }
+});
+
+test('invalid final observer JSON cannot be saved or accepted as a DOS exit', async () => {
+  for (const text of ['{oops}', '[]', 'null']) {
+    const {ctx, replies, observers, storage, seeded} = restoreContext();
+    observers[0].afterFrame = () => text;
+    await step(ctx, 1);
+    await ctx.self.onmessage({data: {op: 'save_state', id: 2, slot: 1}});
+    assert.equal(replies.at(-1).packet.success, false);
+    assert.equal(storage.writes.length, 0);
+    const send = seeded.onmessage;
+    seeded.onmessage = event => {
+      if (event.data.result?.video) event.data.result.video = [VIDEO, 640, 350, 2560];
+      send(event);
+    };
+    await step(ctx, 3);
+    assert.match(replies.at(-1).message, /Invalid original source sample JSON/);
+  }
+});
+
 test('invalid keys and overlapping requests are rejected without touching the core', async () => {
   const {ctx, seeded, replies} = restoreContext();
+  await ctx.self.onmessage({data: {op: 'step', id: 0, frames: 1, keys: [1]}});
+  assert.match(replies.at(-1).message, /Invalid original-game keyboard set/);
   await ctx.self.onmessage({data: {op: 'step', id: 1, frames: 1, keys: ['not-a-key']}});
   assert.match(replies.at(-1).message, /Invalid original-game keyboard set/);
   assert.equal(seeded.ops.length, 0);
@@ -553,7 +747,7 @@ test('version change closes database and a subsequent operation reopens it', asy
   assert.equal(opens, 3);
 });
 
-test('postcommit reply failure is fatal transport error, never a recoverable load rejection', async () => {
+test('postcommit reply failure is fatal transport error, never a recoverable save or load rejection', async () => {
   const {ctx, storage, cores, seeded} = restoreContext();
   const replies = [];
   ctx.postMessage = message => {
@@ -569,6 +763,27 @@ test('postcommit reply failure is fatal transport error, never a recoverable loa
   assert.equal(replies[0].type, 'error');
   assert.match(replies[0].message, /loaded.*could not be delivered/);
   assert.equal(replies.some(message => message.packet?.success === false), false);
+  const save = restoreContext();
+  save.ctx.postMessage = ctx.postMessage;
+  await save.ctx.self.onmessage({data: {op: 'save_state', id: 2, slot: 2}});
+  assert.equal(save.storage.writes.length, 1);
+  assert.equal(replies.length, 2);
+  assert.equal(replies[1].type, 'error');
+  assert.match(replies[1].message, /saved.*could not be delivered/);
+});
+
+test('a rejected browser lock prevents writes while keeping gameplay available', async () => {
+  const storage = fakeStorage();
+  const replies = [];
+  const ctx = workerContext({Worker: fakeCores().FakeCoreWorker, loadObserverRuntime: async () => fakeObservers().runtime,
+    indexedDB: storage.indexedDB, postMessage: message => replies.push(message),
+    navigator: {locks: {request: async () => { throw new Error('lock denied'); }}}});
+  await ctx.self.boot({zip: new Uint8Array(1), catalog: new Uint8Array(336060), buildId: 'a'.repeat(64)});
+  assert.match(JSON.parse(replies.at(-1).json).storage_warning, /lock denied/);
+  await assert.rejects(ctx.self.state({op: 'save_state', id: 1, slot: 1}), /lock denied/);
+  assert.equal(storage.writes.length, 0);
+  await step(ctx, 2);
+  assert.equal(JSON.parse(replies.at(-1).json).type, 'sample');
 });
 
 test('missing and bounded blocked storage permit ready with explicit durable warning', async () => {
@@ -695,7 +910,7 @@ test('save settles observer attachment before capture; restore observer failure 
         const ram = {heap: this.heap, ram: 0};
         const result = {
           start: {}, run: {}, keys: {}, attach: {}, ram,
-          capture: {version: 1, frames: message.frames, observer: new Uint8Array([1, 2, 3, 4])},
+          capture: {...checkpoint(message.frames), observer: new Uint8Array([1, 2, 3, 4])},
           restore: {frames: 20, ...ram},
           advance: {heap: this.heap, pairedRam: new Uint8Array(RAM).fill(1), current: 0,
             trace: [0, 0], claims: [0, 0], video: [VIDEO, 320, 200, 1280]},
@@ -747,4 +962,37 @@ test('loading an empty slot clears stale storedSlots status instead of marking i
   ctx.self.storedSlots.set(2, {slot: 2, empty: false, compatible: true, summary: 'stale'});
   await assert.rejects(ctx.self.state({op: 'load_state', id: 9, slot: 2}), /Local slot 2 is empty/);
   assert.equal(ctx.self.storedSlots.has(2), false);
+});
+
+test('second load without capture retains the dated earlier session until explicitly restored', async () => {
+  const {ctx, storage, cores, replies, saved} = restoreContext();
+  saved.sample.program.name = 'BRIEF';
+  await ctx.self.state({op: 'load_state', id: 1, slot: 1});
+  const first = storage.rows.get(0);
+  assert.equal(replies.at(-1).packet.slots[0].earlier_recovery, false);
+  assert.equal(replies.at(-1).packet.slots[1].stage, 'Briefing');
+  const live = cores.at(-1);
+  const send = live.postMessage.bind(live);
+  live.postMessage = message => message.op === 'capture'
+    ? queueMicrotask(() => live.onmessage({data: {id: message.id, ok: false, message: 'capture failed'}}))
+    : send(message);
+  await ctx.self.state({op: 'load_state', id: 2, slot: 1});
+  const second = replies.at(-1).packet;
+  assert.equal(second.success, true);
+  assert.equal(storage.rows.get(0), first);
+  assert.equal(second.slots[0].label, 'Earlier recovery');
+  assert.equal(second.slots[0].saved_at, first.savedAt);
+  assert.equal(second.slots[0].undo_unavailable, true);
+  const bootMessages = [];
+  const reopened = workerContext({Worker: fakeCores().FakeCoreWorker, loadObserverRuntime: async () => fakeObservers().runtime,
+    indexedDB: storage.indexedDB, postMessage: message => bootMessages.push(message)});
+  await reopened.self.boot({zip: new Uint8Array(1), catalog: new Uint8Array(336060), buildId: 'a'.repeat(64)});
+  const prior = JSON.parse(bootMessages.at(-1).json).slots[0];
+  assert.equal(prior.earlier_recovery, true);
+  assert.equal(prior.saved_at, first.savedAt);
+  await ctx.self.state({op: 'load_state', id: 3, slot: 0});
+  const restored = replies.at(-1).packet;
+  assert.equal(restored.restored.program.name, 'current');
+  assert.equal(restored.slots[0].earlier_recovery, false);
+  assert.equal(restored.slots[0].undo_unavailable, false);
 });

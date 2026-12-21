@@ -202,6 +202,21 @@ const platforms = f => f.downloads.map(b => b.classList.contains("button-primary
     await selection.promise;
     assert.equal(f.nodes.get("#map-caption").textContent, scenarios[2].name);
   }
+  for (const [legacy, slug] of [
+    ["the-mossel-defense", "the-mosel-defense"],
+    ["the-mossel-intercept", "the-mosel-intercept"],
+    ["nuremburg-highway", "nuremberg-highway"]
+  ]) {
+    const replaced = [];
+    const history = {replaceState: (state, title, url) => replaced.push(url)};
+    const f = fixture({history, location: {hash: `#scenario-${legacy}`}});
+    f.loads.forEach(i => i.completion.resolve());
+    await f.enable();
+    await flush();
+    assert.equal(replaced.at(-1), `#scenario-${slug}`);
+    assert.equal(f.nodes.get("#map-caption").textContent, scenarios.find(s => s.slug === slug).name);
+    assert.ok(f.nodes.get("#map-open-link").href.endsWith(`manual-map-${slug}.webp`));
+  }
   {
     // Shareable missions and mobile map feedback.
     const replaced = [], queries = [];

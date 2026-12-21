@@ -1,7 +1,6 @@
-// Supply isolation on static hosts that cannot set response headers, and
-// serve each published file at exactly the bytes BUNDLE.json names. Verified
-// files are kept under their SHA-256, so a deploy re-downloads only files that
-// changed and never pairs an old file with a newer build. The visitor's
+// Supply isolation on static hosts that cannot set response headers.
+// Pin the runtime before use and cache only verified BUNDLE.json bytes.
+// Streaming artwork is checked again by remaster_assets before import. The visitor's
 // original files never pass through here: they are read locally, not fetched.
 const CACHE = 'abrams-play-sha256-v1';
 const scope = new URL(self.registration?.scope ?? self.location.href.replace(/[^/]*$/, ''));
@@ -90,18 +89,41 @@ async function serve(event) {
   const hit = await cache?.match(cacheKey(sha)).catch(() => undefined);
   if (hit) return isolate(hit);
   const response = await fetch(request, {cache: 'no-cache'});
-  if (!response.ok || !response.body || !cache) return isolate(response);
-  // Stream to the page as bytes arrive; the second branch is hashed and kept
-  // only once complete, so a slow part still shows progress.
-  const [page, copy] = response.body.tee();
+  if (!response.ok || !response.body) return isolate(response);
   const type = response.headers.get('Content-Type') || 'application/octet-stream';
-  event.waitUntil(keep(cache, sha, entry.bytes, copy, type).catch(() => {}));
-  return isolate(new Response(page, {status: response.status, statusText: response.statusText, headers: response.headers}));
+  const keep = body => body && cache.put(cacheKey(sha), new Response(body, {
+    headers: {'Content-Type': type, 'Content-Length': String(body.byteLength)},
+  }));
+  // The shell scripts and generated runtime must pass integrity before use.
+  // Artwork has its own digest check at import. Buffering a whole part here
+  // would hide progress from its idle timer and abort healthy slow downloads.
+  const runtime = /\.m?js$/.test(path) || (path.startsWith('.generated/') &&
+    !/^\.generated\/remaster-assets-\d{2}\.zip$/.test(path));
+  if (!runtime) {
+    if (!cache) return isolate(response);
+    const [page, copy] = response.body.tee();
+    event.waitUntil(readAndVerify(copy, sha, entry.bytes).then(keep).catch(() => {}));
+    return isolate(new Response(page, {status: response.status, statusText: response.statusText, headers: response.headers}));
+  }
+  const verifiedBody = await readAndVerify(response.body, sha, entry.bytes);
+  if (!verifiedBody) {
+    return isolate(new Response('Published bundle integrity mismatch', {
+      status: 503,
+      statusText: 'Bundle Integrity Mismatch',
+      headers: {'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store'},
+    }));
+  }
+  const verifiedHeaders = new Headers(response.headers);
+  verifiedHeaders.delete('Content-Encoding');
+  verifiedHeaders.set('Content-Type', type);
+  verifiedHeaders.set('Content-Length', String(verifiedBody.byteLength));
+  if (cache) event.waitUntil(keep(verifiedBody).catch(() => {}));
+  return isolate(new Response(verifiedBody, {status: response.status, statusText: response.statusText, headers: verifiedHeaders}));
 }
 
 const KEEP_IDLE_MS = 70000;
 
-async function keep(cache, sha, expectedBytes, stream, type) {
+async function readAndVerify(stream, sha, expectedBytes) {
   const reader = stream.getReader();
   const hasTimers = typeof setTimeout === 'function' && typeof clearTimeout === 'function';
   let body;
@@ -131,12 +153,12 @@ async function keep(cache, sha, expectedBytes, stream, type) {
         if (done) break;
         if (offset + value.byteLength > expectedBytes) {
           reader.cancel().catch(() => {});
-          return;
+          return null;
         }
         body.set(value, offset);
         offset += value.byteLength;
       }
-      if (offset !== expectedBytes) return;
+      if (offset !== expectedBytes) return null;
     } else {
       const chunks = [];
       let size = 0;
@@ -145,7 +167,7 @@ async function keep(cache, sha, expectedBytes, stream, type) {
         if (done) break;
         if (size + value.byteLength > MAX_CACHE_BYTES) {
           reader.cancel().catch(() => {});
-          return;
+          return null;
         }
         chunks.push(value); size += value.byteLength;
       }
@@ -154,14 +176,13 @@ async function keep(cache, sha, expectedBytes, stream, type) {
       for (const chunk of chunks) { body.set(chunk, offset); offset += chunk.byteLength; }
       chunks.length = 0;
     }
+  } catch {
+    return null;
   } finally {
     if (hasTimers) clearTimeout(timer);
   }
-  // A file from a different build (a deploy mid-load) is served but never kept.
-  if (hex(await crypto.subtle.digest('SHA-256', body)) !== sha) return;
-  await cache.put(cacheKey(sha), new Response(body, {
-    headers: {'Content-Type': type, 'Content-Length': String(body.byteLength)},
-  }));
+  if (hex(await crypto.subtle.digest('SHA-256', body)) !== sha) return null;
+  return body;
 }
 
 self.addEventListener('fetch', event => {
