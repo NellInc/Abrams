@@ -229,10 +229,10 @@
   "media": [
     {
       "file": "dist/assets/video/abrams-fan-remaster-trailer.mp4",
-      "source": "artifacts/promo-20261221-v26/master/Abrams-v26.mp4",
-      "output_sha256": "43cf01b90a7333445b3faf227f6ceebfc89b105e31844a059444056bdca0c407",
-      "origin": "V26 uses the game’s Object Viewer firing system for the Abrams, Mi-24 Hind and AT-4 Spigot in full-width shots captured in Godot. Full-resolution Tripo turntables precede each firing shot. The game supplies the recoil, muzzle blast, reflected light, smoke and missile flight. Retains the v25 Tactical gameplay, EGA Remastered Wilson first, Genesis Remastered Wilson second, animated farm, narration, music, mechanical effects, hatch closure and dedication. H.264/AAC, 1920x1080, 30 fps.",
-      "source_sha256": "43cf01b90a7333445b3faf227f6ceebfc89b105e31844a059444056bdca0c407",
+      "source": "artifacts/promo-20261221-v27/master/Abrams-v27.mp4",
+      "output_sha256": "91c0af3e5fde7485d539ab634676710a6aa09bae051415e4a781da045c988b50",
+      "origin": "V27 mirrors the Abrams firing footage to maintain the left-facing turntable orientation. It uses the game’s Object Viewer firing system for the Abrams, Mi-24 Hind and AT-4 Spigot in full-width shots captured in Godot. Full-resolution Tripo turntables precede each firing shot. The game supplies the recoil, muzzle blast, reflected light, smoke and missile flight. Retains the v25 Tactical gameplay, EGA Remastered Wilson first, Genesis Remastered Wilson second, animated farm, narration, music, mechanical effects, hatch closure and dedication. H.264/AAC, 1920x1080, 30 fps.",
+      "source_sha256": "91c0af3e5fde7485d539ab634676710a6aa09bae051415e4a781da045c988b50",
       "duration_seconds": 58.5,
       "captions_burned_in": true
     },
