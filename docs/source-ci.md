@@ -46,6 +46,9 @@ The boundary rejects:
   Genesis ROM pin, or the pinned PC content archive.
 * Environment files, recognizable private-key headers and common GitHub, AWS
   access-key-ID and OpenAI token signatures. Matching bytes are never printed.
+* Personal mailbox addresses (Gmail, Outlook, iCloud, Yahoo and Proton) in the
+  index and, with `--history`, in commits that no remote holds yet. Tools read
+  account names from an ignored local file, as `tools/ultra_accounts.py` does.
 * Files larger than 100,000,000 bytes, Git LFS pointers and `filter=lfs`
   attributes (their real bytes would bypass inspection), symlinks, submodules and
   unresolved indexes. Files up to 100,000,000 bytes are ordinary Git objects.

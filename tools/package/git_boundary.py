@@ -55,6 +55,11 @@ WEB_ASSET_ZIP = re.compile(r'remaster-assets-[0-9]{2}\.zip\Z')
 WEB_WASM = WEB_GENERATED + 'godot/index.wasm'
 WEB_WASM_SHA256 = 'fc74679e3b97f76878947fcd4fbe1268cbfa6188182a2e33bbc3f5dc9bfa57d0'
 PUBLICATION = 'tools/package/web-publication.json'
+# A person's own mailbox is private although it is no credential. Tools read
+# account names from an ignored local file (see tools/ultra_accounts.py).
+MAILBOX = re.compile(rb'@(?:gmail|googlemail|outlook|hotmail|icloud|yahoo|proton|protonmail)\.(?:com|me)\b', re.IGNORECASE)
+# Pyodide's own binaries name their public contributors.
+MAILBOX_EXEMPT = WEB_GENERATED + 'pyodide/'
 # JSON keys that carry decoded original pixels, indices or geometry.
 DECODED_KEYS = {'pixels', 'indices_base64', 'packed_indices_base64', 'source_primitives'}
 
@@ -178,6 +183,10 @@ def secret_match(data):
                 return True
             at = start + 1
     return False
+
+
+def mailbox_match(data):
+    return any(data[at.start() - 1:at.start()].isalnum() for at in MAILBOX.finditer(data))
 
 
 def lfs_problem(data, known_hashes):
@@ -405,6 +414,8 @@ def check(root, history=False, known_hashes=None, publication=None):
                     meta, name = record.split(b'\t', 1)
                     mode, kind, oid = meta.decode().split()
                     entries.add((mode, oid, name.decode('utf-8', 'surrogateescape')))
+    # Bytes a remote already holds are public; a push would add only these.
+    unpublished = index_oids | ({oid for oid, _ in unpushed_objects(root)} if history else set())
     blobs = {}
     for mode, oid, name in entries:
         problem = path_problem(name)
@@ -435,6 +446,7 @@ def check(root, history=False, known_hashes=None, publication=None):
                     if process.stdout.read(1) != b'\n':
                         raise ValueError('Malformed git blob stream')
                     problem = None
+                personal = data is not None and oid in unpublished and mailbox_match(data)
                 # One inspection per (blob, name class), not per historical name.
                 verdicts = {}
                 for name in names:
@@ -445,6 +457,8 @@ def check(root, history=False, known_hashes=None, publication=None):
                             reviewed_history=oid in historical, superseded=oid not in index_oids)
                     if verdicts[key]:
                         failures.add((name, verdicts[key]))
+                    if personal and not name.startswith(MAILBOX_EXEMPT):
+                        failures.add((name, 'personal mailbox address'))
             process.stdin.close()
             if process.wait() != 0:
                 raise ValueError('Git object inspection failed')
@@ -463,12 +477,16 @@ def git_sizes(root, blobs):
     return sizes
 
 
+def unpushed_objects(root, tip='HEAD'):
+    """(object ID, path) of everything in commits up to `tip` that no remote has yet."""
+    listing = subprocess.run(['git', '-C', str(root), 'rev-list', '--objects', tip, '--not', '--remotes'],
+                             capture_output=True, text=True, check=True).stdout
+    return [tuple(line.split(' ', 1)) for line in listing.splitlines() if ' ' in line]
+
+
 def generated_growth(root):
     """Bytes of new Web-bundle blobs in local commits that no remote has yet."""
-    listing = subprocess.run(['git', '-C', str(root), 'rev-list', '--objects', 'HEAD', '--not', '--remotes'],
-                             capture_output=True, text=True, check=True).stdout
-    oids = {line.split(' ', 1)[0] for line in listing.splitlines()
-            if ' ' in line and line.split(' ', 1)[1].startswith(WEB_GENERATED)}
+    oids = {oid for oid, name in unpushed_objects(root) if name.startswith(WEB_GENERATED)}
     if not oids:
         return 0
     # The listing also names trees under the prefix; count only blobs.

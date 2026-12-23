@@ -353,6 +353,23 @@ class GitBoundaryTests(unittest.TestCase):
         self.git('commit', '-qm', 'bundle')
         self.assertEqual(boundary.generated_growth(self.root), 1000)
 
+    def test_personal_mailboxes_stop_until_they_are_public(self):
+        self.add('tools/generate.py', b'ACCOUNT = "someone' + b'@' + b'gmail.com"')
+        found = ('tools/generate.py', 'personal mailbox address')
+        self.assertEqual(self.check(), [found])
+        self.git('commit', '-qm', 'address')
+        self.add('tools/generate.py', b'ACCOUNT = approved("api")')
+        self.git('commit', '-qm', 'cleaned')
+        self.assertEqual(self.check(), [])
+        self.assertEqual(self.check(history=True), [found])
+        self.git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+        self.assertEqual(self.check(history=True), [])
+
+    def test_mailbox_rule_leaves_service_addresses_and_pyodide_alone(self):
+        self.add('docs/a.md', b'noreply@anthropic.com, boundary@example.invalid, any ' + b'@' + b'gmail.com address')
+        self.add(PREFIX + 'pyodide/pyodide.asm.wasm', b'maintainer' + b'@' + b'gmail.com')
+        self.assertEqual(self.check(), [])
+
     def test_web_exceptions_do_not_extend_to_other_paths(self):
         self.add('other/remaster-assets-00.zip', b'archive')
         self.add(PREFIX + 'godot/other.wasm', b'\x00asm\x00ghp_' + b'A' * 36)
