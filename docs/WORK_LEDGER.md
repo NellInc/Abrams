@@ -11128,3 +11128,74 @@ and the original controls and other painters survive the crossing.
   * Auditing the remaining 9 active arm slots at 4x zoom (`#42, #44, #47, #48, #54, #58, #60, #64, #65`) caught `is_red_chair` matching shadowed warm orange-brown EGA skin on `#64/#65` thumb tips and `#59/#60` wrists plus a 2px desk line on `#54`. Added crimson-only hue gating (`(g - b) <= 5.0`), tightened `in_chair_zone` to `ox >= 106.5`, added `ndimage.binary_fill_holes` + post-clip disconnected-sliver cleanup (`oy = 148.4`), rebuilt both atlases, and verified all 8 fixed cells clean at 4x zoom (`_qa_4x_thumb_wrist_fix_v2.png`) and all 14 facepalm frames at `0` magenta pixels.
   * Auditing all 10 crew/Wilson expression+mouth composites caught inverted proud mouth assignments (`#16` closed smile was used on open vowels, `#36` teeth smile on `M/B/P`, and buck-toothed `#11` on rounded `OO/W`). Updated the live proud ladder in `godot/scripts/pc_vance_engine.gd` to `#16` (closed `M/B/P`), `#36` (soft `EE/S/F`), `#38` (mid `EH/IH`), `#37` (open `AA/AH`), and `#6/#28` (clean rounded `OH/OO/W`, dropping `#11`).
   * Verified v32 live on Apple M1 Max Metal GPU (`test_pc_vance_portraits.gd -- --native`: `1,067 checks, 0 errors`; `test_pc_frontend_art.gd`: `211 checks, 0 errors`), re-rendered `artifacts/pc-vance-wilson-allposes-qa.mp4` (`380` frames @ `24 fps`, `15.83 s`), and verified `tools.package.git_boundary` (`PASS`). Remaining 3 headless suites and full showcase render remain gated while host compressor sits at `26.15 GB >= 25.0 GB`.
+
+## 2026-12-23: High, Ultra and Maximum meshes repaired
+
+All 78 files in `local-art/pc-tactical-tripo-v1` were repaired: 26 vehicles, aircraft, buildings and launchers at High, Ultra and Maximum. Each had been cut down from a source of roughly 5 million triangles. That step had left doubled faces, neighbouring triangles wound opposite ways, folds, loose shards and smeared normals, which showed as black tears, bright flecks and blotchy shading. Three repaired sets went live locally, at 05:01, 07:37 and 09:24 UTC. The last one is installed, and every figure below is for it unless a line says otherwise. The models are on this Mac only: they are not in Git, and no app or web build carries this pack. One line of `godot/scripts/pc_tactical_tripo.gdshader` was corrected as well.
+
+Earlier versions of this entry got four things wrong. They said that no edges were left wound inconsistently, that every file improved on every measure, that the dotted light line on one wall of the US base came from the shader, and that the extra dark dots on the roof of building 151 did too. The dotted line was a fault in the repaired mesh and is mended. The dots are the joints between the slates.
+
+* Each exterior was welded, cleared of doubled faces and loose shards, wound consistently, settled back onto its dense source, and given texture coordinates and normals read from that source. Materials, textures, glass, crews and other separate parts are unchanged byte for byte.
+* Every file now lies closer to its dense source than the shipped one did, in surface angle and in depth. The outline improved on average too, but got slightly worse in 7 files, by at most 0.009 of a percentage point: the hangar (47) at all three levels, the communications station (145) at Ultra and Maximum, and the US base (155) at High and Ultra. The table gives averages over the 26 shapes, and totals for the last two rows.
+
+| Measure | High | Ultra | Maximum |
+|---|---|---|---|
+| Mean surface-angle error | 17.0° to 5.8° | 13.6° to 4.8° | 8.6° to 3.6° |
+| Surface more than 40° off | 7.9% to 1.3% | 4.8% to 0.7% | 1.7% to 0.3% |
+| Outline that does not match | 0.34% to 0.27% | 0.26% to 0.22% | 0.19% to 0.17% |
+| Edges wound inconsistently, per body | 8,834 to 631 | 8,700 to 425 | 7,162 to 294 |
+| Doubled faces, per body | 835 to 20 | 678 to 17 | 368 to 10 |
+| Exterior triangles, all 26 | 2,132,601 to 2,045,299 | 3,348,001 to 3,268,537 | 7,754,502 to 7,658,175 |
+| Stored corners, all 26 | 1,689,632 to 2,428,748 | 2,500,748 to 3,314,729 | 5,127,140 to 6,066,937 |
+
+* The edges still wound inconsistently lie at folds, in patches that together cover at most 0.11% of a body. The shader turns every opaque surface towards the eye, so winding does not show.
+* **The shader** turned lighting upside down on surfaces seen nearly edge-on, which drew black slivers along edges and dots on tiled and metal roofs, on the shipped and the repaired files alike. The repair had already cut the surface it affects from 4.7% to 0.8% at High, 3.6% to 0.6% at Ultra and 2.1% to 0.5% at Maximum, but the crisper edges made some of what was left show more. The new line asks the triangle itself which side is in view, and otherwise bends the lighting back to the horizon. Stray dark pixels in four pictures of each of the 26 bodies fell from 201,648 to 166,433 at High, 204,051 to 173,461 at Ultra and 207,219 to 187,125 at Maximum, counted from the shipped files with the old line to the installed files with the new one.
+* In pictures of all 26 bodies from four sides, with the object viewer's camera, High and Ultra moved towards Maximum. Counting only what differs after allowing for shifts of 3 pixels, High went from 930,039 differing pixels to 252,558 and Ultra from 405,068 to 227,471, measured against the shipped Maximum. Against the repaired Maximum they went from 1,412,709 to 42,016 and from 823,402 to 22,936.
+* Four smaller steps followed the main repair. 42,638 triangles beside texture seams got the artwork of their own side back. Flat faces whose corner was lit as if it faced elsewhere now share one direction. 33,637 needle-thin triangles, which the repair itself had lit on their own, now take the lighting of the surface they lie in. The repair had also left 170,802 single corners lit like a nearby edge instead of the flat surface they belong to, where the shipped files had 65. Those take the lighting beside them again, and none are left.
+* Eleven files got mends placed by hand, which `mends.sh` repeats byte for byte. Comparing pictures had shown that the automatic steps cut off or pinched three aerials at High (123, 127, 131) and smeared the paint of one lintel on the US base (155) at High and Ultra. Those were put right. A second, smaller aerial on the M2 (131) at High had been a flat spike since the shipped file and is round now. The original window cuts had also left pieces of the old opaque glass in the front windows of the BTR-70 (137) and the BRDM-3 (143), at all three levels and in the shipped files too. Those are gone.
+* The truck (159) keeps its exact triangle counts, because `pc_cabin_crew.gd` splits its exterior from its occupants by count. Its windscreen frame, shelf and firewall were still torn from earlier cuts, so the stumps were removed, the frame was straightened onto the source's own lines and the holes were closed.
+* The 16 wreck kits and `godot/scripts/pc_wreck_sources.gd` were rebuilt with the unmodified `tools/build_pc_wrecks.py`, because each kit is tied to the exact bytes of its three bodies. They went from 14,623,792 to 16,021,359 bytes; the largest is 1,212,572.
+* The bodies went from 1,462,421,236 to 1,539,036,852 bytes, up 5.2%. Crisp edges store more corners: 44% more at High, 33% at Ultra, 18% at Maximum. Frame time was not measured. `manifest.json` carries the new triangle and byte counts.
+* The Standard roster (57 models), the Modern catalogue (166 models) and the older vehicle sets were checked too, and needed no changes.
+
+Checks on the installed files:
+
+* Every body was compared with its shipped file: only the exterior differs, with the same bounds (78 of 78). The Khronos validator found no errors.
+* The pinned gate fixtures hold: 27 default and 6 live inputs, 0 problems.
+* Nine headless tests and the windowed exhibit test ran before the repair and again on the installed set, and nothing new failed. Five checks and one leak had failed all along. They are put right, and all of these tests now pass:
+  * `test_pc_object_viewer.gd`, "track link advances", "both road wheel rims turn" and "drive sprockets turn": without a display Godot keeps no instance positions, so these three can only be read with the real renderer. They now run there, and `tools/validate.sh` has a windowed row for them (`pc_object_viewer_native`, 221 checks; 220 without a display).
+  * `test_pc_play_stream.gd`, "unchanged rig topology": finished meshes store positions on a 16-bit grid, so exact equality could never hold. The test now asks for the same corners and triangles, with positions within one step of that grid. It has a windowed row too (`pc_play_stream_native`, 23 checks; 20 without a display).
+  * `test_pc_exhibit_program.gd`, "small window controls": a list in `pc_object_viewer.gd` always claimed the width of its longest entry, so the bar ran out of a small window. It no longer does (941 checks).
+  * The leak at exit came from sound that was still playing when the viewer's test quit, and from `pc_clip_writer.gd` closing its file through a method that is gone by then. Both are fixed.
+* `tests.test_tool_guards_pinned_venv` found two tools that wrote files without asking the source guard: `tools/assemble_pc_models.py` and `tools/build_vehicle_foley.py`. Both now refuse a path inside the original game.
+* All 16 wrecks were photographed from the shipped and from the new kits. The breaks and the thrown parts look the same.
+* One look inside a mission, with `PC Bridge.command --play --trace --graphics tactical --capture --capture-vehicle`, before, after, and again with the new shader line: the M113 in the gunner's sight is clean. It is about 350 pixels wide there, which the game draws at Ultra. The new line changed 2,271 of 1,228,800 pixels by more than 8 levels out of 255, all on thin edges of the vehicle. A distant tank, drawn at High, is clean too; a third vehicle is far enough off to use the Standard set. No other body has been looked at inside a mission.
+* Two tests that drive the original PC host ran off screen on the shipped files, on the installed ones, and again with the new shader line, with the same result each time: `test_range_model_stream.gd` 42 checks and `test_pc_frontdoor_live.gd` 180 checks, 0 errors. `tests.test_pc_modern_assets` passes as well (134 tests).
+* The pictures from those two runs show the game's own scenes before and after. The T-62 in the practice range is 870 pixels wide at High. Its dark patches and blotches are gone, and nothing else in the picture changed but the edge of its shadow. The M1A1, M60A3 and T-72 in the exhibits are drawn at Ultra and are clean.
+* The full `tools/validate.sh` gate was not run, and no check that measures frame time, because performance profiling is on hold.
+
+What is left:
+
+* **The Hind (163) carries its number, 07, mirrored** on both sides at all three levels, in the shipped files too. Corrected files with pictures are ready in `mesh-repair-20261222/hind/`, beside the tools. Only the colour and relief pictures under the number differ. They are not installed, because other work has frozen the installed set while it finishes its own checks.
+* Three buildings stood out for more stray dark pixels after the repair. The table counts them over four pictures of each building: the shipped file with the old line, the installed file with the old line, and the installed file with the new one.
+
+| Building | High | Ultra | Maximum |
+|---|---|---|---|
+| Cottage (147) | 7,052, 9,882, 6,263 | 8,209, 10,643, 6,787 | 9,916, 11,218, 7,047 |
+| Farm (157) | 10,320, 11,706, 10,058 | 10,365, 12,552, 11,147 | 11,893, 13,590, 12,600 |
+| Building 151 | 9,894, 14,391, 13,656 | 11,072, 15,050, 14,540 | 13,420, 16,932, 16,869 |
+
+* On building 151 the new line changes little, because most of the added pixels are no fault. They are the joints between the slates and the ledges under the roof. The shipped file had smeared them, and now they are thin dark lines; a line one pixel wide counts as stray. The dense source, photographed the same way, has 23,286. Of the pixels that the new line leaves, 79 to 86% lie on a dark line of the source, where about 20% would by chance. On the farm it is 80 to 88%, against about 37% by chance.
+* A few other bodies gained some too, by up to 8% at High and Ultra and 13% at Maximum. With the new line all of them fall below their shipped count, except the US base (155) at Maximum, which stays 8% above. There 97% of the ones that stay are lit in line with their own surface.
+* Three counts are higher than in the shipped files. Hairlines, which are needle-thin triangles lit differently from both neighbours, went from 937 to 3,212 at High, 1,036 to 3,291 at Ultra and 1,099 to 4,523 at Maximum. On the truck at Maximum the longest lie on real seams and edges; the others were not looked at one by one. Folded edges went from 5,047 to 7,828, 4,723 to 6,964 and 5,915 to 6,234. Only an edge whose two faces are wound alike counts as folded, so consistent winding raises that number by itself [Inference]. Separate pieces, all 26 bodies together, went from 97 to 445, 106 to 377 and 174 to 357. Nearly all the added ones measure under 1% of the body's length. The larger pieces that went were shards of the old window glass and, on the truck, stumps of an earlier cut.
+* At High and Ultra a few long thin parts on the buildings take paint from the part beside them, because their artwork lies on a curve and the triangles cut the corner. The shipped files have the same fault. A general mend was tried on seven buildings. It removed 25% of the difference from Maximum at High and 27% at Ultra, short of the 40% set beforehand, and made two of the buildings worse, so it was not installed.
+* 57 stretched triangles, all microscopic.
+
+The previous files are in `artifacts/tripo35-pilot-20261218/retopo/backup_pre_mesh_repair_20261222/`. At 08:54 UTC a command of this session that was only meant to count wrote over 39 bodies in that folder. They were restored within minutes from a verified copy, all 96 files match the hashes taken before the first install, and the live files were never touched. The tools now refuse to write there.
+
+The tools, with a README, are in `artifacts/tripo35-pilot-20261218/retopo/mesh-repair-20261222/`. Run from the checkout, `python3 artifacts/tripo35-pilot-20261218/retopo/mesh-repair-20261222/swap.py restore .` puts the old files back. `retopo/build_game_tripo_pack.py` now assembles the repaired files into a new folder and never writes into the live one.
+
+Working if: no black tears, slivers or bright flecks show on any body at High,
+Ultra or Maximum in the object viewer, the practice range or a mission, every
+wreck kit still matches its bodies, and the crew windows and moving running
+gear look as they did before.

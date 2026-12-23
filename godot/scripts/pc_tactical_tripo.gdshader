@@ -98,7 +98,15 @@ void fragment() {
 	vec3 n_smooth=normalize(world_normal);
 	if(!FRONT_FACING) n_smooth=-n_smooth;
 	vec3 eye=normalize(-relative);
-	if(dot(n_smooth,eye)<0.0 && !is_glass) n_smooth=-n_smooth;
+	// Lighting that tips past the horizon belongs to an edge, so bend it back there. Turn it over only when
+	// the triangle itself faces the other way; screen derivatives say which side is in view.
+	if(!is_glass) {
+		vec3 side=cross(px,py);
+		if(dot(side,eye)<0.0) side=-side;
+		if(dot(n_smooth,side)<-0.25*length(side)) n_smooth=-n_smooth;
+		float tip=dot(n_smooth,eye);
+		if(tip<0.02) n_smooth=normalize(n_smooth-(tip-0.02)*eye);
+	}
 
 	// Tangent-space normal map perturbation (glTF convention: +X right, +Y down -> flip bitangent sign)
 	vec3 normal=n_smooth;
