@@ -2,7 +2,7 @@
 """Generate complete 11-viseme + blink hand-inked comic mouth/eye plates via Nano Banana 3.
 
 Uses gemini-nano-banana-3 on the approved credit-funded Google AI Ultra account
-(aifables-gemini-ultra / account-1@example.invalid). Saves raw NB3 outputs under
+(aifables-gemini-ultra, named in .runtime/ultra-accounts.json). Saves raw NB3 outputs under
 local-art/pc-vance-v1/comic_visemes_raw/ (resumable, preserves existing approved plates).
 
 Full Preston Blair comic phoneme set per actor (6 actors):
@@ -37,6 +37,11 @@ import urllib.request
 from pathlib import Path
 
 from PIL import Image
+
+try:
+    from tools.ultra_accounts import approved
+except ImportError:  # run as a script
+    from ultra_accounts import approved
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT_DIR = ROOT / "local-art/pc-vance-v1/comic_visemes_raw"
@@ -582,7 +587,7 @@ def main() -> int:
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--only", nargs="*", default=[])
     parser.add_argument("--keychain-service", default="aifables-gemini-ultra")
-    parser.add_argument("--keychain-account", default="account-1@example.invalid")
+    parser.add_argument("--keychain-account", default=approved("api"))
     args = parser.parse_args()
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)

@@ -14,8 +14,8 @@ Outputs into `local-art/pc-vance-v1/comic_visemes_raw/` (for atlas packing) and
      - `crew_{actor}_brace_50.png`: 50% recoil / incoming-shell impact brace
      - `crew_{actor}_brace_100.png`: 100% braced wince on cannon recoil / shell hit
 
-Uses ONLY approved credit-funded Google AI Ultra accounts (account-1@example.invalid +
-account-3@example.invalid / entropy-487717). ZERO optical flow, ZERO smearing.
+Uses ONLY approved credit-funded Google AI Ultra accounts (named in
+.runtime/ultra-accounts.json). ZERO optical flow, ZERO smearing.
 """
 from __future__ import annotations
 
@@ -35,6 +35,11 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw
 
+try:
+    from tools.ultra_accounts import approved
+except ImportError:  # run as a script
+    from ultra_accounts import approved
+
 ROOT = Path(__file__).resolve().parents[1]
 VANCE_DIR = ROOT / "local-art/pc-vance-v1"
 RAW_DIR = VANCE_DIR / "comic_visemes_raw"
@@ -46,9 +51,9 @@ QA_DIR = Path("/Users/nellwatson/.gemini/antigravity/brain/80e44c29-b18f-4046-ae
 MODEL = "gemini-nano-banana-3"
 API_URL = f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:generateContent"
 VERTEX_PROJECT = "entropy-487717"
-VERTEX_ACCOUNT = "account-3@example.invalid"
+VERTEX_ACCOUNT = approved("vertex")
 VERTEX_URL = f"https://aiplatform.googleapis.com/v1beta1/projects/{VERTEX_PROJECT}/locations/global/publishers/google/models/{MODEL}:generateContent"
-APPROVED_ACCOUNTS = [("aifables-gemini-ultra", "account-1@example.invalid")]
+APPROVED_ACCOUNTS = [("aifables-gemini-ultra", approved("api"))]
 
 STYLE_LOCK = (
     "CRITICAL STYLE & REGISTRATION LOCK: Match the EXACT rich warm painterly 1989 comic-book illustration "

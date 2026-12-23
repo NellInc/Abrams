@@ -4,7 +4,7 @@ binary subdivision (ZERO optical flow, ZERO smearing, ZERO crossfading).
 
 Generates 363 real hand-inked NB3 frames across all 6 actors (commander, gunner, driver,
 loader, wilson_classic, wilson_ega) using ONLY Nell's approved credit-funded Google AI Ultra
-accounts (aifables-gemini-ultra: account-1@example.invalid & account-2@example.invalid):
+accounts (named in .runtime/ultra-accounts.json):
 
   - Upper Face (159 frames):
       * 8-stage hand-inked blinks (12/25/37/50/62/75/87/100) for clear-eyed actors
@@ -36,18 +36,23 @@ from pathlib import Path
 
 from PIL import Image
 
+try:
+    from tools.ultra_accounts import approved
+except ImportError:  # run as a script
+    from ultra_accounts import approved
+
 ROOT = Path(__file__).resolve().parents[1]
 RAW_DIR = ROOT / "local-art/pc-vance-v1/comic_visemes_raw"
 CROP_DIR = RAW_DIR / "_crops"
 MODEL = "gemini-nano-banana-3"
 API_URL = f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:generateContent"
 VERTEX_PROJECT = "entropy-487717"
-VERTEX_ACCOUNT = "account-3@example.invalid"
+VERTEX_ACCOUNT = approved("vertex")
 VERTEX_URL = f"https://aiplatform.googleapis.com/v1beta1/projects/{VERTEX_PROJECT}/locations/global/publishers/google/models/{MODEL}:generateContent"
 
 # Approved credit-funded Google AI Ultra accounts ONLY (never paid accounts!)
 APPROVED_ACCOUNTS = [
-    ("aifables-gemini-ultra", "account-1@example.invalid"),
+    ("aifables-gemini-ultra", approved("api")),
 ]
 
 # 34 clean anime mouth edges per actor (indices matching build_comic_atlases.py MOUTH_KEY_SPEC)
@@ -121,7 +126,7 @@ def keychain_secret(service: str, account: str) -> str:
 
 class KeyPool:
     """Thread-safe round-robin pool across approved credit-funded Google AI Ultra accounts
-    (API-key AI Studio + Vertex AI OAuth on account-3@example.invalid / entropy-487717)."""
+    (API-key AI Studio + Vertex AI OAuth on entropy-487717)."""
 
     def __init__(self) -> None:
         self._backends: list[dict] = []

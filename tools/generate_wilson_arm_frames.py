@@ -24,8 +24,8 @@ Produces per style (classic, ega):
       fp_0..fp_5: 6 smooth 0->2 in-betweens (12%, 25%, 37%, 50%, 62%, 75%, 87% -> ordered cleanly)
       fp_6      : Pose 2 exasperated press beat
 
-Uses ONLY approved credit-funded Google AI Ultra accounts (account-1@example.invalid +
-account-3@example.invalid / entropy-487717). ZERO optical flow, ZERO smearing.
+Uses ONLY approved credit-funded Google AI Ultra accounts (named in
+.runtime/ultra-accounts.json). ZERO optical flow, ZERO smearing.
 """
 from __future__ import annotations
 
@@ -47,6 +47,11 @@ import numpy as np
 from PIL import Image, ImageDraw
 from scipy import ndimage
 
+try:
+    from tools.ultra_accounts import approved
+except ImportError:  # run as a script
+    from ultra_accounts import approved
+
 ROOT = Path(__file__).resolve().parents[1]
 VANCE_DIR = ROOT / "local-art/pc-vance-v1"
 ARM_RAW_DIR = VANCE_DIR / "wilson_arms_raw"
@@ -58,7 +63,7 @@ QA_DIR = Path("/Users/nellwatson/.gemini/antigravity/brain/80e44c29-b18f-4046-ae
 MODEL = "gemini-nano-banana-3"
 API_URL = f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:generateContent"
 VERTEX_PROJECT = "entropy-487717"
-VERTEX_ACCOUNT = "account-3@example.invalid"
+VERTEX_ACCOUNT = approved("vertex")
 VERTEX_URL = f"https://aiplatform.googleapis.com/v1beta1/projects/{VERTEX_PROJECT}/locations/global/publishers/google/models/{MODEL}:generateContent"
 APPROVED_ACCOUNTS: list[tuple[str, str]] = []
 

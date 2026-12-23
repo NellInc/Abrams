@@ -29,6 +29,7 @@ from tools.generate_wilson_voices import (
     keychain_secret,
     validate_pcm_to_wav,
 )
+from tools.ultra_accounts import approved
 
 BATCH_CREATE_URL = f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:batchGenerateContent"
 BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
@@ -50,7 +51,7 @@ def main() -> int:
     parser.add_argument("--chunk-size", type=int, default=40)
     parser.add_argument("--poll-seconds", type=int, default=12)
     parser.add_argument("--keychain-service", default="aifables-gemini-ultra")
-    parser.add_argument("--keychain-account", default="account-1@example.invalid")
+    parser.add_argument("--keychain-account", default=approved("api"))
     args = parser.parse_args()
     if inside_source(args.output, ROOT):
         parser.error("output must be outside original sources")

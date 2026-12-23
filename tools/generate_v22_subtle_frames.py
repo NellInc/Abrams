@@ -11,8 +11,8 @@
   2. Coherent single-sheet 4-step (20%, 40%, 60%, 80%) mouth in-between spines (48 sheets = 192 frames):
      - 8 hottest speaking arcs x 6 actors -> 6 strictly monotonic hand-inked frames per arc (0/20/40/60/80/100%)!
 
-Uses ONLY Nell's approved credit-funded Google AI Ultra accounts (account-1@example.invalid +
-account-3@example.invalid / entropy-487717). ZERO optical flow, ZERO smearing.
+Uses ONLY Nell's approved credit-funded Google AI Ultra accounts (named in
+.runtime/ultra-accounts.json). ZERO optical flow, ZERO smearing.
 """
 from __future__ import annotations
 
@@ -31,6 +31,11 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
+try:
+    from tools.ultra_accounts import approved
+except ImportError:  # run as a script
+    from ultra_accounts import approved
+
 ROOT = Path(__file__).resolve().parents[1]
 VANCE_DIR = ROOT / "local-art/pc-vance-v1"
 RAW_DIR = VANCE_DIR / "comic_visemes_raw"
@@ -41,7 +46,7 @@ QA_DIR = Path("/Users/nellwatson/.gemini/antigravity/brain/80e44c29-b18f-4046-ae
 MODEL = "gemini-nano-banana-3"
 API_URL = f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:generateContent"
 VERTEX_PROJECT = "entropy-487717"
-VERTEX_ACCOUNT = "account-3@example.invalid"
+VERTEX_ACCOUNT = approved("vertex")
 VERTEX_URL = f"https://aiplatform.googleapis.com/v1beta1/projects/{VERTEX_PROJECT}/locations/global/publishers/google/models/{MODEL}:generateContent"
 APPROVED_ACCOUNTS: list[tuple[str, str]] = []
 

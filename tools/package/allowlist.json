@@ -593,6 +593,7 @@
     "tools/standalone/runtime.py",
     "tools/standalone/sign_macos.py",
     "tools/standalone/source_bundle.py",
+    "tools/ultra_accounts.py",
     "tools/unpack_pc_executables.py",
     "tools/validate.sh",
     "tools/verify_pc_audio_trace.py",

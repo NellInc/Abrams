@@ -28,6 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from tools.source_guard import inside_source
+from tools.ultra_accounts import approved
 
 SCRIPT_PATH = ROOT / "godot/data/pc_wilson_voice_script.json"
 DEFAULT_OUT = ROOT / "local-audio/pc-wilson-voices-v1"
@@ -144,7 +145,7 @@ def main() -> int:
     parser.add_argument("--workers", type=int, default=3)
     parser.add_argument("--rpm", type=float, default=18.0)
     parser.add_argument("--keychain-service", default="aifables-gemini-ultra")
-    parser.add_argument("--keychain-account", default="account-1@example.invalid")
+    parser.add_argument("--keychain-account", default=approved("api"))
     parser.add_argument("--limit", type=int, default=0)
     args = parser.parse_args()
     if inside_source(args.output, ROOT):
