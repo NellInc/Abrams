@@ -11167,7 +11167,8 @@ Checks on the installed files:
   * `test_pc_play_stream.gd`, "unchanged rig topology": finished meshes store positions on a 16-bit grid, so exact equality could never hold. The test now asks for the same corners and triangles, with positions within one step of that grid. It has a windowed row too (`pc_play_stream_native`, 23 checks; 20 without a display).
   * `test_pc_exhibit_program.gd`, "small window controls": a list in `pc_object_viewer.gd` always claimed the width of its longest entry, so the bar ran out of a small window. It no longer does (941 checks).
   * The leak at exit came from sound that was still playing when the viewer's test quit, and from `pc_clip_writer.gd` closing its file through a method that is gone by then. Both are fixed.
-* `tests.test_tool_guards_pinned_venv` found two tools that wrote files without asking the source guard: `tools/assemble_pc_models.py` and `tools/build_vehicle_foley.py`. Both now refuse a path inside the original game.
+* `tests.test_tool_guards_pinned_venv` found two tools that wrote files without asking the source guard: `tools/assemble_pc_models.py` and `tools/build_vehicle_foley.py`. Both now refuse a path inside the original game, and the test passes again.
+* Git holds the shader line and this entry. The other code named above is in the working copy only: `pc_object_viewer.gd`, its test, `test_pc_play_stream.gd`, `pc_clip_writer.gd`, `assemble_pc_models.py`, `build_vehicle_foley.py`, `build_pc_wrecks.py` and `pc_wreck_sources.gd` belong to unfinished work that has never been committed, and the two rows of `tools/validate.sh` wait with them.
 * All 16 wrecks were photographed from the shipped and from the new kits. The breaks and the thrown parts look the same.
 * One look inside a mission, with `PC Bridge.command --play --trace --graphics tactical --capture --capture-vehicle`, before, after, and again with the new shader line: the M113 in the gunner's sight is clean. It is about 350 pixels wide there, which the game draws at Ultra. The new line changed 2,271 of 1,228,800 pixels by more than 8 levels out of 255, all on thin edges of the vehicle. A distant tank, drawn at High, is clean too; a third vehicle is far enough off to use the Standard set. No other body has been looked at inside a mission.
 * Two tests that drive the original PC host ran off screen on the shipped files, on the installed ones, and again with the new shader line, with the same result each time: `test_range_model_stream.gd` 42 checks and `test_pc_frontdoor_live.gd` 180 checks, 0 errors. `tests.test_pc_modern_assets` passes as well (134 tests).
@@ -11176,7 +11177,7 @@ Checks on the installed files:
 
 What is left:
 
-* **The Hind (163) carries its number, 07, mirrored** on both sides at all three levels, in the shipped files too. Corrected files with pictures are ready in `mesh-repair-20261222/hind/`, beside the tools. Only the colour and relief pictures under the number differ. They are not installed, because other work has frozen the installed set while it finishes its own checks.
+* **The Hind (163) carries its number, 07, mirrored** on both sides at all three levels, in the shipped files too. Corrected files with pictures are ready in `mesh-repair-20261222/hind/`, beside the tools. Only the colour and relief pictures under the number differ. They are not installed, because other work has frozen the installed set.
 * Three buildings stood out for more stray dark pixels after the repair. The table counts them over four pictures of each building: the shipped file with the old line, the installed file with the old line, and the installed file with the new one.
 
 | Building | High | Ultra | Maximum |
