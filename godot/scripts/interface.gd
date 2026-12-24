@@ -349,7 +349,7 @@ func _sight_marks() -> void:
 		var y := 450.0 + tick * 16.0
 		var length := 20 if tick == 0 else (12 if tick % 4 == 0 else 6)
 		line(Vector2(1579-length,y),Vector2(1579,y),Color(FieldTheme.ACCENT,0.78),1.6)
-	var cy := 543.0 if main.screen == "extras" and main.embedded else 487.0
+	var cy := 543.0 if main.screen == "extras" and main.embedded else 474.0
 	if not main.embedded: return # Standalone practice uses this space for its Extras heading.
 	for side in [-1,1]:
 		line(Vector2(300+side*22,cy),Vector2(300+side*210,cy),FieldTheme.BRASS,1.6)
@@ -410,7 +410,7 @@ func _menu() -> void:
 		var hints := ["Choose mission, time and skill.", "Assigned missions. Results recorded.", "Four stationary targets. Separate save."]
 		for i in mini(3,buttons.size()):
 			if buttons[i].node.has_focus():
-				text(Vector2(90,496),hints[i],17,cream)
+				text(Vector2(90,504),hints[i],17,cream)
 	elif main.screen == "extras" and main.embedded:
 		text(Vector2(90,506),"EXTRAS",30,amber,true)
 	elif not main.embedded:

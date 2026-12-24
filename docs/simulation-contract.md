@@ -51,6 +51,38 @@ Win: all four targets destroyed. Loss: fuel or hull reaches zero. No range enemy
 
 ## Cover presentation
 
+### The title is a replica of the box cover (24 December 2026)
+
+Nell asked on 24 December 2026 for a replica of the box cover, not only its composition. The tank on the title is now
+drawn the way the cover shows it. `cover_hero.gd` holds its shapes, read off the scanned cover: the turret's planes,
+mantlet, gun, fenders, lamps, roof fittings, weapon station and headgear, and a third crew member seen from behind. It
+also holds the pigments, and one light read off the painted sky that every one of them shares. `cover_scene.gd` paints
+the sky, the dust and the thrown earth to the same picture.
+
+The sky's coarse grid of colours allows for the smoke that rolls over it and the haze in front of it. Together, averaged
+over time, they give the cover's colours, so judge a change to any of them on many moments, not on one.
+
+`vehicle.gd` still builds its whole model first, because the Blender refinements are matched by a hash of each mesh.
+With the verified finish, the title then hides that rigid shell and shows the replica in its place (`cover_hull`,
+`cover_turret`, `cover_gun`). Both share the running gear, the crew rig, the faces and the shirts. Without the finish
+the replica is not built. The practice range, Blue Hour and every other view of the vehicle keep the model they had.
+
+The replica fits the title's one fixed camera. The sides that face away from it are left open, so it must not be shown
+from anywhere else.
+
+The crew keep the places the cover gives them, so the loader stays down in the hatch and the commander no longer lifts
+a hand to the headset. The sway, bob and turn of the bodies that Nell chose for this title on 23 October 2026 are added
+to that pose, with half the forward nod for the loader. Larger glances and gestures play on top of it in part. What the
+commander holds stays with the gun. The turret keeps the gentle sweep of 2.6 degrees it has had since 15 December 2026.
+At time zero the picture is the cover's own pose, and with Camera Motion off it does not change by a byte.
+
+Working if: the title at rest can be laid beside the cover and matches it part for part, no sky shows between the crew
+and the turret as they move, and the range views do not change by a single pixel.
+
+### The model underneath
+
+The paragraphs below describe the authored model, which the range still shows and the title builds its replica over.
+
 The calibration menu uses `cover_scene.gd` and the authored `vehicle.gd` model to
 recreate the restored cover's low, three-quarter composition. The hero model has
 chamfered armour edges, a recessed gun bore, welds, fasteners, tow eyes and crew

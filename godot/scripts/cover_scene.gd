@@ -36,7 +36,9 @@ var _stones: Array[CPUParticles3D] = []
 
 var environment: Environment
 var _particles: Array[CPUParticles3D] = []
-var puff_material: StandardMaterial3D
+var _dust_tiles: Array[ImageTexture] = []
+var _dust_shader: Shader
+var _thrown := []
 
 # The clock is explicit so reduced motion freezes the sky and practical firelight too.
 var atmosphere_time := 14.0
@@ -109,7 +111,68 @@ func _load_finish() -> Dictionary:
 	var relief := grain.get_seamless_image(1024,1024)
 	relief.generate_mipmaps()
 	art.detail = ImageTexture.create_from_image(relief)
+	art.tooth = _tooth()
+	# Patches of slightly different tone, one value to a cell.
+	var cells := FastNoiseLite.new()
+	cells.seed = 1988
+	cells.noise_type = FastNoiseLite.TYPE_CELLULAR
+	cells.cellular_return_type = FastNoiseLite.RETURN_CELL_VALUE
+	cells.fractal_type = FastNoiseLite.FRACTAL_NONE
+	cells.frequency = 0.22
+	var tones := cells.get_seamless_image(64,64)
+	tones.generate_mipmaps()
+	art.tones = ImageTexture.create_from_image(tones)
 	return art
+
+# The hero's anti-slip coat as a wrapped height map: short raised strokes on faint grit.
+# A few strokes end in bare metal (white) and a few pits go through to the primer (black).
+static func _tooth() -> ImageTexture:
+	const SIDE := 256
+	const ROW := 20
+	var grit := FastNoiseLite.new()
+	grit.seed = 1988
+	grit.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	grit.fractal_type = FastNoiseLite.FRACTAL_NONE
+	grit.frequency = 0.17
+	var soft := grit.get_seamless_image(SIDE,SIDE)
+	soft.adjust_bcs(1.0,0.18,1.0)
+	var height := soft.get_data()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1988
+	var dab := func(at: Vector2, reach: int, level: Callable) -> void:
+		var cell := Vector2i(at.floor())
+		for y in range(cell.y-reach,cell.y+reach+2):
+			for x in range(cell.x-reach,cell.x+reach+2):
+				var i := posmod(y,SIDE)*SIDE+posmod(x,SIDE)
+				height[i] = clampi(level.call(Vector2(x-at.x,y-at.y).length_squared(),height[i]),0,255)
+	for stroke in ROW*ROW:
+		var at := Vector2(stroke%ROW+rng.randf(),stroke/ROW+rng.randf())*SIDE/ROW
+		var turn := rng.randf()*TAU
+		var bend := rng.randf_range(-0.16,0.16)
+		var steps := rng.randi_range(6,20)
+		var tall := 118.0*lerpf(0.10,1.0,pow(rng.randf(),1.5))
+		for step in steps:
+			# Strokes taper to a point at both ends.
+			var crest := tall*minf(1.0,minf(step+1,steps-step)/maxf(2.0,0.36*steps))
+			var cell := Vector2i(at.floor())
+			for y in range(cell.y-1,cell.y+3):
+				for x in range(cell.x-1,cell.x+3):
+					var near := 1.0-Vector2(x-at.x,y-at.y).length_squared()/3.4
+					if near <= 0.0: continue
+					var i := posmod(y,SIDE)*SIDE+posmod(x,SIDE)
+					height[i] = maxi(height[i],mini(238,int(120.0+crest*near)))
+			at += Vector2.from_angle(turn)*1.45
+			turn += bend
+			bend += rng.randf_range(-0.03,0.03)
+		if stroke%16 == 0:
+			var bright := rng.randf_range(0.9,1.5)
+			dab.call(at,3,func(d: float, was: int) -> int: return maxi(was,int(255.0*clampf(2.1-sqrt(d)/bright,0.0,1.0))))
+		elif stroke%44 == 7:
+			var deep := rng.randf_range(1.0,1.9)
+			dab.call(at,3,func(d: float, was: int) -> int: return mini(was,int(255.0*clampf(sqrt(d)/deep-0.6,0.0,1.0))))
+	var coat := Image.create_from_data(SIDE,SIDE,false,Image.FORMAT_L8,height)
+	coat.generate_mipmaps()
+	return ImageTexture.create_from_image(coat)
 
 # Anchor a fine, stationary paper grain to the cover frame. Diffuse
 # only the scene beneath the controls, with a broader stroke in the mud.
@@ -136,7 +199,7 @@ void fragment(){
  vec2 paper=mat2(vec2(0.819,0.574),vec2(-0.574,0.819))*sheet;
  float brush=noise(paper*vec2(0.137,0.257));
  float dirt=smoothstep(0.681,0.959,p.y);
- vec2 q=(vec2(brush,noise(paper*vec2(0.212,0.14)+50.4))-0.5)*px*(0.217+2.63*dirt);
+ vec2 q=(vec2(brush,noise(paper*vec2(0.212,0.14)+50.4))-0.5)*px*(2.63*dirt);
  float radius=clamp(h/880.0,0.64,2.0)*(0.748+0.23*dirt);
  vec2 d=px*max(radius,1.0);
  vec2 b=vec2(-d.x,d.y);
@@ -178,8 +241,8 @@ void fragment(){
  float edge=smoothstep(0.075,0.235,span);
  float relief=smoothstep(0.043,0.15,lum)*(1.0-edge);
  relief*=1.0-smoothstep(0.07,0.19,abs(lum-dot(lit,luma)));
- vec3 wash=mix(c,nearby,0.439+0.113*dirt-0.106*relief);
- wash+=(0.049+0.116*relief)*clamp(wash-lit,vec3(-0.24),vec3(0.24));
+ vec3 wash=mix(c,nearby,0.10+0.06*dirt);
+ wash+=(0.12+0.08*relief)*clamp(wash-lit,vec3(-0.20),vec3(0.20));
  // Cover subpixel strokes with a compact tent even at small sizes.
  // Keep this spatial: no trail on a moving silhouette or a paused frame.
  vec3 tent=0.25*c+0.5*axis+0.0625*(diag_a+diag_b);
@@ -190,13 +253,13 @@ void fragment(){
  vec2 v=vec2(-0.5,1.5)*px;
  vec3 ring=(texture(scene,at+u).rgb+texture(scene,at-u).rgb+
             texture(scene,at+v).rgb+texture(scene,at-v).rgb)*0.25;
- float glint=smoothstep(0.032,0.145,max(span,abs(lum-dot(ring,luma))));
+ float glint=smoothstep(0.10,0.28,max(span,abs(lum-dot(ring,luma))));
  wash=mix(wash,mix(tent,ring,0.46),glint);
  wash+=vec3(0.129,0.081,0.057)*max(lit-wash,vec3(0.0));
- // The printed blacks carry a warm, faintly mottled base. Round off
- // the very bottom of the curve without lifting the painted midtones.
- float toe=1.0-smoothstep(0.0,0.073,dot(wash,vec3(0.31,0.60,0.09)));
- wash+=vec3(0.031,0.019,0.021)*toe*(0.73+0.54*brush);
+ // Ink is never quite pure: the cover's blacks are a warm, faintly mottled
+ // brown, and its reds hold a little green and blue.
+ vec3 rest=vec3(0.046,0.024,0.025+0.028*wash.r);
+ wash+=rest*exp(-wash*vec3(14.0,9.0,14.0))*(0.80+0.40*brush);
  wash+=vec3(0.002,0.002,0.003)*(1.0-smoothstep(0.14,0.54,lum));
  // Dense lower midtones, warm paper through the lightest marks.
  float density=smoothstep(0.033,0.18,lum)*(1.0-smoothstep(0.18,0.48,lum));
@@ -244,197 +307,131 @@ vec4 low_dust(vec3 ray,float t){
 }
 """
 
+# The painted sky on a coarse grid, carried by rolling smoke: thirteen colours across the widest
+# frame, seven from its top edge down to the horizon. They allow for the smoke's own light and
+# shade and the haze in front of it, so that the picture, over time, has the cover's colours.
+const SKY_WASH := [
+	"120c0d 1a0d0d 330f0c 8e1a0b ff360d cf1309 821608 b0170b 711009 490e0a 570d08 79120b a8160f",
+	"150c0c 240e0c 4e130b b4280a ff5905 e42808 c10e08 cc1e0d 63130a 3d0f0c 490e0a 7d130d 420e09",
+	"190d0b 30100b 6c180b cc350b ff4707 ff3d0c ff280d bc2514 772011 3c130d 290d0d 2b0807 68120d",
+	"1b0d0a 38110a 761b0b c4280b c70e0e c21410 db2910 ff3117 8f2517 571a0e 40110c 240e0f 200c0b",
+	"1c0d0a 3a120a 7c1f0b d0310c dc220c c61b0c d43011 e23713 ff5929 ff3617 702e1a 401312 1c0808",
+	"200e0a 42150b 902a0c e2440e ff710e e02911 af230f cc3313 e04a1c ce4d18 9a351a 901b0f 140c0b",
+	"24110b 48180c 98320e e4500f ff6d11 ec380e cc3010 b83012 a03418 6a2214 38140d 5f100d 3b0c11"]
+
+static func _sky_wash() -> ImageTexture:
+	var wash := Image.create(13,SKY_WASH.size(),false,Image.FORMAT_RGB8)
+	for y in SKY_WASH.size():
+		var row: PackedStringArray = SKY_WASH[y].split(" ")
+		for x in 13: wash.set_pixel(x,y,Color(row[x]))
+	return ImageTexture.create_from_image(wash)
+
 const SKY_SHADER := """shader_type sky;
-uniform sampler2D smoke_plate : source_color, filter_linear_mipmap, repeat_disable;
-uniform bool has_smoke = false;
-uniform float view_az;
 #include "res://scripts/pc_shader_math.gdshaderinc"
+uniform sampler2D palette : filter_linear, repeat_disable;
+uniform sampler2D smoke_plate : filter_linear_mipmap, repeat_disable;
+uniform bool has_smoke = false;
+uniform mat3 gate;
 uniform float atmosphere_time = 14.0;
 float hash(vec2 p){vec3 p3=fract(vec3(p.xyx)*0.1031);p3+=dot(p3,p3.yzx+33.33);return fract((p3.x+p3.y)*p3.z);}
-float noise(vec2 p){vec2 i=floor(p);vec2 f=fract(p);vec2 u=f*f*f*(f*(f*6.0-15.0)+10.0);return mix(mix(hash(i),hash(i+vec2(1,0)),u.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),u.x),u.y);}
-float fbm(vec2 p){mat2 r=mat2(vec2(0.8,0.6),vec2(-0.6,0.8));float v=0.0;float a=0.5;for(int i=0;i<6;i++){v+=a*noise(p);p=r*p*2.04+vec2(1.7,9.2);a*=0.5;}return v;}
-// Drifting glowing battlefield embers riding upward on the smoke plume (freezes cleanly with atmosphere_time).
-float ember_layer(vec2 uv,float t,float scale,float seed){
- vec2 p=uv*scale+vec2(sin(uv.y*2.8+t*0.6+seed)*0.45,-t*0.42);
- vec2 cell=floor(p);vec2 f=fract(p);
- float h1=hash(cell+seed*13.7);
- float h2=hash(cell+vec2(17.3,9.1)+seed*7.1);
- float h3=hash(cell+vec2(4.9,29.4)+seed*3.3);
- if(h1<0.955)return 0.0;
- vec2 ctr=vec2(0.22+0.56*h2,0.22+0.56*h3);
- vec2 offset=f-ctr;
- float d=length(vec2(offset.x-0.45*offset.y,offset.y*0.67));
- float pulse=0.62+0.38*sin(t*(4.5+h2*5.0)+h3*6.283);
- return (1.0-smoothstep(0.008,0.042+h2*0.035,d))*pulse;
+float noise(vec2 p){vec2 i=floor(p);vec2 f=fract(p);vec2 u=f*f*f*(f*(f*6.0-15.0)+10.0);return mix(mix(hash(i),hash(i+vec2(1.0,0.0)),u.x),mix(hash(i+vec2(0.0,1.0)),hash(i+vec2(1.0,1.0)),u.x),u.y);}
+const mat2 TURN=mat2(vec2(0.8,0.6),vec2(-0.6,0.8));
+float smoke3(vec2 p){float v=0.5*noise(p);p=TURN*p*2.03+vec2(1.7,9.2);v+=0.25*noise(p);p=TURN*p*2.01+vec2(8.3,2.8);v+=0.125*noise(p);return v/0.875;}
+float smoke6(vec2 p){float v=0.0;float a=0.5;for(int i=0;i<6;i++){v+=a*noise(p);p=TURN*p*2.04+vec2(1.7,9.2);a*=0.54;}return v/1.06;}
+vec3 wash(vec2 p){
+ vec2 at=clamp(vec2((p.x+525.0)/130.4,p.y/75.0),vec2(0.0),vec2(12.0,6.0));
+ vec2 i=floor(at),f=fract(at);
+ f=f*f*(3.0-2.0*f);
+ return texture(palette,(i+f+0.5)/vec2(13.0,7.0)).rgb;
+}
+// Real billows, evened out: how much brighter each fold is than the cloud around it.
+float fold(vec2 at){
+ vec3 k=vec3(0.45,0.50,0.05);
+ float here=dot(texture(smoke_plate,at).rgb,k);
+ float round=dot(textureLod(smoke_plate,at,6.0).rgb,k);
+ return here/(round+0.06);
+}
+// Two overlapping passes hide the return of a cloud that never stops rising.
+float billows(vec2 at,float t){
+ float a=fract(t),b=fract(t+0.5);
+ vec2 drift=vec2(-0.02,0.06);
+ float w=abs(2.0*a-1.0);
+ return mix(fold(at+drift*(a-0.5)),fold(at+vec2(0.37,0.11)+drift*(b-0.5)),w);
+}
+float band(vec2 p,vec2 a,vec2 b,float w){vec2 d=b-a;p-=a+d*clamp(dot(p-a,d)/dot(d,d),0.0,1.0);return pc_gaussian(length(p)/w);}
+vec3 smoke_sky(vec2 p,float t){
+ vec2 q=p/230.0;
+ vec2 rise=vec2(0.010,0.036)*t;
+ vec2 roll=vec2(smoke3(q*1.3+rise*0.6),smoke3(q*1.3+vec2(5.2,1.3)+rise*0.7))-0.5;
+ vec2 at=q*3.1+roll*0.9+rise*1.6;
+ float body=smoke6(at);
+ float lee=smoke6(at+vec2(-0.17,0.11));
+ float lit=clamp(0.5+2.3*(body-lee),0.0,1.0);
+ float torn=smoke6(at*1.3+vec2(4.1,8.8));
+ vec2 tear=vec2(body,torn)-0.5;
+ vec3 c=wash(p+roll*vec2(120.0,88.0)+tear*vec2(112.0,88.0));
+ float cloud=!has_smoke ? 1.0 : billows(vec2(0.18,0.10)+(p+vec2(525.0,0.0)+roll*60.0)/vec2(1890.0,945.0),t*0.021);
+ float heat=clamp(dot(c,vec3(0.9,0.6,0.0))-0.10,0.0,1.0);
+ // The far side burns in scraps, so the gun stands against red and black by turns.
+ float broken=smoothstep(560.0,820.0,p.x)*(1.0-0.5*smoothstep(230.0,330.0,p.y));
+ c*=mix(0.76,0.50,broken)+mix(0.26,0.56,broken)*clamp(cloud,0.0,1.9);
+ c*=0.87+0.26*lit;
+ c*=0.86+0.29*smoothstep(0.28,0.72,body);
+ // Hot gas shows through the thinnest folds.
+ float open=smoothstep(0.50,0.72,torn)*smoothstep(0.42,0.95,lit);
+ c+=vec3(0.11,0.066,0.012)*open*heat;
+ // Below the gun the cloud breaks up small: scraps of red over soot.
+ vec2 e=p+roll*vec2(64.0,44.0)+tear*vec2(120.0,92.0);
+ float scraps=smoothstep(640.0,790.0,e.x)*smoothstep(170.0,290.0,e.y);
+ float scrap=smoke6(at*2.9+vec2(2.0,5.0)+0.9*tear);
+ c*=mix(vec3(1.0),vec3(1.0,0.84,0.84)*(0.36+1.08*smoothstep(0.29,0.73,scrap)),0.88*scraps);
+ // There it tears open in ragged bands over buried coals.
+ float coal=0.56*band(e,vec2(800.0,266.0),vec2(1016.0,290.0),36.0)+0.84*band(e,vec2(746.0,344.0),vec2(846.0,376.0),48.0)
+           +1.12*band(e,vec2(884.0,376.0),vec2(958.0,410.0),40.0)+0.52*band(e,vec2(842.0,432.0),vec2(930.0,452.0),32.0);
+ coal=min(coal,1.15);
+ coal*=0.88+0.12*sin(t*1.9+5.0*body);
+ float knots=smoke6(at*2.7+vec2(3.9,11.5)+1.1*tear);
+ float crumbs=smoke3(at*7.3+vec2(3.0,6.0)+1.4*tear);
+ float open_fold=smoothstep(0.34,0.68,knots);
+ c*=1.0-0.30*clamp(coal,0.0,1.0)*(1.0-open_fold);
+ c+=vec3(0.40,0.034,0.016)*coal*(0.18+0.82*open_fold)*(0.62+0.38*lit);
+ c+=vec3(0.74,0.105,0.034)*coal*coal*smoothstep(0.44,0.72,knots)*(0.45+1.10*smoothstep(0.34,0.70,crumbs));
+ // At the root of the gun the fire stands close behind the dust.
+ c+=vec3(0.24,0.070,0.022)*band(e,vec2(704.0,362.0),vec2(764.0,336.0),22.0)*(0.35+0.85*open_fold);
+ // Fine threads of flame run through the scraps, thickest over the coals.
+ float thread=pow(1.0-abs(2.0*crumbs-1.0),7.0)*smoothstep(0.32,0.66,scrap);
+ c+=vec3(0.27,0.024,0.011)*thread*(0.30*scraps+0.90*min(coal,1.0))*(0.30+0.70*lit);
+ // Printed soot is never quite black.
+ c+=vec3(0.006,0.026,0.024)*(1.0-smoothstep(0.10,0.78,c.r));
+ return c;
+}
+
+// Sparks ride up with the smoke, in cover pixels. Each breathes on the scene's own clock.
+float sparks(vec2 p,float t,float size,float seed){
+ vec2 q=p/size+vec2(0.45*sin(p.y*0.011+t*0.6+seed),t*0.42);
+ vec2 cell=floor(q),f=fract(q);
+ float pick=hash(cell+seed*13.7);
+ if(pick<0.957)return 0.0;
+ float a=hash(cell+vec2(17.3,9.1)+seed*7.1),b=hash(cell+vec2(4.9,29.4)+seed*3.3);
+ vec2 o=f-vec2(0.22+0.56*a,0.22+0.56*b);
+ float d=length(vec2(o.x+0.45*o.y,o.y*0.67))*size;
+ return (1.0-smoothstep(0.35,1.5+0.9*a,d))*(0.62+0.38*sin(t*(4.5+a*5.0)+b*6.283));
 }
 """ + LOW_DUST + """
 void sky(){
- vec3 d=EYEDIR;
- float az=pc_atan2(d.x,d.z)+view_az-0.213;
- vec2 sp_uv=vec2(az*4.6,d.y*6.1);
- vec2 uv=sp_uv;
+ // Back through the title lens, so the cloud is painted in the cover's own pixels.
+ vec3 v=EYEDIR*gate;
+ float w=max(-v.z,0.05);
+ vec2 p=vec2(535.8+2954.0*v.x/w,214.1-2954.0*v.y/w);
  float t=atmosphere_time;
- // Advection carries the entire smoke field upward and downwind. The explicit
- // lifecycle clock freezes this motion exactly under reduced motion or hidden menus.
- uv-=vec2(0.026,0.085)*t;
- // Soft, turbulent orthonormal smoke volumes with backlit golden-orange fire rims.
- vec2 warp=vec2(fbm(uv*1.2+t*0.008),fbm(uv*1.2+vec2(5.2,1.3)-t*0.006));
- float billow=fbm(uv*2.4+warp*2.2);
- float detail=fbm(uv*9.2+warp*2.6);
- float smoke=billow*0.67+detail*0.33;
- float lit=fbm(uv*1.4-warp*1.3+3.0);
- float flank=smoothstep(-0.2,0.12,d.x);
- float band=1.0-smoothstep(0.09,0.26,d.y);
- float heat=clamp(max(flank*(0.5+0.5*smoothstep(0.05,0.25,d.y)),band*0.92*smoothstep(-0.5,-0.05,d.x)),0.0,1.0);
- vec3 soot=vec3(0.053,0.049,0.072);
- vec3 pall=vec3(0.23,0.056,0.069);
- vec3 ember=vec3(0.69,0.088,0.041);
- vec3 flame=vec3(1.16,0.23,0.046);
- vec3 core=vec3(1.42,0.62,0.16);
- vec3 c=mix(soot,pall,smoothstep(0.28,0.60,smoke));
- c=mix(c,ember,smoothstep(0.35,0.72,lit)*smoothstep(0.28,0.70,smoke)*(0.22+0.78*heat));
- c=mix(c,flame,smoothstep(0.24,0.60,smoke)*heat);
- c=mix(c,core,smoothstep(0.52,0.82,lit)*smoothstep(0.46,0.78,smoke)*flank*flank);
- float pocket=fbm(uv*3.6+warp*2.6+11.0);
- c*=mix(mix(0.44,1.0,smoothstep(0.26,0.54,pocket)),1.0,heat*0.42);
- float rim=smoothstep(0.40,0.52,smoke)*(1.0-smoothstep(0.52,0.64,smoke));
- c+=mix(flame,core,0.45)*rim*0.26*heat;
- // A second, faster curling sheet of red smoke. Keep the hot opening behind
- // the crew, tapering to cooler soot at the top and behind the lettering.
- vec2 curl=uv*vec2(4.2,2.9)+warp*2.9+vec2(detail,-billow)*0.6;
- float vapour=fbm(curl+vec2(0.0,-0.043*t));
- float window_light=pc_gaussian((az+0.246)/0.172)*pc_gaussian((d.y-0.14)/0.128);
- float backlight=smoothstep(0.23,0.73,vapour*0.55+smoke*0.45);
- c*=mix(0.64,1.12,backlight);
- c+=window_light*(vec3(0.22,0.024,0.012)+vec3(0.48,0.15,0.034)*backlight);
- c+=vec3(0.22,0.082,0.031)*window_light*(1.0-smoothstep(0.0,0.094,abs(vapour-0.54)));
- float fold=smoothstep(0.30,0.69,vapour*0.67+detail*0.33);
- c*=mix(vec3(0.59,0.50,0.57),vec3(1.14,1.06,0.96),fold);
- float hot=max(c.r-0.76,0.0);
- c.r=min(c.r,0.76)+hot/(1.0+hot*4.2);
- c.g*=0.78+0.22*smoothstep(0.26,0.59,c.g);
- c+=vec3(0.28,0.13,0.044)*window_light*smoothstep(0.51,0.77,vapour);
- // Anchor the large smoke forms to the horizon. The smaller folds drift
- // independently of the sparks; bounded flow keeps the plate in frame.
- if(has_smoke){
-  vec2 wind=vec2(0.515-2.84*(az+0.213),0.535-3.35*d.y);
-  vec2 sky_uv=vec2(0.23,0.145)+wind*vec2(0.724,1.39);
-  // Keep refraction confined to hot air behind the subjects and lettering.
-  float shimmer=window_light*heat*(1.0-smoothstep(0.11,0.29,d.y));
-  sky_uv.x+=0.0026*shimmer*sin(d.y*167.0-t*3.7+8.0*detail+warp.y*5.0);
-  sky_uv+=vec2(0.024,0.036)*(warp-0.5)+vec2(0.013*sin(t*0.22+2.2*d.y),0.022*sin(t*0.27+az*3.1)+0.014*vapour);
-  // A soft distant bank and a nearer, faster ribbon moving over it.
-  vec2 radius=vec2(0.0012,0.0021)*(0.7+0.7*billow);
-  vec3 bank=texture(smoke_plate,sky_uv).rgb*0.44;
-  bank+=0.14*(texture(smoke_plate,sky_uv+radius).rgb+texture(smoke_plate,sky_uv-radius).rgb+
-              texture(smoke_plate,sky_uv+vec2(radius.x,-radius.y)).rgb+texture(smoke_plate,sky_uv+vec2(-radius.x,radius.y)).rgb);
-  float veil=smoothstep(0.35,0.8,vapour+0.12*(warp.x-0.5))*smoothstep(0.39,0.73,billow);
-  float coal=0.5+0.3*sin(t*1.31)+0.2*sin(t*2.7);
-  bank*=1.0-0.34*veil;
-  bank+=vec3(0.28,0.057,0.014)*coal*veil*backlight;
-  // Animate light through the ridges separately from their slow drift.
-  bank*=0.83+0.26*fold+0.11*(billow-0.27);
-  // Three overlapping volumes in angular space. The backlit breaks
-  // hang high on the left; the near soot rolls down over the far flank.
-  vec2 q=wind+vec2(0.151,0.079)*(warp-0.5)+vec2(0.054,0.085)*(detail-0.5);
-  float soot_bank=smoothstep(0.19,0.675,q.x-0.52*max(q.y-0.21,0.0)+0.18*(vapour-0.47));
-  float ceiling=pc_gaussian((q.y-0.241)/0.141)*smoothstep(0.29,0.84,q.x);
-  // Two ribbons curl around a darker fold, behind the near shoulder.
-  float bloom=pc_gaussian((q.x+0.005)/0.132)*pc_gaussian((q.y-0.081-0.29*q.x)/0.099)
-             +pc_gaussian((q.x+0.009)/0.119)*pc_gaussian((q.y-0.475)/0.102);
-  float flare=pc_gaussian((q.x-0.56)/0.181)*pc_gaussian((q.y-0.347)/0.108);
-  float banked=pc_gaussian((q.x-0.857)/0.131)*pc_gaussian((q.y-0.053)/0.141);
-  float distant=pc_gaussian((q.x-0.827)/0.207)*pc_gaussian((q.y-0.436)/0.096);
-  float turbulence=0.38*smoke+0.21*detail+0.26*vapour+0.15*lit;
-  float transmission=0.74+0.39*fold+0.42*(turbulence-0.45);
-  // The smoke plate supplies the larger billows. Keep their texture
-  // through the red half-tones, without the orange wash on the horizon.
-  vec3 red=vec3(0.668,0.111,0.086)+bank*vec3(0.19,0.136,0.128);
-  vec3 wine=vec3(0.226,0.105,0.108)+bank*vec3(0.091,0.105,0.123);
-  vec3 plume=mix(red,wine,soot_bank);
-  plume*=mix(vec3(1.0),vec3(0.283,0.64,0.748),ceiling);
-  plume+=vec3(0.469,0.323,0.033)*bloom+vec3(0.494,0.148,0.049)*flare;
-  // Soot hangs from the top of the cloud. More light penetrates the
-  // thin rolling edge just above the dusty ridge on the right.
-  float roll=pc_gaussian((q.x-0.469)/0.121)*pc_gaussian((q.y-0.119)/0.102);
-  plume*=1.0-0.21*roll;
-  // Dense ash veils the left of the rising bank. The fold opens
-  // into cooler shadows just above the backlit curl.
-  float billow_lip=pc_gaussian((q.x-0.714)/0.113)*pc_gaussian((q.y-0.207)/0.105);
-  plume*=1.0-0.288*billow_lip*(1.167-0.63*detail);
-  plume+=vec3(0.056,0.018,0.017)*pc_gaussian((q.x-0.966)/0.094)*pc_gaussian((q.y-0.218)/0.074);
-  plume+=vec3(0.252,0.049,0.023)*banked;
-  float last_light=pc_gaussian((q.x-1.031)/0.085)*pc_gaussian((q.y-0.163)/0.068);
-  plume+=vec3(0.37,0.013,0.01)*last_light;
-  plume+=vec3(0.129,0.036,0.034)*distant*smoothstep(0.41,0.73,vapour);
-  plume*=transmission;
-  float wisp=fbm(uv*23.0+5.0*warp);
-  float twist=fbm(uv*61.0+7.5*warp+vec2(3.83*detail,-3.54*wisp));
-  plume+=vec3(0.16,0.056,0.031)*(wisp-0.5)+vec3(0.101,0.035,0.02)*(twist-0.5);
-  // A hot gap backlights the far shoulder. The layer of cooler soot
-  // just above it rolls across that light instead of flattening to red.
-  float hollow=pc_gaussian((q.x-0.592)/0.097)*pc_gaussian((q.y-0.226)/0.09);
-  plume*=1.0-0.229*hollow;
-  plume+=vec3(0.147,0.073,0.032)*pc_gaussian((q.x-0.635)/0.122)*pc_gaussian((q.y-0.36)/0.083);
-  plume+=vec3(0.104,0.025,0.012)*pc_gaussian((q.x-0.231)/0.155)*pc_gaussian((q.y-0.161)/0.076);
-  plume+=vec3(0.19,0.064,0.019)*pc_gaussian((q.x-0.46)/0.113)*pc_gaussian((q.y-0.186)/0.078);
-  float eddy=pc_gaussian((q.x-0.109)/0.087)*pc_gaussian((q.y-0.297)/0.054);
-  float hot_rim=smoothstep(0.31,0.65,wisp+0.62*(twist-0.46));
-  plume-=vec3(0.111,0.116,0.021)*pc_gaussian((q.x-0.025)/0.116)*pc_gaussian((q.y-0.218)/0.083);
-  plume*=1.0-0.224*eddy;
-  plume+=vec3(0.123,0.106,0.019)*bloom*(hot_rim-0.26);
-  // A small opening low on the far side. Keep the soot on its lip
-  // transparent in flakes, rather than tinting the whole bank red.
-  vec2 split=mix(wind,q,0.42)+vec2(0.026,-0.028)*(twist-0.5);
-  float fringe=pc_gaussian((split.x-0.881)/0.029)*pc_gaussian((split.y-0.486)/0.031);
-  float coal_vein=smoothstep(0.447,0.651,0.55*wisp+0.45*twist+0.11*(detail-0.49));
-  float depth=smoothstep(0.732,0.957,wind.x)*smoothstep(0.297,0.433,wind.y);
-  plume*=1.0-0.39*depth-0.321*distant*(1.0-coal_vein);
-  plume+=vec3(0.044,0.012,0.023)*distant+vec3(0.037,0.019,0.056)*depth;
-  plume+=vec3(0.391,0.045,0.021)*coal_vein*(0.499*distant+1.777*fringe);
-  plume+=vec3(0.466,0.028,0.02)*fringe;
-  float foldover=pc_gaussian((q.x-0.935)/0.114)*pc_gaussian((q.y-0.419-0.17*(0.914-q.x))/0.053);
-  plume*=vec3(1.0)-vec3(0.73,0.497,0.451)*foldover;
-  plume+=vec3(0.129,0.016,0.024)*pc_gaussian((q.x-0.915)/0.087)*pc_gaussian((q.y-0.354)/0.048);
-  plume+=vec3(0.073,0.029,0.012)*pc_gaussian((q.x-0.439)/0.114)*pc_gaussian((q.y-0.269)/0.079);
-  // The translucent lip catches firelight ahead of the denser soot.
-  float curl=0.55*wisp+0.28*twist+0.17*detail+0.064*sin(11.0*q.x-8.0*q.y+0.53*t);
-  float core=smoothstep(0.49,0.72,curl);
-  float lip=smoothstep(0.32,0.51,curl)*(1.0-core);
-  float gap=pc_gaussian((wind.x-0.155)/0.254)*pc_gaussian((wind.y-0.222)/0.203);
-  float soot=core*smoothstep(0.29,0.73,wind.x)*(1.0-smoothstep(0.25,0.5,wind.y));
-  plume*=1.0-0.27*soot;
-  plume+=vec3(0.19,0.082,0.011)*gap*(0.46+0.81*lip-0.35*core);
-  plume+=vec3(0.066,0.023,0.009)*lip*billow;
-  c=mix(c,plume,smoothstep(-0.25,-0.055,wind.x)*0.969);
- }
- // Subtle airborne hot embers drifting up from the burning horizon (3 depth scales).
- float horizon_band=smoothstep(-0.02,0.08,d.y)*(1.0-smoothstep(0.22,0.58,d.y));
- float sparks=ember_layer(sp_uv,t,11.0,1.0)
-             +ember_layer(sp_uv,t,19.0,2.7)*0.75
-             +ember_layer(sp_uv+vec2(0.0,-t*0.18),t,31.0,5.3)*0.62;
- c+=vec3(0.352,0.157,0.078)*sparks*horizon_band*(0.63+0.52*heat);
- // Distant burning battlefield oil-smoke columns silhouetted against a molten horizon fireline.
- float col1_w=0.14+max(d.y,0.0)*0.42;
- float col1_sway=sin(d.y*8.5-t*0.24)*0.035;
- float col1=pc_gaussian((az-0.28+col1_sway)/col1_w)*smoothstep(-0.02,0.06,d.y)*(1.0-smoothstep(0.28,0.68,d.y));
- float col2_w=0.18+max(d.y,0.0)*0.50;
- float col2_sway=cos(d.y*7.0-t*0.19+1.7)*0.04;
- float col2=pc_gaussian((az+0.46+col2_sway)/col2_w)*smoothstep(-0.02,0.07,d.y)*(1.0-smoothstep(0.22,0.62,d.y));
- float plume_n=fbm(vec2(az*4.8-t*0.03,d.y*9.0-t*0.12));
- float dark_plume=clamp((col1*0.62+col2*0.48)*smoothstep(0.28,0.72,plume_n),0.0,0.68);
- c=mix(c,vec3(0.048,0.022,0.018),dark_plume*0.62);
- // Luminous fiery dust-haze & horizon fire-line glow hugging the burning battlefield.
- float low_haze=smoothstep(-0.06,0.02,d.y)*(1.0-smoothstep(0.02,0.16,d.y));
- float fireline=pc_gaussian((d.y-0.015)/0.045)*smoothstep(-0.35,0.38,d.x);
- float haze_wisp=0.72+0.28*fbm(vec2(az*3.5-t*0.03,d.y*8.0));
- c+=vec3(0.055,0.026,0.017)*low_haze*haze_wisp*(0.55+0.45*heat);
- c+=vec3(0.36,0.17,0.04)*fireline*(0.55+0.45*plume_n)*(1.0-dark_plume*0.45);
- c=mix(vec3(0.115,0.05,0.041),c,smoothstep(-0.082,0.004,d.y));
- if(d.y<0.047){
-  vec4 cloud=low_dust(d,atmosphere_time);
-  float back=0.016+0.021*(vapour+0.34*billow-0.61)+0.029*(cloud.a-0.5);
-  c=mix(cloud.rgb,c,smoothstep(-0.017,max(back,-0.009),d.y));
+ // The smoke starts at a moment when its clouds stand most like the painted ones.
+ vec3 c=smoke_sky(p,t+30.0);
+ float glint=sparks(p,t,58.0,1.0)+0.8*sparks(p,t,34.0,2.7)+0.6*sparks(p+vec2(0.0,t*9.0),t,21.0,5.3);
+ c+=vec3(0.62,0.30,0.10)*glint*smoothstep(-40.0,140.0,p.y);
+ // The set's far edge dissolves in the same drifting bank as the soil.
+ if(EYEDIR.y<0.047){
+  vec4 cloud=low_dust(EYEDIR,t);
+  c=mix(cloud.rgb,c,smoothstep(-0.017,0.004+0.029*(cloud.a-0.5),EYEDIR.y));
  }
  COLOR=c;
 }"""
@@ -443,7 +440,6 @@ const DIRT_SHADER := """shader_type spatial;
 uniform sampler2D relief_tile : filter_linear_mipmap_anisotropic, repeat_enable;
 #include "res://scripts/cover_finish.gdshaderinc"
 uniform bool has_finish = false;
-uniform vec2 view_xz;
 uniform float atmosphere_time = 14.0;
 varying vec3 world;
 varying float local_z;
@@ -458,83 +454,56 @@ void vertex(){
  float berm=1.0-smoothstep(0.04,0.24,abs(abs(world.x)-1.81));
  VERTEX.y+=smoothstep(-4.28,-3.47,local_z)*(0.044*berm-0.018*pressed);
 }
+// Broken earth as a height: rounded lumps with dark creases between them.
+float earth(vec2 q,vec3 weight){
+ float h=0.5;
+ if(weight.x>0.0)h+=(abs(2.0*noise(q*7.0)-1.0)-0.38)*0.62*weight.x;
+ if(weight.y>0.0)h+=(abs(2.0*noise(mat2(vec2(0.8,0.6),vec2(-0.6,0.8))*q*17.0+5.2)-1.0)-0.38)*0.46*weight.y;
+ if(weight.z>0.0)h+=(abs(2.0*noise(mat2(vec2(0.28,0.96),vec2(-0.96,0.28))*q*41.0+1.7)-1.0)-0.38)*0.30*weight.z;
+ return h;
+}
 void fragment(){
  vec2 p=world.xz;
- mat2 r1=mat2(vec2(0.8,0.6),vec2(-0.6,0.8));
- mat2 r2=mat2(vec2(0.28,0.96),vec2(-0.96,0.28));
- float broad=noise(p*0.72+9.0)*0.65+noise((r1*p)*1.85+3.4)*0.35;
- // Average unresolved soil back to its mean before it drives both the
- // puddle boundary and the relief normal. Keep coarse clods in focus.
- vec2 px=dFdx(p);
- vec2 py=dFdy(p);
- float span=length(abs(px)+abs(py));
- vec3 weight=1.0-smoothstep(vec3(0.42),vec3(1.25),span*vec3(8.0,22.0,68.0));
- float clod=0.5;
- if(weight.x>0.0)clod+=(noise(p*8.0)-0.5)*0.48*weight.x;
- if(weight.y>0.0)clod+=(noise((r1*p)*22.0)-0.5)*0.32*weight.y;
- if(weight.z>0.0)clod+=(noise((r2*p)*68.0)-0.5)*0.20*weight.z;
- // Keep detail near the tracks, letting the very near field fall soft.
- float focus=smoothstep(-8.4,-5.5,local_z);
- float grain_filter=1.0-smoothstep(0.42,1.25,span*165.0);
- float grit=mix(0.5,noise((r1*p)*165.0),focus*grain_filter);
- clod=mix(broad,clod,0.49+0.51*focus);
- float wet=smoothstep(0.46,0.74,broad);
- // Shallow torn ridges, pressed track ruts, and glossy rainwater puddles inside ruts.
+ // Seen from this low, round clods would close up into bright streaks, like water.
+ // The pattern is drawn out along the line of sight, so a lump stands as tall as it is wide.
+ vec2 q=p*vec2(1.0,0.19);
+ float broad=noise(q*0.9+9.0)*0.62+noise(q*2.6+3.4)*0.38;
+ // Average unresolved soil back to its mean before it drives the colour.
+ float span=length(vec2(length(dFdx(q)),length(dFdy(q))));
+ vec3 weight=1.0-smoothstep(vec3(0.38),vec3(1.10),span*vec3(7.0,17.0,41.0));
+ float height=earth(q,weight);
  float lane=1.0-smoothstep(0.24,0.40,abs(abs(p.x)-1.45));
- float behind=smoothstep(1.6,3.6,local_z);
- float tread=pow(0.5+0.5*sin(p.y*32.0+p.x*3.5),8.0)*lane*behind;
- float puddle=smoothstep(0.56,0.78,broad+lane*behind*0.18-clod*0.26);
- vec3 loam=vec3(0.088,0.060,0.040);
- vec3 dry=vec3(0.305,0.222,0.150);
- vec3 soil=mix(loam,dry,smoothstep(0.32,0.74,clod)*(1.0-0.55*wet));
- soil*=0.82+0.34*grit;
- // Wet mud puddles darken and mirror the blazing orange battlefield sky at grazing angles.
- soil=mix(soil,soil*0.54,puddle*0.78);
- // The chassis screens the firelight. This footprint follows the cover rig,
+ // The fire stands behind the field: it lights each crest where the ground drops away beyond.
+ float beyond=earth(q+vec2(-0.006,0.017),weight);
+ float lit=clamp((height-beyond)*2.6,0.0,1.0);
+ float hollow=clamp((beyond-height)*2.2,0.0,1.0);
+ float crest=smoothstep(0.34,0.92,height+0.42*(broad-0.5)-0.10*lane);
+ vec3 soil=mix(vec3(0.120,0.079,0.056),vec3(0.300,0.206,0.146),crest);
+ soil*=(1.0+0.85*lit)*(1.0-0.55*hollow);
+ if(has_finish){
+  // The same baked clay as the mud on the tank keeps the two of a piece.
+  vec3 clay=finish_sample(q*vec2(0.21,0.42)+0.36,0.5);
+  soil*=0.70+0.75*clamp(clay.r*1.25,0.0,1.0);
+ }
+ // The hull screens the firelight. This footprint follows the cover rig,
  // while soil detail stays in world space as the surface travels beneath it.
  float shade=(1.0-smoothstep(1.28,2.15,abs(world.x)))*(1.0-smoothstep(3.35,4.45,abs(local_z)));
- ALBEDO=soil*(1.0-0.38*tread)*(1.0-0.62*shade);
- float contact=lane*(1.0-smoothstep(3.0,3.8,abs(local_z)));
- float relief=clod;
- float sheen=0.0;
- if(has_finish){
-  vec3 clay=finish_sample(p*vec2(0.21,0.42)+0.36,0.5);
-  float chips=texture(relief_tile,p*0.69).r-0.5;
-  relief=clod*0.42+clay.r*1.55+0.38*chips*focus;
-  ALBEDO=mix(ALBEDO,clay*0.83*(1.0-0.89*shade),0.76);
-  // Break each reflection across wet facets along the camera-to-lamp ray.
-  float path=clamp((-local_z-3.93)/(-view_xz.y-3.93),0.0,0.96);
-  float offset=abs((p.x-view_xz.x*path)/(1.0-path)-0.035)-0.90;
-  offset+=0.23*(clod-0.5);
-  float width=0.092+0.15*wet;
-  float streak=exp(-offset*offset/(width*width));
-  sheen=streak*smoothstep(0.10,0.35,path)*smoothstep(0.57,0.81,relief+0.23*grit);
- }
- vec2 slope=vec2(dFdx(relief),dFdy(relief));
- NORMAL=normalize(NORMAL+vec3(-slope.x,-slope.y,0.0)*mix(0.82,0.10,puddle));
- float fres=pow(1.0-clamp(dot(NORMAL,VIEW),0.0,1.0),2.6);
- float fire_bias=smoothstep(-4.0,5.0,world.x)*0.55+0.45;
- EMISSION=vec3(0.48,0.176,0.055)*puddle*(0.28+0.72*fres)*fire_bias*(1.0-0.92*shade);
- ROUGHNESS=mix(mix(0.95,0.48,wet)*(1.0-0.08*grit),0.11,puddle);
- ALBEDO*=1.0-0.59*contact;
- SPECULAR=mix(0.22+0.22*wet,0.86,puddle)*(1.0-0.84*contact);
- if(has_finish){
-  EMISSION+=vec3(1.65,0.76,0.20)*sheen+vec3(0.18,0.052,0.01)*wet*relief*(1.0-shade);
-  ROUGHNESS=mix(ROUGHNESS,0.24,sheen);
-  float skirt=(1.0-smoothstep(0.24,0.60,abs(abs(p.x)-1.45)))*(1.0-smoothstep(2.91,3.84,abs(local_z)));
-  float footprint=lane*(1.0-smoothstep(3.32,4.23,abs(local_z)));
-  float shelter=max(skirt,0.83*footprint);
-  AO=1.0-0.83*shelter;
-  EMISSION*=1.0-0.94*shelter;
-  ALBEDO*=1.0-0.27*footprint;
-  ALBEDO*=1.0-0.25*skirt;
- }
+ float skirt=(1.0-smoothstep(0.24,0.60,abs(abs(p.x)-1.45)))*(1.0-smoothstep(2.91,3.84,abs(local_z)));
+ float footprint=lane*(1.0-smoothstep(3.32,4.23,abs(local_z)));
+ float shelter=max(0.80*shade,max(skirt,0.83*footprint));
+ ALBEDO=clamp(soil,0.0,1.0)*(1.0-0.42*shelter);
+ ROUGHNESS=0.97;
+ SPECULAR=0.0;
+ AO=1.0-0.86*shelter;
+ IRRADIANCE=vec4(0.250,0.190,0.165,1.0);
+ float glow=smoothstep(-4.0,5.0,world.x)*0.55+0.45;
+ EMISSION=vec3(0.170,0.078,0.036)*lit*crest*glow*(1.0-shelter);
  vec3 ray=normalize(world-CAMERA_POSITION_WORLD);
  if(ray.y>-0.064){
   vec4 cloud=low_dust(ray,atmosphere_time);
   float mist=smoothstep(-0.043-0.021*cloud.a,-0.027,ray.y);
   ALBEDO*=1.0-mist;
-  SPECULAR*=1.0-mist;
+  IRRADIANCE*=1.0-mist;
   EMISSION=mix(EMISSION,cloud.rgb,mist);
  }
 }"""
@@ -543,18 +512,34 @@ void fragment(){
 const EARTH_MOTION_SHADER := """shader_type spatial;
 uniform float travel_distance = 0.0;
 uniform vec4 soil : source_color = vec4(0.475,0.38,0.278,1.0);
+varying float lift;
+varying vec3 crumb;
+float hash(vec3 p){p=fract(p*0.1031);p+=dot(p,p.zyx+31.32);return fract((p.x+p.y)*p.z);}
+float grain(vec3 p){
+ vec3 i=floor(p);vec3 f=fract(p);f=f*f*(3.0-2.0*f);
+ return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),
+  mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);
+}
 void vertex(){
  float local_z=MODEL_MATRIX[3].z+travel_distance;
  float shift=mod(local_z+travel_distance+12.0,20.0)-12.0-local_z;
+ lift=(MODEL_MATRIX*vec4(VERTEX,1.0)).y;
+ crumb=mat3(MODEL_MATRIX)*VERTEX*62.0+MODEL_MATRIX[3].xyz*vec3(9.0,0.0,0.0);
  VERTEX+=inverse(mat3(MODEL_MATRIX))*vec3(0.0,0.0,shift);
 }
 void fragment(){
- // Low wet facets catch the light between ridges of crumbled earth.
+ // Damp crumbling earth, broken small; firelight lies along the upper edges.
+ vec3 n=normalize((INV_VIEW_MATRIX*vec4(NORMAL,0.0)).xyz);
+ float broken=0.62*grain(crumb)+0.38*grain(crumb*2.7+4.0);
+ float top=smoothstep(0.20,0.95,n.y+0.9*(broken-0.5));
+ float seat=smoothstep(0.012,0.060,lift);
+ ALBEDO=soil.rgb*COLOR.rgb*mix(0.55,1.25,top)*(0.55+0.90*broken);
+ ROUGHNESS=0.96;
+ SPECULAR=0.0;
+ AO=mix(0.25,1.0,seat);
+ IRRADIANCE=vec4(mix(vec3(0.060,0.036,0.027),vec3(0.360,0.275,0.235),0.5+0.5*n.y),1.0);
  float facet=clamp(dot(NORMAL,VIEW),0.0,1.0);
- ALBEDO=soil.rgb*COLOR.rgb*vec3(0.49,0.62,0.802);
- ROUGHNESS=mix(0.32,0.81,facet);
- SPECULAR=0.46;
- EMISSION=vec3(0.399,0.312,0.245)*pow(1.0-facet,3.3);
+ EMISSION=vec3(0.36,0.175,0.085)*pow(1.0-facet,2.6)*smoothstep(-0.05,0.55,n.y)*seat*(0.5+broken);
 }
 """
 
@@ -566,7 +551,8 @@ func _ready() -> void:
 	var sky_shader := Shader.new()
 	sky_shader.code = SKY_SHADER
 	_sky_material.shader = sky_shader
-	_sky_material.set_shader_parameter("view_az",PI-CAMERA_ROT.y)
+	_sky_material.set_shader_parameter("gate",Basis.from_euler(CAMERA_ROT,EULER_ORDER_YXZ))
+	_sky_material.set_shader_parameter("palette",_sky_wash())
 	_finish = _load_finish()
 	if not _finish.is_empty():
 		_sky_material.set_shader_parameter("smoke_plate",_finish.sky)
@@ -630,6 +616,7 @@ func _ready() -> void:
 	_dust()
 	_rising_smoke()
 	_mud_spray()
+	_mud_sheets()
 	_debris()
 	_grains()
 	_firelight()
@@ -639,10 +626,12 @@ func _ready() -> void:
 func _add_particles(particles: CPUParticles3D) -> void:
 	particles.use_fixed_seed = true
 	particles.seed = 1988+_particles.size()*7919
+	# The dust shader reads this as each puff's own patch of noise.
+	particles.anim_offset_max = 1.0
 	_particles.append(particles)
 	add_child(particles)
 
-# Layered halogen headlight bloom, hot tungsten core, horizontal dust flare & practical beams.
+# The glow of the headlamps in the dust, and their practical beams.
 func _lamp_glow() -> void:
 	_lamp_mount = Node3D.new()
 	_lamp_mount.position.y = RIDE_HEIGHT
@@ -652,8 +641,8 @@ func _lamp_glow() -> void:
 	glow.fill_from = Vector2(0.5,0.5)
 	glow.fill_to = Vector2(1.0,0.5)
 	glow.gradient = Gradient.new()
-	glow.gradient.colors = PackedColorArray([Color(1.0,0.96,0.82,1.0),Color(1.0,0.52,0.11,0.58),Color(1.0,0.255,0.04,0.145),Color(1.0,0.30,0.04,0.0)])
-	glow.gradient.offsets = PackedFloat32Array([0.0,0.16,0.46,1.0])
+	glow.gradient.colors = PackedColorArray([Color(1.0,0.60,0.20,0.05),Color(1.0,0.50,0.12,0.12),Color(1.0,0.30,0.05,0.30),Color(1.0,0.26,0.04,0.10),Color(1.0,0.26,0.04,0.0)])
+	glow.gradient.offsets = PackedFloat32Array([0.0,0.31,0.39,0.60,1.0])
 	var halo := StandardMaterial3D.new()
 	halo.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	halo.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -664,12 +653,6 @@ func _lamp_glow() -> void:
 	var quad := QuadMesh.new()
 	quad.size = Vector2(0.302,0.302)
 	quad.material = halo
-	# Subtle horizontal anamorphic headlight streak slicing through airborne battlefield dust.
-	var streak_mat := halo.duplicate() as StandardMaterial3D
-	streak_mat.albedo_color = Color(1.0,0.515,0.13,0.176)
-	var streak_quad := QuadMesh.new()
-	streak_quad.size = Vector2(0.66,0.047)
-	streak_quad.material = streak_mat
 	# Volumetric 3D halogen dust-beam cone (Fresnel-faded so no polygon edge ever reads).
 	_beam_material = ShaderMaterial.new()
 	var beam_shader := Shader.new()
@@ -689,10 +672,6 @@ func _lamp_glow() -> void:
 		lamp.mesh = quad
 		lamp.position = Vector3(0.865*side+(0.07 if side > 0.0 else 0.0),1.26,-3.93)
 		_lamp_mount.add_child(lamp)
-		var streak := MeshInstance3D.new()
-		streak.mesh = streak_quad
-		streak.position = lamp.position+Vector3(0,0,-0.02)
-		_lamp_mount.add_child(streak)
 		var beam := MeshInstance3D.new()
 		beam.mesh = cone
 		beam.rotation_degrees = Vector3(82.0,0.0,0.0)
@@ -845,7 +824,6 @@ func _ground() -> void:
 	var shader := Shader.new()
 	shader.code = DIRT_SHADER
 	_dirt_material.shader = shader
-	_dirt_material.set_shader_parameter("view_xz",Vector2(CAMERA_POS.x,CAMERA_POS.z))
 	if not _finish.is_empty():
 		_dirt_material.set_shader_parameter("varnish",_finish.surface)
 		_dirt_material.set_shader_parameter("relief_tile",_finish.detail)
@@ -861,30 +839,37 @@ func _ground() -> void:
 	# the ground about 5 m from the camera), smaller crumbs out to and around the tracks.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1988
-	var clod := _clod(0.1)
 	_earth_material = ShaderMaterial.new()
 	var earth_shader := Shader.new()
 	earth_shader.code = EARTH_MOTION_SHADER
 	_earth_material.shader = earth_shader
-	_earth_material.set_shader_parameter("soil",Color("796147"))
-	# [count, lateral range, size range]. Both bands wrap across the same depth.
-	var fields := [[2820,Vector2(-1.86,3.582),Vector2(0.218,0.734)],
-		[1380,Vector2(-6.0,10.0),Vector2(0.18,0.65)]]
+	_earth_material.set_shader_parameter("soil",Color("5f4330"))
+	# Clods lie in drifts, thick along the ruts and thin where the pads have pressed.
+	var drift := FastNoiseLite.new()
+	drift.seed = 12
+	drift.frequency = 0.55
+	drift.fractal_octaves = 3
+	# [count, lateral range, size range, cuts]: a few lumps, then crumbs between the
+	# tracks and across the field. All of them wrap across the same depth.
+	var fields := [[900,Vector2(-6.0,10.0),Vector2(0.30,0.72),1],[7000,Vector2(-1.86,3.582),Vector2(0.07,0.30),0],
+		[4000,Vector2(-6.0,10.0),Vector2(0.09,0.34),0]]
 	for field in fields:
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.use_colors = true
-		mm.mesh = clod
+		mm.mesh = _clod(0.1,field[3])
 		mm.instance_count = field[0]
 		for i in range(mm.instance_count):
-			var p := Vector3(rng.randf_range(field[1].x,field[1].y),0.0,rng.randf_range(-12.0,8.0))
-			var s := rng.randf_range(field[2].x,field[2].y)*(1.76 if rng.randf() < 0.132 else 1.0)
-			var tilt := Basis(Vector3(rng.randf_range(-1,1),0,rng.randf_range(-1,1)).normalized(),rng.randf_range(0.0,0.6))
-			var basis := tilt*Basis(Vector3.UP,rng.randf()*TAU).scaled(Vector3(s*rng.randf_range(0.65,1.365),s*rng.randf_range(0.43,0.796),s))
-			mm.set_instance_transform(i,Transform3D(basis,p+Vector3(0,0.026,0)))
-			# Wet dark loam, with every few crumbs dry and dusty.
-			var dry := rng.randf() < 0.109
-			mm.set_instance_color(i,Color(0.85,0.68,0.52) if dry else Color(0.28,0.24,0.22).lerp(Color(0.5,0.43,0.37),rng.randf()))
+			var p := Vector3.ZERO
+			for attempt in 6:
+				p = Vector3(rng.randf_range(field[1].x,field[1].y),0.0,rng.randf_range(-12.0,8.0))
+				if drift.get_noise_2d(p.x,p.z*1.4) > rng.randf_range(-0.42,0.30): break
+			var s := lerpf(field[2].x,field[2].y,pow(rng.randf(),1.7))
+			var tilt := Basis(Vector3(rng.randf_range(-1,1),0,rng.randf_range(-1,1)).normalized(),rng.randf_range(0.0,0.8))
+			var basis := tilt*Basis(Vector3.UP,rng.randf()*TAU).scaled(Vector3(s*rng.randf_range(0.72,1.45),s*rng.randf_range(0.55,0.95),s))
+			mm.set_instance_transform(i,Transform3D(basis,p+Vector3(0,0.022+0.030*s,0)))
+			var dry := rng.randf() < 0.12
+			mm.set_instance_color(i,Color(0.98,0.86,0.76) if dry else Color(0.40,0.33,0.29).lerp(Color(0.74,0.62,0.53),rng.randf()))
 		var node := MultiMeshInstance3D.new()
 		node.multimesh = mm
 		mm.custom_aabb = AABB(Vector3(-6.5,-0.3,-12.5),Vector3(17.0,1.5,21.0))
@@ -893,56 +878,73 @@ func _ground() -> void:
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(node)
 
-# Billowing cloud sprite: fractal noise under a soft round falloff, so overlapping puffs
-# read as lumpy dust rather than smooth fog.
-func _cloud_texture(clods := false, wisp := false) -> ImageTexture:
-	var noise := FastNoiseLite.new()
-	noise.seed = 88
-	noise.frequency = 0.045
-	noise.fractal_octaves = 5
-	var grit := FastNoiseLite.new()
-	grit.seed = 7
-	grit.frequency = 0.45
-	var size := 128
-	var image := Image.create(size,size,false,Image.FORMAT_RGBA8)
-	for y in range(size):
-		for x in range(size):
-			var d := Vector2(x-size*0.5+0.5,y-size*0.5+0.5).length()/(size*0.5)
-			var falloff := clampf(1.0-d,0.0,1.0)
-			var n := noise.get_noise_2d(x,y)*0.5+0.5
-			# Fine grit through each puff, as the cover's dust is full of sand and crumbs.
-			var grain := grit.get_noise_2d(x,y)*0.5+0.5
-			var a := smoothstep(0.28,0.69,n+0.32*(grain-0.5))*pow(falloff,1.19)
-			# Brighter, sunlit tops on each lump; darker undersides.
-			var shade := (0.77+0.46*n-0.15*float(y)/size)*(0.86+0.28*grain)
-			if wisp:
-				# Sunlit tips with gaps between eddies in the airborne dust.
-				var curl := smoothstep(0.452,0.646,n+0.29*(grain-0.5))
-				a = (0.128+0.87*curl)*smoothstep(0.025,0.82,falloff)
-				shade = 0.391+0.619*n+0.354*grain+0.143*curl
-			elif clods:
-				# Ragged holes between clumps, with much smaller satellite
-				# droplets. A thin upper edge catches the orange backlight.
-				var crumb := 0.829*n+0.171*grain
-				var ridge := noise.get_noise_2d(x,y-1.14)*0.5+0.5
-				var fleck := smoothstep(0.688,0.796,grain)*smoothstep(0.52,0.83,n)
-				a = smoothstep(0.544,0.628,crumb)*smoothstep(0.06,0.64,falloff)
-				a = maxf(a,fleck*falloff)
-				shade = 0.099+0.284*grain+0.407*n+9.81*maxf(0.0,n-ridge)
-			image.set_pixel(x,y,Color(shade,shade,shade,a))
-	return ImageTexture.create_from_image(image)
+# Airborne earth. Each puff is cut from one of two endless noise tiles, so no two are
+# alike and the sand in them keeps its own size however large the puff. `torn` picks a
+# curling wisp over a soft bank; the random patch comes from the particle.
+const DUST_SHADER := """shader_type spatial;
+render_mode unshaded, cull_disabled, depth_draw_never;
+uniform sampler2D billow_tile : filter_linear_mipmap, repeat_enable;
+uniform sampler2D grit_tile : filter_linear_mipmap, repeat_enable;
+uniform int torn = 0;
+varying vec2 metres;
+varying vec2 pick;
+void vertex(){
+ float size=length(MODEL_MATRIX[0].xyz);
+ float turn=INSTANCE_CUSTOM.x;
+ pick=fract(vec2(INSTANCE_CUSTOM.z*7.31+0.13,INSTANCE_CUSTOM.z*3.77+0.61));
+ metres=VERTEX.xy*size;
+ vec2 rolled=mat2(vec2(cos(turn),-sin(turn)),vec2(sin(turn),cos(turn)))*metres;
+ vec4 middle=VIEW_MATRIX*vec4(MODEL_MATRIX[3].xyz,1.0);
+ POSITION=PROJECTION_MATRIX*vec4(middle.xyz+vec3(rolled,0.0),1.0);
+}
+void fragment(){
+ vec2 q=UV-0.5;
+ float falloff=clamp(1.0-2.0*length(q),0.0,1.0);
+ float n=texture(billow_tile,q*0.41+pick,1.2).r;
+ float sand=texture(grit_tile,metres*0.62+pick.yx).r;
+ float body;
+ float shade;
+ if(torn==1){
+  // Sunlit tips with gaps between eddies.
+  float curl=smoothstep(0.40,0.70,n+0.05*(sand-0.5));
+  body=(0.16+0.84*curl)*smoothstep(0.0,0.90,falloff);
+  shade=0.50+0.72*n+0.10*sand+0.12*curl;
+ }else{
+  // Lumpy banks: lit crowns over darker undersides, with a little sand in them.
+  float lee=texture(billow_tile,q*0.41+pick+vec2(0.012,0.020),1.2).r;
+  body=smoothstep(0.24,0.72,n+0.11*(sand-0.5))*pow(falloff,1.19);
+  shade=(0.66+0.54*n)*(0.91+0.18*sand)+1.5*(n-lee);
+ }
+ // Ochre rather than rose: the cover's dust holds little blue.
+ ALBEDO=COLOR.rgb*vec3(0.90,0.85,0.73)*clamp(shade,0.0,1.7);
+ ALPHA=clamp(COLOR.a*body,0.0,1.0);
+}"""
+
+func _dust_material(torn: int, order := 0) -> ShaderMaterial:
+	if _dust_tiles.is_empty():
+		for spec in [[88,0.0275,5],[7,0.30,2]]:
+			var noise := FastNoiseLite.new()
+			noise.seed = spec[0]
+			noise.frequency = spec[1]
+			noise.fractal_octaves = spec[2]
+			var tile := noise.get_seamless_image(512,512,false,false,0.1,false)
+			tile.generate_mipmaps()
+			_dust_tiles.append(ImageTexture.create_from_image(tile))
+		_dust_shader = Shader.new()
+		_dust_shader.code = DUST_SHADER
+	var mat := ShaderMaterial.new()
+	mat.shader = _dust_shader
+	mat.render_priority = order
+	mat.set_shader_parameter("billow_tile",_dust_tiles[0])
+	mat.set_shader_parameter("grit_tile",_dust_tiles[1])
+	mat.set_shader_parameter("torn",torn)
+	return mat
 
 func _dust() -> void:
 	# Plumes thrown off the tracks, as on the cover: bright and fire-lit off the right flank,
 	# dark brown under the nose, an orange haze behind the far side reaching turret height.
-	puff_material = StandardMaterial3D.new()
-	puff_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	puff_material.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-	puff_material.vertex_color_use_as_albedo = true
-	puff_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	puff_material.albedo_texture = _cloud_texture()
-	var wisps := puff_material.duplicate() as StandardMaterial3D
-	wisps.albedo_texture = _cloud_texture(false,true)
+	var banks := _dust_material(0)
+	var wisps := _dust_material(1)
 	# [centre, extents, amount, lifetime, size, colour]
 	var plumes := [
 		[Vector3(2.438,0.606,-3.52),Vector3(0.292,0.211,0.94),85,2.35,1.042,Color(0.56,0.315,0.206,0.533)],
@@ -951,27 +953,30 @@ func _dust() -> void:
 		[Vector3(-3.38,1.134,-0.8),Vector3(0.341,0.258,0.58),50,3.4,1.674,Color(0.087,0.058,0.059,0.343)],
 		[Vector3(-2.24,1.27,-2.2),Vector3(0.34,0.129,0.25),52,2.4,0.957,Color(0.238,0.133,0.108,0.606)],
 		# Fire-lit dust rising across the far cheek, right of the gun root.
-		[Vector3(-1.147,1.659,-3.09),Vector3(0.128,0.062,0.088),48,1.79,0.401,Color(0.495,0.315,0.239,0.341)],
-		[Vector3(-1.088,1.774,-2.991),Vector3(0.073,0.049,0.055),52,1.66,0.369,Color(0.668,0.466,0.342,0.471)],
-		[Vector3(-1.094,1.895,-2.827),Vector3(0.117,0.084,0.105),38,1.56,0.479,Color(0.829,0.447,0.269,0.476)],
+		[Vector3(-1.147,1.659,-3.09),Vector3(0.128,0.062,0.088),48,1.79,0.401,Color(0.75,0.47,0.32,0.30)],
+		[Vector3(-1.088,1.774,-2.991),Vector3(0.073,0.049,0.055),52,1.66,0.369,Color(0.77,0.50,0.34,0.26)],
+		[Vector3(-1.125,2.072,-1.99),Vector3(0.10,0.028,0.04),44,1.7,0.28,Color(1.0,0.43,0.18,0.44)],
+		[Vector3(-1.047,1.906,-2.81),Vector3(0.117,0.084,0.105),38,1.56,0.479,Color(0.98,0.62,0.41,0.34)],
 		[Vector3(3.4,0.45,0.25),Vector3(0.9,0.35,2.7),126,3.6,1.9,Color(0.66,0.43,0.29,0.66)],
 		# Fire-lit dust billowing high behind the rear of the tank, left of the bustle.
 		[Vector3(3.15,1.33,3.48),Vector3(0.44,0.21,0.57),64,3.5,1.72,Color(0.965,0.26,0.08,0.41)],
 		# Dark, shadowed dust rolling along the right flank under the turret overhang.
 		[Vector3(2.365,1.292,1.932),Vector3(0.313,0.139,1.292),122,3.6,1.018,Color(0.242,0.164,0.132,0.779)],
 		[Vector3(2.67,0.698,-4.26),Vector3(0.318,0.156,0.55),70,2.1,0.704,Color(0.816,0.453,0.316,0.653)],
-		[Vector3(2.61,1.509,-2.361),Vector3(0.179,0.063,0.31),61,1.93,0.595,Color(0.986,0.599,0.366,0.504)],
-		[Vector3(2.297,1.321,-3.329),Vector3(0.186,0.089,0.39),73,1.885,0.579,Color(0.375,0.223,0.151,0.527)],
+		[Vector3(2.61,1.509,-2.361),Vector3(0.179,0.063,0.31),61,1.93,0.595,Color(0.986,0.599,0.366,0.95)],
+		[Vector3(2.297,1.321,-3.329),Vector3(0.186,0.089,0.39),73,1.885,0.579,Color(0.375,0.223,0.151,0.184)],
 		# Break up the daylight under the nose without hiding the leading pads.
-		[Vector3(0.0,0.14,-3.44),Vector3(1.46,0.09,0.38),108,2.6,1.18,Color(0.194,0.118,0.091,0.92)],
-		[Vector3(0.0,0.135,-4.52),Vector3(2.1,0.085,0.3),92,2.2,0.91,Color(0.309,0.193,0.154,0.656)],
+		[Vector3(0.74,0.90,-4.62),Vector3(0.22,0.13,0.08),40,1.8,0.50,Color(0.42,0.215,0.110,0.34)],
+		[Vector3(-1.24,0.62,-4.50),Vector3(0.30,0.24,0.08),60,1.9,0.62,Color(0.29,0.150,0.090,0.40)],
+		[Vector3(0.0,0.14,-3.44),Vector3(1.46,0.09,0.38),108,2.6,1.18,Color(0.105,0.058,0.044,0.92)],
+		[Vector3(0.0,0.135,-4.52),Vector3(2.1,0.085,0.3),92,2.2,0.91,Color(0.200,0.116,0.086,0.60)],
 		[Vector3(-0.5,0.04,-5.9),Vector3(1.68,0.044,0.4),215,3.0,0.32,Color(0.83,0.50,0.28,0.35)],
 		[Vector3(-0.368,0.137,-5.38),Vector3(1.591,0.043,0.279),140,2.4,0.392,Color(0.985,0.611,0.424,0.617)],
 		[Vector3(0.475,0.212,-5.259),Vector3(0.662,0.059,0.23),78,1.73,0.385,Color(0.651,0.425,0.311,0.661)],
 		[Vector3(0.761,0.486,-4.17),Vector3(0.204,0.128,0.224),66,1.67,0.492,Color(0.257,0.153,0.092,0.79)],
 		[Vector3(2.281,0.647,-4.426),Vector3(0.236,0.153,0.282),55,1.66,0.588,Color(0.928,0.552,0.373,0.664)],
 		[Vector3(-1.163,0.257,-5.733),Vector3(0.303,0.082,0.234),71,1.6,0.402,Color(0.858,0.544,0.379,0.657)],
-		[Vector3(-2.067,0.433,-4.081),Vector3(0.267,0.171,0.328),99,2.4,1.136,Color(0.68,0.392,0.288,0.591)],
+		[Vector3(-2.52,0.52,-3.30),Vector3(0.30,0.24,0.30),104,2.4,1.136,Color(0.80,0.45,0.30,0.62)],
 		[Vector3(-3.0,0.3,-3.0),Vector3(0.5,0.25,1.0),70,3.0,1.2,Color(0.8,0.5,0.32,0.7)],
 		[Vector3(-3.664,1.0,0.0),Vector3(1.0,0.843,2.6),60,4.0,2.37,Color(0.116,0.07,0.073,0.245)],
 		[Vector3(1.0,0.043,-5.6),Vector3(3.6,0.045,0.46),123,2.6,0.322,Color(0.594,0.389,0.254,0.5)],
@@ -980,8 +985,8 @@ func _dust() -> void:
 		[Vector3(-0.532,0.144,-5.41),Vector3(0.491,0.039,0.241),107,1.621,0.383,Color(0.798,0.511,0.366,0.513)],
 		[Vector3(0.831,0.544,-4.333),Vector3(0.211,0.083,0.15),78,1.444,0.403,Color(0.317,0.212,0.159,0.56)],
 		[Vector3(1.788,0.143,-5.757),Vector3(0.684,0.038,0.179),124,2.076,0.407,Color(0.797,0.513,0.353,0.579)],
-		[Vector3(2.239,1.105,-4.233),Vector3(0.197,0.124,0.344),66,2.2,0.71,Color(0.427,0.243,0.17,0.359)],
-		[Vector3(0.175,0.261,-3.998),Vector3(0.812,0.086,0.176),90,2.172,0.594,Color(0.137,0.088,0.076,0.795)]]
+		[Vector3(2.239,1.105,-4.233),Vector3(0.197,0.124,0.344),66,2.2,0.71,Color(0.427,0.243,0.17,0.126)],
+		[Vector3(0.175,0.261,-3.998),Vector3(0.812,0.086,0.176),90,2.172,0.594,Color(0.080,0.046,0.038,0.795)]]
 	# Dense earth peels away from each leading track. The lighter
 	# outer fans carry the backlight; these stay in the hull shadow.
 	for side in [-1.0,1.0]:
@@ -1003,7 +1008,7 @@ func _dust() -> void:
 	plumes.append([Vector3(2.55,0.867,-4.61),Vector3(0.133,0.111,0.181),
 		81,1.735,0.549,Color(0.964,0.615,0.424,0.671)])
 	plumes.append([Vector3(-1.458,1.472,-3.196),Vector3(0.169,0.047,0.064),
-		77,1.586,0.419,Color(0.573,0.332,0.205,0.403)])
+		77,1.586,0.419,Color(0.62,0.37,0.24,0.42)])
 	# Tight knots at contact open into a wide, thinning wake.
 	var billow := Curve.new()
 	billow.add_point(Vector2(0.0,0.42))
@@ -1014,7 +1019,7 @@ func _dust() -> void:
 		var puff := QuadMesh.new()
 		puff.size = Vector2(spec[4],spec[4])
 		var high: bool = spec[0].y > 1.5 and spec[0].z < -2.6 and spec[0].x < 0.0
-		puff.material = wisps if high else puff_material
+		puff.material = wisps if high else banks
 		dust.mesh = puff
 		# Large overlapping cards dominate transparent fill. Keep the small
 		# ground spray dense and carry the broad billows with fewer layers.
@@ -1070,12 +1075,13 @@ func _dust() -> void:
 # Low-density practical smoke climbs from behind the flanks and drifts downwind.
 # It shares the dust texture and explicit particle lifecycle, never a shader TIME clock.
 func _rising_smoke() -> void:
+	var soot := _dust_material(0)
 	for side in [-1.0,1.0]:
 		var smoke := CPUParticles3D.new()
 		smoke.name = "RisingSmokeLeft" if side < 0.0 else "RisingSmokeRight"
 		var puff := QuadMesh.new()
 		puff.size = Vector2(1.65,1.65)
-		puff.material = puff_material
+		puff.material = soot
 		smoke.mesh = puff
 		smoke.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		smoke.amount = 56
@@ -1100,7 +1106,8 @@ func _rising_smoke() -> void:
 		growth.add_point(Vector2(0.0,0.52))
 		growth.add_point(Vector2(1.0,1.65))
 		smoke.scale_amount_curve = growth
-		var colour := Color(0.107,0.059,0.051,0.151) if side < 0.0 else Color(0.46,0.075,0.05,0.275)
+		# Seen against the blaze behind the turret's tail, the haze is lit through, not dark.
+		var colour := Color(0.107,0.059,0.051,0.151) if side < 0.0 else Color(0.98,0.33,0.07,0.16)
 		var ramp := Gradient.new()
 		ramp.colors = PackedColorArray([Color(colour,0.0),colour,Color(colour.lightened(0.1),0.0)])
 		ramp.offsets = PackedFloat32Array([0.0,0.22,1.0])
@@ -1124,6 +1131,7 @@ func _grains() -> void:
 	var lit := StandardMaterial3D.new()
 	lit.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	lit.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	lit.billboard_keep_scale = true
 	lit.vertex_color_use_as_albedo = true
 	lit.albedo_texture = fleck
 	lit.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -1131,19 +1139,21 @@ func _grains() -> void:
 	# Draw the near spray after the translucent fans. Its emitter sits
 	# inside the bank, but the leading grains fly clear of the dust.
 	var spray := grain.duplicate() as QuadMesh
-	spray.size = Vector2(0.013,0.018)
+	spray.size = Vector2(0.0074,0.0096)
 	var silt := lit.duplicate() as StandardMaterial3D
 	silt.render_priority = 1
 	spray.material = silt
 	var scatter := Gradient.new()
-	scatter.colors = PackedColorArray([Color("110907"),Color("47231a"),Color("db7845"),Color("ffc382")])
-	scatter.offsets = PackedFloat32Array([0.0,0.493,0.853,1.0])
-	# [centre, extents, amount, tint or null for foreground spray]
+	scatter.colors = PackedColorArray([Color("0f0806"),Color("341a12"),Color("8f4423"),Color("ffa552")])
+	scatter.offsets = PackedFloat32Array([0.0,0.60,0.88,1.0])
+	# [centre, extents, amount, tint or null for foreground spray, size]
 	var clouds := [
 		[Vector3(2.4,0.35,-3.2),Vector3(0.7,0.35,1.0),500,Color(1.0,0.55,0.2)],
 		[Vector3(-2.4,0.35,-3.4),Vector3(0.7,0.35,1.0),400,Color(1.0,0.55,0.2)],
 		[Vector3(2.8,0.6,-0.5),Vector3(0.7,0.6,3.0),500,Color(1.0,0.6,0.25)],
-		[Vector3(0.25,0.1,-5.52),Vector3(2.9,0.065,0.61),1608,null],
+		# Embers in the heap at the foot of the near track, finer than the rest.
+		[Vector3(1.30,0.42,-5.20),Vector3(0.62,0.30,0.12),420,Color(1.0,0.60,0.28),0.70],
+		[Vector3(0.25,0.1,-5.52),Vector3(2.9,0.065,0.61),1400,null],
 		[Vector3(1.54,0.31,-4.22),Vector3(0.526,0.233,0.38),842,null],
 		[Vector3(-1.54,0.31,-4.22),Vector3(0.526,0.233,0.38),842,null],
 		[Vector3(2.38,0.447,-4.63),Vector3(0.535,0.337,0.39),790,null],
@@ -1158,7 +1168,7 @@ func _grains() -> void:
 		var near_spray: bool = spec[3] == null
 		grains.mesh = spray if near_spray else grain
 		grains.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		grains.amount = int(spec[2]*(0.596 if near_spray else 0.424))
+		grains.amount = int(spec[2]*(0.392 if near_spray else 0.424))
 		grains.lifetime = 2.0
 		grains.preprocess = 2.0
 		grains.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
@@ -1171,6 +1181,9 @@ func _grains() -> void:
 		grains.initial_velocity_max = 1.2
 		grains.scale_amount_min = 0.5
 		grains.scale_amount_max = 2.1
+		if spec.size() > 4:
+			grains.scale_amount_min *= spec[4]
+			grains.scale_amount_max *= spec[4]
 		grains.color = Color.WHITE if near_spray else spec[3]
 		if near_spray:
 			grains.color_initial_ramp = scatter
@@ -1239,132 +1252,297 @@ func _grains() -> void:
 	_add_particles(sparks)
 
 func _mud_spray() -> void:
-	var crumbled := puff_material.duplicate() as StandardMaterial3D
-	crumbled.albedo_texture = _cloud_texture(true)
-	crumbled.render_priority = 1
-	# Wet earth sprayed off the front of each track as clumpy dark mist, as on the cover.
+	# Wet earth sprayed off the front of each track: first as a clumpy dark mist.
+	var puff := QuadMesh.new()
+	puff.size = Vector2(0.24,0.24)
+	puff.material = _dust_material(0)
 	# [centre, extents, direction]
-	var sprays := [
+	for spec in [
 		[Vector3(1.423,0.156,-3.95),Vector3(0.349,0.102,0.165),Vector3(0.35,0.35,-1.0)],
 		[Vector3(-1.45,0.25,-3.95),Vector3(0.35,0.15,0.15),Vector3(-0.35,0.35,-1.0)],
-		[Vector3(2.0,0.3,-2.6),Vector3(0.15,0.25,1.0),Vector3(1.0,0.6,-0.4)],
-		[Vector3(0.967,0.417,-4.295),Vector3(0.281,0.127,0.138),Vector3(-0.454,0.778,-0.707)],
-		[Vector3(-0.847,0.381,-4.173),Vector3(0.262,0.149,0.271),Vector3(0.29,0.661,-0.851)],
-		[Vector3(2.062,0.537,-4.243),Vector3(0.226,0.131,0.441),Vector3(0.67,0.699,-0.592)],
-		[Vector3(0.0,0.087,-5.853),Vector3(2.15,0.029,0.39),Vector3(-0.11,0.37,-0.86)],
-		[Vector3(1.447,0.364,-4.401),Vector3(0.239,0.085,0.177),Vector3(-0.418,0.743,-0.874)],
-		[Vector3(-1.323,0.556,-4.329),Vector3(0.256,0.112,0.226),Vector3(0.42,0.67,-0.9)],
-		[Vector3(2.274,0.279,-4.84),Vector3(0.261,0.121,0.24),Vector3(0.19,0.642,-0.57)]]
-	for spec in sprays:
-		var spray := CPUParticles3D.new()
-		var clump := QuadMesh.new()
-		var broken: bool = spec[0].z < -4.0
-		var foreground: bool = spec[0].z < -5.0
-		var backlit: bool = spec[0].x > 2.0 or foreground
-		clump.size = Vector2(0.24,0.24)
-		if broken:
-			clump.size = Vector2(0.387,0.267) if backlit else Vector2(0.437,0.306)
-		clump.material = crumbled if broken else puff_material
-		spray.mesh = clump
-		spray.amount = (182 if foreground else 69) if broken else 85
-		spray.local_coords = true
-		spray.lifetime = 1.0
-		spray.preprocess = 1.0
-		spray.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-		spray.emission_box_extents = spec[1]
-		spray.position = spec[0]
-		spray.direction = spec[2]
-		spray.spread = 38.0
-		spray.gravity = Vector3(0,-4.0,0)
-		spray.initial_velocity_min = 0.24 if broken else 1.0
-		spray.initial_velocity_max = (1.41 if foreground else 2.31) if broken else 3.3
-		spray.angle_min = -180.0
-		spray.angle_max = 180.0
-		spray.scale_amount_min = 0.5
-		spray.scale_amount_max = 1.696 if broken else 1.6
+		[Vector3(2.0,0.3,-2.6),Vector3(0.15,0.25,1.0),Vector3(1.0,0.6,-0.4)]]:
+		var mist := _spray(spec,85,Vector2(1.0,3.3),4.0)
+		mist.mesh = puff
+		mist.scale_amount_min = 0.5
 		var ramp := Gradient.new()
 		ramp.colors = PackedColorArray([Color(0.16,0.1,0.07,0.0),Color(0.24,0.13,0.075,0.82),Color(0.54,0.29,0.13,0.0)])
 		ramp.offsets = PackedFloat32Array([0.0,0.12,1.0])
-		if broken:
-			# Drier fragments catch the backlight at the edge of the wake.
-			# Keep the wet spray in shadow until it clears the track.
-			var clay := Color(0.188,0.128,0.115,0.842)
-			if spray.position.x>1.2 and not backlit:
-				# Fresh, dark fragments in front of the brighter fan of dust.
-				clay = Color(0.097,0.067,0.064,0.812)
-			if backlit:
-				clay = Color(0.269,0.186,0.142,0.719) if foreground else Color(0.387,0.241,0.155,0.668)
-			var sun := Color(0.691,0.464,0.378,0.0)
-			ramp.colors = PackedColorArray([Color(clay,0.056),clay,Color(clay.lerp(sun,0.091),clay.a*0.635),sun])
-			ramp.offsets = PackedFloat32Array([0.0,0.121,0.297,0.814])
-		spray.color_ramp = ramp
-		spray.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_add_particles(spray)
+		mist.color_ramp = ramp
+		_add_particles(mist)
+	# Then as broken pieces: near black against the tracks, drier and paler where the
+	# lamps reach them or the dust behind them is lit.
+	var wet := [Color("160b08"),Color("301910"),Color("623721")]
+	var lamplit := [Color("140a07"),Color("2e180e"),Color("5c331d")]
+	var backlit := [Color("21120c"),Color("452616"),Color("7c4527")]
+	var crumbs := [Color("140a07"),Color("341b11"),Color("7a452a")]
+	# [centre, extents, direction, amount, top speed, which throw, shades]
+	for spec in [
+		[Vector3(0.80,0.44,-5.05),Vector3(0.30,0.15,0.20),Vector3(-0.454,0.778,-0.707),60,2.31,0,lamplit],
+		[Vector3(-0.847,0.381,-4.173),Vector3(0.262,0.149,0.271),Vector3(0.29,0.661,-0.851),14,2.31,0,lamplit],
+		[Vector3(1.86,0.55,-4.95),Vector3(0.14,0.16,0.25),Vector3(-0.12,0.90,-0.42),40,2.31,0,wet],
+		[Vector3(0.0,0.087,-5.853),Vector3(2.15,0.029,0.39),Vector3(-0.11,0.37,-0.86),36,1.41,0,backlit],
+		[Vector3(1.45,0.34,-5.35),Vector3(0.30,0.09,0.20),Vector3(-0.418,0.743,-0.874),110,2.31,0,wet],
+		[Vector3(-1.323,0.556,-4.329),Vector3(0.256,0.112,0.226),Vector3(0.42,0.67,-0.9),40,2.31,0,wet],
+		[Vector3(2.274,0.279,-4.84),Vector3(0.261,0.121,0.24),Vector3(0.19,0.642,-0.57),12,2.31,0,backlit],
+		# Bursts of crumbs where the tracks bite.
+		[Vector3(0.96,0.36,-5.02),Vector3(0.20,0.12,0.14),Vector3(-0.34,0.92,-0.30),40,2.31,1,[Color("1c0f0a"),Color("4a2816"),Color("90532f")]],
+		[Vector3(1.45,0.26,-5.20),Vector3(0.30,0.09,0.14),Vector3(0.05,0.94,-0.35),46,2.31,1,crumbs],
+		[Vector3(1.98,0.42,-4.92),Vector3(0.14,0.14,0.20),Vector3(0.30,0.92,-0.25),24,2.31,1,crumbs],
+		[Vector3(-1.22,0.36,-4.55),Vector3(0.26,0.12,0.16),Vector3(0.36,0.90,-0.30),20,2.31,1,crumbs],
+		# Slow lumps in the heap each track pushes ahead of it.
+		[Vector3(1.66,0.66,-4.92),Vector3(0.10,0.20,0.12),Vector3(-0.05,0.96,-0.25),34,1.15,2,[Color("0c0605"),Color("1c0f0a"),Color("38200f")]],
+		[Vector3(1.24,0.34,-5.10),Vector3(0.30,0.10,0.12),Vector3(-0.12,0.96,-0.25),44,1.15,2,[Color("0c0605"),Color("1c0f0a"),Color("38200f")]],
+		[Vector3(0.84,0.46,-5.00),Vector3(0.16,0.16,0.12),Vector3(-0.30,0.94,-0.20),20,1.15,2,[Color("120907"),Color("2c180e"),Color("5e371e")]],
+		[Vector3(-1.30,0.66,-4.35),Vector3(0.22,0.18,0.08),Vector3(0.16,0.96,-0.20),16,1.15,2,[Color("0e0706"),Color("21120b"),Color("432713")]]]:
+		var pieces := _spray(spec,spec[3],Vector2(0.24,spec[4]),2.2 if spec[5] == 2 else 4.0)
+		pieces.scale_amount_min = 0.45
+		_fly(pieces,spec[6],spec[5])
+		_add_particles(pieces)
 
-# A broken handful of earth, shared by the foreground and the spray.
-# Recompute the facet normals after breaking the regular sphere profile.
-func _clod(radius: float) -> ArrayMesh:
-	var shape := SphereMesh.new()
-	shape.radius = radius
-	shape.height = radius*1.51
-	shape.radial_segments = 6
-	shape.rings = 3
-	var pieces := shape.surface_get_arrays(0)
-	var lumps: PackedVector3Array = pieces[Mesh.ARRAY_VERTEX]
-	for i in lumps.size():
-		var p := lumps[i]
-		var u := p/radius
-		lumps[i] = p*(0.974+0.22*sin(u.dot(Vector3(4.21,9.37,3.06))))
-		lumps[i].x += 0.19*p.y
-		lumps[i].z += 0.18*p.x
+func _spray(spec: Array, amount: int, speed: Vector2, fall: float) -> CPUParticles3D:
+	var spray := CPUParticles3D.new()
+	spray.amount = amount
+	spray.local_coords = true
+	spray.lifetime = 1.0
+	spray.preprocess = 1.0
+	spray.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	spray.emission_box_extents = spec[1]
+	spray.position = spec[0]
+	spray.direction = spec[2]
+	spray.spread = 38.0
+	spray.gravity = Vector3(0,-fall,0)
+	spray.initial_velocity_min = speed.x
+	spray.initial_velocity_max = speed.y
+	spray.angle_min = -180.0
+	spray.angle_max = 180.0
+	spray.scale_amount_max = 1.6
+	spray.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return spray
+
+# A broken lump of earth, shared by the foreground and the spray: a twenty-sided die
+# with every corner knocked in or out, lit face by face. Each `cut` splits every face
+# in four and roughens it again.
+func _clod(radius: float, cut := 0) -> ArrayMesh:
+	var knock := FastNoiseLite.new()
+	knock.seed = 7+cut
+	knock.frequency = 1.6
+	knock.fractal_octaves = 1+2*cut
+	var g := 0.5+0.5*sqrt(5.0)
+	var corners: Array[Vector3] = []
+	for a in [-1.0,1.0]: for b in [-g,g]:
+		corners.append_array([Vector3(0,a,b),Vector3(a,b,0),Vector3(b,0,a)])
+	var faces: Array[Vector3] = []
+	for i in 12: for j in range(i+1,12): for k in range(j+1,12):
+		# Three corners make a face when all of them are neighbours.
+		if corners[i].distance_to(corners[j])>2.1 or corners[j].distance_to(corners[k])>2.1 or corners[i].distance_to(corners[k])>2.1: continue
+		faces.append_array([corners[i].normalized(),corners[j].normalized(),corners[k].normalized()])
+	for pass_ in cut:
+		var finer: Array[Vector3] = []
+		for f in range(0,faces.size(),3):
+			var ab := (faces[f]+faces[f+1]).normalized()
+			var bc := (faces[f+1]+faces[f+2]).normalized()
+			var ca := (faces[f+2]+faces[f]).normalized()
+			finer.append_array([faces[f],ab,ca,ab,faces[f+1],bc,ca,bc,faces[f+2],ab,bc,ca])
+		faces = finer
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	st.set_smooth_group(-1)
-	var indices: PackedInt32Array = pieces[Mesh.ARRAY_INDEX]
-	for i in range(0,indices.size(),3):
-		var a := lumps[indices[i]]
-		var b := lumps[indices[i+1]]
-		var c := lumps[indices[i+2]]
-		var face := (c-a).cross(b-a)
-		if face.length_squared()<1e-16: continue
-		# Round the wet edges without losing the broken facets. A
-		# perfectly flat normal makes each crumb flash as it tumbles.
-		face = face.normalized()
-		for v: Vector3 in [a,b,c]:
-			var outward := (v*Vector3(1.0,1.65,1.0)).normalized()
-			st.set_normal(outward.lerp(face,0.39).normalized())
+	for f in range(0,faces.size(),3):
+		var at: Array[Vector3] = []
+		for d in 3: at.append(faces[f+d]*radius*clampf(0.94+(0.72 if cut else 1.20)*knock.get_noise_3dv(faces[f+d]),0.42,1.45)*Vector3(1.0,0.72,0.88))
+		var face := (at[2]-at[0]).cross(at[1]-at[0]).normalized()
+		if face.dot(at[0]+at[1]+at[2]) < 0.0:
+			face = -face
+			at.reverse()
+		for v in at:
+			# A little of the round keeps a tumbling crumb from flashing.
+			st.set_normal((v.normalized()*0.28+face).normalized())
 			st.add_vertex(v)
 	return st.commit()
 
+# Earth in flight: dark lumps, no two stretched or tumbling alike, each with the crumbs
+# that came away with it. The fire stands behind them, so it draws only the edges that
+# turn to it.
+const CLUMP_SHADER := """shader_type spatial;
+render_mode unshaded;
+uniform sampler2D grit_tile : filter_linear_mipmap, repeat_enable;
+uniform sampler2D billow_tile : filter_linear_mipmap, repeat_enable;
+varying vec3 place;
+void vertex(){
+ // UV and UV2 hold where this piece lies in the handful, and its own chance.
+ vec3 middle=vec3(UV,UV2.x);
+ vec3 pick=fract((INSTANCE_CUSTOM.z+UV2.y)*vec3(7.31,3.77,11.93)+vec3(0.13,0.61,0.37));
+ vec3 shape=mix(vec3(0.45,0.40,0.50),vec3(1.50,1.05,1.40),pick);
+ vec3 axis=normalize(pick.yzx-vec3(0.41,0.23,0.57));
+ float turn=TAU*(5.0*pick.y+INSTANCE_CUSTOM.y*mix(-1.7,1.7,pick.x));
+ float s=sin(turn);
+ float c=cos(turn);
+ // Broken ground comes in all sizes: crumbs by the hundred, a few whole lumps. Only the
+ // lump of a handful grows large, since a crumb has too few faces to be seen close.
+ float whole=fract(INSTANCE_CUSTOM.z*17.7+0.29);
+ float size=0.42+(dot(middle,middle)>0.0 ? 0.36 : 0.86)*whole*whole*whole;
+ place=VERTEX*mix(30.0,72.0,smoothstep(0.42,1.0,size))+7.0*pick;
+ VERTEX*=shape*size;
+ VERTEX=VERTEX*c+cross(axis,VERTEX)*s+axis*dot(axis,VERTEX)*(1.0-c);
+ NORMAL/=shape;
+ NORMAL=normalize(NORMAL*c+cross(axis,NORMAL)*s+axis*dot(axis,NORMAL)*(1.0-c));
+ // The handful parts as it flies. Undo the particle's own swelling and shrinking,
+ // or the crumbs would run back together at the end.
+ float age=INSTANCE_CUSTOM.y;
+ float swell=smoothstep(0.0,0.10,age)*(1.0-smoothstep(0.78,1.0,age));
+ VERTEX+=middle*(0.5+2.1*age)/max(swell,0.05);
+}
+void fragment(){
+ // Damp earth breaks rough: its faces are never flat.
+ vec3 torn=vec3(texture(billow_tile,place.yz*0.17).r,texture(billow_tile,place.zx*0.17+0.37).r,texture(billow_tile,place.xy*0.17+0.71).r)-0.5;
+ vec3 facing=normalize(NORMAL+1.9*torn);
+ vec3 n=normalize((INV_VIEW_MATRIX*vec4(facing,0.0)).xyz);
+ float turned=1.0-clamp(dot(facing,VIEW),0.0,1.0);
+ float lit=clamp(dot(n,vec3(0.864,0.151,0.480)),0.0,1.0);
+ float grain=0.55*texture(grit_tile,place.xy*0.13+place.z*0.07).r+0.45*texture(grit_tile,place.zy*0.31).r;
+ ALBEDO=COLOR.rgb*(0.55+0.70*max(0.0,n.y))*(0.45+1.10*grain)*(0.72+1.5*max(0.0,0.24+torn.x));
+ ALBEDO+=vec3(0.90,0.42,0.18)*lit*(0.07+0.93*turned*turned)*(0.40+1.20*grain);
+}"""
+
+# One throw: a lump and the crumbs scattered about it, or a burst of pieces alone.
+func _handful(crumbs: int, reach: float, lump := true, size := 0.022) -> ArrayMesh:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1988
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	var points := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var middle := PackedVector2Array()
+	var chance := PackedVector2Array()
+	for i in crumbs+int(lump):
+		var whole := lump and i == 0
+		var at := Vector3.ZERO if whole else Vector3(rng.randfn(),rng.randfn(),rng.randfn())*reach
+		var piece := _clod(size*(1.0 if whole else rng.randf_range(0.26,0.66)),int(whole)).surface_get_arrays(0)
+		points.append_array(piece[Mesh.ARRAY_VERTEX])
+		normals.append_array(piece[Mesh.ARRAY_NORMAL])
+		for v in piece[Mesh.ARRAY_VERTEX].size():
+			middle.append(Vector2(at.x,at.y))
+			chance.append(Vector2(at.z,fposmod(0.618034*i,1.0)))
+	arrays[Mesh.ARRAY_VERTEX] = points
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TEX_UV] = middle
+	arrays[Mesh.ARRAY_TEX_UV2] = chance
+	var out := ArrayMesh.new()
+	out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	return out
+
+# Lumps come and go by growing and shrinking, so none of them pops or fades.
+func _fly(earth: CPUParticles3D, shades: Array, throw := 0) -> void:
+	if _thrown.is_empty():
+		var shader := Shader.new()
+		shader.code = CLUMP_SHADER
+		var mat := ShaderMaterial.new()
+		mat.shader = shader
+		mat.set_shader_parameter("billow_tile",_dust_tiles[0])
+		mat.set_shader_parameter("grit_tile",_dust_tiles[1])
+		_thrown = [_handful(4,0.062),_handful(18,0.085,false),_handful(14,0.078,false,0.062)]
+		for mesh in _thrown: mesh.surface_set_material(0,mat)
+	earth.mesh = _thrown[throw]
+	var grow := Curve.new()
+	for p in [Vector2(0.0,0.0),Vector2(0.10,1.0),Vector2(0.78,1.0),Vector2(1.0,0.0)]: grow.add_point(p)
+	earth.scale_amount_curve = grow
+	var mix := Gradient.new()
+	mix.colors = PackedColorArray(shades)
+	mix.offsets = PackedFloat32Array([0.0,0.62,1.0])
+	earth.color_initial_ramp = mix
+
+# Wet earth leaves the tracks in torn sheets, as mud does. Each card is one sheet: its
+# folds and holes are cut from the dust's own noise, and it tears apart as it ages. The
+# pattern turns, not the card, so the fire always lies on the same side.
+const SHEET_SHADER := """shader_type spatial;
+render_mode unshaded, cull_disabled, depth_draw_never;
+uniform sampler2D billow_tile : filter_linear_mipmap, repeat_enable;
+uniform sampler2D grit_tile : filter_linear_mipmap, repeat_enable;
+varying vec4 lie;
+varying float age;
+void vertex(){
+ lie=vec4(cos(INSTANCE_CUSTOM.x),sin(INSTANCE_CUSTOM.x),fract(INSTANCE_CUSTOM.z*vec2(7.31,3.77)+vec2(0.13,0.61)));
+ age=INSTANCE_CUSTOM.y;
+ vec4 middle=VIEW_MATRIX*vec4(MODEL_MATRIX[3].xyz,1.0);
+ POSITION=PROJECTION_MATRIX*vec4(middle.xyz+vec3(VERTEX.xy*length(MODEL_MATRIX[0].xyz),0.0),1.0);
+}
+float mud(vec2 at,vec4 how){
+ // Every sheet has its own grain as well as its own lie.
+ at=mat2(vec2(how.x,-how.y),how.yx)*at*(0.55+0.55*how.z);
+ float broad=textureLod(billow_tile,at*0.14+how.zw,1.0).r;
+ float folds=abs(2.0*textureLod(billow_tile,at*0.23+how.wz,1.0).r-1.0);
+ return 0.55*broad+0.45*(1.6*folds+0.18)+0.09*(texture(billow_tile,at*1.7+how.zw).r-0.5);
+}
+void fragment(){
+ vec2 at=UV-0.5;
+ float height=mud(at,lie);
+ float torn=0.36+0.40*pow(2.0*length(at),2.4)+0.5*(1.0-smoothstep(0.0,0.14,age))+0.12*age+0.55*smoothstep(0.62,1.0,age);
+ float up=height-torn;
+ // Rising away from the upper left, where the fire is, means turning to it.
+ float slope=(height-mud(at-vec2(0.0165,0.0252),lie))*26.0;
+ float grain=texture(grit_tile,at*1.3+lie.wz).r;
+ float edge=smoothstep(0.0,0.032,up)*(1.0-smoothstep(0.032,0.08,up));
+ ALBEDO=COLOR.rgb*(0.70+0.60*grain)*mix(0.55,1.15,smoothstep(0.0,0.20,up))*(1.0-0.55*clamp(slope,0.0,1.0))*(1.0+0.9*clamp(-slope,0.0,1.0));
+ ALBEDO+=vec3(0.95,0.44,0.18)*edge*clamp(0.25-slope,0.0,1.0)*COLOR.a*(0.4+1.2*grain);
+ // The brightest flake is still earth.
+ ALBEDO/=1.0+max(0.0,ALBEDO.r-0.19);
+ ALPHA=smoothstep(0.0,0.12,up);
+}"""
+
+func _mud_sheets() -> void:
+	var mat := ShaderMaterial.new()
+	mat.shader = Shader.new()
+	mat.shader.code = SHEET_SHADER
+	mat.set_shader_parameter("billow_tile",_dust_tiles[0])
+	mat.set_shader_parameter("grit_tile",_dust_tiles[1])
+	# The heap at the foot of the near track, the lit spill beside it that slopes away
+	# under the hull, and a little at the far one. [centre, extents, direction, amount,
+	# size, light]
+	for spec in [
+		[Vector3(1.47,0.20,-5.10),Vector3(0.44,0.10,0.10),Vector3(-0.05,0.96,-0.25),44,0.40,0.28],
+		[Vector3(1.04,0.40,-5.02),Vector3(0.15,0.20,0.10),Vector3(-0.12,0.96,-0.25),28,0.36,0.38],
+		[Vector3(1.92,0.52,-4.94),Vector3(0.08,0.26,0.12),Vector3(0.10,0.96,-0.25),18,0.32,0.32],
+		[Vector3(0.58,0.50,-4.92),Vector3(0.24,0.09,0.08),Vector3(-0.30,0.94,-0.20),26,0.32,0.80],
+		[Vector3(0.32,0.34,-4.94),Vector3(0.22,0.10,0.08),Vector3(-0.30,0.94,-0.20),20,0.32,0.45],
+		[Vector3(-0.72,0.42,-4.40),Vector3(0.13,0.16,0.08),Vector3(0.24,0.94,-0.20),12,0.30,0.25]]:
+		var sheet := _spray(spec,spec[3],Vector2(0.25,0.95),2.0)
+		var card := QuadMesh.new()
+		card.size = Vector2.ONE*spec[4]
+		card.material = mat
+		sheet.mesh = card
+		sheet.lifetime = 1.1
+		sheet.preprocess = 1.1
+		sheet.spread = 30.0
+		sheet.angular_velocity_min = -34.0
+		sheet.angular_velocity_max = 34.0
+		sheet.scale_amount_min = 0.6
+		sheet.scale_amount_max = 1.35
+		# Every sheet has its own brown; the paler ones also catch more fire.
+		var browns := Gradient.new()
+		browns.colors = PackedColorArray([Color(0.050,0.024,0.017,0.25),Color(Color(0.125,0.061,0.037).lerp(Color(0.25,0.125,0.070),spec[5]),0.45),Color(Color(0.23,0.115,0.065).lerp(Color(0.42,0.215,0.120),spec[5]),1.0)])
+		browns.offsets = PackedFloat32Array([0.0,0.55,1.0])
+		sheet.color_initial_ramp = browns
+		_add_particles(sheet)
+
 func _debris() -> void:
 	# Earth flung up by the tracks: small dark clods arcing out and falling back.
-	var chunk := _clod(0.0127)
-	var earth := StandardMaterial3D.new()
-	earth.albedo_color = Color("392119")
-	earth.roughness = 0.729
-	earth.metallic_specular = 0.344
-	earth.vertex_color_use_as_albedo = true
-	chunk.surface_set_material(0,earth)
-	var soil := Gradient.new()
-	soil.colors = PackedColorArray([Color("3c302e"),Color("b5a59a"),Color.WHITE])
-	# [centre, extents, direction]: along each track run, and ahead of each idler where the
+	# [centre, extents, direction, amount]: along each track run, and ahead of each idler where the
 	# tracks throw earth toward the camera.
 	var throws := [
-		[Vector3(1.6,0.3,0.4),Vector3(0.3,0.2,2.8),Vector3(0.6,1.0,0.7)],
-		[Vector3(-1.6,0.3,0.4),Vector3(0.3,0.2,2.8),Vector3(-0.6,1.0,0.7)],
-		[Vector3(1.434,0.405,-4.036),Vector3(0.364,0.178,0.24),Vector3(0.52,1.0,-0.8)],
-		[Vector3(-1.434,0.405,-4.036),Vector3(0.364,0.178,0.24),Vector3(-0.52,1.0,-0.8)],
-		[Vector3(0.0,0.15,-4.2),Vector3(2.2,0.1,0.3),Vector3(0.0,0.7,-1.0)],
-		[Vector3(2.8,0.2,-2.5),Vector3(0.5,0.15,1.5),Vector3(0.8,0.8,-0.4)],
-		[Vector3(2.274,0.614,-5.075),Vector3(0.404,0.235,0.192),Vector3(0.48,0.598,-0.35)],
-		[Vector3(0.136,0.081,-6.07),Vector3(1.865,0.039,0.194),Vector3(-0.025,0.22,-0.93)]]
+		[Vector3(1.6,0.3,0.4),Vector3(0.3,0.2,2.8),Vector3(0.6,1.0,0.7),44],
+		[Vector3(-1.6,0.3,0.4),Vector3(0.3,0.2,2.8),Vector3(-0.6,1.0,0.7),36],
+		[Vector3(1.434,0.405,-4.036),Vector3(0.364,0.178,0.24),Vector3(0.52,1.0,-0.8),60],
+		[Vector3(-1.434,0.405,-4.036),Vector3(0.364,0.178,0.24),Vector3(-0.52,1.0,-0.8),44],
+		[Vector3(0.0,0.15,-4.2),Vector3(2.2,0.1,0.3),Vector3(0.0,0.7,-1.0),7],
+		[Vector3(2.8,0.2,-2.5),Vector3(0.5,0.15,1.5),Vector3(0.8,0.8,-0.4),14],
+		[Vector3(2.274,0.614,-5.075),Vector3(0.404,0.235,0.192),Vector3(0.48,0.598,-0.35),12],
+		[Vector3(0.136,0.081,-6.07),Vector3(1.865,0.039,0.194),Vector3(-0.025,0.22,-0.93),22]]
 	for spec in throws:
 		var debris := CPUParticles3D.new()
 		debris.name = "Clods%d" % _particles.size()
-		debris.mesh = chunk
-		debris.color_initial_ramp = soil
 		debris.local_coords = spec[0].z < -3.0
-		debris.amount = 341 if debris.local_coords else 153
+		_fly(debris,[Color("120a08"),Color("2d1912"),Color("5e3520")])
+		debris.amount = spec[3]
 		debris.lifetime = 1.4
 		debris.preprocess = 1.4
 		debris.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
@@ -1376,23 +1554,19 @@ func _debris() -> void:
 		debris.gravity = Vector3(0,-9.8,0)
 		debris.initial_velocity_min = 1.5
 		debris.initial_velocity_max = 3.8
-		# Rotate the mesh itself. Billboard spin alone leaves each
-		# airborne clod in the same orientation.
+		# Each throw lies its own way round; its pieces tumble by themselves.
 		debris.particle_flag_rotate_y = true
 		debris.angle_min = -180.0
 		debris.angle_max = 180.0
-		debris.angular_velocity_min = -558.0
-		debris.angular_velocity_max = 539.0
-		debris.scale_amount_min = 0.25
-		debris.scale_amount_max = 2.16 if debris.local_coords else 1.71
+		debris.scale_amount_min = 0.13
+		debris.scale_amount_max = 1.2 if debris.local_coords else 1.0
 		# Shorter, lower arcs just in front of the translucent spray.
 		if debris.position.z < -5.0:
-			debris.amount = 403 if debris.position.z < -6.0 else 116
 			debris.initial_velocity_min = 0.44
 			debris.initial_velocity_max = 1.93
 			debris.gravity = Vector3(0,-5.4,0)
 			debris.lifetime = 0.79
 			debris.preprocess = debris.lifetime
-			debris.scale_amount_max = 1.94 if debris.position.z < -6.0 else 1.45
+			debris.scale_amount_max = 0.85
 		debris.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_add_particles(debris)

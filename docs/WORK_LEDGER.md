@@ -11200,3 +11200,80 @@ Working if: no black tears, slivers or bright flecks show on any body at High,
 Ultra or Maximum in the object viewer, the practice range or a mission, every
 wreck kit still matches its bodies, and the crew windows and moving running
 gear look as they did before.
+
+## 2026-12-24: The tank on the title is a replica of the box cover
+
+Nell asked: "Please polish the menu tank 3D scene further. I'm pretty happy with it, but I would like it to be
+stunning and perfect in every aspect please." With it came a reconstructed photo, and then: "I mean, a replication of
+the cover is more what I want, but I gave you the reconstructed photo because it might be easier." So the cover and
+its scan decide shape, colour, light and composition. The photo was used only where the painting is unclear. Nothing
+was pushed, published or deployed.
+
+### What is new
+
+* **The tank** has the cover's own shapes: turret planes, mantlet, stepped gun, pressed fenders, lamps in their cups,
+  open skirt, rear box with its three marks, rails, weapon station, hatch lid, heavy gun and sight head. The grenade
+  launchers are gone, because the cover has none. Every part shares one light, read off the painted sky, and one worn
+  coat with the cover's short raised strokes.
+* **The crew** wear the cover's helmet, goggles, hood and open collar, and the third crew member is there, seen from
+  behind with a sleeve stretched across the roof.
+* **The sky** follows the cover's colours on a coarse grid, carried by rolling smoke, with buried coals below the gun.
+  The grid is set so that the picture, averaged over time, has the cover's colours, with the smoke's own shade and the
+  haze counted in. The title opens at a moment when the clouds stand most like the painted ones.
+* **The earth** is dark and wet at the tracks: torn sheets of mud, clods and crumbs, under golden dust, with a black
+  hollow below the hull. The tracks show rubber pads under cracked clay. As painted, the near skirt stands clear and
+  the far cheek is lost in dust.
+* **The menu's hint** ("Choose mission, time and skill.") was struck through by the line with the star. The line now
+  stands 13 pixels higher and the hint 8 lower.
+
+New file: `godot/scripts/cover_hero.gd`. Changed: `cover_scene.gd`, `vehicle.gd`, two numbers in `interface.gd` and
+one line in `tools/package/allowlist.json`. What the title no longer shows was taken out of `vehicle.gd`, 1,153 lines
+in all. How the parts work together is in [the simulation contract](simulation-contract.md#cover-presentation).
+
+### How the crew move
+
+The entry of 23 October asks later polishing to keep the movement Nell chose then. The replica first held the crew too
+still, so that entry's sway, bob and turn of the bodies were put back on top of the cover's pose, with half the nod
+for the loader. The commander's hands and the gun's stock stay with the gun. Two gestures are gone from the title,
+because they take the crew out of the cover's picture: the loader rising from the hatch, and the commander's hand at
+the headset.
+
+The turret was not changed. The same entry names a scan of 12 degrees, but the title has swept only 2.6 degrees since
+15 December (commit `5d7dd88`), and the reason for that change is not recorded here. The replica was drawn for the
+narrow sweep and has not been checked at 12 degrees.
+
+### Checks
+
+On Godot 4.7.2, with the finished files:
+
+* The gate's own commands for the title and what stands near it pass: `simulation` 1,856 checks, `blue_hour` 2,046,
+  `wreck_continuity` 1,003, `pc_play_menu` 527, `pc_tactical_world` 176, `pc_frontdoor` 141, `pc_tactical_scaling` 80,
+  `field_endurance` 71, `surface_bounce` 18, `range_coach`, `geometry`, and `pc_frontdoor_live` 180, which drives the
+  original PC host.
+* The practice range and the tank on its own look exactly as before: six pictures from the old and the new version are
+  the same to the last pixel (`vehicle.gd` as it is now).
+* The colours are nearer to the cover's. At the opening, the mean difference over the whole cover (Lab, after a blur
+  of 14 cover pixels) is 5.38, where the old title had 7.70. On the tank and the ground (9 pixels) it is 5.92, where
+  it was 8.54, and what was 3.5 too dark and 3.0 too blue there is now within 0.2.
+* With Camera Motion off the title stays the same to the byte from frame to frame.
+* The Python tests that read these files pass, except for two failures from other uncommitted work, left as they are:
+  `tests/test_packaging.py:385` (the local picture `local-art/pc-graphics-native-v1/expected.png` has a new hash) and
+  `tests/test_player_reference.py:255` (it looks for "The Mossel Defense", now spelled "Mosel").
+
+Not run: the full gate, the full Python suite and the browser edition. Pictures, a film and the logs are in
+`artifacts/title-replica-20261224/`.
+
+### What is left
+
+* **Speed is not measured.** Performance profiling is on Nell's hold. One comparison was run on an earlier draft
+  before the hold was read. No more were run, and its figures are not used. The title now draws 349,132 faces where it
+  drew 414,423, and 7,013 particles.
+* Web Play and the packaged apps still hold the earlier title until they are rebuilt.
+* The thrown mud is crisper than the painting's curled flakes, and the dust beside the near track is a little too
+  dark.
+* The engine setting `AO_LIGHT_AFFECT` does nothing in Godot 4.7.2 on this renderer (0 pixels differ without it), but
+  4.8 is reported to apply it. It was removed from `vehicle.gd` and kept out of the new shaders, so a later move does
+  not darken the title.
+
+Working if: the title beside `branding/abrams-cover-remastered.png` matches it part for part, the crew move without
+leaving their places or letting the sky through, and the practice range looks exactly as before.
