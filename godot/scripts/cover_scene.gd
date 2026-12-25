@@ -2,6 +2,8 @@ extends Node3D
 ## Title-screen set dressed after the restored box cover: a backlit tank charging through
 ## churned earth under a burning, smoke-filled sky. Presentation only; hidden in play.
 
+const CoverHero := preload("res://scripts/cover_hero.gd")
+
 # Match the 1039-wide restored cover at rest. The two lamps establish
 # the width and roll of the hull; the crew and the end of the diagonal
 # constrain perspective. A longer lens keeps the two tracks in proportion.
@@ -417,35 +419,34 @@ float fold(vec2 at){
  float round=dot(textureLod(smoke_plate,at,6.0).rgb,k);
  return here/(round+0.06);
 }
-// Embers seen through torn soot: round dark cells of uneven size, each with its own tone and lit
-// from one side, so that the light gathers in bowed walls and stars between them. Short bent
-// strokes lie along them, and some cells hold a spark. Returns tone (about 1) and spark.
+// Embers seen through torn soot: small splinters that overlap every way, each darker or lighter than
+// the next and lit towards its point, with thorns across them, some glowing and some of soot. Here
+// and there one holds a spark. Returns tone (about 1) and spark.
 vec2 sky_embers(vec2 p,float t){
- p/=12.0;
+ p/=8.0;
  vec2 home=floor(p);
- float near=9.0,next=9.0,tone=0.0,sum=0.0,stroke=0.0,spark=0.0;
+ float tone=0.0,sum=0.0,glow=0.0,soot=0.0,spark=0.0;
  for(int i=0;i<9;i++){
   vec2 cell=home+vec2(float(i%3-1),float(i/3-1));
   vec2 h=vec2(hash(cell),hash(cell+vec2(57.0,11.0)));
   float k=fract(h.x*9.7+h.y*5.3);
   vec2 d=p-cell-vec2(0.5)-0.95*(h-0.5)-0.10*sin(t*vec2(0.9,0.7)+6.283*vec2(k,h.x));
   vec2 lie=normalize(vec2(fract(k*13.7),fract(k*27.1))-0.4999);
-  float along=dot(d,lie),far=length(d);
-  float reach=far*(0.78+0.44*k);
-  next=min(next,max(near,reach));
-  near=min(near,reach);
-  // Neighbours melt into each other over a pixel or two.
-  float share=exp(-18.0*reach);
-  tone+=share*(0.60*fract(k*7.1)+(0.18+1.20*reach*reach)*(0.5+0.5*along/max(far,0.05)));
+  vec2 q=vec2(dot(d,lie),dot(d,vec2(-lie.y,lie.x)));
+  // Three straight sides, so that it ends in points. Neighbours melt into each other over a pixel.
+  float reach=max(-q.x,0.42*q.x+1.35*abs(q.y))*(0.75+0.60*fract(k*5.3));
+  float share=exp(-14.0*reach);
+  tone+=share*(fract(k*7.1)+0.45*clamp(0.5+0.9*q.x,0.0,1.0)+0.35*clamp(0.5+1.6*q.y,0.0,1.0));
   sum+=share;
-  float span=0.36+0.44*fract(k*23.0);
-  float off=dot(d,vec2(-lie.y,lie.x))-0.30-2.0*(along*along-0.06)*(fract(k*41.0)-0.5);
-  float taper=clamp(1.0-along*along/(span*span),0.0,1.0);
-  stroke=max(stroke,step(k,0.86)*taper*pc_gaussian(off/(0.06+0.15*taper))*(0.35+0.65*fract(k*3.1)));
-  spark=max(spark,step(0.89,k)*pc_gaussian(length(d*vec2(1.0,1.25))/0.16)*(0.35+0.65*fract(k*51.0)));
+  // A thorn is thick at one end and drawn out to nothing at the other. A quarter have none.
+  float span=0.42+0.40*fract(k*23.0);
+  float way=clamp((q.x+span)/(2.0*span),0.0,1.0);
+  float off=q.y-0.18-0.8*(q.x*q.x-0.10)*(fract(k*41.0)-0.5);
+  float thorn=smoothstep(0.0,0.12,way)*(1.0-smoothstep(0.80,1.0,way))*pc_gaussian(off/(0.16-0.07*way))*max(0.0,1.333*fract(k*3.1)-0.333);
+  if(fract(k*17.0)<0.60)glow=max(glow,thorn); else soot=max(soot,thorn);
+  spark=max(spark,step(0.95,k)*pc_gaussian(length(d*vec2(1.0,1.25))/0.16)*(0.35+0.65*fract(k*51.0)));
  }
- tone/=sum;
- return vec2(0.43+tone+0.26*pc_gaussian((next-near)*3.2)*smoothstep(0.55,0.95,tone)+0.70*stroke,spark);
+ return vec2((0.08+tone/sum+0.85*glow)*(1.0-0.50*soot),spark);
 }
 // A coal that glows for a few seconds as it rises, then is lit again not far off. The first ones burn where the painter put them.
 float sky_coal(vec2 p,vec2 at,float turn){
@@ -486,16 +487,19 @@ vec3 smoke_sky(vec2 p,float t){
  c+=vec3(0.060,0.036,0.007)*open*heat;
  c=min(c,vec3(1.0,0.44,1.0));
  c.b*=1.0-0.65*smoothstep(0.55,0.95,c.r)*(1.0-smoothstep(430.0,540.0,p.x));
- // Right of the crew the cloud breaks up into a net of embers, finest and hottest below the gun.
+ // Right of the crew the cloud breaks up into splinters of ember, finest and hottest below the gun.
  float net=smoothstep(500.0,620.0,p.x)*smoothstep(110.0,210.0,p.y);
  if(net>0.0){
   vec2 drift=(p+climb*0.8)/7.0;
   vec2 bend=vec2(noise(drift),noise(drift+vec2(31.0,9.0)))-0.5;
-  vec2 ember=sky_embers(p+vec2(3734.0,1506.0)+climb*1.15+roll*20.0+bend*5.0,t);
+  vec2 ember=sky_embers(p+vec2(3734.0,1506.0)+climb*1.15+roll*20.0+bend*1.6,t);
   float below=smoothstep(690.0,770.0,p.x)*smoothstep(225.0,275.0,p.y);
-  // The hottest knot of the painting, where the cells open like petals.
+  // The hottest knot of the painting, where the splinters open like petals.
   float knot=pc_gaussian(length((p+tear*vec2(26.0,20.0)-vec2(938.0,392.0))/vec2(20.0,16.0)));
   float m=mix(1.0,ember.x,net*(0.30+0.32*below)*(0.55+0.65*smoothstep(0.40,0.62,torn))*(1.0-0.45*smoothstep(0.55,0.95,c.r)*(1.0-below))+0.25*knot);
+  // Pockets of soot lie between the drifts, but never in open fire. When the title opens they are where the painted ones are.
+  float pocket=net*smoothstep(640.0,740.0,p.x)*(1.0-smoothstep(0.35,0.75,c.r));
+  c*=mix(1.0,mix(0.56,1.28,smoothstep(0.24,0.72,smoke3(TURN*(p+climb*1.15)/23.0+tear*2.0+vec2(15.18,57.28)))),pocket);
   c*=vec3(m,vec2(mix(sqrt(max(m,0.0)),m,smoothstep(0.30,0.80,c.r))));
   c+=vec3(0.72,0.02,0.0)*knot*smoothstep(0.60,1.50,ember.x);
   float coals=sky_coal(p,vec2(823.0,392.0),(t-42.0)/7.0)+0.7*sky_coal(p,vec2(907.0,395.0),(t-41.3)/9.4)+0.5*sky_coal(p,vec2(852.0,353.0),(t-42.5)/5.3);
@@ -562,32 +566,52 @@ void fragment(){
  float side=own.x+0.23*low+1.94;
  vec3 dust=mix(vec3(0.66,0.385,0.235),vec3(0.285,0.162,0.106),smoothstep(-4.65,-5.45,low));
  vec3 soil=dust;
+ // Laid along the picture, not along the road, the mud is round to the eye.
+ float down=ride.y-0.825*ride.x;
+ vec2 plain=2.5*vec2(ride.x+0.23*down,0.098*down);
+ float pixel=0.7*length(fwidth(plain));
  if(own.z<-3.4){
   vec2 wave=vec2(noise(ride*vec2(11.0,2.2)),noise(ride*vec2(11.0,2.2)+31.7))-0.5;
-  // Laid along the picture, not along the road, the hollows are round to the eye.
-  float down=ride.y-0.825*ride.x;
   // The pattern is mirrored, so it is turned and pushed about until no two halves match.
   vec2 push=vec2(noise(ride*vec2(2.3,0.24)+3.9),noise(ride*vec2(2.3,0.24)+17.3))-0.5;
-  vec2 at=mat2(vec2(0.80,0.60),vec2(-0.60,0.80))*vec2(ride.x+0.23*down,down*0.098)*2.5+0.16*push+0.03*wave;
+  vec2 at=mat2(vec2(0.80,0.60),vec2(-0.60,0.80))*plain+0.16*push+0.03*wave;
   vec3 near=web(at);
-  // Every hollow has a lit and a shaded side; where two meet, the mud stands up in a ridge.
+  // At the bottom are hollows, each with a lit and a shaded side.
   float e=0.012;
   vec2 slope=(near.r-vec2(web(at+vec2(e,0.0)).r,web(at+vec2(0.0,e)).r))/e*0.12;
   float turned=dot(slope,vec2(0.78,-0.29)+1.1*(near.gb-0.5));
   float grit=texture(grit_tile,ride*vec2(3.1,0.62)).r-0.5;
-  float tone=0.06+0.31*smoothstep(0.10,0.70,near.r)*(0.3+1.4*near.g)+0.20*turned+0.26*grit;
-  float ridge=smoothstep(-6.60,-4.70,low+0.7*wave.x);
-  tone=(tone+0.22*ridge)*mix(0.62,1.0,ridge);
-  // A hair of light runs round the lit side of a hollow.
-  float ring=0.30+0.22*near.b;
-  float lip=smoothstep(ring-0.22,ring,near.r)*(1.0-smoothstep(ring,ring+0.16,near.r))*smoothstep(0.10,0.85,turned)*smoothstep(0.25,0.75,near.g);
+  float tone=0.05+0.25*smoothstep(0.10,0.70,near.r)*(0.3+1.4*near.g)+0.16*turned+0.21*grit;
+  // Over them the mud lies in curls: bent strokes that overlap every way, drawn out at both ends,
+  // each lit from above and dark beneath. The long ones come first, the short ones over them.
+  const vec2 UP=vec2(0.94,-0.34);
+  float lip=0.0;
+  for(int i=0;i<18;i++){
+   float size=i<9 ? 4.2 : 8.0;
+   vec2 g=at*size+(i<9 ? 0.0 : 19.7);
+   vec2 cell=floor(g)+vec2(float(i%3-1),float((i/3)%3-1));
+   vec3 h=chance(cell+0.7),k=chance(cell+53.1);
+   vec2 d=g-cell-0.5-0.9*(h.xy-0.5);
+   vec2 lie=normalize(vec2(-UP.y,UP.x)+UP*3.0*(h.z-0.5));
+   vec2 q=vec2(dot(d,lie),dot(d,vec2(-lie.y,lie.x)));
+   q.y*=sign(dot(vec2(-lie.y,lie.x),UP));
+   float span=mix(0.45,0.90,k.x);
+   float thin=max(1.0-q.x*q.x/(span*span),0.0);
+   float wide=mix(0.09,0.40,k.y*k.y)*sqrt(thin)+0.001;
+   float off=q.y-2.8*(k.z-0.5)*(q.x*q.x-0.3*span*span);
+   float s=off/wide;
+   float cover=step(0.001,thin)*smoothstep(0.0,max(0.60*wide,1.5*size*pixel),wide-abs(off));
+   tone*=1.0-0.95*smoothstep(0.0,0.3,thin)*smoothstep(-2.2,-1.0,s)*(1.0-smoothstep(-1.0,-0.6,s));
+   tone=mix(tone,0.20+1.05*(fract(k.y*7.3)-0.35)+0.38*s+0.24*grit,cover);
+   lip=mix(lip,0.90*exp(-12.8*(s-0.62)*(s-0.62))*thin*fract(k.x*5.7),cover);
+  }
   // Towards the lower edge the crust sinks into shade.
-  tone=min(tone,mix(0.30,0.95,ridge));
-  lip*=mix(0.30,1.0,ridge);
+  float ridge=smoothstep(-6.60,-4.70,low+0.7*wave.x);
+  tone=min((tone+0.22*ridge)*mix(0.86,1.0,ridge),mix(0.85,0.95,ridge));
   // Under the crust, at the lower edge, the earth is wet: black, with cold light on its lips.
   float wet=smoothstep(-5.20,-5.75,low+0.5*wave.x)*smoothstep(0.42,0.10,side);
   soil=mix(vec3(0.040,0.018,0.011),vec3(0.60,0.345,0.215),clamp(tone,0.0,1.0))*mix(1.0,0.86,wet);
-  soil+=mix(vec3(0.40,0.225,0.135),vec3(0.36,0.31,0.31),wet)*lip;
+  soil+=mix(vec3(0.40,0.225,0.135),vec3(0.47,0.43,0.45),wet)*lip;
   // Here and there a wet grain catches the light.
   vec2 cell=at*vec2(13.0,13.0);
   vec3 grain=chance(floor(cell)+3.7);
@@ -741,6 +765,7 @@ func _ready() -> void:
 	_weave_tiles()
 	_ground()
 	_lamp_glow()
+	_far_foot()
 	_dust()
 	_rising_smoke()
 	_cheek_dust()
@@ -1282,6 +1307,28 @@ func _dust_material(paint := 1.0) -> ShaderMaterial:
 # Past the cover's left edge the dust runs on as it is there: the place whose air a place has.
 static func _run_on(at: Vector2) -> Vector2:
 	return Vector2(maxf(at.x,24.0+0.16*(at.x-24.0)),at.y)
+
+# The far track does not stand on a line: its foot is lost in dust that hangs over the soil, as
+# on the cover. It belongs to the ground, not to the tank, so it stays while the tank rocks.
+func _far_foot() -> void:
+	var at := func(u: float, v: float) -> Vector3: return _place(Vector2(lerpf(796.0,1040.0,u),lerpf(686.0,822.0,v)),-5.15)
+	CoverHero._melt(self,"FootVeil",[CoverHero._tail_tones(at,[
+		"2c160e00 2b160e00 24120c00 1b0e0a00 1a0d0900 1e0f0b00 23110d00 27130d00 23100b00 210e0900 26100a00 2b140d00 30150d00 31170d00 361a1000 371b1100 361b1100 381c1100 3e1f1200 79442900 8b4f2e00 8f4f2c00 8e4c2900 8d482500 8c472500",
+		"371d1300 31191002 25130c09 1b0e0a01 1a0e0a00 1d0f0b00 23120d00 27130e00 25110c00 210e0900 25100a00 28120b00 2e150b00 381a0f00 371b1000 351a1000 381c1000 3b1d110c 42221418 6a3b2421 7d462931 8a4a2828 8948250e 83422201 7f3f2000",
+		"3a1e1400 32191001 26130c08 1c0f0a02 1a0e0a00 1e0f0b00 26130e00 28140f00 26130d00 26110b07 220f090f 26110902 33170d00 411f1100 3c1d1100 371b1000 3e1f1116 4121133e 4a26165a 6738215c 763f2361 8748264c 88472520 7c3f2003 773c1f00",
+		"391f1400 341b1102 2b160e08 23120c06 1e0f0a00 21100b00 2a150e00 2e171000 2e170f01 2d160d26 26110a39 26110a1b 34170d00 43201200 3d1f1201 3c1e1117 41211242 46231370 4d271590 5f321c8b 6c392087 7e432573 81432437 743b1f06 6e381d00",
+		"3b1f1400 381e1307 2e180f18 28140d2b 26120c2a 27130c1e 2b160f08 32191001 30180f13 2c150c49 2b140b60 2a130b3d 32170d05 401f1100 3a1d101c 391c0f46 3f1f1176 452211a8 4d2613c8 582e19c1 68371fb8 7a4225ae 7b402361 6d381d0b 6a351b00",
+		"41221500 3a1f1412 311a114b 2f191097 32180f9a 31180e7a 331a1142 3b1f1322 3b1e1142 32180d76 32170c87 30160c69 36180d2a 4421111c 40201153 3d1e1083 432110b8 492412e5 542b16f9 63341cf8 723d22f6 7d4426ec 793f2187 6d361b10 6d351900",
+		"46251600 3f23161e 3a201584 3d2115e2 3a1e12de 3a1d11c3 3f211393 4b281775 4d271590 432111b2 3c1c0fbd 36190daf 3f1d0f88 4d24126f 49251396 462211be 4b2411eb 552914ff 633119ff 6e3a1fff 773f22ff 7a4123d3 713a1e68 6f361a0c 75381a00",
+		"502b1a00 4c2b1b25 49281a97 452517fa 3e2013f7 402012ea 4c2716d8 5b2f1ad3 572b16e2 502714ee 4a2312f2 492312ee 522814e2 592c15d0 582c15d6 582b14eb 622f16ff 683218ff 6e361aff 783d1eff 7d4121f8 7b4021ad 743b1d50 7c3e1e09 88421e00",
+		"582f1b00 512c1b24 4a271886 492515ee 442213ff 482312ff 522915ff 5e3018ff 69351bff 68331bff 633018ff 5d2d17ff 5c2d16ff 5d2e15ff 602f16ff 673217ff 7a3d1dff 773c1eff 72391aff 80401fff 7e4222ee 8043229d 87462446 8b462308 92462100",
+		"572c1900 51291723 46231375 4b2514d3 4e2714fd 552914ff 5e2e16ff 70391bff 844423ff 854424ff 783c1fff 6d351aff 623117ff 602f16ff 633117ff 763b1cff 884723ff 804422ff 7c4020ff 814322ff 804423f3 844523a1 8c492543 90492507 8f472200",
+		"52291600 55291527 4f271475 552b16c2 5e2f18f5 602f17ff 71381aff 8e4a24ff 944e29ff 934d28ff 894725ff 7e4021ff 753d1eff 6b371aff 6e381bff 864623ff 8e4d27ff 8d4c27ff 914d29ff 8b4b29ff 8c4c28fc 8d4b26aa 8e4a2741 934b2506 934b2400",
+		"5a2d1600 5f2e162f 602f1782 67351bc6 6e391cf6 763c1dff 8a4824ff 9a532bff 96502aff 904d28ff 8f4c27ff 8b4a26ff 884a26ff 824522ff 824422ff 8f4d28ff 9d562dff a3592fff a35a32ff 9d5730ff 9c552dfe 9b542bae 9a552f41 9f562e06 a2562b00",
+		"68341900 6b361935 6f381996 7e4321da 8b4c29fe 914f2bff 995530ff 9b5630ff 934f29ff 8a4a25ff 924f28ff 96522cfd 9a552ef9 99532af3 98522ced 9b552ee5 a75c31dc ae6136d2 ac6239c7 ad6237bb aa5f34ae aa5f3575 ab623a2b b0653b04 b1643700",
+		"793e1e00 8143203a 82441fa9 9c5a33e7 a7643ded a3603ae6 a35f38dd a25d37d3 995630c8 99562ebc 9d5a31b0 a76137a3 ab623796 a85c3088 a65e347b a35c336d 9d572e60 aa623953 b3693e47 b76a3e3b b56b4030 b36c441e b46c420a b76d4201 b86c4000",
+		"96512a00 98542c2a a35d336d b46f4587 b470497c ad69436f ac663e61 ab653d54 a6663f48 ae6b403c ac683d31 b1693d26 ae65391d ae633715 ab63390d 9f593108 81442103 a25d3501 be744700 c3794a00 b26a3f00 ab633a00 af6b4100 ad694000 99522b00",
+		"81452300 86492600 7f452500 854a2900 8a4e2c00 8e502e00 81472700 84482700 874a2800 884b2800 8a4b2900 96542e00 97542e00 97542e00 97542e00 904f2b00 92502c00 94522c00 96532d00 98542e00 9a552f00 9b552f00 9b552e00 4e2a1700 00000000"])])
 
 func _dust() -> void:
 	_wash = _earth_wash()
