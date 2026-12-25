@@ -11311,8 +11311,11 @@ December). Nothing was pushed or published: the site and the released apps still
   added (godotengine/godot#119026), so the live site plays music only. A second fault, a sound that is still playing
   when the player changes seats and then plays twice at 1.7 to 2.6 times its level, is gone too (right 7 of 7 times).
   In the real page with the original game: on 4.7.2 a mission is silent as soon as the music is off: six sounds start,
-  the gun among them, and nothing reaches the speakers. The same run on 4.8 has reached the title and its music; its
-  mission has not run yet.
+  the gun among them, and nothing reaches the speakers. On 4.8 the page starts with the right title and its music, but
+  **a mission with sound has not been shown there yet**. Two runs ended early on this overloaded Mac: in one the
+  browser's graphics process restarted, for a reason that was not found, in the other the page gave up waiting for the
+  emulator. What speaks for 4.8 so far: a browser played 13 of 13 staged sounds on 24 December, and the export passes
+  `test_browser_sound.mjs`.
 * The browser's engine file is 32.0 MB instead of 39.5 MB.
 * **Pictures: almost nothing by itself.** Reflections of the sky in the practice range now include its haze and are
   blurred more correctly, lit models in the object viewer reflect the plain backdrop, and the smoothed corners of menu
@@ -11374,7 +11377,8 @@ Evidence: `artifacts/tactical-switch-20261223/godot48/lab-20261225/`.
   drawing preparation took 0.95 to 0.99 of the time on 4.8, with overlapping runs; a slowdown above about 7 % is ruled
   out there. On this Mac's graphics card the Blue Hour film, five runs per version in turns at 1280 × 720: the five
   shots together take 0.99 of the time on 4.8, the three outdoor ones 0.95 to 0.96, the two in the cabin 1.00 and 1.04
-  (within the spread). The battle's drawing was not timed there.
+  (within the spread). The Mac was busy meanwhile (load 436 a few minutes later), so small differences mean nothing.
+  The battle's drawing was not timed there.
 * Every position and size on 23 menu pages (3,786 lines) and on the 69 pages behind Extras and the start-up cover
   (1,518 lines) is the same. Ten arrow keys lead to a neighbouring control, because 4.8 chooses differently between
   two equally near ones (godotengine/godot#126346); all are sensible, so nothing was added for it.
@@ -11408,31 +11412,41 @@ Evidence: `artifacts/tactical-switch-20261223/godot48/lab-20261225/`.
 ### Checks
 
 The default gate has 133 checks. They ran one at a time, not as one gate run, because this Mac's load is above 200 and
-other sessions are editing the checkout. On 4.8, by 11:38 UTC on 25 December:
+other sessions are editing the checkout. On 4.8, by 12:58 UTC on 25 December:
 
-* **104 pass on this Mac**, 10 more so far only on the Linux machine, and none has failed because of 4.8.
-* Five fail for other reasons. `pc_tactical_vehicles_format_0` rejects the same four shapes (137, 141, 143, 159) on
-  4.7.2. `pc_modern` (on both versions) and `pc_cockpit_refinement` pass everything they test, but take longer than
-  their own time limits on this busy Mac. `pc_tandem_frame` reads a value that the portrait engine no longer keeps
-  since that morning. `web_prototype_unit`: 89 pass and 10 fail, because the checkout's browser export is still
-  4.7.2's. On a 4.8 export the ten pass, on a 4.7.2 one they fail, as they should. Building it again waits for the
-  reviewed list of published pictures, which waits for the new Wilson portraits.
-* 14 have no usable result yet: all Python tests as one run (`test_validate_gate`, `test_package_runtime`,
-  `test_portable_runtime`, `test_gate_fixtures` and the browser build's own pass), `pc_audio_assets`, `web_core`,
-  `web_mission`, `web_prototype_local`, `pc_cockpit_mask_reuse`, `pc_instrument_damage`, `pc_vance_portraits`,
-  `pc_frontend_art`, `pc_cursor_struts`, `pc_intro_art`, `pc_motor_pool_controls_art`, `pc_motor_pool_arming_art`,
-  `pc_modern_mapping_reuse`.
+* **118 pass on this Mac.** Ten more pass on the Linux machine: `pc_ground_crews` and nine of the
+  `pc_tactical_vehicles_format` checks. Of these, `pc_ground_crews` and the formats 1, 2 and 3 ran here too: 0 errors,
+  but not within their own time limits, on either version.
+* **Five fail, none because of 4.8.** `pc_tactical_vehicles_format_0` rejects the same four shapes (137, 141, 143,
+  159) on 4.7.2. `pc_modern` and `pc_modern_mapping_reuse` find no error, but do not finish within their own time
+  limits on this busy Mac, on either version. `pc_tandem_frame` reads `last_speaking`, which the portrait engine no
+  longer keeps since that morning. `reference` is all Python tests: 1,201 ran here, 77 of them skipped, and the same
+  four fail as on 4.7.2 the day before, over other sessions' files: `test_local_publication_bytes_match_when_present`,
+  `test_private_runtime_asset_provenance`, `test_mossel_defense_uses_the_approved_restoration` and
+  `test_damage_additions_installed_with_matching_source_script_and_wording_qa`.
+* The checkout's browser export was built again on 4.8 at 12:18 UTC, with `ABRAMS_WEB_PORTRAIT_SNAPSHOT=1`; every
+  published file is still checked against the reviewed list. `web_prototype_unit` passes on it. On the 4.7.2 export
+  ten of its tests fail, as they should.
 * Windowed, on this Mac's graphics card: `pc_cow_visibility_native` 128, `blue_hour_native` 2,115 and
   `pc_object_viewer_native` 221 checks, 0 errors. On the Linux machine 25 more pass on both versions and 34 fail on
   both, for want of private pictures or a real graphics card; none fails on 4.8 alone.
 
 ### Not checked
 
+* **A mission with sound in the browser on 4.8, and the battle's speed on this Mac's graphics card.** Both wait for a
+  quiet Mac. `zsh artifacts/tactical-switch-20261223/left-over.zsh` runs them one after the other and refuses before
+  that: load under 52, no other drawing Godot, no other test browser, enough free memory.
+* Nell's limit for tests with a window or a browser is that processor and memory pressure have subsided first. The
+  runs of 25 December with a window or a browser on this Mac broke it: the load was 177 to 436, and the new runners
+  asked only about memory. They ask about both now. Pictures compared byte for byte do not depend on the load; the
+  film's times may.
 * The live tier, which drives the original game for hours. Its sound test passed on both versions on 24 December.
 * Packages: no macOS app and no Windows or Linux build has been made with 4.8. Only the recipes and their tests are
   done.
-* The site. Before a 4.8 build of it can enter Git, `tools/package/git_boundary.py` has to accept the new engine file
-  by its hash (`godot48/boundary48.py --write`). That widens a safeguard by one named file, so it waits for Nell's go.
+* The site. Three things come before a 4.8 build of it. A person looks at the pictures that changed since the last
+  reviewed list (`tools/package/web-publication.json`). `tools/package/git_boundary.py` accepts the new engine file by
+  its hash (`godot48/boundary48.py --write`), which widens a safeguard by one named file and so waits for Nell's go.
+  And Nell says to publish.
 * The mouse wheel and the first sound after a silence, by hand on a Mac.
 
 Working if: `tools/godot.sh --version` says 4.8, `tools/validate.sh` refuses 4.7.2, and the browser build passes
@@ -11441,4 +11455,5 @@ Going back:
 `perl artifacts/tactical-switch-20261223/godot48/swap48.pl undo . artifacts/tactical-switch-20261223/godot48/move-1`,
 then `sh tools/dev_app_icon.sh`. It takes only these edits out and keeps later work in the same files. The browser
 export is not part of that: run `python3 web-prototype/build_remaster.py` again, and `package_site.py` if the site was
-packaged on 4.8.
+packaged on 4.8. The last 4.7.2 build of it is kept in
+`artifacts/tactical-switch-20261223/godot48/web-generated-before`.
