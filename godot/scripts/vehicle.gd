@@ -1686,6 +1686,7 @@ func _commit() -> void:
 		node.material_override = entry.mat
 		if entry.frame==crew and entry.mat==dark and not entry.anatomy:
 			_chest_guard = node
+		if entry.mat == _shoe_steel: _shoe_bars = node
 		if _portrait_skin and entry.mat.has_meta("hand_contact"):
 			node.transform = _hand_contact()
 		entry.frame.add_child(node)
@@ -3003,6 +3004,113 @@ func _headlight(side: float, lamp: Material) -> void:
 		for gy in [1.322,1.162]:
 			cylinder(self,0.009,0.07,Vector3(lx+gx,gy,NOSE-0.01),metal,Vector3(PI/2,0,0),8)
 
+# The title's own pads, finished in paint. `x` is the place across the track from its middle,
+# `belt` the place along it, both in metres; `phase` belongs to one half bar; `low` is the
+# height above a bar's lower lip, up to 0.104; `wide` and `run` point across and along it.
+# The near track, as the cover has it: satin plum rubber worn into soft lumps, black in the
+# creases, with a line of fire along an edge here and there.
+const NEAR_TREAD := """
+vec3 near_tread(float x,float belt,float phase,float low,vec3 n,float height,vec3 wide,vec3 run){
+ // A bar breaks in two half blocks, never quite in the middle and never in a straight line.
+ float bar=phase-0.37*sign(x),calm=hash(vec2(floor(bar*7.0),4.0));
+ float split=x-0.22*(hash(vec2(floor(bar*7.0),9.0))-0.5)-0.05*(grit(vec2(bar,belt)*21.0)-0.5);
+ phase=bar+0.37*sign(split);
+ vec2 bed=vec2(x+phase,belt);
+ // The lips and the joint turn less than they are modelled: worn rubber has no sharp groove.
+ float lip=1.0-low/0.052;
+ n=normalize(n-run*sign(lip)*5.0*max(abs(lip)-0.78,0.0)-wide*dot(n,wide)*(1.0-smoothstep(0.02,0.05,abs(x))));
+ // Each half sags into a heavy step and, for part of its length, a thin one under it.
+ float sag=0.040*smoothstep(0.40,0.76,grit(vec2(bed.x*5.5,phase*3.0)))+0.006*(grit(bed*31.0)-0.5);
+ float up=low-sag,thin=step(up,0.0);
+ float rise=mix(up/(0.104-sag),low/max(sag,0.001),thin);
+ float roll=smoothstep(1.0,0.90,rise)*mix(0.34,1.0,smoothstep(0.0,0.60,rise));
+ // Lumps lie on it like cushions: lit above, black where one tucks under the next.
+ vec4 lump=lumps(bed*vec2(9.5,12.0)*mix(0.82,1.18,calm)+thin*5.3+0.8*vec2(grit(bed*15.0),grit(bed*15.0+31.7)));
+ float gap=lump.z,tone=lump.w;
+ vec3 lean=normalize(n-mix(0.75,1.25,calm)*(wide*lump.x+run*lump.y));
+ float sky=clamp(dot(lean,vec3(0.30,0.66,-0.69)),0.0,1.0);
+ float under=smoothstep(-0.5,0.5,-lump.y/max(length(lump.xy),0.001));
+ float tuck=max((1.0-smoothstep(0.0,0.42,gap))*under,0.55*(1.0-smoothstep(0.0,0.09,gap)));
+ tuck=max(tuck,0.7*(1.0-smoothstep(0.0,0.007,abs(split))));
+ // Light falls on the middle of the track, further out at the top; the skirt shades its head.
+ float middle=exp(-pow((x-mix(0.0,0.08,smoothstep(0.71,0.84,height)))/0.20,2.0));
+ float open=mix(0.12,1.0,1.0-smoothstep(0.85,0.92,height))*mix(0.32,1.0,middle);
+ open*=smoothstep(0.0,0.050,0.316-abs(x)-0.05*grit(bed*13.0+9.0));
+ float worm=texture(tooth_tile,1.3*bed,0.7).r-0.5;
+ float lit=roll*(1.0-0.85*tuck)*mix(0.75,1.15,tone)*(1.0+0.3*worm);
+ vec3 ink=mix(vec3(0.070,0.026,0.020),vec3(0.290,0.204,0.212),open*lit*smoothstep(0.22,0.95,sky));
+ ink+=vec3(0.152,0.128,0.134)*open*lit*pow(sky,4.0);
+ ink+=vec3(0.120,0.044,0.017)*open*smoothstep(0.60,0.10,rise)*(1.0-tuck);
+ // The groove under a step is thin, and closed here and there.
+ float slit=min(abs(up),min(low,0.104-low)),shut=grit(vec2(bed.x*8.0+4.0,phase*2.0));
+ ink=mix(vec3(0.036,0.011,0.007),ink,mix(1.0,smoothstep(0.0003,mix(0.0022,0.0060,shut),slit),mix(0.25,1.0,smoothstep(0.30,0.60,shut))));
+ // Fire: along a lip for part of its length, and in the creases that face it.
+ float fire=(1.0-smoothstep(0.0008,0.0050,abs(up-0.0052-0.006*(grit(bed*23.0)-0.5))))*smoothstep(0.50,0.70,grit(vec2(bed.x*7.0,phase*5.0+7.0)));
+ fire=max(fire,smoothstep(0.0,0.05,gap)*(1.0-smoothstep(0.08,0.19,gap))*smoothstep(0.08,0.36,dot(lean-n,vec3(-0.70,-0.60,0.10)))*smoothstep(0.36,0.58,grit(bed*8.0+19.0)));
+ fire*=mix(0.25,1.30,grit(bed*26.0+5.0))*mix(0.25,1.0,open);
+ return ink+mix(vec3(0.420,0.130,0.045),vec3(0.540,0.312,0.190),middle)*fire;
+}
+"""
+# The far track stands deeper in the dust and turns from the light: one dark curtain, its bars
+# run together.
+const FAR_TREAD := """
+// Flakes of mud lapped over one another: the light on the one on top, from its dark root to its
+// lip; how far its border is; its tone.
+vec3 far_flakes(vec2 q){
+ vec2 cell=floor(q);
+ float best=-9.0,next=-9.0,light=0.0,tone=0.5;
+ for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
+  vec2 c=cell+vec2(float(i),float(j));
+  float a=hash(c+3.7),b=hash(c+17.3),turn=6.283*hash(c+29.9);
+  vec2 r=q-c-0.5-0.8*(vec2(a,b)-0.5);
+  vec2 s=vec2(dot(r,vec2(cos(turn),sin(turn))),dot(r,vec2(-sin(turn),cos(turn))));
+  s.y+=1.7*(a-0.5)*s.x*s.x;
+  float lie=0.9*hash(c+5.1)-length(s*vec2(1.0,1.55+1.1*s.x));
+  if(lie>best){next=best;best=lie;light=0.5+0.85*s.x;tone=b;}else if(lie>next){next=lie;}
+ }
+ return vec3(clamp(light,0.0,1.0),best-next,tone);
+}
+// Strands of mud that hang on the bars, each a piece of a ring, from a curl to a nearly straight one.
+float far_strands(vec2 q){
+ vec2 cell=floor(q);
+ float most=0.0;
+ for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
+  vec2 c=cell+vec2(float(i),float(j));
+  float a=hash(c+31.7),b=hash(c+43.1),k=hash(c+57.9);
+  float ring=mix(0.13,0.95,b*b);
+  vec2 way=vec2(cos(6.283*a),sin(6.283*a));
+  vec2 r=q-c-0.5-0.7*(vec2(k,hash(c+71.3))-0.5)+ring*way;
+  float far=length(r);
+  float along=acos(clamp(dot(r,way)/max(far,0.001),-1.0,1.0))*ring/mix(0.30,0.52,k);
+  float thread=(1.0-smoothstep(0.018,0.075,abs(far-ring)))*(1.0-smoothstep(0.45,1.0,along));
+  most=max(most,thread*smoothstep(0.30,0.75,hash(c+83.9)));
+ }
+ return most;
+}
+vec3 far_tread(float x,float belt,float phase,float low,vec3 n,float height,vec3 wide,vec3 run){
+ vec2 bed=vec2(x,belt);
+ vec2 bend=vec2(grit(bed*13.0),grit(bed*13.0+31.7))-0.5;
+ vec3 big=far_flakes(bed*vec2(8.0,9.0)+0.9*bend);
+ vec3 chip=far_flakes(bed*vec2(17.0,15.0)+0.8*bend+7.3);
+ float worm=texture(tooth_tile,1.3*bed,0.7).r-0.5;
+ float sky=clamp(dot(n,vec3(0.30,0.66,-0.69)),0.0,1.0);
+ float cake=smoothstep(0.35,0.62,grit(bed*6.0+19.0));
+ float light=mix(chip.x*mix(0.45,1.1,chip.z),big.x*mix(0.45,1.1,big.z),0.35+0.45*cake);
+ light*=mix(0.60,1.0,smoothstep(0.0,0.14,mix(chip.y,big.y,0.35+0.45*cake)));
+ // Black hollows, and what is left of the bars: a soft line under one for part of its length.
+ light*=mix(0.35,1.0,smoothstep(0.26,0.58,grit(bed*vec2(5.0,6.0)+2.3)));
+ float bar=smoothstep(0.0,0.020,min(low,0.104-low)+0.008*worm);
+ light*=mix(1.0,bar,0.75*smoothstep(0.40,0.72,grit(vec2(bed.x*6.0+4.0,phase*2.0))));
+ light*=mix(0.62,1.0,smoothstep(0.35,0.95,sky))*(1.0+0.9*worm);
+ // Shade under the fender and, higher up, beside the hull.
+ float open=(1.0-0.75*smoothstep(0.93,1.03,height))*mix(1.0,smoothstep(-0.33,-0.19,x),smoothstep(0.45,0.62,height));
+ float upper=smoothstep(0.62,0.90,height);
+ vec3 ink=mix(vec3(0.106,0.059,0.043),mix(vec3(0.275,0.130,0.082),vec3(0.262,0.146,0.125),upper),light*open);
+ ink+=vec3(0.135,0.062,0.032)*open*smoothstep(0.62,0.95,chip.x)*smoothstep(0.62,0.86,chip.z)*smoothstep(0.02,0.10,chip.y);
+ float hang=far_strands(bed*vec2(9.0,8.0)+0.5*bend+3.1);
+ return mix(ink,vec3(0.390,0.200,0.125)*mix(0.55,1.0,open),0.75*hang*mix(0.35,1.0,open));
+}
+"""
 # The original box UVs follow each moving pad through the whole cycle. Use
 # those, rather than chassis position, for a rounded lip and embedded grit.
 const TREAD_SHADER := """shader_type spatial;""" + MENU_POSE + """
@@ -3013,6 +3121,7 @@ uniform bool has_finish = false;
 #include "res://scripts/cover_finish.gdshaderinc"
 varying float across;
 varying vec2 lane;
+varying float round_belt;
 float hash(vec2 p) {
  vec3 s=fract(p.xyx*0.1031);
  s+=dot(s,s.yzx+33.33);
@@ -3023,10 +3132,29 @@ float grit(vec2 p) {
  f=f*f*(3.0-2.0*f);
  return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);
 }
+// The nearest of many soft lumps: where its middle lies, how far off its border is, its tone.
+vec4 lumps(vec2 q){
+ vec2 cell=floor(q),off=vec2(0.0);
+ float d1=9.0,d2=9.0,tone=0.5;
+ for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
+  vec2 c=cell+vec2(float(i),float(j));
+  vec2 r=c+0.5+0.84*(vec2(hash(c),hash(c+17.3))-0.5)-q;
+  float d=dot(r,r);
+  if(d<d1){d2=d1;d1=d;off=r;tone=hash(c+5.1);}else if(d<d2){d2=d;}
+ }
+ return vec4(off,sqrt(d2)-sqrt(d1),tone);
+}
+""" + NEAR_TREAD + FAR_TREAD + """
 void vertex(){
  menu_pose(VERTEX,NORMAL,BONE_INDICES,BONE_WEIGHTS);
  across=VERTEX.x+(crown ? UV2.x : CUSTOM0.r);
  lane=vec2(abs(VERTEX.x)-1.45,sign(VERTEX.x));
+ round_belt=UV2.y+0.104*(UV.y-0.5);
+ if(has_finish && VERTEX.x>0.0){
+  // On the cover the near track leans away and narrows as it comes down off its idler.
+  float fall=clamp(0.97-VERTEX.y,0.0,0.45)*smoothstep(-2.7,-3.2,VERTEX.z);
+  VERTEX.x=1.45+(VERTEX.x-1.45)*(1.0-0.9*fall)-0.5*fall;
+ }
 }
 void fragment(){
  vec2 p=UV*vec2(6.0,4.0)+vec2(across*3.7,0.0);
@@ -3075,54 +3203,28 @@ void fragment(){
   if(rubber) ROUGHNESS=max(ROUGHNESS,0.79-0.22*packed_mud);
   EMISSION=vec3(0.069,0.04,0.037)*gloss*(1.0-lip)*(1.0-occlusion);
   ALBEDO*=vec3(0.57,0.60,0.76);
- }else if(has_finish){
-  // The title's own pads: satin rubber, purple-brown as on the cover, under a skin of
-  // trodden clay. The clay has broken into rounded lumps and the fire glows in the cracks.
-  float phase=across-lane.y*(lane.x+1.45);
-  vec2 bed=vec2(across,0.123*UV.y+0.71*phase);
-  // Nothing trodden is square: bend the ground before it breaks, and let some of it smear.
-  vec2 q=bed*15.0+0.95*(vec2(grit(bed*19.0),grit(bed*19.0+31.7))-0.5)+0.14*(vec2(grit(bed*47.0),grit(bed*47.0+11.9))-0.5);
-  vec2 cell=floor(q),off=vec2(0.0);
-  float smear=smoothstep(0.34,0.66,grit(bed*10.0+5.3));
-  // The far track stands deeper in the dust: one curtain of mud, its lumps run together.
-  float curtain=step(lane.y,0.0);
-  smear=mix(smear,1.0,0.85*curtain);
-  float d1=9.0,d2=9.0,tone=0.5;
-  for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
-   vec2 c=cell+vec2(float(i),float(j));
-   vec2 r=c+0.5+0.84*(vec2(hash(c),hash(c+17.3))-0.5)-q;
-   float d=dot(r,r);
-   if(d<d1){d2=d1;d1=d;off=r;tone=hash(c+5.1);}else if(d<d2){d2=d;}
+  // Of the near track only the links' outer ends show. On the cover wet clods lie there in the dark.
+  if(lane.y>0.0){
+   EMISSION=mix(vec3(0.034,0.013,0.009),vec3(0.165,0.080,0.048),smoothstep(0.50,0.85,coarse)*fine*(0.5+grain));
+   ALBEDO=vec3(0.0);
+   METALLIC=0.0;
+   SPECULAR=0.0;
+   ROUGHNESS=1.0;
   }
-  float gap=sqrt(d2)-sqrt(d1);
-  float worm=texture(tooth_tile,1.3*bed,0.7).r;
+ }else if(has_finish){
+  // The title's own pads. The paint is finished here; no lamp adds to it.
   vec3 n=normalize((INV_VIEW_MATRIX*vec4(NORMAL,0.0)).xyz);
   vec3 place=(INV_VIEW_MATRIX*vec4(VERTEX,1.0)).xyz;
-  // Each lump is a low dome: the normal leans away from its middle.
   vec3 wide=normalize((MODEL_MATRIX*vec4(1.0,0.0,0.0,0.0)).xyz);
   vec3 run=normalize(cross(n,wide));
   run*=sign(dot(run,dFdx(place))*dFdx(UV.y)+dot(run,dFdy(place))*dFdy(UV.y));
-  vec3 lean=normalize(n-mix(0.80,0.26,smear)*(wide*off.x+run*off.y));
-  float height=place.y;
-  vec2 rim=0.5-abs(UV-0.5);
-  // Two half blocks meet in the middle; only the outer ends and the long edges are open.
-  float edge=min(0.316-abs(lane.x),rim.y*0.123);
-  float joint=1.0-smoothstep(0.001,0.013,edge-0.011*(1.0-smoothstep(0.0,0.45,gap))+0.010*(coarse-0.5));
-  joint*=1.0-0.55*curtain;
-  float packed=max(joint,mix(0.86,0.46,smear)*(1.0-smoothstep(0.02,0.26,gap)));
-  // Shadow under the fender, dust at the foot, and the outer end turned from the light.
-  float open=(1.0-smoothstep(0.90,1.05,height))*mix(0.30,1.0,smoothstep(0.12,0.46,height))*mix(1.0,0.68,curtain);
-  open*=mix(0.92,1.0,step(0.0,lane.y))*(1.0-0.62*smoothstep(0.02,0.29,lane.x));
-  float sky=clamp(dot(lean,vec3(0.11,0.62,-0.777)),0.0,1.0);
-  float body=mix(0.68,1.18,mix(tone,0.5,0.6*smear))*mix(1.0,0.62+0.72*grit(vec2(across*34.0,bed.y*6.0)),curtain);
-  ALBEDO=mix(vec3(0.125,0.092,0.084),vec3(0.180,0.110,0.074),packed)*open*body;
-  EMISSION=open*body*(vec3(0.092,0.055,0.048)*(1.0-0.55*packed)+vec3(0.350,0.272,0.272)*pow(sky,5.0)*(1.0-0.80*packed)*(1.0+0.9*(worm-0.5)));
-  // A crack that turns to the fire carries a line of amber.
-  float ember=smoothstep(0.02,0.10,gap)*(1.0-smoothstep(0.10,0.30,gap))*smoothstep(0.06,0.40,dot(lean-n,vec3(0.74,0.62,0.10)))*(1.0-0.8*smear);
-  EMISSION+=open*vec3(0.470,0.225,0.110)*ember*(0.25+0.85*tone)*(1.0-joint);
-  AO=open*(1.0-0.6*joint);
-  ROUGHNESS=0.62;
-  SPECULAR=0.22;
+  float phase=across-lane.y*(lane.x+1.45);
+  float low=0.104*(1.0-UV.y);
+  vec3 ink=lane.y>0.0 ? near_tread(lane.x,round_belt,phase,low,n,place.y,wide,run) : far_tread(lane.x,round_belt,phase,low,n,place.y,wide,run);
+  EMISSION=ink;
+  ALBEDO=vec3(0.0);
+  ROUGHNESS=1.0;
+  SPECULAR=0.0;
   METALLIC=0.0;
  }
 }"""
@@ -3133,6 +3235,9 @@ var _cover_trim: Array[Dictionary] = []
 var _cover_panels: Array[Dictionary] = []
 
 var _link_edges: MeshInstance3D
+# The steel bars across the shoes are a part of their own: the title's deeper tread covers them.
+var _shoe_steel: StandardMaterial3D
+var _shoe_bars: MeshInstance3D
 
 func _track_blocks() -> Array:
 	var st := SurfaceTool.new()
@@ -3144,16 +3249,21 @@ func _track_blocks() -> Array:
 	const BEVEL := [Vector2(-1,0.78),Vector2(-0.44,1),Vector2(0.44,1),Vector2(1,0.78),
 		Vector2(1,-0.78),Vector2(0.44,-1),Vector2(-0.44,-1),Vector2(-1,-0.78)]
 	var first := 0
+	var joint := Transform3D(Basis(Vector3.RIGHT,-0.434),Vector3(0.0,0.036,0.164))
 	for part in _running_parts:
 		if not part.has("station"): continue
 		var rest := running_rig.get_bone_rest(part.bone)
 		st.set_bones(PackedInt32Array([part.bone,0,0,0]))
 		for side in [-1.0,1.0]:
-			for z in [-0.129,0.0,0.129]:
+			for z in [-0.104,0.0,0.104,0.168]:
+				# The fourth bar covers the joint to the next shoe, turned half as far as
+				# that shoe turns on the idler, so the tread stays closed round the bend.
+				var seat := rest if z < 0.168 else rest*joint
+				var at: float = z if z < 0.168 else 0.0
 				# The clay breaks differently on each pad. Its UV origin
 				# rides the same bone as the tread, including on the return.
 				var phase: float = part.bone*1.731+z*5.74+side*0.37
-				st.set_uv2(Vector2(phase,0.0))
+				st.set_uv2(Vector2(phase,part.station+z))
 				var bend := 0.011+0.003*sin(phase*2.6)
 				var rake: float = side*0.011
 				for j in STOPS.size():
@@ -3165,14 +3275,14 @@ func _track_blocks() -> Array:
 					for k in BEVEL.size():
 						var e: Vector2 = BEVEL[k]
 						var p := Vector3(0.158*side+0.158*u,-0.081-0.005*arch+e.x*(0.019-rim),
-							z+u*rake-bend*arch+e.y*(0.0615-1.52*rim))
+							at+u*rake-bend*arch+e.y*(0.052-1.28*rim))
 						var n := Vector3(0.0,e.x,e.y)
 						if absf(e.x)==1.0: n.z *= 0.315
 						else: n.y *= 0.71
 						n.x = (1.8*u if end else 0.0)-(0.01*u*n.y+(rake+2.0*bend*u)*n.z)/0.152
-						st.set_normal((rest.basis*n).normalized())
+						st.set_normal((seat.basis*n).normalized())
 						st.set_uv(Vector2(0.5+0.5*u,0.5+0.5*e.y))
-						st.add_vertex(rest*p)
+						st.add_vertex(seat*p)
 						if j>0:
 							var a := step+k
 							var b := step+(k+1)%8
@@ -3195,31 +3305,34 @@ func _track_edges() -> MeshInstance3D:
 	for part in _running_parts:
 		if not part.has("station"): continue
 		var rest := running_rig.get_bone_rest(part.bone)
+		# The near track leans on the cover, and shows no steel.
+		if rest.origin.x > 0.0: continue
 		st.set_bones(PackedInt32Array([part.bone,0,0,0]))
 		for sign_x in [-1.0,1.0]:
 			var out := rest.basis.x*float(sign_x)
 			var hub := rest.origin+out*0.345
 			var depth := out*0.049
 			# The ends that face the hull lie in its shade.
-			var tint := (0.82+0.12*sin(part.bone*4.18))*(1.0 if rest.origin.x*sign_x > 0.0 else 0.40)
+			var shade := (0.82+0.12*sin(part.bone*4.18))*(1.0 if rest.origin.x*sign_x > 0.0 else 0.34)
+			var tint := Color(shade,shade*0.86,shade*0.74)
 			for i in 10:
 				var a := TAU*i/10.0
 				var b := TAU*(i+1)/10.0
 				var u := rest.basis*Vector3(0,0.054*cos(a),0.149*sin(a))
 				var v := rest.basis*Vector3(0,0.054*cos(b),0.149*sin(b))
 				var inset := hub-out*0.009
-				st.set_color(Color("322b27")*Color(tint,tint,tint))
+				st.set_color(Color("322b27")*tint)
 				_tri(st,hub,hub+u*0.81,hub+v*0.81,out)
-				st.set_color(Color("514436")*Color(tint,tint,tint))
+				st.set_color(Color("514436")*tint)
 				_quad(st,hub+u*0.81,hub+v*0.81,inset+v,inset+u,out)
-				st.set_color(Color("302a22")*Color(tint,tint,tint))
+				st.set_color(Color("302a22")*tint)
 				_quad(st,inset+u,inset+v,hub+v-depth,hub+u-depth,u+v)
 				var p := rest.basis*Vector3(0,0.032*cos(a),0.032*sin(a))
 				var q := rest.basis*Vector3(0,0.032*cos(b),0.032*sin(b))
 				var cap := hub+out*0.014
-				st.set_color(Color("2d2824")*Color(tint,tint,tint))
+				st.set_color(Color("2d2824")*tint)
 				_quad(st,hub+p,hub+q,cap+q,cap+p,p+q)
-				st.set_color(Color("605346")*Color(tint,tint,tint))
+				st.set_color(Color("605346")*tint)
 				_tri(st,cap,cap+p,cap+q,out)
 	st.generate_normals()
 	var edges := MeshInstance3D.new()
@@ -3770,6 +3883,7 @@ func _tread_material(is_pad: bool) -> Material:
 func _running_gear(side: float, rubber: Material) -> void:
 	var track := _tread_material(false)
 	var pad := _tread_material(true)
+	if running_rig != null and _shoe_steel == null: _shoe_steel = metal.duplicate()
 	var x: float = 1.45*side
 	# Seven dual road wheels, front idler, rear drive sprocket and two return rollers.
 	for i in range(7):
@@ -3823,7 +3937,7 @@ func _running_gear(side: float, rubber: Material) -> void:
 		for px in [-0.17,0.17]:
 			box(self,Vector3(0.24,0.06,0.26),Vector3(x+px,p.y+n.y*0.055,p.x+n.x*0.055),pad,Vector3(pitch,0,0))
 		# Steel grouser on the outer face of every shoe.
-		box(self,Vector3(0.66,0.035,0.06),Vector3(x,p.y+n.y*0.045,p.x+n.x*0.045),metal,Vector3(pitch,0,0))
+		box(self,Vector3(0.66,0.035,0.06),Vector3(x,p.y+n.y*0.045,p.x+n.x*0.045),_shoe_steel if running_rig != null else metal,Vector3(pitch,0,0))
 	_running_bone = 0
 
 # Track shoes as {p: (z, y) centre, pitch: rotation about x, n: outward normal in (z, y)}.
@@ -4026,7 +4140,7 @@ func _carry_riders(time: float) -> void:
 func _outer_shell() -> Array[Node3D]:
 	var out: Array[Node3D] = []
 	for node: MeshInstance3D in find_children("*","MeshInstance3D",true,false):
-		if node.skin == null and node != _link_edges: out.append(node)
+		if (node.skin == null and node != _link_edges) or node == _shoe_bars: out.append(node)
 	return out
 
 # The running gear without the fixed fittings that share its batches.
