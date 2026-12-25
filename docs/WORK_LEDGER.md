@@ -11487,10 +11487,13 @@ published or deployed.
   is our own.
 * **The gun and the plate beside it.** The ring at the sleeve is the cover's few tapered strokes where two bright hoops
   were, and the far plate shows its cool bare paint.
-* **The thrown mud** is torn into rags ten to twenty of the cover's pixels wide, with crumbs and threads of root
+* **The thrown mud** is laid as the painter laid it: a dark ground of torn plates, each bowed so that it glows at one
+  rim and dies away towards the other, and over it leaves that one can see through. Crumbs and threads of root fly
   between them.
-* **The ground** is ragged slabs of churned mud, wet and black at the lower right.
-* **The sky** was fitted again on Godot 4.8, and its dark plume is thinner.
+* **The ground** at the lower right lies in curls: short bent strokes that overlap every way, each lit from above and
+  dark beneath, wet and black towards the corner. A few round slabs lie loose on it.
+* **The sky** was fitted again on Godot 4.8, and its dark plume is thinner. Right of the gun the smoke breaks up into
+  small splinters of ember with pockets of soot between them.
 * **The ride** shows in the earth: each time the bow drops hard, every few seconds, it shakes dust and clods loose.
 
 Changed: `cover_hero.gd`, `cover_scene.gd` and `vehicle.gd`. How the parts work together is in
@@ -11512,6 +11515,23 @@ Changed: `cover_hero.gd`, `cover_scene.gd` and `vehicle.gd`. How the parts work 
 * Under the far fender a wedge of dust showed where the cover is dark. A torn flap hangs there now, behind the track.
 * The dust that a slam shakes loose stood grey before the dark far track, because it had been lightened with white. It
   is now mixed with the dust's own brown.
+* Close up the thrown mud looked like cut paper. Its plates were lit facet by facet, with a crisp fold between, and
+  their outlines went in steps, because multisampling cannot smooth what a shader cuts out. The light now runs on
+  across a fold, and a second, clear pass lays a soft hair round each plate. Alpha to coverage would be the usual way.
+  It was not tried: by its source, Godot 4.8's Compatibility renderer does nothing for it
+  (`rasterizer_scene_gles3.cpp`).
+* The thrown mud ended left of the near track on a line as straight as a ruler, because its sheets were switched off
+  there from one step to the next. They now tear away little by little.
+* The skirt's dark foot and the rear corner of the near track showed through the dust as straight edges. One more soft
+  strip in the painting's own colours lets them melt into it.
+* The far track ended on a hard dark line above the bright dust and seemed to float. No still had shown it clearly; the
+  film did. Its foot now goes under in dust that stands still over the ground.
+* The embers right of the gun lay in round cells with lit walls, like a honeycomb, and the ground in round hollows with
+  lit rims, like scales. Both are short bent strokes now, because the painter's hand is a tangle of strokes and never a
+  cell with an outline. For the ground, six ways of tearing the hollows into plates were drawn first, and none was
+  better than what was there.
+* The first pockets of soot between the embers lay in the wrong places at the opening, and the smoke's tones moved away
+  from the cover's. Their pattern now starts where the painted ones are.
 * 32 colours and three constants of the tank's first version were left over, and are deleted.
 
 In the hardest drops a wedge of sky a few pixels wide still opens between the gun and the far plate. That is the wedge
@@ -11523,10 +11543,15 @@ On Godot 4.8, with the finished files unless it says otherwise:
 
 * **The title was seen in the real engine**, but not on this Mac. The load here never fell far enough for a window, so
   the same official build drew it on a remote Linux machine without a graphics card (`devin-run`, Mesa's software
-  OpenGL). Eleven moments from 0.10 to 39 seconds, a hard drop among them, show no floating part and no gap, and the
-  log has no script or shader error. Five of them show the version just before the last, which differs only in tones.
-  An earlier version was drawn on both machines: the tank and the painted layers fit almost to the pixel, and only what
-  is scattered by chance lies elsewhere.
+  OpenGL). Six moments from 0.10 to 36 seconds, a hard drop among them, show no floating part and no gap, and the log
+  has no script or shader error. An earlier version was drawn on both machines: the tank and the painted layers fit
+  almost to the pixel, and only what is scattered by chance lies elsewhere.
+* **A film of the first ten seconds**, 300 pictures drawn there in one piece, shows no jump: the ten largest steps from
+  one picture to the next all lie at the two road jolts. On average 0.43 % of the pixels flicker. Half of these lie in
+  the dust and crumbs that fly past left of the tank. The densest place is the running clay of the near track, where it
+  is up to a tenth of the pixels. The curls make the ground a little livelier than its hollows were (1.4 % against
+  1.2 %), but each keeps its shape and travels with the road. (A pixel flickers when it differs by more than 12 L from
+  the mean of its two neighbours in time, and those agree within 6 L.)
 * With Camera Motion off the title stands still. Three pictures over 28 frames are the same to the last byte, and with
   it on again the picture moves. This too was drawn on that machine.
 * The gate's own commands for the title and what stands near it pass without a window: `simulation` 1,736 checks,
@@ -11542,27 +11567,43 @@ On Godot 4.8, with the finished files unless it says otherwise:
   `vehicle.gd`, drawn on the same machine, are the same to the last pixel.
 * The colours are nearer to the cover's. At the opening the mean difference over the whole cover (Lab) is 3.08, where
   the version of 24 December has 5.11 on the same engine; on the tank and the ground it is 3.90, where it was 5.55.
-  This was measured on this Mac on commit `8c8d9ad`. The finished version, drawn on the Linux machine, has 3.18 and
-  3.72. Averaged over six moments, no patch of 80 by 40 cover pixels on the tank or the ground is more than about 5 L
-  lighter or darker than the cover's.
-* The thin openings in the tank were measured at 41 moments of the first 40 seconds. Together they cover 931 square
-  cover pixels on average, where commit `288034e` had 1,079. A few small ones at the foot of the near belt and in the
-  turret's tail moved or grew, the largest of them to 77. None shows as a hole in the pictures from the engine.
+  This was measured on this Mac on commit `8c8d9ad`. The finished version, drawn on the Linux machine, has 3.37 and
+  3.87. Commit `ed39c83` had 3.22 and 3.77 there. Over the whole cover nearly all of the difference comes from the smoke
+  right of the gun: its splinters and pockets of soot do not lie exactly where the painter's do, and point for point a
+  smooth cloud scores better. This was accepted, because the smooth cloud was the honeycomb. On the tank and the ground,
+  runs with the same dust differ by up to 0.07 among themselves.
+* Of 134 patches of 80 by 40 cover pixels on the tank and the ground, averaged over six moments, 63 % are within 2 L of
+  the cover's light and 93 % within 4 L; the largest difference is 5.8 L. A grid laid elsewhere finds up to
+  8.5 L, on the pale strip above the bow plate. That strip rocks with the hull: it is 4.9 L off at the opening and
+  18.5 L in the hard drop at 2 seconds.
+* The thrown mud has the painting's hand. Beside the near track and under the bow, averaged over the six moments, its
+  mean light is 11.4 L where the cover has 11.9, it spreads over 8.7 where the cover has 9.3, and 7.7 % of the
+  picture is hard edge where the cover has 6.7 % (commit `0285273`: 12.4, 9.9 and 11.7 %). At every size from one to
+  thirty of the cover's pixels its contrast is within about an eighth of the painting's.
+* The shaded ground at the lower right, measured the same way: mean light 14.9 L where the cover has 17.8, and hard
+  edges on 21.7 % where it has 19.2 % (commit `ed39c83`: 13.8 L and 16.2 %).
+* The thin openings in the tank were measured at 41 moments of the first 40 seconds, on commit `0285273`; no solid part
+  of the tank has changed since. Together they cover 931 square cover pixels on average, where commit `288034e` had
+  1,079. A few small ones at the foot of the near belt and in the turret's tail moved or grew, the largest of them to
+  77. None shows as a hole in the pictures from the engine.
 * On the cloth of the tail the fine light and dark now lie where the cover has them: the correlation is 0.84 to 0.90,
   where it was 0.22 to 0.50. This was measured on drawings made without the engine.
-* The title draws about 589,000 faces where the version of 24 December drew 779,000, and 5,340 particles where it drew
-  6,954.
+* The title draws about 571,000 faces where the version of 24 December drew 779,000, and 5,640 particles where it drew
+  6,954. The thrown mud is drawn in two passes, and the ground's strokes and the smoke's splinters are worked out for
+  every pixel.
 
 ### Not checked
 
-* **This Mac's graphics card has not drawn the finished version**, only that of commit `8c8d9ad`. The remote pictures
-  were drawn without anisotropic filtering, because Mesa 23.2 hangs in it on this scene, so the ground looks a little
-  sharper here. The engine's stills on this Mac and the two tests that drive the original game (`pc_frontdoor_live`,
-  `pc_frontdoor_standard`) wait for a quiet Mac. `zsh artifacts/title-replica-20261224/last-look.zsh` runs them one
-  after the other and refuses before that.
+* **This Mac's graphics card has not drawn the finished version**, only that of commit `8c8d9ad`. The mud's second pass,
+  the ground's curls and the smoke's splinters have only been seen in Mesa's drawing. That had to do without anisotropic
+  filtering, because Mesa 23.2 hangs in it on this scene, so the ground may look a little sharper here. The engine's
+  stills on this Mac and the two tests that drive the original game (`pc_frontdoor_live`, `pc_frontdoor_standard`) wait
+  for a quiet Mac. `zsh artifacts/title-replica-20261224/last-look.zsh` runs them one after the other and refuses
+  before that.
 * The full gate, the full Python suite, the browser edition and the packaged apps. Web Play and the packaged apps hold
   the earlier title until they are rebuilt.
-* **Speed is not measured.** Performance profiling is on Nell's hold.
+* **Speed is not measured.** Performance profiling is on Nell's hold. The last changes ask more of the graphics card
+  than commit `8c8d9ad` did, so this is the first thing to measure once the hold is lifted.
 
 Nell's limit is that tests with a window run only after processor and memory pressure have subsided. The runs
 that drew the title on this Mac in the night to 25 December and on that day, until 13:08, broke it: the load was about
@@ -11571,8 +11612,7 @@ by the picture. The runner that is left asks about both.
 
 ### What is left
 
-* The thrown mud still has harder edges than the painting's.
-* The ground at the lower right lies in flat slabs where the painter has curls.
+* At the very bottom right the painter has a few large black clods with cold white glints. Ours are smaller and browner.
 * The source-only package leaves out `cover_finish_v1.json`. There the title keeps the plain tank it had, under the new
   sky, dust and mud.
 

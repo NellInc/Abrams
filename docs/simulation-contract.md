@@ -78,10 +78,12 @@ Three rules hold the picture together when parts of it are changed:
   What is meant for the title alone must therefore depend on the finish. The steel bars between the track shoes, for
   one, are hidden there by `_outer_shell()`, never repainted.
 * Everything that drifts is sorted from one point, so only `render_priority` decides what lies on top: the soft strips
-  on the turret and beside the near track (-1), the soft dust (0), the brush strokes and threads (1), and the dark
-  crumbs (2).
-* The strips hang on the turret, and `pose()` moves the cloud beside the gun along with it. The shade under the turret's
-  tail is tucked behind the side plate and the lip, so that no sky opens between them on the move.
+  on the turret, beside the near track and over the far track's foot (-3), the soft rims of the torn mud (-2), its clear
+  leaves (-1), the soft dust (0), the brush strokes and threads (1), and the dark crumbs (2).
+* The strips on the turret turn with it, and so does the cloud beside the gun, which `pose()` moves along. The strip
+  beside the near track rides with the hull. The one over the far track's foot stands still with the ground, so that
+  the track goes under in it when the hull rocks. The shade under the turret's tail is tucked behind the side plate and
+  the lip, so that no sky opens between them on the move.
 
 The crew keep the places the cover gives them, so the loader stays down in the hatch and the commander no longer lifts
 a hand to the headset. The sway, bob and turn of the bodies that Nell chose for this title on 23 October 2026 are added
