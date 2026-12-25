@@ -1556,29 +1556,154 @@ static func _hull(hero: Node3D, root: Node3D) -> void:
 	kit.emit(root,"Hull")
 
 # Where the near track leans away it would bare the wheel it runs over. Wet clods hang there
-# instead, dark, with the fire along a strand here and there.
+# instead, a dark tangle with the fire along a strand here and there, and a hem of torn mud
+# hangs from the skirt above it and shades the track's head.
 static func _hull_clods(kit: Kit) -> void:
 	const OUT := Vector3(0,0,-1)
 	kit.plate("black",Vector3(1.55,0.55,-3.650),OUT,[229,1148,236,1159,247,1169.5,268,1191,290,1213,305,1234,307,1302,238,1302,228,1220],0.004,0.0,0.001,0.5)
-	for clod in [[236,1186,246,1190,250,1200,243,1212,233,1206],[246,1214,256,1218,262,1230,254,1240,243,1232],[262,1206,272,1210,277,1221,268,1228,259,1218],[266,1236,280,1236,288,1248,276,1258,263,1250],[238,1244,250,1246,254,1258,243,1266,234,1258]]:
-		_hull_flake(kit,"hull_dirt",clod,OUT,3.655,0.34)
-	for strand in [[242.8,1190.5,247,1199.4,251,1205,255.5,1213.9,255,1222.8,258.3,1231.7],[257.2,1191,257.6,1198,266,1204,269.4,1212],[256.7,1227,259.4,1232.8,263,1238],[272,1222,276,1232,274,1244],[240,1236,246,1246,244,1257],[286,1238,292,1246,293,1258]]:
-		_hull_stroke(kit,"hull_rim",strand,1.5,OUT,3.659,0.75)
-	# Smaller scraps along the outline, lighter toward the dust, so that the black has no straight edge.
+	# Scraps at the skirt's corner, lighter toward the dust, so that the black has no straight edge.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1988
-	for i in 64:
+	for i in 16:
 		var down := rng.randf()
 		var off := rng.randf_range(-13.0,20.0)
-		var at := Vector2(lerpf(190.0,240.0,down)+off,lerpf(1140.0,1300.0,down))
-		var size := rng.randf_range(4.0,11.0)
+		var at := Vector2(lerpf(190.0,201.0,down)+off,lerpf(1140.0,1176.0,down))
+		var size := rng.randf_range(4.0,9.0)
 		var many := rng.randi_range(3,5)
 		var turn := rng.randf()*TAU
 		var scrap := []
 		for k in 2*many:
 			var p := at+Vector2.from_angle(turn+PI*(k+rng.randf_range(-0.3,0.3))/many)*size*(rng.randf_range(0.35,0.6) if k%2 else rng.randf_range(0.8,1.3))
 			scrap.append_array([p.x,p.y])
-		_hull_flake(kit,"hull_dirt" if i%3 else "hull_crust",scrap,OUT,4.03 if at.y < 1176.0 else 3.662,lerpf(0.95,0.22,clampf((off+13.0)/28.0,0.0,1.0))*rng.randf_range(0.6,1.15))
+		_hull_flake(kit,"hull_dirt" if i%3 else "hull_crust",scrap,OUT,4.03,lerpf(0.95,0.22,clampf((off+13.0)/28.0,0.0,1.0))*rng.randf_range(0.6,1.15))
+	# Its borders, as places down the page and across it.
+	const LEFT := [1139,207,1160,203,1180,200,1200,198,1230,200,1260,204,1306,212]
+	const RIGHT := [1139,235.5,1150,241,1162,247,1177,252,1192,265,1208,281,1224,293,1241,299,1257,300,1306,300]
+	# The skirt's lower edge, and how far the hem hangs down.
+	const FOOT := [205,1142.5,214,1141.7,228,1137.9,250,1132.3,275,1129.1,300,1126.5,330,1123.7,352,1121.5,366,1119.5,374,1118.9]
+	const SAG := [211,1152,228,1156,240,1156,262,1153,285,1153,310,1157,340,1165,371,1169]
+	var tangle := func(u: float, v: float) -> Vector3:
+		var y := lerpf(1139.0,1306.0,v)
+		return kit.cast(lerpf(_fenders_side(LEFT,y),_fenders_side(RIGHT,y),u),y,OUT,3.660)
+	var strips := [_tail_tones(tangle,[
+		"170b0600 160a0616 1409054a 12070497 0f0603e6 0a0302ff 050101ff 060101ff 090201ff 0d0302ff 1d0a04ff 1d0904ff 1a0a05ff",
+		"1b0a0500 15080322 0702016f 0b0302cf 110504ff 160705ff 170705ff 160603ff 1c0804ff 1b0804ff 160706ff 1e0c09ff 200c07ff",
+		"180a0500 220e071b 210c0761 1f0b05c4 140705ff 0f0605ff 0e0504ff 0c0403ff 1e0b06ff 411b0dff 411c0fff 38180dff 281109ff",
+		"32170d00 23110b1c 1d0f0a63 1d0d08c4 230e08ff 2a120aff 230f09ff 110603ff 1b0a04ff 281009ff 27110bff 120805ff 1e0c06ff",
+		"3f201200 391d102b 371a0f88 27110aea 1f0d08ff 140805ff 110806ff 100604ff 2b0e06ff 240b06ff 190905ff 240b06ff 1e0a06ff",
+		"401f1100 3e1e114f 33180ed0 2b120aff 1a0d09ff 130a08ff 24110bff 200a06ff 190804ff 1a0906ff 1a0a05ff 27120bff 1a0906ff",
+		"59301d00 582c1974 391c0ffd 24110bff 190d09ff 37150bff 260e08ff 200b07ff 200c07ff 1f0b07ff 0e0403ff 130706ff 120705ff",
+		"4c261600 4e2a1a7c 381d11ff 422113ff 2f160cff 260f09ff 27110aff 250e08ff 1b0b07ff 0c0403ff 170503ff 140605ff 090202ff",
+		"371d1200 2e170e72 27130bfc 2f150cfc 33160bfe 36170cff 37170cff 230e08ff 240e08fd 1a0a06fb 1a0a08fa 0e0404fa 0b0303fb",
+		"3a1c0d00 4c241338 35180b74 2d140974 2d160c78 23110a7d 2611097f 270f087c 240e0777 210f0a71 1f0e086f 1e0d096f 0f050471",
+		"6f371b00 582b1500 4a220f00 36160a00 30140a00 2c140a00 1f0e0800 210f0a00 250e0800 220d0600 220e0700 160b0700 0d070400"])]
+	for text: String in [
+		"6c2f18 268.3,1205,268.4,1208,267.5,1210.9", "682713 234.7,1169.1,237.4,1172.5,238.6,1176.9",
+		"30160c 270.4,1301.5,274.4,1299.8,279,1301.5", "502916 284.3,1289.9,288.2,1286,293.2,1283.5",
+		"3a180b 242.8,1193,244.4,1197.9,247.8,1200.7,251,1204,253.5,1208.8,256.1,1213", "4c1e0e 204,1169.8,204.6,1174.4,205.4,1179.4,205.3,1184.2",
+		"3e150a 212.8,1149.4,215.3,1146.1,218.4,1143.4", "33150d 288.7,1228.9,286.1,1225.6,284.5,1221.9",
+		"491a0d 257.6,1193.1,257.4,1197.6,256.1,1201.9", "562a18 199.7,1259.6,204.9,1259.1,209.5,1262.4,213.5,1266.2,218.8,1266.3,223.9,1268.8,227.9,1272.7,232.3,1275.5",
+		"4e2616 245.9,1191.3,250.2,1190.2,253.7,1187.4", "4a1e0d 203.9,1166.2,201.9,1161.7,204.3,1157.7",
+		"30190f 237.2,1225.7,242.8,1222.1,248.4,1218.8", "5f2d19 201.5,1218.5,204.9,1219.9,208.5,1217.8",
+		"432b28 237,1157.5,238.5,1160.3,239.9,1163.1", "572513 235.6,1251.5,233.4,1257.4,236.8,1261.5,239.4,1255.9",
+		"72361b 199.6,1287.4,202.2,1282.2,206.4,1282,211.3,1284.9,214.2,1290,215.7,1296.1,218.4,1301", "3c1a0d 224.2,1207,227.2,1203.5,229.6,1199.7",
+		"2c130a 213.1,1211.4,218.4,1212.4,219.8,1218.7", "431a0e 259.3,1254.3,260.4,1257,261.1,1260",
+		"6d3a1d 199.9,1299.7,202.5,1299.5,205.1,1299.1", "2b1009 221.6,1158.2,223.8,1156.4,226.7,1156.4",
+		"3d1b0f 256.4,1301,259.6,1295.9,265.3,1293.8,271.5,1292.9,275.7,1290.3", "421c11 274.8,1285.3,278,1285.6,281.2,1285.6",
+		"4c271a 201.9,1276.4,204.7,1272.8,209.5,1272.6,211.5,1268.8", "431e11 223.6,1239,224.9,1235.7,227.7,1233.7",
+		"5a2a15 211,1233.7,215.6,1232.5,219.4,1229.8", "3b1b0f 287.9,1291.4,291.6,1292.7,293.8,1296.1",
+		"4a1e0f 259.4,1283.6,261.8,1281.6,263,1278.9", "5c2715 215.3,1228.4,217.8,1225.1,219.6,1221.4",
+		"36120a 250.7,1240.1,254.8,1236,255.3,1230,254.8,1224.1", "4d2314 246.1,1301.7,244.6,1296.5,239.3,1294,235.5,1288.9,232.4,1283.8",
+		"4c2012 233.3,1265.1,237.3,1269.4,242.3,1272.3,248.3,1271.9,253.4,1274.1", "5a301e 222.1,1264.4,226,1263.1,230.1,1262.3",
+		"32170e 241.4,1235.4,243.7,1230.5,244.5,1225", "411b0f 243.2,1258.5,247.5,1255.5,251,1251,253.7,1246.8",
+		"3a190f 214.5,1189.7,216.3,1186,217.8,1182.1", "5f2b15 201.2,1289.8,205.4,1292.7,211,1291",
+		"4d2316 202.7,1215.6,205,1214.6,207.5,1215.2", "643923 210.1,1256.9,211,1254.4,212.4,1252.2",
+		"502718 225.8,1260.4,227.3,1256.6,230.5,1254", "4a2717 201.4,1202.2,207.1,1204.5,213.3,1207.1",
+		"2b0f08 280.1,1233.3,282.5,1231.9,284.7,1230.5", "2b1610 235,1198.4,237.6,1197.9,240,1196.8",
+		"38150b 263.2,1284.5,267.3,1286.2,270.4,1289.4", "32140d 255,1263.2,258.5,1264.4,262.2,1264.6",
+		"2b0f07 269.3,1216.3,271.9,1218.4,275.7,1217.8", "2e130b 267.1,1273,270,1274.9,273.2,1276.4",
+		"301309 263,1252.8,266.8,1249.8,268.9,1245.2", "2a0f09 261.3,1222.9,262.9,1227.6,265,1232,270.1,1232.4,273.2,1229.7",
+		"4a1e10 243.9,1261.6,247,1262.9,250.2,1263.2", "4c1b0e 238.3,1243.5,239.7,1241.5,240.2,1239",
+		"532111 225.9,1296.8,228.2,1293.7,231.9,1293.5", "291209 236.7,1186.5,240.3,1183.6,243.4,1180.1",
+		"2c0f09 272.5,1236.5,272.8,1241.9,275.6,1247.3", "472010 248.5,1282,249.3,1279,249.7,1275.9",
+		"672e18 218.1,1287.8,219.7,1292.1,220.7,1296.7", "441d0e 223,1291.6,226.8,1288.8,228.4,1284",
+		"4b2010 222.1,1224.6,225.6,1227,229.3,1228.9", "300c06 286.4,1252,287.3,1254.7,287.9,1257.3",
+		"331209 207.6,1174.5,212.2,1172.7,216.4,1173.5", "290e07 285,1265.8,286.4,1263.5,287.2,1260.9",
+		"36170b 259.1,1268.4,261.3,1269.7,263.1,1271.8", "37160c 212.3,1176.9,212.7,1180,214.7,1181.7",
+		"3b1c0d 230.1,1299.2,233.6,1298.1,237,1296.8", "3c1c11 212.1,1218.6,214.2,1220.2,216,1222.1",
+		"4b2313 212.8,1242.6,217,1245.3,221.1,1248.4,224.3,1252.3", "34170c 249.2,1284.9,254,1288.5,259.4,1291.5",
+		"22100a 233.3,1200.9,233.8,1204.5,235.2,1207.8", "1a0a06 206.7,1165.4,209.3,1163.5,212.1,1162.4",
+		"472315 207.5,1277.9,212.6,1275.6,217.8,1277.5", "9e3e1c 252,1202.4,255,1208.6,256.6,1214,255.8,1221,257.4,1229,255.6,1237",
+		"925234 258,1197.4,262.4,1201,266.4,1206,267.6,1212.4"]:
+		var flat := text.get_slice(" ",1).split_floats(",")
+		strips.append(_soft_stroke(kit,flat,1.5,Color(text.get_slice(" ",0)),OUT,3.664))
+	var foot := PackedVector2Array(_v2(FOOT))
+	var sag := PackedVector2Array(_v2(SAG))
+	var hem := func(u: float, v: float) -> Vector3:
+		var x := lerpf(211.0,371.0,u)
+		return kit.cast(x,lerpf(_height(foot,x),_height(sag,x),v),OUT,3.975)
+	strips.append(_tail_tones(hem,[
+		"130a0600 090301ff 0c0402ff 442011ff 542813ff 2b1209ff 230d06ff 120603ff 160905ff 100704ff 210f07ff 220d05ff 160906ff 190b0aff 1d0e0cff 150807ff 140707ff 0c0403ff 130705ff 150907ff 110704e6",
+		"130a0600 0c0402ff 170703ff 452213ff 5b3019ff 66351dff 3c1b0dff 120705ff 1d0d08ff 1d0d08ff 28130dff 1c0c08ff 150907ff 120707ff 160908ff 1b0a09ff 140807ff 110605ff 120604ff 1b0a06ff 140905a6",
+		"13090500 0b0302ff 260c05ff 251009ff 31180dff 63341eff 3d2013ff 0f0606ff 0f0605ff 190a08ff 1c0e0dff 100605ff 100606ff 0e0606ff 170907ff 170a09ff 1a0c0aff 100504ff 130705ff 140604ff 1a0b07a6",
+		"14090500 090201dd 280c05e2 1c0804e3 160704df 1e0d08d9 21100ad3 1c0f0dd0 100705cf 1b0b09d1 160908d4 1e0a09da 1a0b09de 170a09df 1b0c0add 1b0c0ada 1c0e0dd8 0e0505d9 100404dd 250c09e0 16070591",
+		"11070400 0a020254 1b080356 1a070356 16070554 190a0850 22120f4c 23161449 1c110f48 2c181547 2414124a 311a194f 25131254 26161557 25151457 25131156 2c161256 1e0d0c58 0e03035b 1305055c 1e0a063b",
+		"0b040300 0f040300 16060300 16070500 2b191600 311d1b00 44323100 3c2f2d00 4a373600 442d2a00 402d2c00 48333200 2c181500 2c181500 24141200 2c151200 25131100 26151400 190a0900 0b010300 0d040400"],[
+		"hpplcd87666077dfdgdefchc9bb89cee969fha9beiljgcbfhhghhhffggdf50hgiil96jiiiiiijjjjiiiihh82iiiiiiiiikigh",
+		"hosi48654320030daad5d77b000350025103870017hhc404effcacgghg3i00iiiiia4iiiiiiiiiijkkjigff71iiiiiiinmjc9",
+		"eqsbg754210006hkjjijkkmja0000agd58ekjllfcfhh9a8jkllmmnppppkiiiiiiiiiiiiiiiiiighghghhikkiiiiiiiiihmf0a",
+		"csmcql4241003lspnmmmmnppk237enrja8hnnqtqnquvfhfhiklkjjiiijjiiiiiiiiiiiiiiiiiihhkliiijnoliiiinniiigi1c",
+		"aqggzn314230hrqonmlkklmnnjlllnmj70cjjlnnkmpskjijjkkkjiihigfiiimmiiiiiiiiiiiirpnnmciiilmiiii9gkni7iiih",
+		"8o8pzm3012d7oqgjnnlkkkkmoopqpmjg009ghllkijiiijjkjkmnnnljebbikmmoiiiiiiiiiiiiefeeec400iiiiii006fmqiiif",
+		"4jfvw82001jmqmablpkhjkkmnopqrpj7005aeljhhggfbfjkkkkjjkgc538mkjjjjiiiiiiiiiefffcbbi452fiiiisliiimlmljg",
+		"0clzn72001irqia8hnf9emmlnnpqrqj40006bkiffecmiejkkkifffca449ojihddoiiiiiiijjgfjjniiii9fnoppj8001llklij",
+		"06uyb71001hsrf9acf71aomhekpqrsl6001cekgbbcbojejkkkjfgfedbcbdbeheagjbiiiijjjhghffgiiccdmjgiii003gilmfi",
+		"00yw482001jtvj79a9305lj80bosttm901chijd5bdc97fjjjkkigeeeefhf7bggfea6ciihijihilnolkkgkhbdiiiiuti4358dj",
+		"06zs592000mtxp489731289100hsuqig04gkkha5cfa57gjjjjihedegffknhgfegecfjkhfjjiijkkkihhfdj968dkloqk0037di",
+		"0bzo6a3000nvup5797687114535psldid09hlic8cfdibhiiihfeeeghghhgjlkklkjolhhiklljihjjijjjcde52dkllnoka6dfl",
+		"0eym6b3000kxvn67abbhh66cdc8jne8hmd9ionkhkhlrfihhhfeefhhiijligijjiiiiiggiinkffgijkkllhae82akjgjmmomiii",
+		"0gvk6b4000btzrbd9agnmcbdfe9bd7aghnoqrpkgfedchigedcccghghiimiffdiiiiiiigiiifdfghhiijjfcac13efglnlmiii7",
+		"adqk6b40300czztk78dmoieeffcc32bg5fnonh700ccaiigfdbbchhgghjmhgfedifiiijiiiigggihiiiiiiged41aeionfhkb9i",
+		"gdmj8a546123qzyk3549gheeeda005ch605a90000fedjihgfcbdjhghjlligifgggffhijjijkkkkiiiilmmljf717ehiiiedcbf",
+		"ggii8a58acnacrra00006bdeed9337dhb53479bbejhhmkjiheegjiiijlkiiiiiihhhhijjhikkkiiiiklkjihd937afbdmjd9fr",
+		"ggih68accgqe288000004bdefea658dgffffghhhhfgjmlkihggghhhhijkiiiiiijjiiikkgfgggfimjiigedcbcb5bm7chikkno",
+		"ffji87egefja4g5000108eghhifbacfjkkkjjjiiiijlnjijihhhhhhhikliiiiiklnighjjgdeeegjjkqspnopqyzi5037dgiife",
+		"cbkj99gkhaa5lzg00147dikkhjhfefilmmmljihiklllljhjjiiiiiijjkliilllkonhgfhhgdeefhgfb76dllmlmpoc01afiifbd",
+		"94ll9bjnkmj4rzi5878chkmmiiigghknnnmkhfgjkkkkjigiiijjjikjkkkjjjjjijjjicdge9mniiiiiiijjiiihhig11aihdeef"]))
+	# What hangs out of it toward the hull: [half its width, colour, path].
+	for scrap: Array in [
+		[5.4,"2c1816",[356,1125,360,1128,361,1131]],
+		[5.2,"291613",[349,1136,352,1137,355,1137]],
+		[4.2,"24110e",[361,1133,365,1133,369,1134]],
+		[4.4,"431c15",[355,1141.6,360,1143.4,364,1147,368,1151]],
+		[2.9,"66361f",[321.2,1127.4,324.4,1127.2,328.4,1127.6,332.6,1127.4]],
+		[3.6,"683720",[327.8,1126.8,327.4,1129.2,326.4,1132,325.4,1135]],
+		[2.5,"603118",[308.4,1130,311.6,1128.6,315.6,1129.4,319.4,1132]],
+		[2.8,"412317",[312,1132.4,315.6,1132.8,319,1135.4]],
+		[2.6,"5c311a",[327,1134.6,323.6,1135.6,321,1138]],
+		[2.9,"4d2513",[321.4,1136.8,320.4,1139.6,321.4,1142.6]],
+		[2.2,"4d170d",[312.2,1147.4,314.6,1145.8,317,1146,318,1149]],
+		[3.8,"66331b",[351,1127.2,353.8,1124.8,357,1123.2,359.6,1123.4]],
+		[2.5,"6d371e",[353,1122,357.4,1121.6,360.8,1124.2,362.2,1127.4,362,1131]],
+		[2.6,"4f2717",[347.2,1135,350.2,1133,355,1131.8]],
+		[2.3,"442011",[361.2,1137.8,364.6,1137.4,368.4,1138.2]],
+		[2.8,"592c18",[351.4,1142,354,1140.8,357.6,1141,361.2,1143.4]],
+		[2,"4f2213",[365,1152,367.4,1150,369.8,1148.6]],
+		[1.8,"421e12",[368.4,1161.4,371,1157.6,373.2,1153.8]],
+		[1.9,"341d17",[333,1136.8,337,1137.6,342,1137.4]]]:
+		strips.append(_soft_stroke(kit,PackedFloat64Array(scrap[2]),scrap[0],Color(scrap[1]),OUT,3.979))
+	_melt(kit.hero.cover_hull,"TrackVeil",strips)
+
+# One stroke with soft sides, as a strip for `_melt`: it thins out towards both ends.
+static func _soft_stroke(kit: Kit, flat: PackedFloat64Array, px: float, tone: Color, n: Vector3, d: float) -> Array:
+	var count := flat.size()
+	var path := Shell.even(_v2(Array(flat)),count)
+	var clear := Color(tone,0.0)
+	var out := []
+	for i in count:
+		var side := (path[mini(i+1,count-1)]-path[maxi(i-1,0)]).normalized().orthogonal()*px*lerpf(0.35,1.0,sin(PI*(i+0.5)/count))
+		out.append([[kit.cast(path[i].x-side.x,path[i].y-side.y,n,d),clear],[kit.cast(path[i].x,path[i].y,n,d),tone],[kit.cast(path[i].x+side.x,path[i].y+side.y,n,d),clear]])
+	return out
 
 # The brow: a narrow plate between the lamps, leaning back into the light. It is pink and
 # clean beside the near lamp, brown and crumpled toward the far one, where it rounds off.

@@ -78,7 +78,8 @@ Three rules hold the picture together when parts of it are changed:
   What is meant for the title alone must therefore depend on the finish. The steel bars between the track shoes, for
   one, are hidden there by `_outer_shell()`, never repainted.
 * Everything that drifts is sorted from one point, so only `render_priority` decides what lies on top: the soft strips
-  on the turret (-1), the soft dust (0), the brush strokes and threads (1), the dark crumbs (2).
+  on the turret and beside the near track (-1), the soft dust (0), the brush strokes and threads (1), and the dark
+  crumbs (2).
 * The strips hang on the turret, and `pose()` moves the cloud beside the gun along with it. The shade under the turret's
   tail is tucked behind the side plate and the lip, so that no sky opens between them on the move.
 

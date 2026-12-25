@@ -11477,7 +11477,8 @@ published or deployed.
 
 * **The armour** is painted plate by plate: washes, creases, chips and raised strokes where the cover has them.
 * **The tracks** carry mud: cracked clay on the near one, flakes and strands on the far one. Each shoe has four tread
-  bars.
+  bars. The near track leans as far as the cover's. A hem of torn mud hangs over its head from the skirt, and dark
+  strands fill the gap beside it.
 * **The dust** hangs in the cover's brush strokes, with dark crumbs lying over them. The cloud beside the gun turns
   with the turret, and a brown bank stands behind the turret's tail.
 * **The turret's tail** ends as a rack does. The wide picture runs on past the cover's left edge, and there the rails,
@@ -11486,7 +11487,8 @@ published or deployed.
   is our own.
 * **The gun and the plate beside it.** The ring at the sleeve is the cover's few tapered strokes where two bright hoops
   were, and the far plate shows its cool bare paint.
-* **The thrown mud** is torn into pointed shards, with crumbs and threads of root between them.
+* **The thrown mud** is torn into rags ten to twenty of the cover's pixels wide, with crumbs and threads of root
+  between them.
 * **The ground** is ragged slabs of churned mud, wet and black at the lower right.
 * **The sky** was fitted again on Godot 4.8, and its dark plume is thinner.
 * **The ride** shows in the earth: each time the bow drops hard, every few seconds, it shakes dust and clods loose.
@@ -11508,6 +11510,8 @@ Changed: `cover_hero.gd`, `cover_scene.gd` and `vehicle.gd`. How the parts work 
 * A ruler-straight line ran through the dust below the hull: the lower edge of the black hollow behind it. The shade
   now runs out over the ground and ends ragged.
 * Under the far fender a wedge of dust showed where the cover is dark. A torn flap hangs there now, behind the track.
+* The dust that a slam shakes loose stood grey before the dark far track, because it had been lightened with white. It
+  is now mixed with the dust's own brown.
 * 32 colours and three constants of the tank's first version were left over, and are deleted.
 
 In the hardest drops a wedge of sky a few pixels wide still opens between the gun and the far plate. That is the wedge
@@ -11517,6 +11521,14 @@ the cover paints there, not a hole.
 
 On Godot 4.8, with the finished files unless it says otherwise:
 
+* **The title was seen in the real engine**, but not on this Mac. The load here never fell far enough for a window, so
+  the same official build drew it on a remote Linux machine without a graphics card (`devin-run`, Mesa's software
+  OpenGL). Eleven moments from 0.10 to 39 seconds, a hard drop among them, show no floating part and no gap, and the
+  log has no script or shader error. Five of them show the version just before the last, which differs only in tones.
+  An earlier version was drawn on both machines: the tank and the painted layers fit almost to the pixel, and only what
+  is scattered by chance lies elsewhere.
+* With Camera Motion off the title stands still. Three pictures over 28 frames are the same to the last byte, and with
+  it on again the picture moves. This too was drawn on that machine.
 * The gate's own commands for the title and what stands near it pass without a window: `simulation` 1,736 checks,
   `blue_hour` 2,046, `wreck_continuity` 1,003, `pc_play_menu` 527, `pc_tactical_world` 176, `pc_frontdoor` 141,
   `pc_tactical_scaling` 80, `field_endurance` 71, `surface_bounce` 18, `range_coach` and `geometry`. `simulation` has
@@ -11526,23 +11538,26 @@ On Godot 4.8, with the finished files unless it says otherwise:
 * Of eight Python tests that read the documents seven pass. `tests.test_player_reference` has one error,
   `test_mossel_defense_uses_the_approved_restoration`: another session has taken the Mossel pictures out. It does not
   come from this work.
-* The practice range and the tank on its own look exactly as before: six pictures from the committed and the new
-  version, drawn on the same day, are the same to the last pixel. The last fixes came later. They touch only the two
-  files that draw the title and nothing else.
+* The practice range and the tank on its own look exactly as before: six pictures with the old and the new
+  `vehicle.gd`, drawn on the same machine, are the same to the last pixel.
 * The colours are nearer to the cover's. At the opening the mean difference over the whole cover (Lab) is 3.08, where
   the version of 24 December has 5.11 on the same engine; on the tank and the ground it is 3.90, where it was 5.55.
-  This was measured on commit `8c8d9ad`, before the last fixes.
+  This was measured on this Mac on commit `8c8d9ad`. The finished version, drawn on the Linux machine, has 3.18 and
+  3.72. Averaged over six moments, no patch of 80 by 40 cover pixels on the tank or the ground is more than about 5 L
+  lighter or darker than the cover's.
+* The thin openings in the tank were measured at 41 moments of the first 40 seconds. Together they cover 931 square
+  cover pixels on average, where commit `288034e` had 1,079. A few small ones at the foot of the near belt and in the
+  turret's tail moved or grew, the largest of them to 77. None shows as a hole in the pictures from the engine.
 * On the cloth of the tail the fine light and dark now lie where the cover has them: the correlation is 0.84 to 0.90,
   where it was 0.22 to 0.50. This was measured on drawings made without the engine.
-* The title draws about 583,000 faces where the version of 24 December drew 779,000, and 5,340 particles where it drew
+* The title draws about 589,000 faces where the version of 24 December drew 779,000, and 5,340 particles where it drew
   6,954.
 
 ### Not checked
 
-* **The last fixes have not been seen in the engine.** These are all of the points under "Found on the way" but the
-  first, the turret's tail, the gun's ring, the shards, the slabs on the ground, the threads, and small corrections of
-  tone. They were judged on drawings made without the engine, from the same shapes and shaders. The engine's own stills,
-  the title with Camera Motion off, and the two tests that drive the original game (`pc_frontdoor_live`,
+* **This Mac's graphics card has not drawn the finished version**, only that of commit `8c8d9ad`. The remote pictures
+  were drawn without anisotropic filtering, because Mesa 23.2 hangs in it on this scene, so the ground looks a little
+  sharper here. The engine's stills on this Mac and the two tests that drive the original game (`pc_frontdoor_live`,
   `pc_frontdoor_standard`) wait for a quiet Mac. `zsh artifacts/title-replica-20261224/last-look.zsh` runs them one
   after the other and refuses before that.
 * The full gate, the full Python suite, the browser edition and the packaged apps. Web Play and the packaged apps hold
@@ -11556,9 +11571,8 @@ by the picture. The runner that is left asks about both.
 
 ### What is left
 
-* The thrown mud is still a little crisper than the painting's.
-* The ground at the lower right (cover x 840 to 920, y 1360 to 1380) is 5 to 7 L darker than the cover's.
-* Below the near skirt a dark band comes first; on the cover the track's shoes begin there at once.
+* The thrown mud still has harder edges than the painting's.
+* The ground at the lower right lies in flat slabs where the painter has curls.
 * The source-only package leaves out `cover_finish_v1.json`. There the title keeps the plain tank it had, under the new
   sky, dust and mud.
 

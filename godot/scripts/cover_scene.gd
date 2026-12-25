@@ -589,15 +589,18 @@ void fragment(){
  if(own.z<-3.4){
   vec2 wave=vec2(noise(ride*vec2(11.0,2.2)),noise(ride*vec2(11.0,2.2)+31.7))-0.5;
   vec2 crumb=vec2(texture(grit_tile,ride*vec2(0.11,0.020)).r,texture(grit_tile,ride*vec2(0.11,0.020)+0.37).r)-0.5;
-  vec4 s=slabs(ride*vec2(19.0,3.3)+0.9*wave+0.8*crumb);
-  vec4 great=slabs(ride*vec2(8.5,1.7)+0.6*wave+0.45*crumb+7.3);
+  vec4 s=slabs(ride*vec2(21.0,2.0)+0.9*wave+0.8*crumb);
+  vec4 great=slabs(ride*vec2(10.5,1.15)+0.6*wave+0.45*crumb+7.3);
   if(great.z>0.62&&great.x<0.95)s=great;
   float grit=texture(grit_tile,ride*vec2(3.1,0.62)).r-0.5;
   float face=1.0-smoothstep(0.0,0.85,s.x);
-  float tone=(0.05+0.55*face*face)*(0.45+0.95*fract(s.z*9.7))+0.10*s.y*face+0.16*grit;
+  float tone=(0.09+0.52*face)*(0.55+0.75*fract(s.z*9.7))+0.12*s.y*face+0.16*grit;
   float ridge=smoothstep(-6.60,-4.70,low+0.7*wave.x);
-  tone=(tone+0.22*ridge)*(1.0-mix(0.92,0.62,ridge)*s.w)*mix(mix(0.10,0.42,ridge),1.0,smoothstep(0.0,0.09,s.x));
+  tone=(tone+0.22*ridge)*(1.0-mix(0.80,0.34,ridge)*s.w)*mix(mix(0.25,0.66,ridge),1.0,smoothstep(0.0,0.09,s.x));
   float lip=smoothstep(0.0,0.07,s.x)*(1.0-smoothstep(0.07,0.22,s.x))*smoothstep(0.25,0.65,fract(s.z*5.3))*(1.0-0.8*s.w)*(1.0-smoothstep(0.05,0.20,fwidth(s.x)));
+  // Towards the lower edge the crust sinks into shade.
+  tone=min(tone,mix(0.30,0.95,ridge));
+  lip*=mix(0.20,1.0,ridge);
   // Under the crust, at the lower edge, the earth is wet: black, with cold light on its lips.
   float wet=smoothstep(-5.20,-5.75,low+0.5*wave.x)*smoothstep(0.42,0.10,side);
   soil=mix(vec3(0.040,0.018,0.011),vec3(0.60,0.345,0.215),clamp(tone,0.0,1.0))*mix(1.0,0.86,wet);
@@ -649,9 +652,9 @@ void vertex(){
   // A lump sinks into the crust as that breaks up round it.
   VERTEX*=mix(1.0,0.40,broken);
  }else{
-  float size=mix(0.010,0.036,pick.x*pick.x)*mix(0.60,1.0,broken);
-  float lean=mix(0.45,1.40,pick.y)*mix(0.20,1.0,broken);
-  float way=mix(-0.9,0.9,fract(pick.z*5.3));
+  float size=mix(0.012,0.050,pick.x)*mix(0.70,1.0,broken);
+  float lean=mix(0.55,1.55,pick.y)*mix(0.55,1.0,broken);
+  float way=mix(-1.5,1.5,fract(pick.z*5.3));
   vec3 n=vec3(sin(lean)*sin(way),cos(lean),-sin(lean)*cos(way));
   vec3 t=vec3(cos(way),0.0,sin(way));
   vec3 b=cross(t,n);
@@ -677,7 +680,7 @@ void fragment(){
   // Dark at the foot, light towards the raised lip, and a hair of the fire along it.
   float torn=texture(billow_tile,own.xy*0.09+pick.xy).r-0.5;
   float face=smoothstep(-0.95,0.90,own.y);
-  float tone=clamp(0.03+0.52*face*face+0.13*own.x+0.75*torn+0.22*(pick.y-0.5),0.0,1.0);
+  float tone=clamp(0.10+0.58*face+0.13*own.x+0.75*torn+0.22*(pick.y-0.5),0.0,1.0);
   float lip=(1.0-smoothstep(0.06,0.34,inner))*smoothstep(-0.05,0.60,own.y)*step(0.22,pick.z);
   vec3 slab=COLOR.rgb*mix(0.30,1.32,tone)+vec3(0.10,0.050,0.028)*lip;
   ALBEDO=mix(slab,dust*(0.48+0.55*tone+0.10*lip),0.55*veil);
@@ -1002,7 +1005,7 @@ func _ground() -> void:
 				var size := 1.0 if i == 0 else 0.16+0.62*pow(rng.randf(),2.5)
 				shape = Basis(Vector3.UP,rng.randf()*TAU if i else 0.4).scaled(Vector3(1.0,1.15,0.9)*0.1*size)
 			crust.set_instance_transform(i,Transform3D(shape,at))
-			crust.set_instance_color(i,Color("24110a").lerp(Color("8a5232"),pow(rng.randf(),2.0)))
+			crust.set_instance_color(i,Color("3a1d10").lerp(Color("9c5e3b"),pow(rng.randf(),1.2)))
 			crust.set_instance_custom_data(i,Color(at.z,rng.randf(),0,0))
 		crust.custom_aabb = AABB(Vector3(-3,-0.3,-8.5),Vector3(10,1,7.5))
 		var node := MultiMeshInstance3D.new()
@@ -1025,7 +1028,7 @@ func _slabs(count: int) -> ArrayMesh:
 		var corners := rng.randi_range(2,4)
 		var knock := rng.randf_range(0.10,0.26)
 		var swing := rng.randf()*TAU
-		var curl := rng.randf_range(0.25,0.65)
+		var curl := rng.randf_range(0.35,1.0)
 		var rim: Array[Vector2] = []
 		for k in ROUND:
 			var turn := TAU*k/ROUND
@@ -1100,10 +1103,10 @@ const EARTH_WASH := [
 	"522c1903 5e321d03 6a392103 77402503 83462903 914e2e03 a0563303 ae5e3903 c8764ea0 b0643cac 6a382050 eb996003 78413103 64382d03 56322d03 4b2e2a03 422c2803 37282503 30242103 2c211e03 2b1f1d03 2b1d1b03 9d675f03 c4796a03 4d2c2534 080305e2",
 	"2a170d03 301a1003 361e1203 3c211403 42251703 49291a03 502e1d03 eb905f52 6a4230c0 4a2a18d9 3a261d62 43322e33 eb813e10 542e2603 4b2c2803 462c2803 402c2803 34262303 2c211e03 2a1f1d03 2b1f1d03 2b1e1c03 0a070603 3e2a270a 4322171a 582a17e4",
 	"20110a03 24140b03 29160d03 2e190e17 331b1019 381f1210 3e221431 88553aaa 503020e7 4c2a19fc 462b1bb5 3c1f0e5a 1404031a 351c1a03 40252203 5a30161a 5a30161f 201a1811 281b1903 4a221214 52240f24 4a1e0d1a 05030324 2819172e 532d2033 ab5224f4",
-	"331b0f03 3b201203 43241418 4a28163e 522c194c 5b311c4f 64361e7c 6f3e29c8 703d21e7 9c522cfe b2673af2 452113ad 22100e31 93645c03 3e252203 5c31184c 6a3a1a57 4a241329 4a221224 5224102e 5e2a1242 5a281242 37252233 2a161138 42201342 b05b31f7",
-	"45251503 4f2b1808 59301b33 64361f5a 6e3c2274 7a43268e 864a2aa9 935c43c8 a35c36e7 eb9b60fe a05631fe 713c22f2 45281e2d 402a2701 714b3701 1a161409 834c342a 1d111040 0807072c 140f0e38 3a1e1448 5a321e44 1e141242 2a141147 522c1d61 a9582ffb",
-	"43241403 4d291715 572f1a3d 61341d5a 6b3a2074 7740248e 834728a9 ba714fc8 ab6138e7 c7723ffe 934e27fe 8f4b2afc 532f223b 0c05050a 85544612 4227231c 51322b37 3a221e57 3a1d1458 1c0d0a18 2c150d44 653a2264 311e1c5c 31191285 592f1da8 7a3f20fe",
-	"3a1f1103 4223141f 4b28163d 542d195a 5d311c74 67371f8e 723c22a9 b2694cc8 86492be7 784023fe 854426fe 854729fe 592d1d51 1109083a 2012114b 2f1c1950 28171544 23120f8a 6e3a22c8 5a2f1a98 4a2616ac 5e321d9c 4d2414bd 633017e0 7b3d1cf2 924725fe",
+	"331b0f03 3b201203 43241418 4a28163e 522c194c 5b311c4f 64361e7c 6f3e29c8 703d21e7 9c522cfe b2673af2 452113ad 22100e31 93645c03 3e252203 5c31184c 6a3a1a57 4a241329 4a221224 5224102e 5e2a1242 5a281242 6a2e1652 62301d50 42201342 b05b31f7",
+	"45251503 4f2b1808 59301b33 64361f5a 6e3c2274 7a43268e 864a2aa9 935c43c8 a35c36e7 eb9b60fe a05631fe 713c22f2 45281e2d 402a2701 714b3701 1a161409 834c342a 1d111040 0807072c 140f0e38 3a1e1450 5a321e6c 2c191356 3a1d175c 522c1d61 a9582ffb",
+	"43241403 4d291715 572f1a3d 61341d5a 6b3a2074 7740248e 834728a9 ba714fc8 ab6138e7 c7723ffe 934e27fe 8f4b2afc 532f223b 0c05050a 85544612 4227231c 51322b37 3a221e57 3a1d1458 1c0d0a18 4824167c 4a2a1a74 46291f72 42221894 592f1da8 7a3f20fe",
+	"3a1f1103 4223141f 4b28163d 542d195a 5d311c74 67371f8e 723c22a9 b2694cc8 86492be7 784023fe 854426fe 854729fe 592d1d51 1109083a 2012114b 2f1c1950 28171544 23120f8a 6e3a22c8 6b3a22b4 5e321dbc 55301ca4 4d2414bd 633017e0 7b3d1cf2 924725fe",
 	"2e180e03 351c101f 3c20123d 4324145a 4a271674 532c198e 5b301ba9 814b39c8 5f331de7 673723fe 482513fe 633019fe 582a1798 160c0b7f 1c15138a 311b128b 70402a80 70402698 925230cc 8a4a2ce4 723c22cc 673519d6 a55d36fb a85d32fe b7693bfe a45f39fe",
 	"2b160d03 311a0f1b 381d1136 3e211350 45241567 4c28177e 542c1997 653a2bb2 5b2e1acd 5f331ffd 60311cfd 3d1e10fd 462716f4 442112d5 6c381fbf 753f22d4 894c2ce2 8b502ff0 96532ef4 a9643df6 dd8754f9 d37f50fc b3714cfd a5694afd 553125fd 693326fd",
 	"321b0f03 3a1f1118 42231430 49271646 512b185a 5a2f1b6e 63341e84 6d39219b 753920b3 6a3218c5 b05c38c5 b8613bc5 8b4424c5 9a5632c3 80492ebf 5f3823c3 55301ec5 563221c5 4b2c1fc5 3e2418c5 311d12c5 3e2519c5 43271bc5 3a2016c5 3c2219c5 4a2a1cc5"]
@@ -1808,7 +1811,7 @@ static func _heaped(at: Vector2) -> float:
 
 # How much light the painter left on the mud: a figure to every 30 of the cover's pixels, across
 # from 150 and down from 610 below the frame's top. A step is a twentieth of full light.
-const MUD_LIGHT := ["653333322233222222333","862332222335222233334","972333322355433222222","b94223332354443333333","d96223344344444443343","b96421342335457755565","ba7432223457879a98988","6775534777aabbbcddeee","99898899aabbbbabbac88"]
+const MUD_LIGHT := ["653333322233222222333","862332222335222233334","972333322356333222222","b94223363365443333333","d96223376354444443343","b96521353336547755565","ba7332223357869a98988","6775534777aabbbcddeee","99898899aabbbbabbac88"]
 
 func _mud_light(at: Vector2) -> float:
 	var x := clampf((at.x-150.0)/30.0,0.0,19.99)
@@ -1847,7 +1850,7 @@ void vertex(){
 float solid(vec2 at){return texture(hole_tile,abs(2.0*fract(0.5*at)-1.0)).r;}
 void fragment(){
  mat2 turn=mat2(vec2(lie.x,-lie.y),lie.yx);
- float scale=mix(2.4,5.0,fract(life.y*11.93+0.37));
+ float scale=mix(1.15,2.7,fract(life.y*11.93+0.37));
  vec2 at=turn*metres*scale+lie.zw;
  float front=COLOR.a;
  float thick=solid(at);
@@ -1871,9 +1874,9 @@ void fragment(){
  float wide=36.0*up/scale;
  float hair=smoothstep(0.1,0.8,wide)*(1.0-smoothstep(1.4,2.8,wide))*smoothstep(0.25,0.75,turned)*smoothstep(-0.02,0.10,mood);
  // Deep contrast where the wave is dark, hardly any where the light dust hangs in it.
- float tone=2.4*(front-0.68)+3.4*mood+0.75*turned+0.45*fold*step(0.0,mood)+0.5*grain+COLOR.r-1.0;
+ float tone=2.2*(front-0.70)+3.4*mood+1.15*turned+0.45*fold*step(0.0,mood)+0.5*grain+COLOR.r-1.0;
  tone=min(tone,0.6+0.2*(tone-0.6));
- tone=exp(tone*mix(0.60,0.22,smoothstep(0.12,0.45,here.b)));
+ tone=exp(tone*mix(0.58,0.26,smoothstep(0.12,0.45,here.b)));
  float light=1.45*here.b*tone;
  vec3 mud=light*mix(0.62,1.0,smoothstep(0.0,0.06,up))*vec3(1.0,0.525-0.02*light,0.285+0.05*light)+hair*mix(0.55,0.2,here.a)*front*vec3(0.80,0.34,0.13);
  // The flame-coloured shard above the crest.
@@ -2120,7 +2123,7 @@ func _slam() -> void:
 		var at := Vector2(rng.randf_range(-60.0,1010.0),rng.randf_range(660.0,790.0))
 		if _thick(at) < 0.3 or (at.x > 330.0 and at.x < 800.0): continue
 		var air := _wash.get_pixel(clampi(roundi((at.x+560.0)/64.0),0,25),clampi(roundi((at.y-400.0)/40.0),0,12))
-		places.append([_place(at,-4.7),_outward(at.x),Color(air.lightened(0.10),0.55)])
+		places.append([_place(at,-4.7),_outward(at.x),Color(air.lerp(Color("a5623c"),0.22),0.55)])
 	var dust := CPUParticles3D.new()
 	_sow(dust,places,2.1,Vector2(0.25,0.70),20.0)
 	var puff := QuadMesh.new()

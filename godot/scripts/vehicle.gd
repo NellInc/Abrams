@@ -3032,10 +3032,11 @@ vec3 near_tread(float x,float belt,float phase,float low,vec3 n,float height,vec
  float under=smoothstep(-0.5,0.5,-lump.y/max(length(lump.xy),0.001));
  float tuck=max((1.0-smoothstep(0.0,0.42,gap))*under,0.55*(1.0-smoothstep(0.0,0.09,gap)));
  tuck=max(tuck,0.7*(1.0-smoothstep(0.0,0.007,abs(split))));
- // Light falls on the middle of the track, further out at the top; the skirt shades its head.
- float middle=exp(-pow((x-mix(0.0,0.08,smoothstep(0.71,0.84,height)))/0.20,2.0));
- float open=mix(0.12,1.0,1.0-smoothstep(0.85,0.92,height))*mix(0.32,1.0,middle);
- open*=smoothstep(0.0,0.050,0.316-abs(x)-0.05*grit(bed*13.0+9.0));
+ // Light falls on the middle of the track, further out at the top; the skirt shades its head,
+ // the more so towards the hull.
+ float middle=exp(-pow((x-mix(0.02,0.13,smoothstep(0.71,0.86,height)))/0.22,2.0));
+ float open=mix(0.12,1.0,1.0-smoothstep(0.0,0.07,height-0.885-0.10*x))*mix(0.32,1.0,middle);
+ open*=smoothstep(0.0,mix(0.050,0.024,smoothstep(-0.05,0.05,x)),0.316-abs(x)-0.03*grit(bed*13.0+9.0));
  float worm=texture(tooth_tile,1.3*bed,0.7).r-0.5;
  float lit=roll*(1.0-0.85*tuck)*mix(0.75,1.15,tone)*(1.0+0.3*worm);
  vec3 ink=mix(vec3(0.070,0.026,0.020),vec3(0.290,0.204,0.212),open*lit*smoothstep(0.22,0.95,sky));
@@ -3153,7 +3154,7 @@ void vertex(){
  if(has_finish && VERTEX.x>0.0){
   // On the cover the near track leans away and narrows as it comes down off its idler.
   float fall=clamp(0.97-VERTEX.y,0.0,0.45)*smoothstep(-2.7,-3.2,VERTEX.z);
-  VERTEX.x=1.45+(VERTEX.x-1.45)*(1.0-0.9*fall)-0.5*fall;
+  VERTEX.x=1.45+(VERTEX.x-1.45)*(1.0-0.91*fall)-0.363*fall;
  }
 }
 void fragment(){
@@ -3312,9 +3313,9 @@ func _track_edges() -> MeshInstance3D:
 			var out := rest.basis.x*float(sign_x)
 			var hub := rest.origin+out*0.345
 			var depth := out*0.049
-			# The ends that face the hull lie in its shade.
-			var shade := (0.82+0.12*sin(part.bone*4.18))*(1.0 if rest.origin.x*sign_x > 0.0 else 0.34)
-			var tint := Color(shade,shade*0.86,shade*0.74)
+			# The ends that face the hull lie in its shade, where no sky reaches them.
+			var shade := (0.82+0.12*sin(part.bone*4.18))*(1.0 if rest.origin.x*sign_x > 0.0 else 0.20)
+			var tint := Color(shade,shade*0.86,shade*0.74) if rest.origin.x*sign_x > 0.0 else Color(shade,shade*0.50,shade*0.34)
 			for i in 10:
 				var a := TAU*i/10.0
 				var b := TAU*(i+1)/10.0
