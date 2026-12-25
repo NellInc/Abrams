@@ -539,6 +539,7 @@ void sky(){
 const DIRT_SHADER := """shader_type spatial;
 render_mode unshaded;
 uniform sampler2D grit_tile : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D hole_tile : filter_linear_mipmap_anisotropic, repeat_disable;
 uniform float travel_distance = 0.0;
 uniform float atmosphere_time = 14.0;
 varying vec3 world;
@@ -551,35 +552,10 @@ void vertex(){
  own=VERTEX;
  world=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;
 }
-// Churned mud in curls that lie like shingles: each one covers the foot of the next
-// behind it. Gives how far below its raised lip a place lies, where across the slab, the
-// slab's own chance, and how deep the place lies in the gap before the next lip.
-vec4 slabs(vec2 p){
- vec2 home=floor(p);
- vec4 face=vec4(1.0,0.0,0.5,0.0);
- float first=1e6;
- float gap=0.0;
- for(int j=-1;j<=2;j++)for(int i=-1;i<=1;i++){
-  vec2 cell=home+vec2(float(i),float(j));
-  vec3 r=chance(cell);
-  float middle=cell.y+0.15+0.7*r.y;
-  float x=p.x-cell.x-0.15-0.7*r.x;
-  float across=x/mix(0.60,1.10,r.z);
-  float wide=1.0-across*across;
-  if(wide<=0.0)continue;
-  float lip=mix(0.20,0.85,fract(r.x*7.3))*sqrt(wide)+(fract(r.y*5.7)-0.5)*1.1*x;
-  float below=middle+lip-p.y;
-  if(below>0.0){
-   if(middle<first){first=middle;face.xyz=vec3(below,across,r.z);}
-  }else{
-   gap=max(gap,(1.0+below*2.6)*smoothstep(0.0,0.35,wide));
-  }
- }
- face.w=gap;
- return face;
-}
+// Churned mud: how far the nearest hollow is, and two chances of its own.
+vec3 web(vec2 at){return texture(hole_tile,abs(2.0*fract(0.5*at)-1.0)).rgb;}
 void fragment(){
- // The slabs ride past; the light on them stands where the cover has it. `low` runs down
+ // The mud rides past; the light on it stands where the cover has it. `low` runs down
  // the picture and `side` to its left.
  vec2 ride=vec2(own.x,own.z-travel_distance);
  float low=own.z-0.825*own.x;
@@ -588,27 +564,34 @@ void fragment(){
  vec3 soil=dust;
  if(own.z<-3.4){
   vec2 wave=vec2(noise(ride*vec2(11.0,2.2)),noise(ride*vec2(11.0,2.2)+31.7))-0.5;
-  vec2 crumb=vec2(texture(grit_tile,ride*vec2(0.11,0.020)).r,texture(grit_tile,ride*vec2(0.11,0.020)+0.37).r)-0.5;
-  vec4 s=slabs(ride*vec2(21.0,2.0)+0.9*wave+0.8*crumb);
-  vec4 great=slabs(ride*vec2(10.5,1.15)+0.6*wave+0.45*crumb+7.3);
-  if(great.z>0.62&&great.x<0.95)s=great;
+  // Laid along the picture, not along the road, the hollows are round to the eye.
+  float down=ride.y-0.825*ride.x;
+  // The pattern is mirrored, so it is turned and pushed about until no two halves match.
+  vec2 push=vec2(noise(ride*vec2(2.3,0.24)+3.9),noise(ride*vec2(2.3,0.24)+17.3))-0.5;
+  vec2 at=mat2(vec2(0.80,0.60),vec2(-0.60,0.80))*vec2(ride.x+0.23*down,down*0.098)*2.5+0.16*push+0.03*wave;
+  vec3 near=web(at);
+  // Every hollow has a lit and a shaded side; where two meet, the mud stands up in a ridge.
+  float e=0.012;
+  vec2 slope=(near.r-vec2(web(at+vec2(e,0.0)).r,web(at+vec2(0.0,e)).r))/e*0.12;
+  float turned=dot(slope,vec2(0.78,-0.29)+1.1*(near.gb-0.5));
   float grit=texture(grit_tile,ride*vec2(3.1,0.62)).r-0.5;
-  float face=1.0-smoothstep(0.0,0.85,s.x);
-  float tone=(0.09+0.52*face)*(0.55+0.75*fract(s.z*9.7))+0.12*s.y*face+0.16*grit;
+  float tone=0.06+0.31*smoothstep(0.10,0.70,near.r)*(0.3+1.4*near.g)+0.20*turned+0.26*grit;
   float ridge=smoothstep(-6.60,-4.70,low+0.7*wave.x);
-  tone=(tone+0.22*ridge)*(1.0-mix(0.80,0.34,ridge)*s.w)*mix(mix(0.25,0.66,ridge),1.0,smoothstep(0.0,0.09,s.x));
-  float lip=smoothstep(0.0,0.07,s.x)*(1.0-smoothstep(0.07,0.22,s.x))*smoothstep(0.25,0.65,fract(s.z*5.3))*(1.0-0.8*s.w)*(1.0-smoothstep(0.05,0.20,fwidth(s.x)));
+  tone=(tone+0.22*ridge)*mix(0.62,1.0,ridge);
+  // A hair of light runs round the lit side of a hollow.
+  float ring=0.30+0.22*near.b;
+  float lip=smoothstep(ring-0.22,ring,near.r)*(1.0-smoothstep(ring,ring+0.16,near.r))*smoothstep(0.10,0.85,turned)*smoothstep(0.25,0.75,near.g);
   // Towards the lower edge the crust sinks into shade.
   tone=min(tone,mix(0.30,0.95,ridge));
-  lip*=mix(0.20,1.0,ridge);
+  lip*=mix(0.30,1.0,ridge);
   // Under the crust, at the lower edge, the earth is wet: black, with cold light on its lips.
   float wet=smoothstep(-5.20,-5.75,low+0.5*wave.x)*smoothstep(0.42,0.10,side);
   soil=mix(vec3(0.040,0.018,0.011),vec3(0.60,0.345,0.215),clamp(tone,0.0,1.0))*mix(1.0,0.86,wet);
   soil+=mix(vec3(0.40,0.225,0.135),vec3(0.36,0.31,0.31),wet)*lip;
   // Here and there a wet grain catches the light.
-  vec2 cell=ride*vec2(33.0,5.0);
+  vec2 cell=at*vec2(13.0,13.0);
   vec3 grain=chance(floor(cell)+3.7);
-  soil=mix(soil,vec3(0.90,0.68,0.54),step(0.87,grain.z)*(1.0-smoothstep(0.10,0.26,length(fract(cell)-0.28-0.44*grain.xy)))*(0.5+0.5*grain.x));
+  soil=mix(soil,vec3(0.90,0.68,0.54),step(0.90,grain.z)*(1.0-smoothstep(0.08,0.20,length(fract(cell)-0.28-0.44*grain.xy)))*(0.5+0.5*grain.x));
   // To the left, dust lies over all of it.
   soil=mix(soil,dust*(0.78+0.62*tone+0.35*lip),0.80*max(smoothstep(0.02,0.62,side),smoothstep(-4.75,-4.05,low+0.7*wave.y)));
  }
@@ -625,7 +608,7 @@ void fragment(){
  ALBEDO=soil;
 }"""
 
-# The crust before the tank: slabs that lie flat in the soil until the tracks come near, then
+# The loose crust before the tank: slabs that lie flat in the soil until the tracks come near, then
 # break up and stand on edge against the light. The belt comes round again out of sight, under
 # the bow. Wet, it draws a whole lump instead, black but for a cold gleam along its top.
 const CRUST_SHADER := """shader_type spatial;
@@ -972,6 +955,7 @@ func _ground() -> void:
 	_dirt_material.shader = Shader.new()
 	_dirt_material.shader.code = DIRT_SHADER
 	_dirt_material.set_shader_parameter("grit_tile",_dust_tiles[1])
+	_dirt_material.set_shader_parameter("hole_tile",_dust_tiles[2])
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(100,100)
 	var ground := MeshInstance3D.new()
@@ -989,7 +973,7 @@ func _ground() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1988
 	# [mesh, how many, across, wet]: the ridge on the far side, stray slabs under the dust, wet lumps
-	for field in [[_slabs(6),150,Vector2(-2.4,0.9),false],[_slabs(4),90,Vector2(0.9,6.4),false],[_lump(),150,Vector2(-2.2,0.7),true]]:
+	for field in [[_slabs(6),60,Vector2(-2.4,0.9),false],[_slabs(4),40,Vector2(0.9,6.4),false],[_lump(),150,Vector2(-2.2,0.7),true]]:
 		var crust := MultiMesh.new()
 		crust.transform_format = MultiMesh.TRANSFORM_3D
 		crust.use_colors = true
@@ -1005,7 +989,7 @@ func _ground() -> void:
 				var size := 1.0 if i == 0 else 0.16+0.62*pow(rng.randf(),2.5)
 				shape = Basis(Vector3.UP,rng.randf()*TAU if i else 0.4).scaled(Vector3(1.0,1.15,0.9)*0.1*size)
 			crust.set_instance_transform(i,Transform3D(shape,at))
-			crust.set_instance_color(i,Color("3a1d10").lerp(Color("9c5e3b"),pow(rng.randf(),1.2)))
+			crust.set_instance_color(i,Color("2e170d").lerp(Color("9c5e3b"),pow(rng.randf(),2.0)))
 			crust.set_instance_custom_data(i,Color(at.z,rng.randf(),0,0))
 		crust.custom_aabb = AABB(Vector3(-3,-0.3,-8.5),Vector3(10,1,7.5))
 		var node := MultiMeshInstance3D.new()
@@ -1014,9 +998,9 @@ func _ground() -> void:
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(node)
 
-# A handful of slabs of dried mud: rounded, with a few blunt corners, their edges curled up.
+# A handful of slabs of dried mud: round and nearly flat, their edges curled up a little.
 func _slabs(count: int) -> ArrayMesh:
-	const ROUND := 11
+	const ROUND := 14
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1988+count
 	var points := PackedVector3Array()
@@ -1026,13 +1010,13 @@ func _slabs(count: int) -> ArrayMesh:
 	for i in count:
 		var at := Vector3(rng.randfn(),0.0,rng.randfn())
 		var corners := rng.randi_range(2,4)
-		var knock := rng.randf_range(0.10,0.26)
+		var knock := rng.randf_range(0.03,0.12)
 		var swing := rng.randf()*TAU
-		var curl := rng.randf_range(0.35,1.0)
+		var curl := rng.randf_range(0.15,0.55)
 		var rim: Array[Vector2] = []
 		for k in ROUND:
 			var turn := TAU*k/ROUND
-			rim.append(Vector2.from_angle(turn)*(1.0+knock*cos(corners*turn+swing)+rng.randf_range(-0.07,0.07))*Vector2(1.0,0.78))
+			rim.append(Vector2.from_angle(turn)*(1.0+knock*cos(corners*turn+swing)+rng.randf_range(-0.03,0.03))*Vector2(1.0,0.66))
 		for k in ROUND:
 			var a := rim[k]
 			var b := rim[(k+1)%ROUND]
@@ -1106,8 +1090,8 @@ const EARTH_WASH := [
 	"331b0f03 3b201203 43241418 4a28163e 522c194c 5b311c4f 64361e7c 6f3e29c8 703d21e7 9c522cfe b2673af2 452113ad 22100e31 93645c03 3e252203 5c31184c 6a3a1a57 4a241329 4a221224 5224102e 5e2a1242 5a281242 6a2e1652 62301d50 42201342 b05b31f7",
 	"45251503 4f2b1808 59301b33 64361f5a 6e3c2274 7a43268e 864a2aa9 935c43c8 a35c36e7 eb9b60fe a05631fe 713c22f2 45281e2d 402a2701 714b3701 1a161409 834c342a 1d111040 0807072c 140f0e38 3a1e1450 5a321e6c 2c191356 3a1d175c 522c1d61 a9582ffb",
 	"43241403 4d291715 572f1a3d 61341d5a 6b3a2074 7740248e 834728a9 ba714fc8 ab6138e7 c7723ffe 934e27fe 8f4b2afc 532f223b 0c05050a 85544612 4227231c 51322b37 3a221e57 3a1d1458 1c0d0a18 4824167c 4a2a1a74 46291f72 42221894 592f1da8 7a3f20fe",
-	"3a1f1103 4223141f 4b28163d 542d195a 5d311c74 67371f8e 723c22a9 b2694cc8 86492be7 784023fe 854426fe 854729fe 592d1d51 1109083a 2012114b 2f1c1950 28171544 23120f8a 6e3a22c8 6b3a22b4 5e321dbc 55301ca4 4d2414bd 633017e0 7b3d1cf2 924725fe",
-	"2e180e03 351c101f 3c20123d 4324145a 4a271674 532c198e 5b301ba9 814b39c8 5f331de7 673723fe 482513fe 633019fe 582a1798 160c0b7f 1c15138a 311b128b 70402a80 70402698 925230cc 8a4a2ce4 723c22cc 673519d6 a55d36fb a85d32fe b7693bfe a45f39fe",
+	"3a1f1103 4223141f 4b28163d 542d195a 5d311c74 67371f8e 723c22a9 b2694cc8 86492be7 784023fe 854426fe 854729fe 592d1d51 1109083a 2012114b 2f1c1950 3a211858 23120f8a 6e3a22c8 6b3a22b4 5e321dbc 55301ca4 4d2414bd 633017e0 7b3d1cf2 924725fe",
+	"2e180e03 351c101f 3c20123d 4324145a 4a271674 532c198e 5b301ba9 814b39c8 5f331de7 673723fe 482513fe 633019fe 582a1798 160c0b7f 1c15138a 45261898 74422bb0 7a462bd0 925230cc 7c4328e0 723c22cc 673519d6 a55d36fb a85d32fe b7693bfe a45f39fe",
 	"2b160d03 311a0f1b 381d1136 3e211350 45241567 4c28177e 542c1997 653a2bb2 5b2e1acd 5f331ffd 60311cfd 3d1e10fd 462716f4 442112d5 6c381fbf 753f22d4 894c2ce2 8b502ff0 96532ef4 a9643df6 dd8754f9 d37f50fc b3714cfd a5694afd 553125fd 693326fd",
 	"321b0f03 3a1f1118 42231430 49271646 512b185a 5a2f1b6e 63341e84 6d39219b 753920b3 6a3218c5 b05c38c5 b8613bc5 8b4424c5 9a5632c3 80492ebf 5f3823c3 55301ec5 563221c5 4b2c1fc5 3e2418c5 311d12c5 3e2519c5 43271bc5 3a2016c5 3c2219c5 4a2a1cc5"]
 
@@ -1257,12 +1241,24 @@ func _weave_tiles() -> void:
 	holes.cellular_return_type = FastNoiseLite.RETURN_DISTANCE
 	holes.cellular_jitter = 1.0
 	holes.fractal_type = FastNoiseLite.FRACTAL_NONE
-	holes.frequency = 8.0/160.0
+	holes.frequency = 8.0/320.0
 	holes.domain_warp_enabled = true
 	holes.domain_warp_fractal_type = FastNoiseLite.DOMAIN_WARP_FRACTAL_NONE
-	holes.domain_warp_amplitude = 12.0
-	holes.domain_warp_frequency = 0.030
-	_dust_tiles.append(_tile(holes.get_image(160,160)))
+	holes.domain_warp_amplitude = 24.0
+	holes.domain_warp_frequency = 0.015
+	var far := holes.get_image(320,320).get_data()
+	holes.cellular_return_type = FastNoiseLite.RETURN_CELL_VALUE
+	var chance := holes.get_image(320,320).get_data()
+	holes.cellular_return_type = FastNoiseLite.RETURN_DISTANCE2_SUB
+	var fold := holes.get_image(320,320).get_data()
+	var web := PackedByteArray()
+	web.resize(4*far.size())
+	for i in far.size():
+		web[4*i] = far[i]
+		web[4*i+1] = chance[i]
+		web[4*i+2] = (chance[i]*137)%256
+		web[4*i+3] = fold[i]
+	_dust_tiles.append(_tile(Image.create_from_data(320,320,false,Image.FORMAT_RGBA8,web)))
 
 static func _tile(image: Image) -> ImageTexture:
 	image.generate_mipmaps()
@@ -1811,7 +1807,7 @@ static func _heaped(at: Vector2) -> float:
 
 # How much light the painter left on the mud: a figure to every 30 of the cover's pixels, across
 # from 150 and down from 610 below the frame's top. A step is a twentieth of full light.
-const MUD_LIGHT := ["653333322233222222333","862332222335222233334","972333322356333222222","b94223363365443333333","d96223376354444443343","b96521353336547755565","ba7332223357869a98988","6775534777aabbbcddeee","99898899aabbbbabbac88"]
+const MUD_LIGHT := ["763344544599653333433","97244334477f533464335","b824445446bc566332223","db53345e65a9786553344","fb93346fe576777853354","fd98316d865876ba44686","eea44334657ab7ac879aa","6996645ba7acfededdeef","9babaaddecdddecddbd9a"]
 
 func _mud_light(at: Vector2) -> float:
 	var x := clampf((at.x-150.0)/30.0,0.0,19.99)
@@ -1821,11 +1817,11 @@ func _mud_light(at: Vector2) -> float:
 	for row: String in rows: ends.append(lerpf(row.substr(int(x),1).hex_to_int(),row.substr(int(x)+1,1).hex_to_int(),fposmod(x,1.0)))
 	return lerpf(ends[0],ends[1],fposmod(y,1.0))/20.0
 
-# The body of that wave is torn mud, drawn as the cover draws it: flat plates punched with small
-# holes, shards with hollow sides and strands, which is what is left between round holes. What
-# lies deep in the wave is dark and whole, what lies before it is lit and torn. Each sheet is
-# cut out whole, never faded, so it needs no sorting and cannot flash; it tears from the
-# outside in.
+# The body of that wave is torn mud, drawn as the cover draws it. Between round holes there is left
+# a web of plates with hollow sides, and every hole has a facet of its own about it. The plates are bowed:
+# where two facets meet the light runs on, and it grows or dies towards the rim. A dark ground of such plates
+# is cut out whole, never faded, so it needs no sorting and cannot flash; it tears from the outside in. Over it
+# lie leaves of the same web that one can see through.
 const SHEET_SHADER := """shader_type spatial;
 render_mode unshaded, cull_disabled;
 uniform sampler2D hole_tile : filter_linear_mipmap, repeat_disable;
@@ -1846,75 +1842,86 @@ void vertex(){
  cover=lens.xy+lens.z*vec2(middle.x,-middle.y)/-middle.z;
  POSITION=PROJECTION_MATRIX*middle;
 }
-// How far the nearest hole is. Mirrored at its borders, the pattern has no seam to show.
-float solid(vec2 at){return texture(hole_tile,abs(2.0*fract(0.5*at)-1.0)).r;}
+// How far the nearest hole is, two chances of its own, and how far the fold with the next one's facet.
+// Mirrored at its borders, the pattern has no seam to show.
+vec4 web(vec2 at){return texture(hole_tile,abs(2.0*fract(0.5*at)-1.0));}
 void fragment(){
  mat2 turn=mat2(vec2(lie.x,-lie.y),lie.yx);
- float scale=mix(1.15,2.7,fract(life.y*11.93+0.37));
+ float scale=mix(1.3,2.7,fract(life.y*11.93+0.37));
+ float fine=scale/36.0;
  vec2 at=turn*metres*scale+lie.zw;
  float front=COLOR.a;
- float thick=solid(at);
+ vec4 own=web(at);
  // The holes widen from the outside in. No two sheets have the same outline.
  float drift=texture(grit_tile,UV*0.011+lie.zw*0.37).r-0.5;
  float leave=4.2*dot(UV-0.5,UV-0.5)+1.5*drift-0.05+0.9*(1.0-smoothstep(0.0,0.16,life.x))+0.9*smoothstep(0.60,1.0,life.x);
  // How far inside the wave, how high in it, how much light it takes there, how far the dust covers it.
  vec4 here=texture(heap,(cover-vec2(-180.0,620.0))/vec2(1060.0,240.0));
- vec3 dust=texture(wash,((cover-vec2(-560.0,400.0))/vec2(64.0,40.0)+0.5)/vec2(26.0,13.0)).rgb;
- leave+=1.3*smoothstep(0.60,0.28,here.r);
- float up=min(thick-mix(mix(0.16,0.47,front),0.97,clamp(leave,0.0,1.0)),solid(at.yx*0.83+0.41)-0.05);
+ leave+=1.3*smoothstep(0.95,0.25,here.r)+0.4*here.a;
+ float up=own.r-mix(mix(0.16,0.47,front),0.97,clamp(leave,0.0,1.0));
  if(up<0.0) discard;
- // One side of every strand is turned to the lamps, and here and there its edge draws a thread of fire.
- vec2 lamp=turn*vec2(-0.0052,0.0062)*scale;
- float one=solid(at-lamp);
- float other=solid(at+lamp);
- float turned=(one-other)/(0.115*scale);
- float fold=smoothstep(0.35,0.85,(2.0*thick-one-other)/(0.115*scale));
+ vec3 dust=texture(wash,((cover-vec2(-560.0,400.0))/vec2(64.0,40.0)+0.5)/vec2(26.0,13.0)).rgb;
+ // Each facet has a light and a dark side, and most are turned a little to the lamps.
+ float e=0.010;
+ vec2 slope=(own.r-vec2(web(at-vec2(e,0.0)).r,web(at-vec2(0.0,e)).r))/e*0.12;
+ float bow=smoothstep(0.0,0.25,own.a);
+ float side=0.8*bow*dot(slope,0.62*turn*vec2(-0.64,0.76)+1.9*(own.gb-0.5));
  float mood=texture(grit_tile,at*0.036+lie.zw*3.1).r-0.5;
- float grain=texture(grit_tile,at*3.0).r-0.5;
- float wide=36.0*up/scale;
- float hair=smoothstep(0.1,0.8,wide)*(1.0-smoothstep(1.4,2.8,wide))*smoothstep(0.25,0.75,turned)*smoothstep(-0.02,0.10,mood);
- // Deep contrast where the wave is dark, hardly any where the light dust hangs in it.
- float tone=2.2*(front-0.70)+3.4*mood+1.15*turned+0.45*fold*step(0.0,mood)+0.5*grain+COLOR.r-1.0;
- tone=min(tone,0.6+0.2*(tone-0.6));
- tone=exp(tone*mix(0.58,0.26,smoothstep(0.12,0.45,here.b)));
- float light=1.45*here.b*tone;
- vec3 mud=light*mix(0.62,1.0,smoothstep(0.0,0.06,up))*vec3(1.0,0.525-0.02*light,0.285+0.05*light)+hair*mix(0.55,0.2,here.a)*front*vec3(0.80,0.34,0.13);
+ float tone=2.8*(front-0.7)+3.0*mood+2.6*bow*(own.g-0.5)+(2.9-2.0*smoothstep(0.0,0.18,up))*side+1.8*(COLOR.r-1.0);
+ tone=exp(min(tone,1.3)*mix(0.82,0.34,smoothstep(0.12,0.45,here.b)));
+ float light=0.70*here.b*tone;
+ float hue=0.8*(own.b-0.5)+0.6*(fract(life.y*5.0)-0.5);
+ vec3 mud=light*vec3(1.0,0.510+0.19*hue,0.290+0.27*hue);
  // The flame-coloured shard above the crest.
- float gold=1.0-smoothstep(0.45,1.0,length((cover-vec2(487.0,653.0))/vec2(30.0,22.0)));
- mud*=mix(vec3(1.0),vec3(1.50,1.42,1.15),gold);
- ALBEDO=mix(mud,dust*(0.62+0.36*tone)+0.6*hair*vec3(0.10,0.045,0.018),here.a);
+ mud*=mix(vec3(1.50,1.42,1.15),vec3(1.0),smoothstep(0.45,1.0,length((cover-vec2(487.0,653.0))/vec2(30.0,22.0))));
+ ALBEDO=mix(mud,dust*min(0.62+0.36*tone,1.0),here.a);
+//leaf
 }"""
+# A leaf is clear as smoke on its dark side and stands out on its light one, and the rim that
+# faces the lamps is a thread of fire.
+const LEAF := """
+ float body=smoothstep(-0.7,0.7,side+1.2*(own.g-0.5)+0.9*mood);
+ float rim=(1.0-smoothstep(0.7*fine,1.9*fine,up))*smoothstep(0.0,0.7,side)*smoothstep(-0.05,0.10,mood);
+ float soft=fine*mix(2.8,8.0,pow(fract(life.y*23.71+0.19),2.0))*(1.0+2.0*here.a);
+ ALBEDO=ALBEDO*mix(1.0,1.9,body)+rim*mix(0.34,0.12,here.a)*vec3(0.62,0.27,0.11)*smoothstep(0.0,0.35,here.b);
+ ALPHA=smoothstep(0.0,soft,up)*clamp(mix(0.03,0.74,body)+0.5*rim,0.0,1.0)*(1.0-0.45*here.a);
+"""
 
 func _mud_sheets() -> void:
-	var mat := ShaderMaterial.new()
-	mat.shader = Shader.new()
-	mat.shader.code = SHEET_SHADER
-	mat.set_shader_parameter("wash",ImageTexture.create_from_image(_wash))
-	mat.set_shader_parameter("lens",Vector3(AXIS.x,AXIS.y,FOCAL))
+	var wash := ImageTexture.create_from_image(_wash)
 	var heap := Image.create(106,24,false,Image.FORMAT_RGBA8)
 	for y in 24: for x in 106:
 		var at := Vector2(-175.0+10.0*x,625.0+10.0*y)
 		var row := _wave_at(at.x)
 		var inside := minf(minf(at.y-row.y,row.z-at.y),minf(at.x-WAVE[0].x,WAVE[-1].x-at.x)+20.0)
 		# The plume by the far track is torn small, and so is the litter on the near side.
-		if at.x > 720.0 or at.x < 180.0: inside = minf(inside,-2.0)
+		inside = minf(inside,lerpf(-6.0,30.0,smoothstep(130.0,215.0,at.x)*smoothstep(735.0,665.0,at.x)))
 		# At its foot and on its near flank the wave is the dust itself, and only the shapes are left.
 		var veil := maxf(smoothstep(0.34,0.03,inverse_lerp(row.z,row.y,at.y)),smoothstep(222.0,176.0,at.x))
 		heap.set_pixel(x,y,Color(0.5+inside/60.0,inverse_lerp(row.z,row.y,at.y),_mud_light(at) if at.x < 725.0 else 0.5*row.w,veil).clamp())
-	mat.set_shader_parameter("heap",ImageTexture.create_from_image(heap))
-	mat.set_shader_parameter("grit_tile",_dust_tiles[1])
-	mat.set_shader_parameter("hole_tile",_dust_tiles[2])
+	var field := ImageTexture.create_from_image(heap)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1988
-	# [size, how many]
-	for spec in [[0.34,190],[0.21,330]]:
+	var sheet := func(code: String, priority: int) -> ShaderMaterial:
+		var mat := ShaderMaterial.new()
+		mat.shader = Shader.new()
+		mat.shader.code = code
+		mat.render_priority = priority
+		for given in [["wash",wash],["heap",field],["grit_tile",_dust_tiles[1]],["hole_tile",_dust_tiles[2]],["lens",Vector3(AXIS.x,AXIS.y,FOCAL)]]: mat.set_shader_parameter(given[0],given[1])
+		return mat
+	var clear := SHEET_SHADER.replace("cull_disabled;","cull_disabled, depth_draw_never;")
+	var ground: ShaderMaterial = sheet.call(SHEET_SHADER,0)
+	# Multisampling cannot smooth what a shader cuts out. So the ground is drawn once more, clear, and only a hair of it outside each rim.
+	ground.next_pass = sheet.call(clear.replace("up<0.0","up>=0.0||up<-2.6*fine").replace("//leaf"," ALPHA=1.0+up/(2.6*fine);"),-2)
+	# [material, size, how many]
+	for spec in [[ground,0.34,300],[sheet.call(clear.replace("//leaf",LEAF),-1),0.27,520]]:
 		var sheets := CPUParticles3D.new()
 		_sow(sheets,_heap_places(rng,0.0,Vector2(0.05,0.32)),1.9,Vector2(0.08,0.26),24.0,0.4)
 		var card := QuadMesh.new()
-		card.size = Vector2.ONE*spec[0]
-		card.material = mat
+		card.size = Vector2.ONE*spec[1]
+		card.material = spec[0]
 		sheets.mesh = card
-		sheets.amount = spec[1]
+		sheets.amount = spec[2]
 		sheets.angle_min = -180.0
 		sheets.angle_max = 180.0
 		sheets.angular_velocity_min = -20.0
