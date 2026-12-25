@@ -11480,6 +11480,12 @@ published or deployed.
   bars.
 * **The dust** hangs in the cover's brush strokes, with dark crumbs lying over them. The cloud beside the gun turns
   with the turret, and a brown bank stands behind the turret's tail.
+* **The turret's tail** ends as a rack does. The wide picture runs on past the cover's left edge, and there the rails,
+  the cloth and the skirt had been cut off square against the sky. The rails now meet in a corner post, the cloth and
+  the skirt have the cover's patches and folds, and the end goes under in the dust. What lies beyond the cover's edge
+  is our own.
+* **The gun and the plate beside it.** The ring at the sleeve is the cover's few tapered strokes where two bright hoops
+  were, and the far plate shows its cool bare paint.
 * **The thrown mud** is torn into pointed shards, with crumbs and threads of root between them.
 * **The ground** is ragged slabs of churned mud, wet and black at the lower right.
 * **The sky** was fitted again on Godot 4.8, and its dark plume is thinner.
@@ -11497,6 +11503,15 @@ Changed: `cover_hero.gd`, `cover_scene.gd` and `vehicle.gd`. How the parts work 
   there.
 * The far cheek ended in a saw-toothed edge against the sky, and its shadow in a straight cut. Two soft strips in the
   painting's own colours now let both melt into the dust.
+* An orange bar beside the gun's shield stood free whenever the hull dropped. It is gone. The lit rim hangs on the plate
+  whose edge shows.
+* A ruler-straight line ran through the dust below the hull: the lower edge of the black hollow behind it. The shade
+  now runs out over the ground and ends ragged.
+* Under the far fender a wedge of dust showed where the cover is dark. A torn flap hangs there now, behind the track.
+* 32 colours and three constants of the tank's first version were left over, and are deleted.
+
+In the hardest drops a wedge of sky a few pixels wide still opens between the gun and the far plate. That is the wedge
+the cover paints there, not a hole.
 
 ### Checks
 
@@ -11508,22 +11523,28 @@ On Godot 4.8, with the finished files unless it says otherwise:
   fewer checks than on 24 December (1,856), because it makes two for every particle emitter and there are now 35 where
   there were 99. The Python tests that read these files pass (`tests.test_menu_art_slices`,
   `web-prototype/test_build_remaster.py`).
+* Of eight Python tests that read the documents seven pass. `tests.test_player_reference` has one error,
+  `test_mossel_defense_uses_the_approved_restoration`: another session has taken the Mossel pictures out. It does not
+  come from this work.
 * The practice range and the tank on its own look exactly as before: six pictures from the committed and the new
   version, drawn on the same day, are the same to the last pixel. The last fixes came later. They touch only the two
   files that draw the title and nothing else.
 * The colours are nearer to the cover's. At the opening the mean difference over the whole cover (Lab) is 3.08, where
   the version of 24 December has 5.11 on the same engine; on the tank and the ground it is 3.90, where it was 5.55.
   This was measured on commit `8c8d9ad`, before the last fixes.
-* The title draws about 567,000 faces where the version of 24 December drew 779,000, and 5,340 particles where it drew
+* On the cloth of the tail the fine light and dark now lie where the cover has them: the correlation is 0.84 to 0.90,
+  where it was 0.22 to 0.50. This was measured on drawings made without the engine.
+* The title draws about 583,000 faces where the version of 24 December drew 779,000, and 5,340 particles where it drew
   6,954.
 
 ### Not checked
 
-* **The last fixes have not been seen in the engine.** These are the turret's tail and the far cheek above, the shards,
-  the slabs on the ground, the threads, and small corrections of tone. They were judged on drawings made without the
-  engine, from the same shapes and shaders. The engine's own stills, the title with Camera Motion off, and the two tests that drive
-  the original game (`pc_frontdoor_live`, `pc_frontdoor_standard`) wait for a quiet Mac.
-  `zsh artifacts/title-replica-20261224/last-look.zsh` runs them one after the other and refuses before that.
+* **The last fixes have not been seen in the engine.** These are all of the points under "Found on the way" but the
+  first, the turret's tail, the gun's ring, the shards, the slabs on the ground, the threads, and small corrections of
+  tone. They were judged on drawings made without the engine, from the same shapes and shaders. The engine's own stills,
+  the title with Camera Motion off, and the two tests that drive the original game (`pc_frontdoor_live`,
+  `pc_frontdoor_standard`) wait for a quiet Mac. `zsh artifacts/title-replica-20261224/last-look.zsh` runs them one
+  after the other and refuses before that.
 * The full gate, the full Python suite, the browser edition and the packaged apps. Web Play and the packaged apps hold
   the earlier title until they are rebuilt.
 * **Speed is not measured.** Performance profiling is on Nell's hold.
@@ -11536,8 +11557,12 @@ by the picture. The runner that is left asks about both.
 ### What is left
 
 * The thrown mud is still a little crisper than the painting's.
+* The ground at the lower right (cover x 840 to 920, y 1360 to 1380) is 5 to 7 L darker than the cover's.
+* Below the near skirt a dark band comes first; on the cover the track's shoes begin there at once.
 * The source-only package leaves out `cover_finish_v1.json`. There the title keeps the plain tank it had, under the new
   sky, dust and mud.
+
+The drawings, the tools and the logs are in `artifacts/title-replica-20261224/`, on this Mac only.
 
 Working if: the title beside `branding/abrams-cover-remastered.png` matches it part for part, no sky shows through the
 tank in the first 40 seconds, and the practice range looks exactly as before.

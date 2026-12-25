@@ -29,8 +29,6 @@ static func frame(camera: Camera3D, size: Vector2, push := 0.0) -> void:
 	camera.set_frustum(size.y/focal*near,Vector2((size.x*0.5-axis.x)/focal*near,(axis.y-size.y*0.5)/focal*near),near,camera.far)
 	camera.transform = Transform3D(Basis.from_euler(CAMERA_ROT,EULER_ORDER_YXZ),CAMERA_POS)
 
-# Render layer for the ground, which the rim light skips.
-const GROUND_LAYER := 2
 var _stones: Array[CPUParticles3D] = []
 var _gusts: Array[CPUParticles3D] = []
 var _gust_at := -9.0
@@ -602,7 +600,7 @@ void fragment(){
   float lip=smoothstep(0.0,0.07,s.x)*(1.0-smoothstep(0.07,0.22,s.x))*smoothstep(0.25,0.65,fract(s.z*5.3))*(1.0-0.8*s.w)*(1.0-smoothstep(0.05,0.20,fwidth(s.x)));
   // Under the crust, at the lower edge, the earth is wet: black, with cold light on its lips.
   float wet=smoothstep(-5.20,-5.75,low+0.5*wave.x)*smoothstep(0.42,0.10,side);
-  soil=mix(vec3(0.040,0.018,0.011),vec3(0.60,0.345,0.215),clamp(tone,0.0,1.0))*mix(1.0,0.62,wet);
+  soil=mix(vec3(0.040,0.018,0.011),vec3(0.60,0.345,0.215),clamp(tone,0.0,1.0))*mix(1.0,0.86,wet);
   soil+=mix(vec3(0.40,0.225,0.135),vec3(0.36,0.31,0.31),wet)*lip;
   // Here and there a wet grain catches the light.
   vec2 cell=ride*vec2(33.0,5.0);
@@ -611,8 +609,11 @@ void fragment(){
   // To the left, dust lies over all of it.
   soil=mix(soil,dust*(0.78+0.62*tone+0.35*lip),0.80*max(smoothstep(0.02,0.62,side),smoothstep(-4.75,-4.05,low+0.7*wave.y)));
  }
- // The hull keeps the fire off the earth beneath it.
+ // The hull keeps the fire off the earth beneath it. Under the nose the black runs on over the
+ // ground and ends in torn patches, or its edge would be one straight line through the dust.
  soil*=1.0-0.45*(1.0-smoothstep(1.28,2.15,abs(own.x)))*(1.0-smoothstep(3.35,4.45,abs(own.z)));
+ vec2 torn=vec2(noise(ride*vec2(4.6,1.7)+5.3),noise(ride*vec2(14.0,4.2)+11.9))-0.5;
+ soil*=1.0-0.94*(1.0-smoothstep(1.00,1.36,abs(own.x)+0.5*torn.x+0.2*torn.y))*smoothstep(-3.98,-3.22,own.z+0.60*torn.x+0.34*torn.y);
  vec3 ray=normalize(world-CAMERA_POSITION_WORLD);
  if(ray.y>-0.064){
   vec4 cloud=low_dust(ray,atmosphere_time);
@@ -1094,8 +1095,8 @@ func _lump() -> ArrayMesh:
 # pixels, from 560 left of its edge; a row to every 40 from 400 below the frame's top.
 const EARTH_WASH := [
 	"4c261e03 572c2403 63312b03 6e373203 7a3c3703 87423d03 95484203 a34d4703 ad504a03 cc2d2903 b3674503 a25b3f03 91513a03 7f473603 6d3e3303 5c373003 4c2f2b03 3f292603 35242103 2e201d03 2a1d1b03 8e605803 4d3c3703 24161403 21131103 21100f03",
-	"4a261c03 562c2203 61312803 6c372f03 773c3503 85433d03 92494303 9f4e4803 a9524b03 b93f3a03 b4654403 9f593d03 8c4e3803 7a443403 683c3103 58353003 492e2a03 3d292603 34242103 2e201d03 2b1d1b03 92605803 8b5c5503 42322e03 09070703 1812112c",
-	"4b271703 562d1b03 62331f03 6d382303 793e2703 87452c03 954c3103 a3523803 ad573d03 af411603 b8623f03 99533a03 84483503 703f3103 60372f03 52322e03 452d2903 3a282503 32242103 2e211e03 2b1e1c03 95675f03 92645c03 92645c03 18100f16 301e1ca7",
+	"4a261c03 562c2203 61312803 6c372f03 773c3503 85433d03 92494303 9f4e4803 d06a3416 b93f3a03 b4654403 9f593d03 8c4e3803 7a443403 683c3103 58353003 492e2a03 3d292603 34242103 2e201d03 2b1d1b03 92605803 8b5c5503 42322e03 09070703 1812112c",
+	"4b271703 562d1b03 62331f03 6d382303 793e2703 87452c03 954c3103 c4622f20 cc704058 af411603 b8623f03 99533a03 84483503 703f3103 60372f03 52322e03 452d2903 3a282503 32242103 2e211e03 2b1e1c03 95675f03 92645c03 92645c03 18100f16 301e1ca7",
 	"522c1903 5e321d03 6a392103 77402503 83462903 914e2e03 a0563303 ae5e3903 c8764ea0 b0643cac 6a382050 eb996003 78413103 64382d03 56322d03 4b2e2a03 422c2803 37282503 30242103 2c211e03 2b1f1d03 2b1d1b03 9d675f03 c4796a03 4d2c2534 080305e2",
 	"2a170d03 301a1003 361e1203 3c211403 42251703 49291a03 502e1d03 eb905f52 6a4230c0 4a2a18d9 3a261d62 43322e33 eb813e10 542e2603 4b2c2803 462c2803 402c2803 34262303 2c211e03 2a1f1d03 2b1f1d03 2b1e1c03 0a070603 3e2a270a 4322171a 582a17e4",
 	"20110a03 24140b03 29160d03 2e190e17 331b1019 381f1210 3e221431 88553aaa 503020e7 4c2a19fc 462b1bb5 3c1f0e5a 1404031a 351c1a03 40252203 5a30161a 5a30161f 201a1811 281b1903 4a221214 52240f24 4a1e0d1a 05030324 2819172e 532d2033 ab5224f4",

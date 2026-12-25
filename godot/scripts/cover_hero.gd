@@ -193,64 +193,33 @@ static func paint_shader() -> Shader:
 const PIGMENT := {
 	"armour": [Color("938470"),0.22,0.74,0.07,0.0,1.0,0.22,0.70],
 	"far": [Color("d8ab80"),0.10,0.86,0.00,0.92,0.15,0.0,0.30],
-	"sheet": [Color("7e6e5e"),0.34,0.72,0.09,0.0,0.85,0.22,0.50],
-	"crown": [Color("7a6f60"),0.30,0.70,0.09,0.0,0.85,0.30,0.66,0.48],
-	"brow": [Color("a39182"),0.04,0.70,0.09,0.0,0.60,0.20,0.48],
 	"ledge": [Color("a57c55"),0.05,0.74,0.05,0.08,0.6,0.30,0.40],
-	"bin": [Color("a88f72"),0.24,0.80,0.04,0.06,0.7,0.24,0.45],
-	"apron": [Color("76695a"),0.26,0.84,0.03,0.0,0.8,0.12,0.60],
-	"bustle": [Color("43372f"),0.08,0.66,0.09,0.0,0.45,0.16,0.5],
-	"mantlet": [Color("3a312d"),0.05,0.78,0.06,0.0,0.35,0.08,0.16],
 	"shade": [Color("2b2622"),0.10,0.82,0.03,0.0,0.3,0.14,0.4],
-	"hull": [Color("3a322b"),0.14,0.90,0.02,0.20,0.5,0.0,0.58],
 	"black": [Color("141110"),0.02,0.95,0.00,0.0,0.1,0.0,0.2],
 	"case": [Color("272525"),0.03,0.50,0.14,0.0,0.3,0.30,0.3],
 	"inset": [Color("1d2025"),0.02,0.40,0.20,0.0,0.15,0.10,0.2],
 	"panel": [Color("7f5a47"),0.10,0.76,0.05,0.0,0.6,0.20,0.26],
-	"block": [Color("594b3e"),0.10,0.80,0.04,0.0,0.5,0.18,0.35],
 	"steel": [Color("3a3531"),0.08,0.50,0.20,0.0,0.25,0.40,0.2],
-	"rod": [Color("2f2b28"),0.04,0.44,0.30,0.0,0.0,1.0,0.0],
 	"wall": [Color("574539"),0.10,0.74,0.06,0.0,0.6,0.14,0.22],
-	"tan": [Color("ab8460"),0.05,0.80,0.03,0.08,0.5,0.26,0.12],
-	"cream": [Color("bfa283"),0.05,0.80,0.03,0.10,0.5,0.26,0.12],
-	"tube": [Color("393434"),0.02,0.50,0.14,0.0,0.15,1.40,0.10],
 	"throat": [Color("6a2c22"),0.00,0.80,0.00,0.40,0.0,0.0,0.0],
 	"worn": [Color("978a78"),0.10,0.50,0.22,0.0,0.4,0.40,0.0],
-	"gun": [Color("23252a"),0.02,0.50,0.08,0.0,0.15,6.40,0.10],
 	"ring": [Color("4b585f"),0.00,0.40,0.38,0.0,0.0,0.60,0.0],
 	"copper": [Color("b4622c"),0.00,0.60,0.04,0.40,0.0,0.0,0.0],
 	"cup": [Color("6e5a55"),0.00,0.60,0.10,0.10,0.0,0.30,0.0],
 	"machine": [Color("1b1a1b"),0.02,0.44,0.20,0.0,0.05,0.42,0.1],
-	"clay": [Color("6e3f2b"),0.02,0.95,0.00,0.22,0.0,0.0,0.0],
-	"soil": [Color("33271f"),0.05,0.96,0.00,0.0,0.0,0.0,0.0],
-	"mud": [Color("5f4a3a"),0.05,0.96,0.00,0.0,0.2,0.0,0.0],
-	"canvas": [Color("958672"),0.16,0.94,0.00,0.0,0.0,0.16,0.08],
-	"scrim": [Color("a8916c"),0.08,0.96,0.00,0.0,0.0,0.22,0.06],
 	"coat": [Color("a88f6d"),0.12,0.94,0.00,0.0,0.0,0.24,0.06],
-	"mitten": [Color("877258"),0.08,0.94,0.00,0.0,0.0,0.22,0.06],
-	"hood": [Color("675e55"),0.08,0.90,0.03,0.0,0.0,0.24,0.06],
-	"fall": [Color("8b7b5d"),0.08,0.94,0.00,0.0,0.0,0.24,0.06],
 	"sleeve": [Color("ffd8c0"),0.02,0.95,0.00,0.60,0.0,0.62,0.03],
-	"linen": [Color("e9dfe4"),0.00,0.95,0.00,0.24,0.0,0.30,0.0],
 	"face": [Color("80493a"),0.00,0.70,0.06,0.0,0.0,0.10,0.0],
 	"pack": [Color("2a2422"),0.04,0.48,0.24,0.0,0.0,0.34,0.2],
-	"helmet": [Color("5a5750"),0.05,0.70,0.10,0.0,0.15,0.30,0.16],
-	"frame": [Color("857263"),0.00,0.50,0.18,0.06,0.0,0.30,0.0],
-	"gloom": [Color("3b2227"),0.00,0.60,0.05,0.16,0.0,0.10,0.0],
-	"lens": [Color("0d0b0d"),0.00,0.24,0.55,0.0,0.0,0.30,0.0],
 	"mark": [Color("cf9d4c"),0.02,0.86,0.00,0.34,0.4,0.0,0.3],
 	"brass": [Color("8a6a3c"),0.02,0.60,0.10,0.20,0.0,0.0,0.0],
 	"gleam": [Color("e8c493"),0.00,0.60,0.00,0.46,0.0,0.0,0.0],
-	"daylight": [Color("ffbc3e"),0.00,0.60,0.00,0.92,0.0,0.0,0.0],
-	"glaze": [Color("4c8fb8"),0.00,0.40,0.10,0.62,0.0,0.0,0.0],
 	"gilt": [Color("f3bf78"),0.00,0.60,0.00,0.74,0.0,0.0,0.0],
-	"parch": [Color("eacda4"),0.00,0.60,0.00,0.52,0.0,0.2,0.0],
 	"straw": [Color("d39a62"),0.03,0.80,0.02,0.46,0.4,0.20,0.12],
-	"slit": [Color("ffe89c"),0.00,0.60,0.00,1.00,0.0,0.0,0.0],
 	"bone": [Color("dcd2c8"),0.00,0.60,0.00,0.46,0.0,0.0,0.0],
 	"lid": [Color("dcd6db"),0.00,0.60,0.06,0.50,0.0,0.2,0.0],
-	"pane": [Color("a28f7a"),0.00,0.60,0.14,0.36,0.0,0.0,0.4],
-	"gun_gilt": [Color("d59a62"),0.0,0.60,0.03,0.72,0.0,0.0,0.05],
+	"gun_gilt": [Color("473420"),0.0,0.60,0.0,3.6,0.0,0.0,0.0],
+	"gun_cream": [Color("473e35"),0.0,0.60,0.0,3.6,0.0,0.0,0.0],
 	"gun_sand": [Color("d2b18a"),0.03,0.80,0.03,0.25,0.5,0.0,0.12],
 	"gun_tube": [Color("655b55"),0.02,0.55,0.08,0.0,0.2,0.50,0.10],
 	"gun_throat": [Color("553229"),0.0,0.80,0.0,0.45,0.0,0.0,0.0],
@@ -316,6 +285,10 @@ const PIGMENT := {
 	"turret_ember": [Color("945830"),0.00,0.60,0.00,1.20,0.0,0.0,0.0],
 	"turret_pale": [Color("ae917a"),0.00,0.60,0.00,1.00,0.0,0.0,0.0],
 	"turret_frost": [Color("55606e"),0.00,0.50,0.10,0.90,0.0,0.0,0.0],
+	"turret_peach": [Color("4c3526"),0.00,0.60,0.00,3.20,0.0,0.0,0.0],
+	"turret_rim": [Color("46392e"),0.00,0.60,0.00,3.00,0.0,0.0,0.0],
+	"turret_fold": [Color("443020"),0.00,0.60,0.00,3.00,0.0,0.0,0.0],
+	"turret_smudge": [Color("613720"),0.00,0.80,0.00,0.95,0.0,0.0,0.0],
 	"turret_rust": [Color("2c1710"),0.00,0.80,0.00,0.90,0.0,0.0,0.0],
 	"turret_knob": [Color("1c1212"),0.00,0.60,0.06,1.30,0.0,0.10,0.0],
 	"turret_sign": [Color("a5622c"),0.00,0.86,0.00,1.12,0.0,0.0,0.0],
@@ -1402,7 +1375,15 @@ static func _fender(kit: Kit, side: float) -> void:
 	for name: String in (["near_roll","near_foot","hinge","hinge_leaf","hinge_post"] if near else ["far_roll","far_foot","far_leaf","far_brim"]): _fenders_paint(kit,name)
 	# The dark inside, seen in the groove and past the ends.
 	if near: kit.cut("black",kit.point(280,1090,FACE+0.17),[190,1066,357,1052,368,1056,373,1118,350,1117,200,1140],0.02,0.0,0.002,0.2)
-	else: kit.cut("black",kit.point(900,1040,FACE+0.17),[829,1008,972,1008,983,1036,986,1064,850,1074,832,1060],0.02,0.0,0.002,0.2)
+	else:
+		kit.cut("black",kit.point(900,1040,FACE+0.17),[829,1008,972,1008,983,1036,986,1064,850,1074,832,1060],0.02,0.0,0.002,0.2)
+		# A torn flap hangs from the leaf behind the track, so that the dark falls straight from its corner.
+		var out := Vector3(0,0,-1)
+		_hull_flake(kit,"hull_dirt",[950,1062,988.6,1062,990.4,1068,989.2,1071.5,990.8,1075,988.2,1078.5,989.4,1083,986.8,1087,988.4,1091.6,984.6,1093.4,983.4,1098,986.6,1103,983.6,1108,985.6,1113,984,1119,986.4,1124.4,983,1129,984.2,1136,981.4,1143,983,1150,978,1156,950,1150],out,3.300,0.26)
+		_hull_flake(kit,"black",[950,1062,988.8,1062,990.2,1068.6,987.4,1072,988,1075.6,983.4,1074,979.6,1078.6,974,1074.6,968,1077.6,950,1078],out,3.303,0.5)
+		_hull_flake(kit,"hull_dirt",[972.6,1106.4,978.6,1103.8,984,1106.2,990.8,1108.4,985.4,1110.2,981.6,1113.4,975.6,1112.4],out,3.306,0.46)
+		for strand in [[971,1081,976.5,1088,975,1096],[981,1083,984,1090.6],[967,1096,974,1101,977,1099],[981,1117,976.6,1125,978,1133],[969,1111,975,1118],[974,1138,980,1141]]: _hull_stroke(kit,"hull_dirt",strand,0.9,out,3.306,0.40)
+		_hull_stroke(kit,"hull_rim",[974.4,1104.4,979,1107,985,1108.6],0.8,out,3.309,0.55)
 
 # Each lamp sits in a dark pressed cup behind an open cage bent from one steel strip.
 static func _lamp(kit: Kit, side: float) -> void:
@@ -1892,13 +1873,16 @@ static func _armour(kit: Kit) -> void:
 		# The dust is brightest along a ridge. Behind the turret's front the plate is bare, and in shadow.
 		return lerpf(0.48,0.92,smoothstep(2.0,15.0,inside))*lerpf(1.0,0.25,smoothstep(16.0,37.0,inside))*lerpf(1.0,0.86,smoothstep(772.0,800.0,c.x))
 	far.shade = fade
-	const EDGE := [Vector2(712.6,867.2),Vector2(712.4,913.0),Vector2(715.6,920.0),Vector2(718.6,928.0),Vector2(730.0,935.4),Vector2(746.0,948.4),Vector2(747.2,951.0),Vector2(753.0,952.4),Vector2(768.6,963.4),Vector2(774.0,972.0),Vector2(849.0,975.6)]
-	var rows := []
-	for y: float in [867.2,870.0,873.0,877.0,882.0,888.0,895.0,902.0,909.0,913.0,916.5,920.0,924.0,928.0,931.5,935.4,940.0,944.0,948.4,951.0,952.4,956.0,960.0,963.4,968.0,972.0,973.6,975.6]:
-		# Its inner edge follows the mantlet, then the shadow below.
+	const EDGE := [Vector2(712.6,867.2),Vector2(712.4,913.0),Vector2(712.8,921.6),Vector2(715.8,930.4),Vector2(728.0,938.2),Vector2(744.2,951.2),Vector2(745.6,953.6),Vector2(751.2,955.2),Vector2(766.6,966.0),Vector2(771.6,973.0),Vector2(849.0,975.6)]
+	# Its inner edge follows the mantlet, then runs on a little under the dark plate below, so
+	# that nothing opens between them when the hull drops.
+	var inner := func(y: float) -> float:
 		var k := 0
 		while k < EDGE.size()-2 and EDGE[k+1].y < y: k += 1
-		var near := lerpf(EDGE[k].x,EDGE[k+1].x,(y-EDGE[k].y)/(EDGE[k+1].y-EDGE[k].y))
+		return lerpf(EDGE[k].x,EDGE[k+1].x,(y-EDGE[k].y)/(EDGE[k+1].y-EDGE[k].y))
+	var rows := []
+	for y: float in [867.2,870.0,873.0,877.0,882.0,888.0,895.0,902.0,909.0,913.0,916.5,920.0,924.0,928.0,931.5,935.4,940.0,944.0,948.4,951.0,952.4,956.0,960.0,963.4,968.0,972.0,973.6,975.6]:
+		var near: float = inner.call(y)
 		if y < 914.0: near -= 8.0*smoothstep(867.0,873.0,y)
 		var away: float = lost.call(y)
 		var row := PackedVector3Array()
@@ -1906,6 +1890,30 @@ static func _armour(kit: Kit) -> void:
 		rows.append(row)
 	far.sheet(rows,FAR_CHEEK)
 	far.shade = Callable()
+	# Below the dust the plate is bare: scraped pale beside its lower edge, with a dark hollow
+	# and a few folds further in. Its tones lie soft, under the strokes, out to the dust.
+	var bare := []
+	for line: Array in [[869,"b17957b17957b17957b17957b17957b17957b17957b17957b17957b17957b17957"], [873,"a97150a97150a97150a97150ab7250b07552b37752b57753b27451af714fac6e4d"],
+		[877,"975f43975f43975f439860449a61449a60449c6042a46140ae643eb5653bba6539"], [881,"90543a90543a8f52389052379253379b5636aa5d35b36136b66438b66639b9693d"],
+		[885,"854d33864d338f5436965837834a2a8d502ca66139af683ebf764bc67b4ecd8053"], [888.5,"74452e7a4b32a8704aa96f459f643b9d6139b37147bb784ec47e53c47d53bd764c"],
+		[892,"653d2871472fb37e55bc8457a66e45b0754db87952c07d55ba754db86f45b5653a"], [895.5,"67402b7049328e5f42a8734da7724cb17750b4754ebd784fbd764cb4653aaf5c34"],
+		[899,"6a45306e4b356e4933815539936343b2754eb4734bbe7b51b56e43b96c42af6239"], [903,"704d376c4c385e402e6c4832956447a66a46a76b45ab6e46ba764cb97045be6e42"],
+		[907,"8260467f624b64483460422e895d42996543a86e46b77b52b97a51b7734abc6a40"], [911,"967152997b5e6f533d644735835c43a06a46a36a40b5764cad734db9744bb2653e"],
+		[915,"a17b58a080627d604a5f4637634432825436945f3ba86943b6764dad6a42995b3a"], [918.5,"a68160a280628d6f566e5644573d2e7b5135935d3aa66844bb784cb16d44a86942"],
+		[922,"99785c9a7a5e987a61765d4c553b2d6e48328c5738a76c47af724ab47148b5754b"], [926,"94775e977a60a48971705849573c2e774e37956141cd8c60b67950bb7c52b3734a"],
+		[930,"a2846aa2846a967b666c53456345367e543aa86e4abb7b4fbe7f53ab734db67549"], [934,"937762937762715849694b3b6c4b368c5a3c9d6542b5784eaf774fa16a459f623b"],
+		[938,"7b5f4d7b5f4d7051406345326e49357f5237a56f4ab27549a46c45955f3d935733"], [942,"6a4b3b6a4b3b765644614332734f3a7e5539a86f47b26e3f9a603c8e5534985632"],
+		[946,"775a48775a487557456647366a4832885b3c9a5d3790532f8f522f965430a95f36"], [950,"7257457257456b4e3c60412e724b336c452c784a2e9c5c369b5831a55f37a26037"],
+		[954,"7d5b447d5b447a5942704d3861402a66432c885536a4653e995d36935b37a4643b"], [958,"7a573f7a573f714f395a3b286b452e875537905837975c378d56339b5f39ac6a3f"],
+		[962,"66412b66412b64402b66422d6d462e794c318753348b55358e5735945a36a0643d"], [966,"4e33244e33244d33244f33236a452d74492d8755358251327b4c2e9059379b5c39"],
+		[970,"2e1f182e1f182f1f17492e1f643f28815233815133754a2e7b4d309457348f5432"]]:
+		var y: float = line[0]
+		var near: float = inner.call(y)
+		var away := maxf(near+1.0,lerpf(712.6,742.0+0.80*(y-870.0),sqrt(clampf((y-867.2)/30.0,0.0,1.0)))-7.0)
+		# Behind the mantlet it runs on, as the plate does.
+		var row := [[kit.cast(near-(8.0*smoothstep(867.0,873.0,y) if y < 914.0 else 0.0),y,FAR_CHEEK,REACH+0.0012),Color(line[1].left(6))]]
+		for i in 11: row.append([kit.cast(lerpf(near,away,i/10.0),y,FAR_CHEEK,REACH+0.0012),Color(Color(line[1].substr(6*i,6)),smoothstep(10.0,7.0,i))])
+		bare.append(row)
 	# Over that edge lies a strip of the painting's own dust, tan to dark red, so that the plate
 	# melts away at every moment and not only where a cloud happens to pass. Each row lists its
 	# place down the page and its colours, going outward.
@@ -1932,19 +1940,27 @@ static func _armour(kit: Kit) -> void:
 			row.append([kit.cast([774.0,792.0,812.0,828.0,841.0,858.0][i],line[0],FAR_CHEEK,REACH+0.0036),
 				Color(["0a0504","0d0705","140b08","21130d","3c2416","5a3520"][i],line[1]*[0.0,1.0,0.98,0.80,0.36,0.0][i])])
 		smoke.append(row)
-	_melt(kit.hero.cover_turret,"TurretVeil",[strip,smoke])
+	_melt(kit.hero.cover_turret,"TurretVeil",[bare,strip,smoke])
 	# The dark plate under it reaches up to that edge.
 	var panel := kit.depth(740,955,TURRET_VIEW.z.dot(kit.point(655,885,-2.175))-0.1975)
 	kit.cut("gun_shield",panel,[712,912.4,715.6,919.6,718.6,927.6,730,935,746,948,747.4,950.6,753,952,768.6,963,774.6,971.6,776,975,752,961,718.4,936,711.8,920],0.002,0.0,0.0002,0.52)
-	# The edge itself catches the light, brightest where the plate is chipped.
-	_turret_dash(kit,"gleam",FAR_CHEEK,REACH+0.0024,[712.6,872,0.2,712.6,900,0.4,712.6,912,0.6,714,917,1.0,718.8,928.2,0.5,730,935.8,0.6,744,946.6,0.6,747,949.6,0.7,753,952.4,0.6,762,959.4,0.6,768.6,963.6,0.4,773,970,0.2],1.0)
-	_turret_dash(kit,"turret_ember",FAR_CHEEK,REACH+0.0030,[711.6,868,0.3,712.4,890,0.6,712.6,910,0.5],0.8)
-	_turret_dash(kit,"turret_pale",FAR_CHEEK,REACH+0.0026,[746.6,950.6,0.7,747,953.6,0.7,746.4,957,0.3],0.7)
-	# Dents and scrapes in the bare paint, and motes across the dust.
-	_turret_dash(kit,"turret_pale",FAR_CHEEK,REACH+0.0026,[733,912.6,0.4,734.6,909.6,0.8,736.4,907.6,0.3],0.8)
-	_turret_dash(kit,"turret_pale",FAR_CHEEK,REACH+0.0026,[718,889,0.4,722,892.6,1.6,727,896,0.6],0.7)
-	_turret_flecks(kit,"turret_rust",FAR_CHEEK,REACH+0.0030,[[722.6,883.6,1.6,1.0],[735,886.8,0.9,1.0],[749,893.2,0.9,0.9],[759.4,944,1.3,1.1],[766.6,926.8,1.1,1.0],[779,914.2,1.0,0.9],
-		[789,965.2,0.8,1.1],[794,957,1.1,0.8],[800.6,964.8,0.9,1.0],[758.4,949,0.8,1.0]],0.5)
+	# The edge itself catches the light, brightest where the plate is chipped. It is drawn on the
+	# dark plate, whose upper edge is the one that shows.
+	var rim: float = kit.view.z.dot(panel)+0.0010
+	for run: Array in [[[712.8,912.6,0.35,713.8,916,0.70,716.2,921,0.45,718.8,927.6,0.45],0.80],[[718.8,927.6,0.45,724,931,0.50,730,934.8,0.60,736,939.6,0.45],0.90],[[736,939.6,0.45,741,943.8,0.35,746,947.8,0.35,747.4,950.4,0.40,753,951.9,0.40],0.60],
+		[[753,951.9,0.40,758,955.4,0.55,764,959.6,0.50,767,961.7,0.40],0.74],[[767,961.7,0.40,770,964.4,0.35,772.4,968.2,0.10],0.44]]:
+		_turret_dash(kit,"turret_rim",kit.view.z,rim,run[0],run[1])
+	_turret_dash(kit,"turret_pale",kit.view.z,rim,[746.7,950.8,0.4,747,953.6,0.7,746.7,956.8,0.4],0.46)
+	# Folds and scrapes in the bare paint, the pale curl at its head, and creases in the dust.
+	_turret_dash(kit,"turret_ember",FAR_CHEEK,REACH+0.0042,[712.4,866.8,0.2,716,865.5,0.4,720.6,865.7,0.45,725.4,867.5,0.35,727.2,868.4,0.1],1.0)
+	_turret_dash(kit,"turret_ember",FAR_CHEEK,REACH+0.0042,[728.2,868.5,0.15,729.8,869.4,0.5,731.6,870.7,0.15],0.95)
+	for fold: Array in [[[718.4,890.8,0.2,721,892.3,0.7,724.4,894.5,0.5,727.4,896.4,0.1],0.92],[[768.6,941.4,0.1,773,945.2,0.35,779.6,949.7,0.1],0.80],[[780.6,960,0.1,783.4,957.1,0.35,787.4,956.1,0.45,791.4,957.3,0.35,795.4,960.6,0.1],0.80]]:
+		_turret_dash(kit,"turret_fold",FAR_CHEEK,REACH+0.0042,fold[0],fold[1])
+	_turret_dash(kit,"turret_rim",FAR_CHEEK,REACH+0.0042,[732.2,912.6,0.1,733.5,910.2,0.5,735.8,907.7,0.15],0.86)
+	_turret_dash(kit,"turret_pale",FAR_CHEEK,REACH+0.0024,[726.6,925.8,0.1,728.6,923.6,0.35,731.4,920.8,0.1],0.94)
+	_turret_flecks(kit,"turret_smudge",FAR_CHEEK,REACH+0.0042,[[722.7,883.7,1.4,1.0],[759.2,944,1.1,0.9],[758.8,949,0.8,0.8]],0.86)
+	_turret_flecks(kit,"turret_smudge",FAR_CHEEK,REACH+0.0042,[[735.4,886.8,0.8,0.8],[749,893.2,0.8,0.8],[766.6,926.9,0.9,0.9],[779,914.2,0.9,1.0],[752.6,933.6,0.9,0.8],[780,937.4,0.8,0.8],
+		[786.8,945,1.4,0.8],[794.2,957.4,0.9,0.7],[789,965.2,0.7,0.8],[800.4,964.8,0.7,0.9]],1.12)
 	# Everything under the cheeks is lost in shadow, but not in one flat black: a warm breath
 	# of the dust lies along the deck, and streaks run back beneath the turret. Its upper edge
 	# is tucked behind the side plate and the lip, so that no sky opens between them on the move.
@@ -1961,7 +1977,7 @@ static func _armour(kit: Kit) -> void:
 		[Vector3(1.925,0.080,-0.509),Vector3(1.76,-0.16,-0.45),Vector3(1.60,-0.16,-0.4)],
 		[Vector3(1.905,0.055,0.60),Vector3(1.76,-0.16,0.60),Vector3(1.60,-0.16,0.6)],
 		[kit.cast(40,1020.5,FLANK,1.905),kit.cast(44,1034,FLANK,1.90),kit.cast(56,1036,FLANK,1.80)],
-		[kit.cast(-26,1013.5,FLANK,1.905),kit.cast(-26,1021.4,FLANK,1.935),kit.cast(-20,1022,FLANK,1.80)]]
+		[kit.cast(-13,1013.5,FLANK,1.905),kit.cast(-13,1020.4,FLANK,1.930),kit.cast(-8,1021,FLANK,1.80)]]
 	var slope := []
 	for i in 33:
 		var k := mini(i/4,7)
@@ -2157,9 +2173,11 @@ static func _mantlet(kit: Kit) -> void:
 	var flap := kit.point(655,945,-2.125)
 	kit.cut("black",flap,[604,898,713,898,714,990,602,990],0.55,-0.002,0.0,0.12)
 	_gun_face(kit,"gun_shield",flap,facing,[[604.4,900,713,900],[605.6,985.4,618,984.2,631.6,981.4,650,980.2,658,980.4,685,979.2,713.4,978.4]],GUN_FLAP,Vector2(604,902),Vector2(3.6,5.6))
+	# The far plate's edge shines beside it.
+	_turret_dash(kit,"turret_rim",facing,facing.dot(flap)+0.0010,[713.3,899,0.1,713.5,904.5,0.30,713.5,910,0.40,713.3,914.2,0.45],0.62)
 	kit.cut("black",flap,[603.2,920,605.0,920,605.6,986,600.6,986,601.6,950],0.02,0.004,0.0,0.1)
 	# The foot of the far cheek, and what can be seen of the near one's underside.
-	_gun_face(kit,"gun_shield",kit.cast(740,955,FAR_CHEEK,2.553),FAR_CHEEK,[[712.2,914.6,712.8,914.7],[712.6,931.4,718.6,931.5],[713.0,956.4,752,956.6],[713.2,971.8,775.4,972.0],[713.6,979.4,740,978.4,775.2,976.6]],GUN_BESIDE,Vector2(712,914),Vector2(5.4,5.4))
+	_gun_face(kit,"gun_shield",kit.cast(740,955,FAR_CHEEK,2.553),FAR_CHEEK,[[712.2,914.6,712.8,914.7],[712.4,922.0,715.9,922.1],[712.6,931.4,719.8,931.5],[713.0,956.4,754.0,956.6],[713.2,971.8,776.4,972.0],[713.6,979.4,740,978.4,775.2,976.6]],GUN_BESIDE,Vector2(712,914),Vector2(5.4,5.4))
 	# This hangs from the lower edge of the cheek, just before the shadow behind.
 	_gun_face(kit,"gun_shield",Vector3(0.4672,0.3359,-2.2933),Vector3(-0.2076,-0.5265,-0.8244),[[534,977.6,551.4,966.2,602.2,934.2],[533,988.8,575,987.6,600.8,986.4]],GUN_UNDER,Vector2(545,934),Vector2(6.0,6.0))
 	# A dull lip where the light just catches the rim of the socket.
@@ -2350,6 +2368,41 @@ static func _turret_flecks(kit: Kit, pigment: String, n: Vector3, d: float, spot
 		for k in 7: shell.tri(middle,ring[k],ring[(k+1)%7],out,out,out)
 	shell.sky = hold
 
+# The height of a line that runs across the page, at `x`.
+static func _height(path: PackedVector2Array, x: float) -> float:
+	for i in path.size()-1:
+		if path[i+1].x >= x: return lerpf(path[i].y,path[i+1].y,clampf((x-path[i].x)/maxf(path[i+1].x-path[i].x,0.01),0.0,1.0))
+	return path[-1].y
+
+# Tones for the crumpled cloth and metal at the turret's tail, as a strip for `_melt`. `line`
+# gives the point at a share across and a share down. `wash` is rows of colours; `grain`, where
+# there is any, rows of single steps on them: 18 leaves the wash alone, and nine more double it.
+static func _tail_tones(line: Callable, wash: Array, grain := []) -> Array:
+	var field := []
+	for text: String in wash:
+		var tones := []
+		for tone in text.split(" "): tones.append(Color(tone))
+		field.append(tones)
+	var high := maxi(grain.size(),field.size())
+	var wide: int = grain[0].length() if grain else field[0].size()
+	var out := []
+	for i in high:
+		var v := i/(high-1.0)
+		var y := v*(field.size()-1.0)
+		var b := mini(int(y),field.size()-2)
+		var row := []
+		for j in wide:
+			var u := j/(wide-1.0)
+			var x: float = u*(field[0].size()-1.0)
+			var a := mini(int(x),field[0].size()-2)
+			var tone: Color = field[b][a].lerp(field[b][a+1],x-a).lerp(field[b+1][a].lerp(field[b+1][a+1],x-a),y-b)
+			if grain:
+				var step := pow(2.0,(GUN_STEPS.find(grain[i][j])-18)/9.0)
+				tone = Color(tone.r*step,tone.g*step,tone.b*step,tone.a)
+			row.append([line.call(u,v),tone])
+		out.append(row)
+	return out
+
 # Rear box, stowage rack and rails. The box carries the three painted marks.
 static func _bustle(kit: Kit) -> void:
 	kit.page(2)
@@ -2418,25 +2471,92 @@ static func _bustle(kit: Kit) -> void:
 	_turret_flecks(kit,"gleam",FLANK,BOX+0.0190,[[100.2,938.2,1.4,1.0]])
 	_turret_flecks(kit,"turret_ember",FLANK,BOX+0.0130,[[170,896,0.9,0.9],[163,927,1.0,1.2],[161.6,931,1.2,0.8],[124.4,971.6,1.1,0.8],[122.6,983.4,1.3,0.7],[100,984,0.9,0.9],[105.6,963,0.8,0.9],[138,941.4,1.2,0.6]],0.36)
 	# Pale bins and rolled kit fill the open rack behind its post, stained and shot about.
-	kit.plate("bin",Vector3(1.735,0.5,2.2),FLANK,[41,923,60,918,80.4,914,85.6,995.6,46,996.6],0.30,0.0,0.004,0.3)
-	kit.plate("bin",Vector3(1.720,0.5,3.0),FLANK,[21,931.4,37,926,43,996.6,-14,998,-14,956,4,947,14,940.4],0.30,0.0,0.004,0.3)
+	kit.plate("turret_deep",Vector3(1.735,0.5,2.2),FLANK,[41,923,60,918,80.4,914,85.6,995.6,46,996.6],0.30,0.0,0.004,0.3)
+	kit.plate("turret_deep",Vector3(1.720,0.5,3.0),FLANK,[21,931.4,37,926,43,996.6,-13.6,998,-15.6,984,-14.2,974,-10.6,965,-4.6,957.4,1.4,951,8,944.6,17,938],0.12,0.0,0.004,0.3)
 	var bin := kit.on("turret_bin")
-	var bin_light := func(q: Vector2) -> float: return 0.76*lerpf(1.0,0.86,smoothstep(56.0,80.0,q.x))*lerpf(0.72,1.0,smoothstep(926.0,972.0,q.y))
-	bin.shade = _turret_tone(kit,bin_light,[[44,923,80,915,3.0,-0.35],[82,916,86,994,2.0,-0.45],[48,960.6,82,955.6,2.4,-0.5],[47,995,86,994,2.2,-0.35],[48,930,52,934,4.0,0.15],[47,965,54,970,3.0,0.18],[74,980,81,978,3.4,-0.25],[64,944,70,940,3.0,0.12]])
-	_turret_patch(kit,"turret_bin",FLANK,1.739,[42,922.6,60,918,80.8,914],[46.4,996.4,60,996.2,86,995.6],18,28)
-	_turret_brush(kit,"turret_bin",FLANK,1.741,bin.shade,[[53.6,920,55,927,57.2,932,1.2,-0.45],[60.6,929,64,925.4,67.4,923.2,1.3,-0.4],[57,936.4,61,933,64.6,931,1.2,-0.4],[51,939,57.6,938.4,1.3,0.3],[61,947,63.4,952.4,1.4,0.35],
-		[49,974.8,54,977.6,58,982,1.0,-0.4],[58,967,61,976,64.6,984,1.3,0.35],[65,984,68,976,71.6,970,1.3,0.4],[69.4,964,70.6,972,69.6,978,1.1,0.3],[73,964,77,970,80,977,1.1,-0.3],[60,989,63,985,66,982.4,1.1,0.35],[63,986,70,990,1.1,0.3],[71,941.4,72.8,949,1.1,-0.35]])
-	_turret_brush(kit,"turret_bin",FLANK,1.7445,bin.shade,[[56.4,921,55,930,57,939,-7.0,0.14],[74.6,977,74,983,76,989.4,7.0,-0.34],[70,925,74,935,72,946,6.0,-0.16],[48,945,56,942,64,940,-5.0,-0.14],[52,964,56,970,55,980,-6.0,0.16],[60,968,63,977,65,984,4.0,-0.16]],true)
-	bin_light = func(q: Vector2) -> float: return 0.84*lerpf(1.0,0.72,smoothstep(8.0,32.0,q.x))
-	bin.shade = _turret_tone(kit,bin_light,[[26,934.6,33,934,2.8,-0.5],[34,962,38,994,1.6,-0.35],[2,968,38,962.6,1.6,-0.45],[26,980,33,984,4.0,-0.2],[6,966,16,961,2.4,0.25],[18,985,12,978,3.0,0.15]])
-	_turret_patch(kit,"turret_bin",FLANK,1.724,[-14,956,4,947,14,940.4,21,931.4,37,926],[-14,998,43,996.6],20,22)
-	_turret_brush(kit,"turret_bin",FLANK,1.726,bin.shade,[[22.6,939,26,947,29.4,952,1.7,0.45],[25.4,925,24.6,932,22.4,939,1.7,-0.6],[22.4,944,21.2,956,21.8,970,1.4,-0.4],[28.4,953,32,956,34.6,961,1.3,0.4],[23.6,988,26,992,29.4,994,1.4,0.4]])
-	_turret_brush(kit,"turret_bin",FLANK,1.7295,bin.shade,[[13,943,9.4,952,7,962,-5.0,-0.22],[13,943,9.4,952,7,962,4.0,0.22],[30.4,955,26,960,23.4,966,-4.0,-0.25],[34,965,35,977,33,988,-5.0,0.22],[15,970,20,978,18,988,-6.0,-0.18]],true)
-	bin.shade = Callable()
-	kit.plate("black",Vector3(1.60,0.5,2.6),FLANK,[-20,962,6,948,24,932,40,924,88,910,90,1002,-20,1004],0.05,0.0,0.003,0.4)
+	bin.sky = 0.62
+	_turret_patch(kit,"turret_bin",FLANK,1.739,[42,922.6,60,918,80.8,914],[46.4,996.4,60,996.2,86,995.6],6,6)
+	_turret_patch(kit,"turret_bin",FLANK,1.724,[-16,984,-14.6,974,-11,965,-5,957.4,1,951,8,944.6,17,938,21,931.4,37,926],[-14,998,43,996.6],12,6)
+	bin.sky = 1.0
+	# Sun and dust have left them patchy, and the fire lies on every crease.
+	var across := func(upper: Array, lower: Array, d: float) -> Callable:
+		var a := Shell.even(_v2(upper),60)
+		var b := Shell.even(_v2(lower),60)
+		return func(u: float, v: float) -> Vector3:
+			var k := mini(int(u*59.0),58)
+			var q := a[k].lerp(a[k+1],u*59.0-k).lerp(b[k].lerp(b[k+1],u*59.0-k),v)
+			return kit.cast(q.x,q.y,FLANK,d)
+	var cloth := _tail_tones(across.call([-16,984,-14.6,974,-11,965,-5,957.4,1,951,8,944.6,17,938,21,931.4,37,926],[-14,998,43,996.6],1.7255),[
+		"c36b3a c06837 b66739 b46a3d a5633a 99613e a86338 8c4f28 884f29 83421b",
+		"c36b3a bf6635 b86233 ab6337 a8653b 975d38 915f3a 86512c 5a3920 52341e",
+		"c16a3a bd6535 b66031 a75b30 a05d35 9a5f38 835230 7b4c2a 6f482a 4d3320",
+		"c0693a bd6636 b45d2e aa552a 9c542b 915a35 85512e 7b4a28 7b4f2d 614026",
+		"bd6839 bb6536 b25c2e a75226 a35127 a6592c 8c4f26 824e2a 865431 784c2b",
+		"bb6738 b86336 b15d30 a55126 9f4e24 aa5a2c 955429 9b6033 915b33 7b4e2c",
+		"b96638 b26034 ad5a30 a4532a 8e4620 914c24 9b5a30 835330 815534 674126",
+		"b76437 ac5c32 a3552d 9d502a 954b25 924e27 97562c 7f4c28 6f4323 6d4224",
+		"b66336 a75930 994f2a 964d29 9e512a 974f28 a65d31 8b532b 85502a 7a4926",
+		"b86335 a9582d 9a4d26 974a24 984a24 8d4621 7f401c 7e4420 844a26 8b512d"],[
+		"iiiiiiiiiiijjjijiiihnmjkhiigfilgfi", "iiiiiiiiihiijjiihhihlmiihijh7kppei",
+		"iiiiiiiiiiiijjjihhhiikihijkk0gln3i", "iiiiiiiiiihijjjihhhjhiiiijlh3hii7g",
+		"iiiiiiiiiiiiijjjhhhjhiijjikc9iki9h", "iiiiiiiiiiihiijjjhiiiiijkhjbchjhbi",
+		"iiiiiiiiiiiihijjjiiijiiikiklgeefdh", "iiiiiiiiiiiihhiijjijihiijhhmihhkeh",
+		"iiiiiiiiiiiiihiiiijjhhiiigemiikk8i", "iijiiiiiiiiiiihhhikjhgiihfdliikj9i",
+		"iijiiiiiiiiiiihhhjkihhhihffkiikibi", "iijiiiiiiiiiiiiiikjhghiiigijjikiei",
+		"iiiiiiiiiiiiiiiiijhhhiihhgjijhkjfi", "iiijiiiiiiiiiiijjihhjljhgghhhhjjgi",
+		"iiiiiiiiiiiiiiiiiihijmjgfjiijijjei", "iiiijiiiiiiiiihhiiiijkjggjkikkji9h",
+		"iiiijjiiiiiiiihhiiiiijjhhjjhhkjhbg", "iiiijjjiiiiiiiiihiiiiijjiiihhjjhdi",
+		"iiiiijjiiiiiiiiiijiiiihjjjihiiighi", "iiiiijjjiiiihiiiijjhihghjjiiiiihhi",
+		"iiiiijjjjiiihhiijkjjjifeikkkkjihhi", "iiiiiijjjjiiihhijjjjjighkkkjklifgi",
+		"iiiiiijjjjjiihhijjjjjihijkkkkkifai", "iiiiiiijjjjjihhijiijjiihiijiiijfdh",
+		"iiiiiiiijjjjjhhiiihijiihgghhhjkfei", "iiiiiiiijjjjjihihhhhijihggggilkggi",
+		"ihhiiiiiijjjjighghhhijjjihhhjlkggj", "ihhhiiiiiijjjifgfhihijkkkkjhijifdi",
+		"ihhhhiiiiiijjhfgfhihhjjkkkhefhgdch", "iihhhhiiiiiijhfhghjhgiiijjgdeffcdh",
+		"iihhhhhhiiiijihihijighiiiigggghgfi", "iiihhhhhhhhijjjiijjifhijjihhiillii",
+		"iiiihhhhhhhijjjiijjifgjjjhhiijmiii", "iiiiihhhhggijjjijkjigijjkhiiijkihi",
+		"iiiiiihhhgghijjiiiiihjjjkihiiijhgi", "iiiiiiiihgghiijiihhijkjkkjiiiijhgi",
+		"iiiiiiihhhhiiijiighhjlkjlkiiijkihi", "iiiiiiiihhhiijiiiiijklllkkjjjjkjii",
+		"iiiiiiiiiiiiiiiiiiijjjjjjjjjjjjiii", "iiiiiiiiiiiiiiiiiiiiijjjjjiiiiiiii"])
+	var roll := _tail_tones(across.call([42,922.6,60,918,80.8,914],[46.4,996.4,60,996.2,86,995.6],1.7405),[
+		"905329 8c582e 8f5a2e ab6233 a9592c 924f29 8d512e 925835 b54a21",
+		"9e6335 a46c3e a87041 a56d3f 895934 744b2d 794e30 875736 845737",
+		"a66b3d 9a643a 935f36 8f5d37 815432 774e2f 794e30 7f5233 7a5032",
+		"965b2f 905930 8e572f 804f2c 7c4e2c 7a4e2d 7a4e2e 774c2e 68442a",
+		"8c5228 875129 8a542c 8a562f 885531 875530 83512e 764929 583620",
+		"985628 8b5228 8a542b 915b33 98613a 9b633a 935c33 84522e 6e472a",
+		"935326 8e5328 8f562c 935b31 966038 9e653a 996036 7f502e 6b4529",
+		"8f5229 8f5127 894f27 895029 8d532c 8f542c 8d522b 88522d 7c4b29",
+		"9a5025 985128 8c5029 7e4520 864c26 97572e 91522b 8a502b 623b21",
+		"974e23 935027 90542d 814925 844b25 97572e 8b4e28 7e4724 59341b",
+		"8d4b21 8a4d25 92562e 925730 8a522d 8a502a 7d4723 6d3e1f 492b16",
+		"8f4e24 915128 94572e 995c34 985d36 88502b 713f1e 643a1c 51321b",
+		"8b4c23 915128 95572e 9b5d33 985d35 8a522c 6b3d1d 5c351a 4b2e19",
+		"8a4e28 7b4421 89502a 935830 8f5730 794726 64381a 61391c 5d3920",
+		"894c28 723c1c 733f1f 6f4021 693d21 60361c 62371b 6a3e22 663d22"],[
+		"ihhhhhhhhhhiiiiiiiiiiiiiiii", "iijkllklkkjjjihhiiiiiiiikji", "idillllljkjkkjhhiihhiiijjji",
+		"ieikkkjkjjjjjjhghhgghiijjji", "iijjjihjjjjjjigfgiiihiijjgi", "ijjihhhijjkkjhffhiiihijjjei",
+		"jjjihghijjjjjihhiiiihijjiei", "jjkjhhhijiiiiiiiiiiiiiiiiii", "jkkjihhhihggghiijjiiijjjjhi",
+		"jjjjiihhhgeegiiiiiiiijjjjhi", "ijihijjijhghiiiihhhhijjihhi", "iigehjkjkiiihhhihhhhjjiih9i",
+		"iihhiihhhiiigghhhhghjjiih4f", "iiiiijihhiiihhjiiighjjiih8f", "iihhhhiiiiijiijiijhhjjihgbg",
+		"ijihihiiiiiiiiiiiijijjjjkhi", "ijihiihiiiiiiijjijkiiiijkii", "jjjhhiiiiiiijjjjijjiiiiijfi",
+		"jkjihhiiiiijjjijjjjiijiij8h", "ijjiiiiiiiijihhjjijiiiiij9g", "iigiijijjiiihgijiijiiiiijcj",
+		"iihiiijjjjiiiiijjjjiiiiiiik", "iiiiiijiijiiiiiiiiiiiiiiiij", "iiiiiiiiiiiiiiiijjiiiijihhi",
+		"iiiihhihghiiihhhhhghiiijjei", "iiigghfdghhghhghhihhijklk8f", "igjjhiijjigfhhiikkhhijjlk7f",
+		"iijjijjkihgghiijkkihiiikl8g", "ijjjjjjjighghiijkkihijjjl9h", "iijiijjjighghiijkjiiiijjkbh",
+		"iiiggiiijigfgiikjiiiiijjjad", "ihiggjjjjjhffhijjjiiiiiij8b", "ihihhjjjjjjhghiiijihhijjk9d",
+		"ihiggijjijjjhghijihijjjjk9f", "iijiggijiijkihhiiiihiiijkag", "iiijiiihiiikjhijihgghhijkei",
+		"iihjhijihiikkikjiihhijijmkg", "ihfjiijjiihjkkjiijjhgffilf9", "ihejiiiiiihikjiijkjhfffilga",
+		"ihdjiiiiihhjjhhijjjiffghlgd", "iihjiiiiihjljiiijkjjffhjlgf", "iijkjiijjjjkkjjjkljjhijijhh",
+		"igilkjkkjjjjjjkjjkihihggkji", "ig8ahigghijjiilhefefffgillg", "iicdhhcefhhhggmiegiiiiijlja",
+		"ijkiiiiiiijjjkkjihhihhijjii", "ijkiiiiiiiiiiiiiiiiiiiiiiii"])
+	for crease: Array in [["turret_deep",1.7275,[25.8,928.6,0.6,25,933.6,0.8,23.6,939.2,0.5],0.7],["turret_deep",1.7275,[21.2,941.4,0.1,22,945.4,0.40,25,949.6,0.30,28,952.4,0.1],0.9],
+		["turret_fold",1.7280,[22.6,941.4,0.1,24.8,945.6,0.40,28,950.8,0.30,28.6,951.8,0.1],0.62],["turret_fold",1.7280,[37.6,981.6,0.2,38.4,988,0.45,39,994,0.4],0.80],
+		["turret_fold",1.7430,[60.4,971.8,0.1,62.4,977.4,0.25,64.3,982.4,0.45,66.6,978.2,0.30,69.6,974.8,0.1],0.70],["turret_fold",1.7430,[67.6,989.8,0.2,67.8,995,0.5],0.78]]:
+		_turret_dash(kit,crease[0],FLANK,crease[1],crease[2],crease[3])
+	kit.plate("black",Vector3(1.60,0.5,2.6),FLANK,[-9,972,-5,962,6,950,24,934,40,926,88,912,90,1002,-9,1004],0.05,0.0,0.003,0.4)
 	kit.plate("black",Vector3(1.892,0.5,2.3),FLANK,[34,913,41,911.6,44.4,952,48.4,994,41,994.6,37,950],0.006,0.0,0.002)
 	# The fire runs down one side of the post.
-	_turret_dash(kit,"turret_ember",FLANK,1.742,[42.4,926,0.3,43.8,938,0.8,45,952,0.9,46.8,966,1.3,48.8,980,1.2,50.2,990,0.5],0.9)
+	_turret_dash(kit,"turret_ember",FLANK,1.7435,[42.4,926,0.2,43.8,938,0.5,45,952,0.6,46.8,966,0.8,48.8,980,0.7,50.2,990,0.3],0.78)
 	_turret_flecks(kit,"black",FLANK,1.748,[[77.4,927.4,1.0,1.1],[73.2,950,1.3,1.0],[76,950.2,0.7,0.5],[66.2,970.8,0.9,1.0],[53.2,991.6,1.8,1.0]])
 	_turret_flecks(kit,"black",FLANK,1.734,[[30.4,977,1.2,2.2],[34.4,985.2,1.0,1.0],[27.8,990.2,0.9,1.3]])
 	_turret_flecks(kit,"turret_pale",FLANK,1.748,[[61,953.8,1.2,1.4],[67.2,972.8,0.9,0.7],[62,960.6,1.5,0.9]],0.9)
@@ -2452,31 +2572,34 @@ static func _bustle(kit: Kit) -> void:
 	# Three rails, bent in to the armour at the front; the fire runs along their tops.
 	var rail := Vector3(1.930,0.6,1.4)
 	for line in [
-		[1.55,[-24,948,0,937.6,17,931.6,35,924.4,58,917.8,80,911.6,108,905.6,140,898.2,164,892.4,190,888.4,212,885.4,222,884.2,227,880.4]],
-		[1.65,[-24,973,0,967.6,20,964.4,35,961.4,58,957.2,80,953.2,120,947.4,165,939.8,190,934.4,212,929.8,240,928,277,924.4]],
-		[1.60,[-24,998,0,997.2,40,996.6,85,996,130,993.6,165,992.8,174,992.4,190,987.4,210,981.8,228,978.6,243,977]]]:
+		["8889ab9d8667898aaacabeb87",1.55,[-19,945.8,0,937.6,17,931.6,35,924.4,58,917.8,80,911.6,108,905.6,140,898.2,164,892.4,190,888.4,212,885.4,222,884.2,227,880.4]],
+		["999adbbbdcb66aafdfcfbfdefbba9a",1.65,[-19,971.9,0,967.6,20,964.4,35,961.4,58,957.2,80,953.2,120,947.4,165,939.8,190,934.4,212,929.8,240,928,277,924.4]],
+		["88899a78aac678ccbdecbbce996",1.60,[-19,997.8,0,997.2,40,996.6,85,996,130,993.6,165,992.8,174,992.4,190,987.4,210,981.8,228,978.6,243,977]]]:
 		var path := []
 		var lit := []
-		for i in range(0,line[1].size(),2):
-			var x: float = line[1][i]
-			var y: float = line[1][i+1]
+		for i in range(0,line[2].size(),2):
+			var x: float = line[2][i]
+			var y: float = line[2][i+1]
 			var bend := smoothstep(205.0,270.0,x)
 			# Beyond the box the rails turn in and end on the sloping side.
 			path.append(kit.cast(x,y,FLANK,1.930).lerp(kit.cast(x,y,SIDE,1.8456+0.055),bend))
-			lit.append(kit.cast(x,y-line[0]*0.62,FLANK,1.942).lerp(kit.cast(x,y-line[0]*0.62,SIDE,1.8456+0.066),bend))
+			lit.append(kit.cast(x,y-line[1]*0.62,FLANK,1.942).lerp(kit.cast(x,y-line[1]*0.62,SIDE,1.8456+0.066),bend))
 		var k := kit.print_at(rail).z
-		kit.on("black").tube(path,line[0]/k,8)
-		# The light runs along the top in broken lengths and gives out towards the front.
+		kit.on("black").tube(path,line[1]/k,8)
+		# The light runs along the top in broken lengths: a digit to every ten pixels says how bright.
 		var bright := kit.on("gilt")
 		bright.shade = func(p: Vector3, _n: Vector3) -> float:
-			var x := kit.print_at(p).x
-			return lerpf(1.0,0.10,smoothstep(170.0,262.0,x))*(0.34+0.66*smoothstep(-0.5,0.5,sin(0.171*x+line[0]*40.0)+0.7*sin(0.063*x+line[0]*9.0)))
+			var place := clampf(kit.print_at(p).x/10.0+2.0,0.0,line[0].length()-1.001)
+			return lerpf(line[0][int(place)].hex_to_int(),line[0][int(place)+1].hex_to_int(),fposmod(place,1.0))/15.0
 		var fine := []
 		for i in lit.size()-1:
 			for j in 6: fine.append(lit[i].lerp(lit[i+1],j/6.0))
 		fine.append(lit[-1])
 		bright.tube(fine,0.50/k,5)
 		bright.shade = Callable()
+	# They end on a post at the rack's corner, black against the fire and lit down its far side.
+	kit.on("black").tube([kit.cast(-18.4,944.6,FLANK,1.930),kit.cast(-19.2,972,FLANK,1.930),kit.cast(-19.0,1000,FLANK,1.930)],1.9/kit.print_at(rail).z,8)
+	_turret_dash(kit,"turret_ember",FLANK,1.9445,[-19.8,946,0.3,-20.5,960,0.5,-20.6,984,0.5,-20.2,999,0.3],0.9)
 	kit.cut("black",kit.cast(279,925,SIDE,1.90),[275.6,923.6,281.4,921.8,282.8,923.2,281.2,925.8,276.2,927],0.02,0.006,0.002)
 	kit.cut("black",kit.cast(245,977,SIDE,1.90),[241,976.4,246.8,975.2,248,976.8,243.6,979,241,978.8],0.02,0.006,0.002)
 	# The lower lip: a flared skirt, burnt orange where the fire reaches it, black under the box.
@@ -2490,8 +2613,8 @@ static func _bustle(kit: Kit) -> void:
 		return hot*shaded*lerpf(1.0,lerpf(0.05,1.0,smoothstep(1003.0,1023.0,q.y)),under)
 	lip.shade = _turret_tone(kit,lip_light,[[57,1008,58,1022,2.0,-0.35],[69,1009,66,1020,2.6,-0.3],[34,1008,30,1018,2.0,-0.2],[84,1008,80,1020,3.0,0.2],[88,1031,96,1029,2.4,0.6],
 		[109,1019,119,1029,6.0,-0.45],[124,1014,130,1022,4.0,0.2],[140,1018,148,1026,5.0,0.2],[167,1008,162,1022,4.0,-0.6],[168,1026,175,1017,2.6,0.4],[176,1028,184,1024,2.0,0.3],[186,1023,190,1026,2.4,0.7],[194,1010,197,1024,3.4,-0.55]])
-	const TOP := [-30,994,0,995,42,997,88,994,130,992,170,991.6,206,990]
-	const FOOT := [-30,1020,0,1022.4,20,1024.6,50,1028,76,1031.6,92,1033.4,130,1034.6,150,1034,170,1031.4,185,1028.4,204,1024.8]
+	const TOP := [-17,994.6,0,995,42,997,88,994,130,992,170,991.6,206,990]
+	const FOOT := [-20,1015,-18.4,1019.6,-13,1021.8,0,1022.4,20,1024.6,50,1028,76,1031.6,92,1033.4,130,1034.6,150,1034,170,1031.4,185,1028.4,204,1024.8]
 	var top := Shell.even(_v2(TOP),70)
 	var foot := Shell.even(_v2(FOOT),70)
 	var folds := []
@@ -2505,24 +2628,77 @@ static func _bustle(kit: Kit) -> void:
 				fold.append(kit.cast(q.x,q.y,FLANK,lerpf(1.865,1.955,sqrt((i-1)/14.0))))
 		folds.append(fold)
 	lip.sheet(folds,Vector3(1.0,0.7,0))
-	_turret_brush(kit,"turret_lip",FLANK,1.9595,lip.shade,[[80,1012,86,1017,1.5,0.45],[109,1007.6,104,1012,101,1017,1.6,1.1],[106.4,1020,105.4,1026,106.6,1031,2.6,0.45],[127,1033.2,138,1033.4,150,1032.6,1.3,0.5],[136.6,1021.6,139.6,1028.4,1.8,0.45],
-		[131.6,1024,126.8,1030.2,1.3,-0.6],[108,1017.4,112,1021.4,1.3,-0.6],[121,1011,118,1016,116.4,1021,1.4,-0.5],[176,1026,170,1030.4,1.4,0.4],[156,1028,153.6,1031.6,1.6,0.8],[14,1012,12.6,1018,14.4,1024,1.4,-0.3],[88,1031,96,1029.6,2.0,0.5]])
-	_turret_brush(kit,"turret_lip",FLANK,1.963,lip.shade,[[86,1008,94,1010,96.6,1016,94,1023,89,1028,5.0,-0.42],[108,1008,102.6,1013,100.8,1019,102.4,1026,103,1031,7.0,-0.62],[108,1008,102.6,1013,100.8,1019,102.4,1026,103,1031,-4.0,0.30],
+	_turret_brush(kit,"turret_lip",FLANK,1.9595,lip.shade,[[109,1007.6,104,1012,101,1017,1.6,1.1],[106.4,1020,105.4,1026,106.6,1031,2.6,0.45],[127,1033.2,138,1033.4,150,1032.6,1.3,0.5],[136.6,1021.6,139.6,1028.4,1.8,0.45],
+		[131.6,1024,126.8,1030.2,1.3,-0.6],[108,1017.4,112,1021.4,1.3,-0.6],[121,1011,118,1016,116.4,1021,1.4,-0.5],[176,1026,170,1030.4,1.4,0.4],[156,1028,153.6,1031.6,1.6,0.8]])
+	_turret_brush(kit,"turret_lip",FLANK,1.963,lip.shade,[[108,1008,102.6,1013,100.8,1019,102.4,1026,103,1031,7.0,-0.62],[108,1008,102.6,1013,100.8,1019,102.4,1026,103,1031,-4.0,0.30],
 		[120,1008,117.6,1014,115.6,1021,-3.0,0.9],[120,1008,117.6,1014,116,1022,118,1031,6.0,-0.45],[163,1008.4,157.4,1016,152,1025,-3.6,1.15],[163,1008.4,157.4,1016,152,1025,8.0,-0.70],[177,1007,171,1017,165,1029.6,-4.0,-0.40],[177,1007,171,1017,165,1029.6,6.0,0.35],
-		[187,1003,182,1011,177,1020,-6.0,0.55],[187,1003,182,1011,177,1020,5.0,-0.35],[195.6,1001,190,1008,184.6,1016,-4.0,0.7],[138,1007,134,1016,136,1026,-6.0,-0.22],[149,1010,146,1020,149,1031,-6.0,0.25],
-		[46,1009,44.6,1017,46,1026,5.0,0.3],[57,1008,59,1018,58,1027,5.0,-0.35],[34,1003,37,1012,34,1022,-5.0,0.2],[79,1017,83,1024,82,1031,-5.0,0.25]],true)
+		[187,1003,182,1011,177,1020,-6.0,0.55],[187,1003,182,1011,177,1020,5.0,-0.35],[195.6,1001,190,1008,184.6,1016,-4.0,0.7],[138,1007,134,1016,136,1026,-6.0,-0.22],[149,1010,146,1020,149,1031,-6.0,0.25]],true)
 	lip.shade = Callable()
 	const LIP := 1.968
+	# Behind the box it is crumpled, and the fire lights every fold; it runs on into a haze of lit
+	# dust that takes the end of the whole rack. Below it the shade is brown and has no edge.
+	var skirt := _tail_tones(func(u: float, v: float) -> Vector3:
+		var x := lerpf(-20.0,104.0,u)
+		return kit.cast(x,lerpf(_height(top,x),_height(foot,x),v),FLANK,lerpf(1.865,1.955,sqrt(v))+0.0046),[
+		"c66f3d b66436 a75930 974e29 914a27 994e29 8d4622 8c4721 80421d 7e4522 7b411f 47200b 48210b 5f3217 693c20 673c20 63371b 663b20 372113 2a190e 352013 3e2616",
+		"c66d3b b76233 a9562b 9a4b23 90431d 96451f 8c3e1b 753514 7b3e1c 7a4020 97522c 944d26 7f411e 623217 472512 3d2010 58311a 6f4125 5e3721 28140b 1e0e08 1a0c08",
+		"c76e3c bd6636 b25d30 a7542a a14f26 a85127 a55129 a45830 a35c35 9c5d39 a2603c a25b35 b96b40 8d4e2b 7a4121 824825 754426 633c24 53301c 542f1a 59321c 331b10",
+		"ca713e c56c3c bd673a b66137 b55f35 c06436 bd6538 c97547 cb7c4f c67e55 b46e46 bd7043 cb7948 b96c40 b96c3d bc7547 9e633e 714428 64391f 764424 855130 603921",
+		"cd7340 cd713f ca6c3d c7683a c76638 d1713f cb7343 d08154 c57d53 9b5f3c ae693e d2885b db8f60 d68f64 c7865f a56b47 805032 7b4726 754526 8c5938 72492f 7a4b2c",
+		"d17542 d1713d cf6d3a cd6a38 cd6938 d07746 c8794a bb764f a16442 8d5434 9d5d37 b17450 9b6545 976040 8b593c 623720 482311 5d341c 5f3c27 5b3d2d 331f15 392013"],[
+		"iiiiiiiiiiihhiiiiiiiiiijiijjiiiiiiijjkklmmlkkjjiiiiiiiiijjjjmleosrqqpqy", "iiiiiiiiiiiiiiihhiiiigffeeffggghijjgedcdgggfedcccbcegijlllka7ia36433002",
+		"iiiiiiiiiiihhhggghiihhggffefgfgehjigb649fgggfd7hfcdfhiklmnpo9a70012339f", "iiiiiiiiiiihhhgehijihgfeefgjihffgikqokfefghjkkgjdccaehikkjlmnnd00059bje",
+		"iiiiiiiiihhhhhhhhiiihhfffgjighgfgikmllmmljfddcegbdfdeghighkklnlddfggcfe", "iiiiiiiiiiiihhhiiiiihhgggijgggggiihgfffikligfdeeabefggggfghhiijllmlmnhb",
+		"iiiiiiiiiiiiiiiiiiiiiiihhihgggghjjhhhghijkjiiggfeehkkeeghhjkgeghjkjknoe", "iiiiiiiiiiiiiiiiiiiiiiiijjjjighjkjhhhfkmllihiijjjkkkljikkiigeghighjjkg8",
+		"iiiiiiiiiiiiihijjiiiiiijjjjkljjlkihiidjllkgghhijkljjkjjjhkkgghiiihjkkhd", "iiiiiiiiiiiiighijiihiiijjjjikllkjiijigjkkifhhffhkljjjiifbfjkihhijijmoce",
+		"iiiiiiiiiijiiiijjihhiiijjjiijjkkjijjhhjjighjjhghlljjjilpihggihhikikmmdh", "iiiiiiiijjjjiijjjihhiiiijjjihillfekjghjigfikkjjilljjjlpigieegghiijklmej",
+		"iiiiiiiiiiiiiijjiiihiiiijjjijlkg0dljgjkjhgjkjjkjkjiiloleiieeghhhklkjjei", "iiiiiiiiiiiiiiihijihiiiijjjjki452jmjhjkkjijjjkkjihgjmjfhkkjgghjklmjehil",
+		"iiiiiiiiiiiiihgijjjiigikkkiikkhcfnmkilmmmkkklmlkjinpc00kmllmllmmoph0jop", "iiiiiiiiiiihhggjjkjijklllkhjklkhmmlkknppljjjlmlkjje200dpommnnqmoqslfrsq",
+		"iiiiiiiiiiiiihhijjjijkkkkjjkkljgjiiijmmnjfiilmljhmoc9anmjijijmgnpi00163"])
+	for row: Array in skirt:
+		for i in 6: row[-1-i][1].a = i/6.0
+	var brown := _tail_tones(func(u: float, v: float) -> Vector3:
+		var x := lerpf(-10.0,142.0,u)
+		return kit.cast(x,_height(foot,x)+lerpf(-2.5,31.1,v),FLANK,1.9475),[
+		"d06d3a00 d1703d4d cb7140d0 c37445ff a3613eff 875032ff 834826ff 975d3dff 703f24ff 73442aff 4a2210ff 452110ff 402416ff 331e15ff 220f08ff 2b1309ff 36170be4 26140d8c 3720152d 2d191100",
+		"d4784500 d47a474d cc7746d0 c57445ff 985532ff 7f4629ff 7e4221ff 8a4e2dff 67361dff 67361eff 4c210fff 431e0fff 3e1e11ff 2e150cff 261008ff 33150aff 39180ce4 27130b8c 34180e2d 2f150d00",
+		"d47f4b00 d47f4b4d d4804cd0 c46f3fff 8e4b29ff 7a4023ff 793c1cff 774021ff 603119ff 562a15ff 4a2312ff 3f1e10ff 391a0eff 4b2010ff 39180fff 2d160fff 321a12e4 5327178c 5d2b182d 53291900",
+		"ce7b4800 cd7a484a c77343c8 a8552af5 914b28f5 6c371ef5 673419f5 713e23f5 5f321bf5 432212f5 412111f5 391b0ef5 3b1b0ef5 3f1c0ff5 31160ef5 2c160ff5 371b11db 67351d87 7344292b 7b513600",
+		"bf6d3f00 be6c3e3d ab5c32a7 8e4724cc 793d20cc 62331ccc 512a16cc 5f351fcc 522b17cc 442110cc 4a2411cc 431f0fcc 401c0dcc 411c0dcc 33170dcc 422214cc 63361fb7 95614170 8a5a3d24 6c493100",
+		"a65b3400 a45a3325 8c492864 8444257a 753d227a 532b177a 552e197a 4f2b1a7a 4923127a 49210f7a 421f0f7a 3c1b0c7a 401c0d7a 411c0d7a 33170d7a 4222147a 63361f6e 95614143 8a5a3d15 6c493100",
+		"9f583400 9e58340e 8e4d2c26 7b40242e 8949292e 582c172e 552b182e 4825162e 3f1e102e 3c1c0e2e 33180c2e 5128122e 401c0d2e 411c0d2e 33170d2e 4222142e 63361f29 95614119 8a5a3d08 6c493100",
+		"8b4e2d00 894c2c00 7a432600 793c1f00 753c1f00 4f261300 542a1600 41211300 361b1000 32190d00 361a0c00 703b1e00 401c0d00 411c0d00 33170d00 42221400 63361f00 95614100 8a5a3d00 6c493100"])
+	var haze := _tail_tones(func(u: float, v: float) -> Vector3: return kit.cast(lerpf(-84,36,u),lerpf(908,1068,v),FLANK,1.990),[
+		"e56d2800 e16a2700 de692600 dd6a2900 d3682c00 d16a3100 cf6c3700 ca6b3900 c6693900 c2673700 c0663700 c5693800 c5693800 ce6d3b00 d3703c00 c86a3900",
+		"d8672500 d9672600 de692600 ef732c00 f2773200 e2723500 d7703900 cd6c3a00 c5693800 b5603405 b15e3307 b4603403 bd643600 c5693800 cc6c3a00 c5683800",
+		"ce622400 d2642400 cd612400 df6b2900 e16f2f00 d36b3200 d66f3800 d4703c00 cd6d3b00 c6693903 ca6b3a00 c86a3901 cc6c3a00 cb6c3a00 cc6c3a00 cc6c3a00",
+		"cc612300 d4652500 e06a2700 e36d2a00 da6b2d02 d1693106 d06c3704 d16e3b02 d4703d01 d7723d01 d4713d02 d5713d01 d6723d00 cb6b3a00 cb6c3a00 c76a3900",
+		"dd692600 f1722a00 ec702900 db69280c d76a2d13 d46b3217 ce6b361f c86a382a cc6c3a27 cf6e3b26 cd6d3b23 d06e3b12 cc6c3a09 ba633505 bf653700 c4683800",
+		"f1722a00 f9762b00 f8762b00 e06b2916 cc642a37 d76d3333 d66f3937 d06e3b44 d8723e3b de763f2f e3784118 d9733e18 c86a3915 b7613409 b9623500 ba633500",
+		"f9762b00 ee712900 ee712906 f5762d0c db6c2d40 d26a325f d66f3969 db743e65 d3703c7a d16f3c7f d9733e56 d06e3b3e c5683822 c4683804 c4683800 bb633500",
+		"e96e2800 e96e2800 ef722909 f0732c1f e571304f dc6f347c d26d389f d16f3bab d2703caf cf6e3bb0 ca6b3a95 ce6e3b59 c96b3a27 c6693905 c3673800 bb643600",
+		"f2732a00 f2732a00 e96f2917 d7682851 d96c2e76 e173369f db733bcb d0703dd5 c96c3bd1 c76b3bd0 c36939b5 c168397d c46a3a37 c56a3a07 bc663700 b9643700",
+		"e76e2900 e56e2904 ed722a15 e56f2c4b de6f3083 dd7337b8 df783feb d47440ed c26b3cd6 ba6639c8 bc673ac0 c06a3b8a c56c3c40 c56d3c0a bc673a00 bb673900",
+		"e76f2a00 dc6a280f de6b292d e4702d51 e2733384 e77a3cbc ef8347ed e58149ed cc7342e4 b8683bc2 bb6a3cbf c36e3f8c ca72413e d0754306 d87a4500 d97b4600",
+		"fc7a2f00 e9712b03 e46f2a27 de6e2d59 db713389 db763bb9 da7b43e3 d37a46e8 d07846e3 d47b47ea ce7745c7 c974448b d078463c d57b4805 e1824c00 e7864e00",
+		"e7712c00 e46f2b08 e7712c23 e5722f53 dd733589 d6753cb5 db7d46e0 e0844ded da814ced dc824ded e1854ec7 e6885072 e6885025 e7895100 ed8c5300 e0844e00",
+		"de6d2a00 e6712c07 ef762e18 f0793244 e87a3984 e07c40ba da7e47db da824de9 d9824ee8 cf7c4ad9 c47546bf c978488e d17d4b42 d6804d08 db834e00 d27e4b00",
+		"e5712c00 eb742d03 e5712c28 ec77324a ee7d3b7f e57f42bb d87e48d8 cc7a49d1 d17e4cda d4804ddf cf7d4bc5 d8824e85 dc844f36 e3895201 e78b5300 df865000",
+		"e36f2c00 e5712c08 ee752e1a f77d3436 ed7d3a80 d8783fb5 c47241bd c77747ca da834fe8 d6814de2 d5804dc7 db844f83 df865033 e98c5400 ec8e5500 e2885200",
+		"dd6d2b00 e26f2b0b ea732d20 f57c343a f2803c7a e57f42bb d07945cd cb7a48d0 cf7c4bd6 cd7b4ad3 d37f4cc7 e288527b e1885130 e4895201 eb8d5500 de865000",
+		"cd652700 c25f2528 d4682938 e774314d e3783880 df7c41af db7f48cf d27e4bce d5804dd4 dc844fde e08751bd e4895272 df865130 df865003 de865000 d6814d00",
+		"e06e2b00 c9632716 d3682925 e8753131 e4783852 d8783f6e ce78447a c979487c d5804d87 d27e4c85 d37f4c78 d6814d52 ce7c4a2a da834f04 dd855000 df865000",
+		"d76a2900 d76a2904 d569290b de702f12 d972361b cf733c22 c9754326 bf724425 c1744626 d07d4b2b de855027 e0875119 d6814d0c c8794803 c8784800 cf7d4b00",
+		"dc6c2a00 db6b2a00 d4682900 de702f00 dd743600 d0743c00 bd6e3f00 b66d4100 ba704300 d8824e00 e4895200 e4895200 e68b5300 d27f4c00 c7784800 cf7c4b00"])
+	_melt(kit.hero.cover_turret,"TailVeil",[cloth,roll,brown,skirt,haze])
 	# The ledge of the rack above it.
-	kit.plate("turret_box",Vector3(LIP,0.2,2.0),FLANK,[62,998.8,84,998.2,88.4,1001.6,89,1006,64,1006.6],0.004,0.002,0.001,0.70)
 	_turret_dash(kit,"black",FLANK,LIP+0.004,[40,996.8,0.5,56,997.2,1.0,85,997,1.0,89,1000,0.5])
 	_turret_dash(kit,"turret_box",FLANK,LIP+0.001,[41,999.4,0.6,62,999.4,0.9],0.35)
-	_turret_dash(kit,"turret_ember",FLANK,LIP+0.002,[42.6,1000.8,0.3,52,1001.4,0.7,61,1001.2,0.4],0.7)
-	_turret_dash(kit,"black",FLANK,LIP+0.003,[64,1007,0.3,76,1007.2,0.6,88,1007,0.3],0.5)
 	kit.plate("shade",Vector3(1.936,0.2,1.7),FLANK,[84.8,993.6,88,993,91.4,997,91,1003,87,999.8],0.02,0.0,0.002,0.7)
 	# Shot has torn the lower edge into tongues: two curled lips catch the fire above dark rents.
-	_turret_dash(kit,"turret_pale",FLANK,LIP,[78.8,1015.2,0.3,75.6,1019,0.9,70,1025.8,0.9,68.6,1027.4,0.3],1.0)
-	_turret_dash(kit,"turret_pale",FLANK,LIP,[41,1003.6,0.4,45,1002.4,1.4,51,1004.6,1.0,54.6,1008,0.6,55.4,1012,0.2],1.0)
+	_turret_dash(kit,"turret_peach",FLANK,LIP,[78.8,1015.4,0.3,76,1018.8,0.75,71,1024.8,0.75,68.6,1026.8,0.3],0.94)
+	_turret_dash(kit,"turret_peach",FLANK,LIP,[40.6,1003.8,0.3,42.6,1002.4,0.8,46.6,1002.6,0.55,51,1004.2,0.35,53.6,1006.8,0.1],0.92)
+	_turret_dash(kit,"turret_peach",FLANK,LIP,[45.6,1025.8,0.2,48.4,1026.4,0.5,51.4,1027,0.1],1.0)
 	kit.plate("turret_rust",Vector3(LIP,0.1,2.0),FLANK,[68.6,1028,71,1025.4,75,1023.8,77,1025.4,76.4,1028.6,74.8,1032.8,70.6,1031.8],0.004,0.002,0.0006,0.45)
 	kit.plate("black",Vector3(LIP,0.1,1.7),FLANK,[97,1027.6,98.6,1025.8,100.2,1027.4,99.4,1030,100.8,1034.6,96,1034.6,97.6,1030],0.004,0.002,0.0006,0.3)
 	kit.plate("turret_deep",Vector3(LIP,0.1,1.5),FLANK,[107.4,1026.2,111,1024.6,110,1022,113,1023,114,1020,116,1022.4,119,1018,118.6,1022.6,120.4,1022.6,118.6,1026,118,1029.6,116,1029.4,113,1031,110.6,1028.6],0.004,0.002,0.0006,0.6)
@@ -3364,10 +3540,8 @@ static func _commander_seat(kit: Kit, pins: Array) -> Callable:
 # drawn in place for the resting pose and follows the bone from there.
 const CHIEF_HEAD := Basis(Vector3(-0.8906,-0.1756,-0.4195),Vector3(0.0019,0.9210,-0.3895),Vector3(0.4548,-0.3477,-0.8199))
 const CHIEF_AT := Vector3(0.8153,1.5842,0.3401)
-const LOADER_HEAD := Basis(Vector3(-0.5209,-0.0380,-0.8528),Vector3(0.5172,0.7807,-0.3506),Vector3(0.6791,-0.6237,-0.3870))
 # The loader stands a hand's breadth nearer the third man than on the range.
 const LOADER_SEAT := Vector3(0.1504,0.0128,0.0783)
-const LOADER_AT := Vector3(-0.6927,1.0723,-0.0491)+LOADER_SEAT
 
 static func _commander(hero: Node3D) -> void:
 	var kit := _turret_kit(hero)
@@ -3589,6 +3763,30 @@ static func _gun_face(kit: Kit, pigment: String, at: Vector3, out: Vector3, line
 				shell._corner(v[0],v[3],v[2])
 	shell.sky = 1.0
 
+# A brushed line round the gun, seated at [distance, radius, lift, lean]. It is read as a
+# turn, half the width and a tone, over and over. On a `face` that looks forward its width
+# runs outward, not along the gun.
+static func _gun_stroke(kit: Kit, pigment: String, seat: Array, flat: Array, face := false) -> void:
+	var near := (kit.eye*Vector3(1,1,0)).normalized()
+	var up := near.cross(Vector3.FORWARD)
+	var rows := []
+	for i in range(0,flat.size()-3,3):
+		var steps := maxi(1,int(absf(flat[i+3]-flat[i])/5.0))
+		for k in steps+(1 if i == flat.size()-6 else 0):
+			var u := float(k)/steps
+			var q := deg_to_rad(lerpf(flat[i],flat[i+3],u))
+			var out := near*cos(q)-up*sin(q)
+			var middle: Vector3 = Vector3.FORWARD*(seat[0]+seat[3]*sin(q))+up*seat[2]+out*seat[1]
+			var half: Vector3 = (-out if face else Vector3.FORWARD)*lerpf(flat[i+1],flat[i+4],u)
+			rows.append([middle-half,middle+half,Vector3.FORWARD if face else out,lerpf(flat[i+2],flat[i+5],u)])
+	var shell := kit.on(pigment)
+	shell.part()
+	for i in rows.size()-1:
+		for v: Array in [[i,0],[i+1,1],[i+1,0],[i,0],[i,1],[i+1,1]]:
+			shell.sky = rows[v[0]][3]
+			shell._corner(rows[v[0]][v[1]],rows[v[0]][2],1.0)
+	shell.sky = 1.0
+
 # A length of the gun. Each station is [distance from the trunnion, radius, how far its
 # middle is lifted, how far it leans, how much light the upper side keeps there]. `tone`
 # gives light and wear where they don't come from the cover's wash.
@@ -3642,8 +3840,8 @@ static func _barrel(hero: Node3D, root: Node3D) -> void:
 	_gun_round(kit,"gun_steel",[[1.283,0.1080,-0.006,0.0,0.10],[1.288,0.1130,-0.005,0.0,0.18],[1.303,0.1165,-0.004,0.0,0.22],[1.318,0.1200,-0.002,0.0,0.5],[1.335,0.1228,0.0,0.0,1.0],[1.365,0.1276,0.004,0.0,1.0],[1.39,0.1310,0.006,0.0,1.0],[1.42,0.1332,0.0073,0.0,1.0],
 		[1.46,0.1347,0.0073,0.0,0.9],[1.50,0.1357,0.0073,0.0,0.7],[1.525,0.1362,0.0070,0.0,0.50],[1.540,0.1358,0.0066,0.0,0.36],[1.550,0.1350,0.0062,0.0,0.45],[1.562,0.1358,0.0068,0.0,0.9],[1.60,0.1362,0.0073,0.0,1.0],[1.66,0.1346,0.0073,0.0,1.0],[1.72,0.1338,0.0078,0.0,1.0],
 		[1.78,0.1335,0.0085,0.0,1.0],[1.82,0.1334,0.0095,0.0,1.0],[1.85,0.1345,0.0108,0.005,1.0],[1.875,0.1372,0.0124,0.012,0.6],[1.895,0.1392,0.0134,0.018,0.85],[1.915,0.1402,0.0137,0.024,1.0],[1.940,0.1402,0.0137,0.026,1.0],[1.953,0.1395,0.0137,0.026,1.0]])
-	# The recess behind it is black overhead and a dull brown lower down.
-	_gun_round(kit,"gun_shield",[[1.953,0.1395,0.0137,0.026,1.0],[1.957,0.1378,0.0137,0.026,1.0],[1.940,0.1100,0.0125,0.010,1.0]],func(_s: float, t: float) -> Vector3: return Vector3(0.02+0.24*smoothstep(-35.0,5.0,t)*(1.0-smoothstep(35.0,60.0,t)),0.5,0.4))
+	# The recess behind it is black, a little less so lower down.
+	_gun_round(kit,"black",[[1.953,0.1395,0.0137,0.026,1.0],[1.957,0.1378,0.0137,0.026,1.0],[1.940,0.1100,0.0125,0.010,1.0]],func(_s: float, t: float) -> Vector3: return Vector3(0.02+0.40*smoothstep(-35.0,5.0,t)*(1.0-smoothstep(35.0,60.0,t)),0.0,0.0))
 	# The neck between the sleeve and the front tube.
 	_gun_round(kit,"gun_steel",[[1.935,0.1105,0.0123,0.0,0.5],[1.955,0.1118,0.0120,0.0,0.8],[1.98,0.1124,0.0112,0.002,1.0],[2.02,0.1126,0.0100,0.006,1.0],[2.06,0.1126,0.0085,0.012,1.0],[2.085,0.1122,0.0075,0.015,0.7],[2.100,0.1110,0.0070,0.017,0.3]])
 	_gun_round(kit,"black",[[2.100,0.1110,0.0070,0.017,1.0],[2.109,0.1092,0.0070,0.017,1.0],[2.112,0.0940,0.0040,0.008,1.0]],func(_s: float, _t: float) -> Vector3: return Vector3(0.12,0.0,0.0))
@@ -3656,12 +3854,16 @@ static func _barrel(hero: Node3D, root: Node3D) -> void:
 	steel.shade = func(p: Vector3, n: Vector3) -> float: return lerpf(0.05,0.22,smoothstep(-0.4,0.6,n.dot(GUN_VIEW*Vector3(-0.80,0.55,0.25))))*smoothstep(-3.54,-3.62,p.z)
 	steel.lathe([Vector2(0.0786,3.545),Vector2(0.0775,3.590),Vector2(0.0758,3.630),Vector2(0.0732,3.654),Vector2(0.0708,3.672),Vector2(0.0694,3.697)],open,48,0.0)
 	steel.shade = Callable()
-	# The fire finds the edges of the recess: one short bright stroke, then worn brown lines.
-	var glint := func(from: float, to: float, most: float, until: float, rest: float) -> Callable:
-		return func(_s: float, turn: float) -> Vector3: return Vector3(maxf(most*smoothstep(from-8.0,from+4.0,turn)*(1.0-smoothstep(to-4.0,to+16.0,turn)),rest*smoothstep(-92.0,-70.0,turn)*(1.0-smoothstep(until-25.0,until,turn))),0.0,0.0)
-	_gun_round(kit,"gun_gilt",[[1.944,0.1110,0.0125,0.002,1.0],[1.950,0.1132,0.0125,0.002,1.0],[1.956,0.1135,0.0125,0.002,1.0],[1.962,0.1118,0.0125,0.002,1.0]],glint.call(-60.0,-44.0,1.0,42.0,0.20))
-	_gun_round(kit,"gun_gilt",[[1.944,0.1400,0.0137,0.026,1.0],[1.949,0.1411,0.0137,0.026,1.0],[1.955,0.1404,0.0137,0.026,1.0],[1.957,0.1388,0.0137,0.026,1.0]],glint.call(-78.0,-60.0,0.16,34.0,0.15))
-	_gun_round(kit,"gun_gilt",[[1.546,0.1345,0.0062,0.004,1.0],[1.549,0.1358,0.0062,0.004,1.0],[1.553,0.1345,0.0062,0.004,1.0]],glint.call(8.0,12.0,0.20,55.0,0.05))
+	# The fire finds the edges of the recess. On the neck it is one short bright stroke that dies
+	# away downward, with a black line beside it; on the sleeve a pale hair overhead, then a dull
+	# brown one. The pressed seam barely shows, and the neck ends in another pale hair.
+	_gun_stroke(kit,"black",[1.943,0.1130,0.0125,0.0],[-120,0.030,0.0,-90,0.032,0.0,-60,0.0345,0.0,-34,0.0380,0.04,-20,0.0365,0.08,-8,0.0320,0.12,4,0.0255,0.18,14,0.0190,0.25,24,0.0115,0.3,34,0.004,0.35,42,0.001,0.4])
+	_gun_stroke(kit,"gun_gilt",[1.973,0.1137,0.0125,0.015],[-114,0.001,0.20,-100,0.0050,0.36,-90,0.0055,0.46,-80,0.0060,0.74,-70,0.0066,1.0,-62,0.0066,0.70,-50,0.0068,0.45,-40,0.0068,0.36,-30,0.0064,0.29,-20,0.0058,0.19,-10,0.0050,0.13,4,0.0036,0.07,16,0.001,0.03])
+	_gun_stroke(kit,"gun_cream",[1.9585,0.1396,0.0137,0.026],[-150,0.001,0.12,-128,0.0036,0.28,-115,0.0040,0.31,-105,0.0043,0.36,-95,0.0045,0.50,-85,0.0045,0.58,-75,0.0045,0.62,-65,0.0045,0.58,-55,0.0042,0.44,-46,0.0036,0.26,-36,0.001,0.12],true)
+	_gun_stroke(kit,"gun_gilt",[1.9585,0.1396,0.0137,0.026],[-46,0.001,0.24,-35,0.0034,0.27,-25,0.0034,0.24,-15,0.0030,0.15,-5,0.0028,0.12,5,0.0030,0.14,15,0.0034,0.17,25,0.0038,0.22,33,0.0034,0.16,44,0.0026,0.07,56,0.001,0.03],true)
+	_gun_stroke(kit,"gun_gilt",[1.549,0.1364,0.0062,0.004],[-28,0.001,0.06,-16,0.0045,0.11,0,0.0040,0.07,10,0.0045,0.09,20,0.0052,0.13,31,0.0045,0.08,46,0.0030,0.04,56,0.001,0.02])
+	_gun_stroke(kit,"gun_cream",[2.1015,0.1108,0.0070,0.017],[-140,0.001,0.20,-125,0.0036,0.52,-112,0.0044,0.56,-100,0.0044,0.48,-88,0.0042,0.43,-76,0.0038,0.39,-66,0.0032,0.30,-58,0.0020,0.16,-48,0.0008,0.05],true)
+	_gun_stroke(kit,"gun_cream",[2.086,0.1130,0.0076,0.014],[-4,0.001,0.25,0,0.0055,0.40,4,0.002,0.25])
 	# The bare lip of the muzzle shines a cold blue.
 	kit.on("ring").lathe([Vector2(0.0694,3.697),Vector2(0.0680,3.703),Vector2(0.0652,3.707),Vector2(0.0614,3.708),Vector2(0.0576,3.705),Vector2(0.0549,3.698),Vector2(0.0537,3.686)],open,48,0.0)
 	# Reference sight on its clamp at the top, the small cup beside it and the clamp screw.
@@ -3671,7 +3873,7 @@ static func _barrel(hero: Node3D, root: Node3D) -> void:
 	kit.cut("cup",clamp,[1016.8,591.4,1019.3,587.6,1022.1,586.7,1024.6,588.0,1028.9,596.3,1033,601.3,1032.1,603.2,1029.8,602.7,1027.4,598.3,1023.8,594.2,1020.1,592.8],0.030,0.008,0.0,0.75)
 	kit.cut("lid",clamp,[1016.8,591.4,1019.3,587.6,1022.1,586.7,1024.6,588.0,1024.4,589.3,1022,588.0,1019.9,588.8,1017.8,591.8],0.0,0.011,0.0,0.42)
 	kit.cut("black",clamp,[1027.6,598.0,1029.6,597.6,1033.2,601.4,1032.2,603.6,1029.6,603.0],0.030,0.010,0.002)
-	kit.on("brass").bolt(kit.depth(996.6,602.4,GUN_VIEW.z.dot(clamp)+0.024),GUN_VIEW.z,0.0085,0.006,9)
+	_turret_flecks(kit,"gun_gilt",kit.view.z,kit.view.z.dot(clamp)+0.125,[[996.0,601.7,1.2,2.1]],0.74)
 	# The clamp's tail breaks the lower outline.
 	kit.cut("black",kit.point(1006,633,-3.60),[1002.6,634.6,1004.6,631.6,1008.6,631.0,1011.8,626.4,1013.2,626.8,1012.6,630.4,1009,633.6,1005,636],0.03,0.010,0.002)
 	kit.emit(root,"Gun")
