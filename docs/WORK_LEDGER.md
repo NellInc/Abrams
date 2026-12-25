@@ -11277,3 +11277,168 @@ Not run: the full gate, the full Python suite and the browser edition. Pictures,
 
 Working if: the title beside `branding/abrams-cover-remastered.png` matches it part for part, the crew move without
 leaving their places or letting the sky through, and the practice range looks exactly as before.
+
+## 2026-12-25: The rocket check asks what was played, not where the pointer stands
+
+`pc_rocket_audio` failed once on 24 December, on "65 launches in one packet still voice the first", although nothing
+was wrong with the game.
+
+* **Why.** The 64 launches of that packet go through eight players in turn, and the test asked whether the pool's
+  pointer had moved. When a pause longer than the 2.4 seconds of the recording falls between two launches, all players
+  are free again, and the pointer can end where it began although every launch was played.
+  `artifacts/tactical-switch-20261223/rocket_crowd.gd` puts that pause before each of the first eight launches in
+  turn: all 64 are voiced every time, and the old question is answered wrongly at exactly one place. [Inference] On 24
+  December the overloaded Mac paused there; the failed run kept no record of it.
+* **Now** the test empties the players first and asks only whether the one used last holds the rocket. Nothing in the
+  game changed.
+* **Checked** on Godot 4.7.2 and 4.8: 10 of 10 runs each pass on a Linux machine, and a planted fault that drops the
+  whole packet, as the game once did, is caught 3 of 3 times. On this Mac the new test passes, and fails with the
+  planted fault.
+
+Working if: `pc_rocket_audio` passes on a busy Mac, and fails when `pc_audio.gd` drops a packet of more than 64
+launches.
+
+## 2026-12-25: Godot 4.8 replaces 4.7.2
+
+Nell on 24 December: "Godot 4.8 is out, let's update to it?" On 25 December: "move to Godot 4.8 please. I would rather
+eat the performance hit and get the graphical improvements. Just mind the contact shadows." Since 07:09 UTC the
+checkout and the recipes for the browser export and the packages use `4.8.stable.official.6b1d9928d` (released 10
+December). Nothing was pushed or published: the site and the released apps still carry 4.7.2.
+
+### What it brings
+
+* **The browser edition gets its effects and voices back.** 4.7.2 cuts every channel off as soon as a second one is
+  added (godotengine/godot#119026), so the live site plays music only. A second fault, a sound that is still playing
+  when the player changes seats and then plays twice at 1.7 to 2.6 times its level, is gone too (right 7 of 7 times).
+  In the real page with the original game: on 4.7.2 a mission is silent as soon as the music is off: six sounds start,
+  the gun among them, and nothing reaches the speakers. The same run on 4.8 has reached the title and its music; its
+  mission has not run yet.
+* The browser's engine file is 32.0 MB instead of 39.5 MB.
+* **Pictures: almost nothing by itself.** Reflections of the sky in the practice range now include its haze and are
+  blurred more correctly, lit models in the object viewer reflect the plain backdrop, and the smoothed corners of menu
+  boxes are cleaner. The battle looks the same.
+* **4.8's own new contact shadows cannot reach this game.** They need the Forward+ renderer. The game draws with
+  Compatibility on every system, because the browser edition has no other, and `pc_modern_assets.gd` refuses any
+  other. The contact shadows in the game stay the game's own.
+
+### Contact shadows
+
+All on a rented Linux machine that paints with the processor, both versions side by side, unless it says otherwise.
+Evidence: `artifacts/tactical-switch-20261223/godot48/lab-20261225/`.
+
+* Battle: 24 pictures of seven recorded views (gunner, commander, cupola, driver; two of them both in Blue Hour and in
+  daylight; with and without the contact term). The finished picture, the scenery, the light, the depth, the ownership
+  and both sun maps are byte-identical on both versions. The contact term alone darkens 290 to 1,304 points by up to
+  35 of 255 in four of the views, the same points on both.
+* Boards on open ground near the tank, as in the gate's own light test, because the recorded views show hardly any
+  cast shadow: gunner and driver, 6 pictures, byte-identical in the same seven parts. The contact term alone darkens
+  2,252 points by up to 27 of 255, the cast shadow 149 and 239 points by up to 39 and 61, the same on both.
+* **This Mac's graphics card (M1 Max):** five of those views and both board scenes, 18 pictures, two of them repeats:
+  byte-identical in the same seven parts. The contact term alone darkens 310 to 3,445 points by up to 33 of 255 in
+  five of the seven scenes, the cast shadow 149 and 238 points by up to 39 and 61, the same on both. Evidence:
+  `mac-card-20261225/` beside the other folder.
+* The light pass keeps nothing from one picture to the next (read in `pc_tactical_light.gd`: every target is drawn
+  once from that picture's own data; no history, clock or jitter), so driving adds no case of its own. A recorded
+  drive was tried twice and gave no picture on either version.
+* Close up, where Godot's own lights are used: title tank, practice range, wrecks and the falling helicopter, 62
+  views; no point of a shadow or a contact patch differs by more than 8 of 255. Object viewer: the deck's contact
+  shade is equal in 3 of 3 views. A building behind the camera throws the same shadow into the picture on both. The
+  same for a tank behind the camera is not shown: its shadow was not in the view.
+
+### What was changed
+
+* The pins: `project.godot`, export presets, `tools/validate.sh` and its test, `tools/package_runtime.py`,
+  `web-prototype/build_remaster.py` and its test, the Windows and Linux downloads in `portable-alpha.yml`, the
+  engine's licence text. The macOS engine is one download per processor since 4.8; Apple Silicon was the only one ever
+  supported. The engine needs macOS 13; the app asks for 14 already.
+* A new test, `web-prototype/test_browser_sound.mjs`, starts the exported game in Node and fails when a channel it
+  opens at its start is cut off from the speakers or muted. It plays nothing; whether a sound is heard, only a browser
+  shows.
+* When the browser game closes, a failure of the sample player or of the microphone input is now reported and the
+  closing goes on. In Godot's own loader the page would never learn that the game has closed.
+* 4.8 adds a full-screen shortcut of its own on Alt+Enter. It is switched off, because Alt and Enter are the original
+  game's keys. Full screen stays in the Graphics menu.
+* `pc_cow_visibility.gd` names the engine build its proof was checked on (`QUALIFIED_ENGINE`). On any other build the
+  cows of the pastures stay silent and nothing reports it. It names 4.8 now, and its window check passes on this Mac's
+  graphics card (128 checks, 0 errors).
+* `pc_cabin_faces_v1.png.import` has the three keys that 4.8 adds when it first reads the file, so the browser
+  export's receipt stays valid. The file is not in Git yet; it goes in with the cabin faces themselves.
+* Nothing in the game relies on the light that 4.8 now applies differently: the menu tank's shaders stopped setting
+  `AO_LIGHT_AFFECT` on 24 December. Compatibility on 4.7.2 ignored it, 4.8 applies it, and it would have darkened the
+  tank and its crew.
+
+### How the two versions compare
+
+* Every script (269), shader (47) and scene (3) loads without an error.
+* Speed, recorded gunner and driver runs, five per version in turns on one Linux machine without painting: script and
+  drawing preparation took 0.95 to 0.99 of the time on 4.8, with overlapping runs; a slowdown above about 7 % is ruled
+  out there. On this Mac's graphics card the Blue Hour film, five runs per version in turns at 1280 × 720: the five
+  shots together take 0.99 of the time on 4.8, the three outdoor ones 0.95 to 0.96, the two in the cabin 1.00 and 1.04
+  (within the spread). The battle's drawing was not timed there.
+* Every position and size on 23 menu pages (3,786 lines) and on the 69 pages behind Extras and the start-up cover
+  (1,518 lines) is the same. Ten arrow keys lead to a neighbouring control, because 4.8 chooses differently between
+  two equally near ones (godotengine/godot#126346); all are sensible, so nothing was added for it.
+* The values given to the renderer: all 101,869 at 76 places in battle, and all but the following in the menus, the
+  practice range and the Blue Hour range. 4.8 rounds a computed colour to the nearest of 256 steps where 4.7.2 cut the
+  rest off. That moves the shade under trees in the Blue Hour range (1.6 steps of 255 on average where it differs, at
+  most 10); the tank's paint grit, the intro's grey smoke and the menu ticks move by exactly one step. So a picture
+  from 4.7.2 is no exact reference for one from 4.8 where scripts paint images.
+* The Blue Hour film (`scripts/blue_hour.gd`), 15 pictures on this Mac's graphics card and 12 on the Linux machine:
+  each version repeats its own, a few stray points aside. Between the versions only what reflects the sky changes. The
+  tank's metal differs by at most 21 of 255 outdoors; in the cabin the picture is 0.4 to 1.1 of 255 darker on average,
+  single glints by up to 201. Side by side nothing shows. The ground in front of the tank, with its shadow, differs by
+  at most 1 of 255 (3 pictures). With reflections switched off, the cabin's average falls to 0.003; haze plays no
+  part. [Inference, from the engine's source] Godot corrected the level from which it blurs the reflected sky
+  (`cubemap_filter.cpp`).
+* The small ▲ on the film's dials is not in the game's font, so macOS supplies it, and 4.8 draws it one pixel smaller.
+  No other screen uses such a sign.
+* 4.8 draws outlines with a newer library (ThorVG 1.1.3 for 1.0.3). The radio dot and the submenu arrow change by up
+  to 20 of 255 at their edges, the edge of "BY DYNAMIX" on the title by at most 17, and the 24 plates of the guide by
+  at most 34 in single edge points.
+* Letters and sounds: all 38,390 letters of ten fonts at 21 sizes are equal to the point, all 210 measured lines as
+  long as before, and the stored samples of all 500 sounds equal.
+* The renderer's colour conversion is the same file, byte for byte, so the formulas in `pc_colour.gd` and
+  `pc_tactical_light.gdshaderinc` that undo it still land on the intended colours.
+* The original game through Godot's pipe, same keys: 12,797 battle values and 1,363 sound and voice values equal; 601
+  replies undamaged on each version.
+* From the engine's source, not measured: on a Mac one notch of a mouse wheel moves a list about three times as far,
+  and a trackpad moves it exactly with the fingers. After three seconds without any sound the Mac's sound device rests
+  (before, a silent game kept the Mac from sleeping); the first sound after that may start a little late.
+
+### Checks
+
+The default gate has 133 checks. They ran one at a time, not as one gate run, because this Mac's load is above 200 and
+other sessions are editing the checkout. On 4.8, by 11:38 UTC on 25 December:
+
+* **104 pass on this Mac**, 10 more so far only on the Linux machine, and none has failed because of 4.8.
+* Five fail for other reasons. `pc_tactical_vehicles_format_0` rejects the same four shapes (137, 141, 143, 159) on
+  4.7.2. `pc_modern` (on both versions) and `pc_cockpit_refinement` pass everything they test, but take longer than
+  their own time limits on this busy Mac. `pc_tandem_frame` reads a value that the portrait engine no longer keeps
+  since that morning. `web_prototype_unit`: 89 pass and 10 fail, because the checkout's browser export is still
+  4.7.2's. On a 4.8 export the ten pass, on a 4.7.2 one they fail, as they should. Building it again waits for the
+  reviewed list of published pictures, which waits for the new Wilson portraits.
+* 14 have no usable result yet: all Python tests as one run (`test_validate_gate`, `test_package_runtime`,
+  `test_portable_runtime`, `test_gate_fixtures` and the browser build's own pass), `pc_audio_assets`, `web_core`,
+  `web_mission`, `web_prototype_local`, `pc_cockpit_mask_reuse`, `pc_instrument_damage`, `pc_vance_portraits`,
+  `pc_frontend_art`, `pc_cursor_struts`, `pc_intro_art`, `pc_motor_pool_controls_art`, `pc_motor_pool_arming_art`,
+  `pc_modern_mapping_reuse`.
+* Windowed, on this Mac's graphics card: `pc_cow_visibility_native` 128, `blue_hour_native` 2,115 and
+  `pc_object_viewer_native` 221 checks, 0 errors. On the Linux machine 25 more pass on both versions and 34 fail on
+  both, for want of private pictures or a real graphics card; none fails on 4.8 alone.
+
+### Not checked
+
+* The live tier, which drives the original game for hours. Its sound test passed on both versions on 24 December.
+* Packages: no macOS app and no Windows or Linux build has been made with 4.8. Only the recipes and their tests are
+  done.
+* The site. Before a 4.8 build of it can enter Git, `tools/package/git_boundary.py` has to accept the new engine file
+  by its hash (`godot48/boundary48.py --write`). That widens a safeguard by one named file, so it waits for Nell's go.
+* The mouse wheel and the first sound after a silence, by hand on a Mac.
+
+Working if: `tools/godot.sh --version` says 4.8, `tools/validate.sh` refuses 4.7.2, and the browser build passes
+`test_browser_sound.mjs`.
+Going back:
+`perl artifacts/tactical-switch-20261223/godot48/swap48.pl undo . artifacts/tactical-switch-20261223/godot48/move-1`,
+then `sh tools/dev_app_icon.sh`. It takes only these edits out and keeps later work in the same files. The browser
+export is not part of that: run `python3 web-prototype/build_remaster.py` again, and `package_site.py` if the site was
+packaged on 4.8.

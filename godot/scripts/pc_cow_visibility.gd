@@ -4,7 +4,7 @@ extends RefCounted
 const Colour = preload("res://scripts/pc_colour.gd")
 const VehicleShader = preload("res://scripts/pc_tactical_vehicles.gdshader")
 const VehicleView = preload("res://scripts/pc_tactical_vehicle_view.gd")
-const QUALIFIED_ENGINE: String = "ed1daf0bf"
+const QUALIFIED_ENGINE: String = "6b1d9928d"
 const MAX_OWNERS: int = 4
 const MAX_GROUPS: int = 32
 const MAX_TRIANGLES: int = 32768

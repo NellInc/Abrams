@@ -69,7 +69,7 @@ sh Play.command
 ```
 
 Prerequisites are a native ARM64 macOS Python 3.10+ with Pillow and an installed
-Godot 4.4+ executable. Current local validation uses Godot 4.7.2; earlier supported
+Godot 4.4+ executable. Current local validation uses Godot 4.8; earlier supported
 API versions are not separately certified. Set `ABRAMS_PYTHON` and `GODOT_BIN` to
 existing executables when necessary. No dependency installer or download runs.
 This is a playable source kit with prerequisites, not a signed standalone app.

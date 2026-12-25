@@ -145,7 +145,7 @@ Any gameplay departure from the original requires Nell's explicit agreement (`do
 
 ## Commands
 
-Requires Python 3.10+ with Pillow, Godot 4.x (4.7.2 is the tested version), and locally supplied inputs (see "Local-only inputs" below). `tools/godot.sh` locates Godot (`GODOT_BIN` overrides it) and runs with `--path godot`, so `res://` means `godot/`. Run everything from the repo root.
+Requires Python 3.10+ with Pillow, Godot 4.x (4.8 is the tested version), and locally supplied inputs (see "Local-only inputs" below). `tools/godot.sh` locates Godot (`GODOT_BIN` overrides it) and runs with `--path godot`, so `res://` means `godot/`. Run everything from the repo root.
 
 ```sh
 # Play the original game through the remaster (cold boot, trace backend)
@@ -190,7 +190,7 @@ python3 -m tools.build_pc_trace_core   # needs pinned DOSBox Pure checkout at .r
 
 `tools/validate.sh` is the authoritative list of how each Godot test must be invoked: some need `--quit-after N`, `--audio-driver Dummy`, or trailing `-- --flag` arguments (e.g. `test_pc_motor_pool_art.gd -- --text`, `test_pc_information_art.gd -- --tandem`). Copy the invocation from there.
 
-Environment variables: `GODOT_BIN`, `ABRAMS_PYTHON` (Python used for the bridge host, and the interpreter `validate.sh` runs; a venv with Pillow and unicorn runs the oracle guard subtests that plain `python3` skips), `ABRAMS_DATA_HOME` (player profile root for packaged builds), `VALIDATE_CHECK_TIMEOUT` (per-check wall-clock limit in `validate.sh`, default 1200 s; a hung Godot check fails instead of stalling the gate), `VALIDATE_STRICT_SKIPS=1` (fail on any unicorn skip), `VALIDATE_MAX_SKIPS=N` (fail above N skipped Python tests) and `ABRAMS_ALLOW_GODOT_VERSION_MISMATCH=1` (permit an engine other than 4.7.2). The default gate prints `NOT RUN` lines for the native and live tiers; a green default run is not native or live evidence.
+Environment variables: `GODOT_BIN`, `ABRAMS_PYTHON` (Python used for the bridge host, and the interpreter `validate.sh` runs; a venv with Pillow and unicorn runs the oracle guard subtests that plain `python3` skips), `ABRAMS_DATA_HOME` (player profile root for packaged builds), `VALIDATE_CHECK_TIMEOUT` (per-check wall-clock limit in `validate.sh`, default 1200 s; a hung Godot check fails instead of stalling the gate), `VALIDATE_STRICT_SKIPS=1` (fail on any unicorn skip), `VALIDATE_MAX_SKIPS=N` (fail above N skipped Python tests) and `ABRAMS_ALLOW_GODOT_VERSION_MISMATCH=1` (permit an engine other than 4.8). The default gate prints `NOT RUN` lines for the native and live tiers; a green default run is not native or live evidence.
 
 `tools/godot.sh` carries no machine-specific path. On this Mac, Godot is found through the gitignored link `.runtime/Godot.app`. Oracle tools and some guard subtests need `unicorn`, which lives only in `.runtime/pc-analysis-venv` (without Pillow). Plain `python3` therefore skips those subtests. To run everything, use a venv created with `--system-site-packages` plus a `.pth` file pointing at that venv's site-packages.
 

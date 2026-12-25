@@ -97,7 +97,7 @@ Save states restore both the running game and campaign disk. New checkpoints als
 
 ## Development
 
-A fresh clone needs separately supplied game files, local presentation assets and a built tracing core. Follow [source setup and packaging](docs/packaging.md). Source development requires Python 3.10+ with Pillow, Godot and Apple's native build tools; current local testing uses Godot 4.7.2.
+A fresh clone needs separately supplied game files, local presentation assets and a built tracing core. Follow [source setup and packaging](docs/packaging.md). Source development requires Python 3.10+ with Pillow, Godot and Apple's native build tools; current local testing uses Godot 4.8.
 
 From an equipped checkout:
 

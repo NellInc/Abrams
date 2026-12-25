@@ -5,9 +5,9 @@ GPL-2.0-or-later. Modified Web core corresponding source:
 .generated/web-core-corresponding-source.tar.gz
 Licence: LICENSES/GPL-2.0.txt
 
-Godot 4.7.2
+Godot 4.8
 MIT licence and component copyrights/licences, extracted from the matching
-Godot editor: LICENSES/Godot-4.7.2.json
+Godot editor: LICENSES/Godot-4.8.json
 Source: https://github.com/godotengine/godot
 
 Pyodide 0.29.5

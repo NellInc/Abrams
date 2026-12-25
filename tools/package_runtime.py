@@ -50,7 +50,7 @@ def dependencies(root=ROOT, closure=False):
                 godot = str(path)
                 break
     if not godot:
-        raise ValueError('Godot 4.4+ is required; set GODOT_BIN to its executable (tested with 4.7.2)')
+        raise ValueError('Godot 4.4+ is required; set GODOT_BIN to its executable (tested with 4.8)')
     version = subprocess.check_output([godot, '--version'], text=True, timeout=15).strip()
     match = re.match(r'4\.(\d+)\.', version)
     if not match or int(match[1]) < 4:

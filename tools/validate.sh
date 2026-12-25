@@ -18,7 +18,7 @@
 # ABRAMS_PYTHON selects the interpreter (a venv with Pillow and unicorn runs the
 # oracle guard subtests that plain python3 skips). VALIDATE_STRICT_SKIPS=1 fails
 # on any unicorn skip; VALIDATE_MAX_SKIPS=N fails above N skipped Python tests.
-# ABRAMS_ALLOW_GODOT_VERSION_MISMATCH=1 permits an engine other than 4.7.2.
+# ABRAMS_ALLOW_GODOT_VERSION_MISMATCH=1 permits an engine other than 4.8.
 set -eu
 PYTHON=${ABRAMS_PYTHON:-python3}
 case $PYTHON in
@@ -40,7 +40,7 @@ case "${1:-}" in
   --list) LIST=1 ;;
   *) echo "usage: tools/validate.sh [--list]" >&2; exit 2 ;;
 esac
-GODOT_VERSION=4.7.2
+GODOT_VERSION=4.8.stable
 # Windowed checks default to running behind other windows on macOS.
 # The live focus opt-in is scoped per command in run_check.
 export ABRAMS_GODOT_BACKGROUND="${ABRAMS_GODOT_BACKGROUND:-1}"
@@ -374,7 +374,8 @@ web_unit_checks() {
   run_web_stage web_prototype_unit node --test --test-reporter=tap \
     web-prototype/test_checkpoint_lifecycle.mjs web-prototype/test_observer_checkpoint.mjs \
     web-prototype/test_asset_contracts.mjs web-prototype/test_remaster_shell.mjs \
-    web-prototype/test_audio_shutdown.mjs web-prototype/test_service_worker.mjs
+    web-prototype/test_audio_shutdown.mjs web-prototype/test_service_worker.mjs \
+    web-prototype/test_browser_sound.mjs
   run_web_stage web_package_site "$PYTHON" web-prototype/test_package_site.py -q
   run_web_stage web_build_remaster "$PYTHON" web-prototype/test_build_remaster.py -q
   run_web_stage web_browser_observer "$PYTHON" web-prototype/test_browser_observer.py -q

@@ -535,7 +535,7 @@ run_check() { echo "$1 $CHECK_TIMEOUT"; now=$((now+1)); }
     def test_godot_launcher_prefers_pinned_engine(self):
         launcher = (ROOT / 'tools/godot.sh').read_text()
         self.assertLess(launcher.index('.runtime/Godot.app'), launcher.index('command -v godot'))
-        self.assertIn('GODOT_VERSION=4.7.2', GATE.read_text())
+        self.assertIn('GODOT_VERSION=4.8.stable', GATE.read_text())
 
 
 if __name__ == '__main__':

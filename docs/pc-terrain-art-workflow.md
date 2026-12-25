@@ -83,9 +83,9 @@ Compatibility colour compensation is applied after computing each level, avoidin
 the earlier dark-colour error. Lookup textures are cached by palette, original
 material words and level count. Unselected surfaces always sample the exact
 neutral level. Detail images use filtered mipmaps; palette ramps stay nearest.
-This uses the documented Godot 4.7
-[spatial varying pipeline](https://docs.godotengine.org/en/4.7/tutorials/shaders/shader_reference/spatial_shader.html)
-and [sampler filtering hints](https://docs.godotengine.org/en/4.7/tutorials/shaders/shader_reference/shading_language.html).
+This uses the documented Godot 4.8
+[spatial varying pipeline](https://docs.godotengine.org/en/4.8/tutorials/shaders/shader_reference/spatial_shader.html)
+and [sampler filtering hints](https://docs.godotengine.org/en/4.8/tutorials/shaders/shader_reference/shading_language.html).
 
 The default four-station bridge enables detail when both local donors are present.
 `--flat-world` retains the preceding flat-colour world, new cockpit and Genesis

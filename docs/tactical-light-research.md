@@ -8,7 +8,7 @@ in [graphics-modes.md](graphics-modes.md#tactical-screen-space-light-local-2-nov
 
 ## Constraints that decide the choice
 
-- **Renderer.** Godot 4.7.2 Compatibility (OpenGL 3.3 / WebGL 2) natively and on the
+- **Renderer.** Godot 4.8 Compatibility (OpenGL 3.3 / WebGL 2) natively and on the
   Web. There is no compute, there is one colour target per pass, and the scenery viewport
   exposes no depth texture as data. Scenery is one painter-ordered, unshaded triangle
   stream, gated per pixel by the original ownership mask (`modern-renderer.md`).

@@ -30,7 +30,7 @@ bytes; see `docs/release-rights.md` for the publication boundary.
 
 The pinned DOSBox Pure source and native trace receipt must already exist under
 ignored `.runtime/`, with Emscripten 6.0.10, Pyodide 0.29.5, Pillow and the
-Godot 4.7.2 Web export templates installed there. The builder rejects source
+Godot 4.8 Web export templates installed there. The builder rejects source
 hash drift. The Godot export stages only presentation resources and launches
 `pc_bridge_viewer.gd` as a Web `MainLoop`; the development range is never the
 Web entry point.

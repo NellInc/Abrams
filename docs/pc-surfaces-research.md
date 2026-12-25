@@ -148,10 +148,11 @@ fix, 390 swatches failed, with inputs 1 through 7 becoming black. Source images
 and the EGA palette were unchanged. The failed baseline remains in
 `artifacts/pc-colour-before-01.json`.
 
-The version-matched Godot 4.7.2
+At that time the game ran on Godot 4.7.2, whose
 [scene shader](https://github.com/godotengine/godot/blob/4.7.2-stable/drivers/gles3/shaders/scene.glsl)
 converts unshaded albedo through the approximate cubic and power functions in
 [tonemap_inc.glsl](https://github.com/godotengine/godot/blob/4.7.2-stable/drivers/gles3/shaders/tonemap_inc.glsl).
+Godot 4.8 has the same `tonemap_inc.glsl`, byte for byte, and uses it in the same way for unshaded surfaces.
 These functions are not inverses. A CPU model predicted the main darkening,
 though 131 readback samples differed by quantization from that model; the CPU
 model alone was not accepted as repair proof.

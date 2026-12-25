@@ -774,6 +774,6 @@ python3 tools/verify_pc_text_trace.py \
   --output "$PWD/artifacts/pc-live-type-viewer-NEW"
 ```
 
-The font cache uses the documented Godot 4.7
-[FontFile glyph APIs](https://docs.godotengine.org/en/4.7/classes/class_fontfile.html).
+The font cache uses the documented Godot 4.8
+[FontFile glyph APIs](https://docs.godotengine.org/en/4.8/classes/class_fontfile.html).
 No new external font dependency or proprietary distribution is introduced.

@@ -91,13 +91,14 @@ _cc_copyfile, _cc_copy, _cc_copy2, _cc_copytree = _cc_build()
 
 ROOT = Path(__file__).resolve().parents[1]
 GODOT = ROOT / '.runtime/Godot.app/Contents/MacOS/Godot'
+ENGINE = '4.8.stable'  # the templates are in the folder named after it
 WEB = ROOT / 'web-prototype/.generated/godot'
 PRESENTATION_DIRS = ('scripts', 'assets', 'data', 'scenes')
 IGNORED_INPUTS = ('.DS_Store', '__pycache__', '*.pyc')
 
 
 def patch_audio_shutdown(text: str) -> str:
-    """Keep Godot 4.7.2 audio alive until pending worklets finish teardown.
+    """Keep Godot 4.8 audio alive until pending worklets finish teardown.
 
     Normal mixing/startup and licence notices remain byte-exact. The pinned
     export must match both reviewed functions; template drift fails closed.
@@ -106,8 +107,8 @@ def patch_audio_shutdown(text: str) -> str:
     """
     replacements = [
         (
-            'close_async:function(resolve,reject){const ctx=GodotAudio.ctx;GodotAudio.ctx=null;if(!ctx){resolve();return}if(GodotAudio.interval){clearInterval(GodotAudio.interval);GodotAudio.interval=0}if(GodotAudio.input){GodotAudio.input.disconnect();GodotAudio.input=null}let closed=Promise.resolve();if(GodotAudio.driver){closed=GodotAudio.driver.close()}closed.then(function(){return ctx.close()}).then(function(){ctx.onstatechange=null;resolve()}).catch(function(e){ctx.onstatechange=null;GodotRuntime.error("Error closing AudioContext",e);resolve()})}',
-            'close_async:function(resolve,reject){if(GodotAudio._closing){GodotAudio._closing.then(resolve,resolve);return}const ctx=GodotAudio.ctx;if(!ctx){resolve();return}if(GodotAudio.interval){clearInterval(GodotAudio.interval);GodotAudio.interval=0}if(GodotAudio.input){GodotAudio.input.disconnect();GodotAudio.input=null}let done;GodotAudio._closing=new Promise(function(r){done=r});function finish(){ctx.onstatechange=null;if(GodotAudio.ctx===ctx){GodotAudio.ctx=null}GodotAudio._closing=null;done();resolve()}const closed=Promise.resolve().then(function(){if(GodotAudio.driver){return GodotAudio.driver.close()}});closed.catch(function(e){GodotRuntime.error("Error closing audio driver",e)}).then(function(){return ctx.close()}).then(finish).catch(function(e){GodotRuntime.error("Error closing AudioContext",e);finish()})}',
+            'close_async:function(resolve,reject){const ctx=GodotAudio.ctx;GodotAudio.ctx=null;if(!ctx){resolve();return}if(GodotAudio.sample_driver){GodotAudio.sample_driver.clear();GodotAudio.sample_driver=null}if(GodotAudio.interval){clearInterval(GodotAudio.interval);GodotAudio.interval=0}if(GodotAudio.input){GodotAudio.input.disconnect();GodotAudio.input=null}let closed=Promise.resolve();if(GodotAudio.driver){closed=GodotAudio.driver.close()}closed.then(function(){return ctx.close()}).then(function(){ctx.onstatechange=null;resolve()}).catch(function(e){ctx.onstatechange=null;GodotRuntime.error("Error closing AudioContext",e);resolve()})}',
+            'close_async:function(resolve,reject){if(GodotAudio._closing){GodotAudio._closing.then(resolve,resolve);return}const ctx=GodotAudio.ctx;if(!ctx){resolve();return}if(GodotAudio.sample_driver){try{GodotAudio.sample_driver.clear()}catch(e){GodotRuntime.error("Error clearing the sample player",e)}GodotAudio.sample_driver=null}if(GodotAudio.interval){clearInterval(GodotAudio.interval);GodotAudio.interval=0}if(GodotAudio.input){try{GodotAudio.input.disconnect()}catch(e){GodotRuntime.error("Error disconnecting the audio input",e)}GodotAudio.input=null}let done;GodotAudio._closing=new Promise(function(r){done=r});function finish(){ctx.onstatechange=null;if(GodotAudio.ctx===ctx){GodotAudio.ctx=null}GodotAudio._closing=null;done();resolve()}const closed=Promise.resolve().then(function(){if(GodotAudio.driver){return GodotAudio.driver.close()}});closed.catch(function(e){GodotRuntime.error("Error closing audio driver",e)}).then(function(){return ctx.close()}).then(finish).catch(function(e){GodotRuntime.error("Error closing AudioContext",e);finish()})}',
         ),
         (
             'start:function(in_buf,out_buf,state){GodotAudioWorklet.promise.then(function(){const node=GodotAudioWorklet.worklet;node.connect(GodotAudio.ctx.destination);node.port.postMessage({cmd:"start",data:[state,in_buf,out_buf]});node.port.onmessage=function(event){GodotRuntime.error(event.data)}})}',
@@ -203,8 +204,8 @@ def stage_export(stage, web):
     (stage / 'scenes/web_entry.tscn').write_text(
         '[gd_scene format=3]\n\n[node name="WebEntry" type="Node"]\n')
     preset = (stage / 'export_presets.cfg').read_text()
-    preset = preset.replace('../.runtime/godot-web-templates/',
-                            str(ROOT / '.runtime/godot-web-templates') + '/')
+    preset = preset.replace('../.runtime/godot-web-templates-4.8/',
+                            str(ROOT / '.runtime/godot-web-templates-4.8') + '/')
     (stage / 'export_presets.cfg').write_text(preset)
     raw_timeout = os.environ.get('ABRAMS_EXPORT_TIMEOUT', '').strip()
     try:
@@ -220,6 +221,8 @@ def stage_export(stage, web):
     (stage.parent / 'export.log').write_text(log)
     if result.returncode or re.search(r'\b(?:SCRIPT ERROR|Parse Error|SHADER ERROR|ERROR:)', log, re.I):
         raise SystemExit(f'Godot Web export failed (exit {result.returncode}):\n{log}')
+    if f'Godot Engine v{ENGINE}.' not in log:
+        raise SystemExit(f'The Web templates need the Godot {ENGINE} editor; .runtime/Godot.app is another version')
     verify_presentation(source, snapshot)
     for name in GODOT_FILES:
         path = web / name
@@ -234,7 +237,7 @@ def stage_export(stage, web):
 
 def main():
     if not GODOT.is_file():
-        raise SystemExit('Pinned local Godot 4.7.2 editor is missing')
+        raise SystemExit(f'Pinned local Godot {ENGINE} editor is missing')
     generated = WEB.parent
     guard_output(ROOT / '.runtime', ROOT)
     recipe = fingerprint(Path(__file__))[-1]

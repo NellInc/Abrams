@@ -129,7 +129,7 @@ APP = (
 LICENSES = {
     'LICENSES/GPL-2.0.txt': ROOT / 'LICENSES/GPL-2.0.txt',
     **{'LICENSES/' + name: SOURCE / 'LICENSES' / name
-       for name in ('Godot-4.7.2.json', 'Pyodide-MPL-2.0.txt',
+       for name in ('Godot-4.8.json', 'Pyodide-MPL-2.0.txt',
                     'CPython-3.13.2.txt', 'Pillow-11.3.0.txt')},
     'LICENSES/IBM-Plex-OFL.txt': ROOT / 'godot/assets/fonts/Plex-OFL.txt',
     'NOTICE.txt': ROOT / 'NOTICE.md',

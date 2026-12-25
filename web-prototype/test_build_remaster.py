@@ -232,14 +232,14 @@ class GeneratedBuildTests(unittest.TestCase):
     def setup_project(self):
         source = self.root / 'godot'; source.mkdir()
         (source / 'project.godot').write_text('run/main_scene="res://scenes/main.tscn"\n')
-        (source / 'export_presets.cfg').write_text('template="../.runtime/godot-web-templates/web_release.zip"')
+        (source / 'export_presets.cfg').write_text('template="../.runtime/godot-web-templates-4.8/web_nothreads_release.zip"')
         for name in ('scripts', 'assets', 'data', 'scenes'): (source / name).mkdir()
         (source / 'scripts/pc_bridge_viewer.gd').write_text('extends SceneTree\n')
         tree = ast.parse(Path(build.__file__).read_text())
         fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'patch_audio_shutdown')
         replacements = ast.literal_eval(next(n for n in fn.body if isinstance(n, ast.Assign)).value)
         self.original_loader = '\n'.join(old for old, new in replacements)
-    def export(self, *, diagnostic='', missing=None, drift=False, setup=True, after_export=None):
+    def export(self, *, diagnostic='', missing=None, drift=False, setup=True, after_export=None, engine=build.ENGINE):
         if setup: self.setup_project()
         out = self.root / 'private-export'
         def run(*args, **kwargs):
@@ -247,7 +247,7 @@ class GeneratedBuildTests(unittest.TestCase):
                 if name != missing: (out / name).write_text(self.original_loader if name == 'index.js' and not drift else 'runtime')
             (out / 'index.html').write_text('not eligible')
             if after_export: after_export()
-            return subprocess.CompletedProcess(args, 0, diagnostic, '')
+            return subprocess.CompletedProcess(args, 0, f'Godot Engine v{engine}.official\n{diagnostic}', '')
         with patch.object(build, 'ROOT', self.root), patch.object(build.subprocess, 'run', run):
             return build.stage_export(self.root / 'private-project', out)
     def test_clean_export_has_only_six_files_and_correct_play_entry(self):
@@ -255,6 +255,9 @@ class GeneratedBuildTests(unittest.TestCase):
         self.assertEqual(set(inputs), {'godot/' + n for n in assets.GODOT_FILES})
         self.assertIn('run/main_loop_type="AbramsWebPlayLoop"', (self.root / 'private-project/project.godot').read_text())
         self.assertTrue((self.root / 'private-project/scripts/pc_bridge_viewer.gd').read_text().startswith('class_name AbramsWebPlayLoop\n'))
+        # The private project lies elsewhere, so the template needs its full path there.
+        self.assertEqual((self.root / 'private-project/export_presets.cfg').read_text(),
+                         f'template="{self.root}/.runtime/godot-web-templates-4.8/web_nothreads_release.zip"')
         receipt = json.loads((self.root / 'export-sources.json').read_text())
         self.assertEqual(receipt, {'schema': 1, 'files': build.presentation_snapshot(self.root / 'godot')})
         self.assertNotEqual(inputs['godot/index.js'].read_text(), self.original_loader); self.unchanged()
@@ -314,7 +317,7 @@ class GeneratedBuildTests(unittest.TestCase):
                     run.assert_not_called()
                 viewer.write_text('extends SceneTree\n')
                 (source / 'scripts/new.gd').unlink(missing_ok=True)
-                (source / 'export_presets.cfg').write_text('template="../.runtime/godot-web-templates/web_release.zip"')
+                (source / 'export_presets.cfg').write_text('template="../.runtime/godot-web-templates-4.8/web_nothreads_release.zip"')
                 (source / 'project.godot').write_text('run/main_scene="res://scenes/main.tscn"\n')
                 self.unchanged()
 
@@ -372,6 +375,9 @@ class GeneratedBuildTests(unittest.TestCase):
         self.unchanged(); self.assertEqual(list(runtime.glob('abrams-web-*')), [])
     def test_zero_exit_script_error_refused(self):
         with self.assertRaisesRegex(SystemExit, 'SCRIPT ERROR'): self.export(diagnostic='SCRIPT ERROR: Parse Error: bad type')
+        self.unchanged()
+    def test_another_editor_version_refused(self):
+        with self.assertRaisesRegex(SystemExit, 'another version'): self.export(engine='4.7.2.stable')
         self.unchanged()
     def test_missing_export_file_refused(self):
         with self.assertRaisesRegex(SystemExit, 'Incomplete'): self.export(missing='index.pck')
