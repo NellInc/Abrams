@@ -590,9 +590,10 @@ void fragment(){
  vec3 soil=dust;
  if(own.z<-3.4){
   vec2 wave=vec2(noise(ride*vec2(11.0,2.2)),noise(ride*vec2(11.0,2.2)+31.7))-0.5;
-  vec4 s=slabs(ride*vec2(8.0,1.7)+2.5*wave);
-  vec4 great=slabs(ride*vec2(3.6,0.85)+2.0*wave+7.3);
-  if(great.z>0.60&&great.x<0.95)s=great;
+  vec2 crumb=vec2(texture(grit_tile,ride*vec2(0.11,0.020)).r,texture(grit_tile,ride*vec2(0.11,0.020)+0.37).r)-0.5;
+  vec4 s=slabs(ride*vec2(19.0,3.3)+0.9*wave+0.8*crumb);
+  vec4 great=slabs(ride*vec2(8.5,1.7)+0.6*wave+0.45*crumb+7.3);
+  if(great.z>0.62&&great.x<0.95)s=great;
   float grit=texture(grit_tile,ride*vec2(3.1,0.62)).r-0.5;
   float face=1.0-smoothstep(0.0,0.85,s.x);
   float tone=(0.05+0.55*face*face)*(0.45+0.95*fract(s.z*9.7))+0.10*s.y*face+0.16*grit;
@@ -762,6 +763,7 @@ func _ready() -> void:
 	_plume()
 	_debris()
 	_grains()
+	_wave_threads()
 	_slam()
 	_firelight()
 
@@ -1094,14 +1096,14 @@ const EARTH_WASH := [
 	"4c261e03 572c2403 63312b03 6e373203 7a3c3703 87423d03 95484203 a34d4703 ad504a03 cc2d2903 b3674503 a25b3f03 91513a03 7f473603 6d3e3303 5c373003 4c2f2b03 3f292603 35242103 2e201d03 2a1d1b03 8e605803 4d3c3703 24161403 21131103 21100f03",
 	"4a261c03 562c2203 61312803 6c372f03 773c3503 85433d03 92494303 9f4e4803 a9524b03 b93f3a03 b4654403 9f593d03 8c4e3803 7a443403 683c3103 58353003 492e2a03 3d292603 34242103 2e201d03 2b1d1b03 92605803 8b5c5503 42322e03 09070703 1812112c",
 	"4b271703 562d1b03 62331f03 6d382303 793e2703 87452c03 954c3103 a3523803 ad573d03 af411603 b8623f03 99533a03 84483503 703f3103 60372f03 52322e03 452d2903 3a282503 32242103 2e211e03 2b1e1c03 95675f03 92645c03 92645c03 18100f16 301e1ca7",
-	"522c1903 5e321d03 6a392103 77402503 83462903 914e2e03 a0563303 ae5e3903 c8764ea0 a85e38a0 6a382050 eb996003 78413103 64382d03 56322d03 4b2e2a03 422c2803 37282503 30242103 2c211e03 2b1f1d03 2b1d1b03 9d675f03 c4796a03 4d2c2534 080305e2",
+	"522c1903 5e321d03 6a392103 77402503 83462903 914e2e03 a0563303 ae5e3903 c8764ea0 b0643cac 6a382050 eb996003 78413103 64382d03 56322d03 4b2e2a03 422c2803 37282503 30242103 2c211e03 2b1f1d03 2b1d1b03 9d675f03 c4796a03 4d2c2534 080305e2",
 	"2a170d03 301a1003 361e1203 3c211403 42251703 49291a03 502e1d03 eb905f52 6a4230c0 4a2a18d9 3a261d62 43322e33 eb813e10 542e2603 4b2c2803 462c2803 402c2803 34262303 2c211e03 2a1f1d03 2b1f1d03 2b1e1c03 0a070603 3e2a270a 4322171a 582a17e4",
 	"20110a03 24140b03 29160d03 2e190e17 331b1019 381f1210 3e221431 88553aaa 503020e7 4c2a19fc 462b1bb5 3c1f0e5a 1404031a 351c1a03 40252203 5a30161a 5a30161f 201a1811 281b1903 4a221214 52240f24 4a1e0d1a 05030324 2819172e 532d2033 ab5224f4",
-	"331b0f03 3b201203 43241418 4a28163e 522c194c 5b311c4f 64361e7c 6f3e29c8 703d21e7 864424fe b2673af2 452113ad 22100e31 93645c03 3e252203 5c31184c 6a3a1a57 4a241329 4a221224 5224102e 5e2a1242 5a281242 37252233 2a161138 42201342 b05b31f7",
+	"331b0f03 3b201203 43241418 4a28163e 522c194c 5b311c4f 64361e7c 6f3e29c8 703d21e7 9c522cfe b2673af2 452113ad 22100e31 93645c03 3e252203 5c31184c 6a3a1a57 4a241329 4a221224 5224102e 5e2a1242 5a281242 37252233 2a161138 42201342 b05b31f7",
 	"45251503 4f2b1808 59301b33 64361f5a 6e3c2274 7a43268e 864a2aa9 935c43c8 a35c36e7 eb9b60fe a05631fe 713c22f2 45281e2d 402a2701 714b3701 1a161409 834c342a 1d111040 0807072c 140f0e38 3a1e1448 5a321e44 1e141242 2a141147 522c1d61 a9582ffb",
-	"43241403 4d291715 572f1a3d 61341d5a 6b3a2074 7740248e 834728a9 ba714fc8 ab6138e7 c7723ffe 934e27fe 8f4b2afc 532f223b 0c05050a 85544612 4227231c 51322b37 3a221e57 3a1d1458 1c0d0a30 34190f50 653a2264 311e1c5c 31191285 592f1da8 7a3f20fe",
-	"3a1f1103 4223141f 4b28163d 542d195a 5d311c74 67371f8e 723c22a9 b2694cc8 86492be7 784023fe 854426fe 854729fe 592d1d51 1109083a 2012114b 2f1c1950 28171544 23120f8a 7c4226d8 8a4a2bf4 5e301dc0 5e321d9c 4d2414bd 633017e0 7b3d1cf2 924725fe",
-	"2e180e03 351c101f 3c20123d 4324145a 4a271674 532c198e 5b301ba9 814b39c8 5f331de7 673723fe 482513fe 633019fe 582a1798 160c0b7f 1c15138a 311b128b 70402a80 70402698 9a562fcc a85a36f4 7e4426cc 673519d6 a55d36fb a85d32fe b7693bfe a45f39fe",
+	"43241403 4d291715 572f1a3d 61341d5a 6b3a2074 7740248e 834728a9 ba714fc8 ab6138e7 c7723ffe 934e27fe 8f4b2afc 532f223b 0c05050a 85544612 4227231c 51322b37 3a221e57 3a1d1458 1c0d0a18 2c150d44 653a2264 311e1c5c 31191285 592f1da8 7a3f20fe",
+	"3a1f1103 4223141f 4b28163d 542d195a 5d311c74 67371f8e 723c22a9 b2694cc8 86492be7 784023fe 854426fe 854729fe 592d1d51 1109083a 2012114b 2f1c1950 28171544 23120f8a 6e3a22c8 5a2f1a98 4a2616ac 5e321d9c 4d2414bd 633017e0 7b3d1cf2 924725fe",
+	"2e180e03 351c101f 3c20123d 4324145a 4a271674 532c198e 5b301ba9 814b39c8 5f331de7 673723fe 482513fe 633019fe 582a1798 160c0b7f 1c15138a 311b128b 70402a80 70402698 925230cc 8a4a2ce4 723c22cc 673519d6 a55d36fb a85d32fe b7693bfe a45f39fe",
 	"2b160d03 311a0f1b 381d1136 3e211350 45241567 4c28177e 542c1997 653a2bb2 5b2e1acd 5f331ffd 60311cfd 3d1e10fd 462716f4 442112d5 6c381fbf 753f22d4 894c2ce2 8b502ff0 96532ef4 a9643df6 dd8754f9 d37f50fc b3714cfd a5694afd 553125fd 693326fd",
 	"321b0f03 3a1f1118 42231430 49271646 512b185a 5a2f1b6e 63341e84 6d39219b 753920b3 6a3218c5 b05c38c5 b8613bc5 8b4424c5 9a5632c3 80492ebf 5f3823c3 55301ec5 563221c5 4b2c1fc5 3e2418c5 311d12c5 3e2519c5 43271bc5 3a2016c5 3c2219c5 4a2a1cc5"]
 
@@ -1247,14 +1249,14 @@ func _weave_tiles() -> void:
 	var holes := FastNoiseLite.new()
 	holes.seed = 1988
 	holes.noise_type = FastNoiseLite.TYPE_CELLULAR
-	holes.cellular_distance_function = FastNoiseLite.DISTANCE_EUCLIDEAN
+	holes.cellular_distance_function = FastNoiseLite.DISTANCE_HYBRID
 	holes.cellular_return_type = FastNoiseLite.RETURN_DISTANCE
 	holes.cellular_jitter = 1.0
 	holes.fractal_type = FastNoiseLite.FRACTAL_NONE
-	holes.frequency = 6.0/160.0
+	holes.frequency = 8.0/160.0
 	holes.domain_warp_enabled = true
 	holes.domain_warp_fractal_type = FastNoiseLite.DOMAIN_WARP_FRACTAL_NONE
-	holes.domain_warp_amplitude = 16.0
+	holes.domain_warp_amplitude = 12.0
 	holes.domain_warp_frequency = 0.030
 	_dust_tiles.append(_tile(holes.get_image(160,160)))
 
@@ -1855,24 +1857,24 @@ void fragment(){
  vec4 here=texture(heap,(cover-vec2(-180.0,620.0))/vec2(1060.0,240.0));
  vec3 dust=texture(wash,((cover-vec2(-560.0,400.0))/vec2(64.0,40.0)+0.5)/vec2(26.0,13.0)).rgb;
  leave+=1.3*smoothstep(0.60,0.28,here.r);
- float up=min(thick-mix(mix(0.26,0.50,front),0.97,clamp(leave,0.0,1.0)),solid(at.yx*0.83+0.41)-0.10);
+ float up=min(thick-mix(mix(0.16,0.47,front),0.97,clamp(leave,0.0,1.0)),solid(at.yx*0.83+0.41)-0.05);
  if(up<0.0) discard;
  // One side of every strand is turned to the lamps, and here and there its edge draws a thread of fire.
  vec2 lamp=turn*vec2(-0.0052,0.0062)*scale;
  float one=solid(at-lamp);
  float other=solid(at+lamp);
- float turned=(one-other)/(0.097*scale);
- float fold=smoothstep(0.35,0.85,(2.0*thick-one-other)/(0.097*scale));
- float mood=texture(grit_tile,at*0.021+lie.zw*3.1).r-0.5;
+ float turned=(one-other)/(0.115*scale);
+ float fold=smoothstep(0.35,0.85,(2.0*thick-one-other)/(0.115*scale));
+ float mood=texture(grit_tile,at*0.036+lie.zw*3.1).r-0.5;
  float grain=texture(grit_tile,at*3.0).r-0.5;
- float wide=45.0*up/scale;
+ float wide=36.0*up/scale;
  float hair=smoothstep(0.1,0.8,wide)*(1.0-smoothstep(1.4,2.8,wide))*smoothstep(0.25,0.75,turned)*smoothstep(-0.02,0.10,mood);
  // Deep contrast where the wave is dark, hardly any where the light dust hangs in it.
  float tone=2.4*(front-0.68)+3.4*mood+0.75*turned+0.45*fold*step(0.0,mood)+0.5*grain+COLOR.r-1.0;
  tone=min(tone,0.6+0.2*(tone-0.6));
- tone=exp(tone*mix(0.95,0.26,smoothstep(0.12,0.45,here.b)));
- float light=1.30*here.b*tone;
- vec3 mud=light*mix(0.45,1.0,smoothstep(0.0,0.05,up))*vec3(1.0,0.525-0.02*light,0.285+0.05*light)+hair*mix(0.55,0.2,here.a)*front*vec3(0.80,0.34,0.13);
+ tone=exp(tone*mix(0.60,0.22,smoothstep(0.12,0.45,here.b)));
+ float light=1.45*here.b*tone;
+ vec3 mud=light*mix(0.62,1.0,smoothstep(0.0,0.06,up))*vec3(1.0,0.525-0.02*light,0.285+0.05*light)+hair*mix(0.55,0.2,here.a)*front*vec3(0.80,0.34,0.13);
  // The flame-coloured shard above the crest.
  float gold=1.0-smoothstep(0.45,1.0,length((cover-vec2(487.0,653.0))/vec2(30.0,22.0)));
  mud*=mix(vec3(1.0),vec3(1.50,1.42,1.15),gold);
@@ -2007,8 +2009,6 @@ static func _flung(at: Vector2, beyond: float) -> float:
 func _plume() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1988
-	var hold := Curve.new()
-	for p in [Vector2(0.0,0.0),Vector2(0.10,1.0),Vector2(0.78,1.0),Vector2(1.0,0.0)]: hold.add_point(p)
 	var card := QuadMesh.new()
 	card.size = Vector2(0.085,0.085)
 	var spark := QuadMesh.new()
@@ -2029,18 +2029,38 @@ func _plume() -> void:
 		while places.size() < 256:
 			var at := Vector2(rng.randf_range(705.0,1039.0),rng.randf_range(548.0,775.0))
 			if rng.randf() < _flung(at,spec[5]): places.append([_place(at,_depth(at)-rng.randf_range(spec[6].x,spec[6].y)),Vector3(0.24,0.94,-0.2).normalized(),spec[7].lerp(spec[8],rng.randf()*rng.randf())])
-		var pieces := CPUParticles3D.new()
-		_sow(pieces,places,0.95,Vector2(0.2,0.65),26.0,1.6)
-		pieces.amount = spec[2]
-		pieces.angle_min = -180.0
-		pieces.angle_max = 180.0
-		pieces.mesh = spec[1]
-		if spec[1] is QuadMesh: spec[1].material = mat
-		else: spec[1].surface_set_material(0,mat)
-		pieces.scale_amount_min = spec[3]
-		pieces.scale_amount_max = spec[4]
-		pieces.scale_amount_curve = hold
-		_add_particles(pieces)
+		_shed(spec[1],mat,places,spec[2],Vector2(spec[3],spec[4]))
+
+# Pieces that fly off the tracks and are gone again within a second.
+func _shed(mesh: Mesh, mat: Material, places: Array, amount: int, size: Vector2) -> void:
+	var pieces := CPUParticles3D.new()
+	_sow(pieces,places,0.95,Vector2(0.2,0.65),26.0,1.6)
+	pieces.amount = amount
+	pieces.angle_min = -180.0
+	pieces.angle_max = 180.0
+	pieces.mesh = mesh
+	if mesh is QuadMesh: mesh.material = mat
+	else: mesh.surface_set_material(0,mat)
+	pieces.scale_amount_min = size.x
+	pieces.scale_amount_max = size.y
+	var hold := Curve.new()
+	for p in [Vector2(0.0,0.0),Vector2(0.10,1.0),Vector2(0.78,1.0),Vector2(1.0,0.0)]: hold.add_point(p)
+	pieces.scale_amount_curve = hold
+	_add_particles(pieces)
+
+# Threads of root and wet mud hang over the near wave as well.
+func _wave_threads() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1988
+	var mat := ShaderMaterial.new()
+	mat.shader = Shader.new()
+	mat.shader.code = THREAD_SHADER
+	mat.render_priority = 1
+	var card := QuadMesh.new()
+	card.size = Vector2(0.085,0.085)
+	var places := _heap_places(rng,0.12,Vector2(0.32,0.55),188.0)
+	for place in places: place[2] = Color("3a1a10").lerp(Color("a05c34"),rng.randf()*rng.randf())
+	_shed(card,mat,places,72,Vector2(0.6,1.3))
 
 func _debris() -> void:
 	# Earth flung up by the tracks: small dark clods arcing out and falling back.

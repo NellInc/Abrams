@@ -11248,17 +11248,19 @@ On Godot 4.7.2, with the finished files:
 
 * The gate's own commands for the title and what stands near it pass: `simulation` 1,856 checks, `blue_hour` 2,046,
   `wreck_continuity` 1,003, `pc_play_menu` 527, `pc_tactical_world` 176, `pc_frontdoor` 141, `pc_tactical_scaling` 80,
-  `field_endurance` 71, `surface_bounce` 18, `range_coach`, `geometry`, and `pc_frontdoor_live` 180, which drives the
-  original PC host.
+  `field_endurance` 71, `surface_bounce` 18, `range_coach`, `geometry`, and two that drive the original PC host,
+  `pc_frontdoor_live` 180 and `pc_frontdoor_standard` 116. The light along the gun was corrected after that.
+  `simulation`, `pc_frontdoor`, `pc_play_menu` and `pc_frontdoor_live` passed again with it.
 * The practice range and the tank on its own look exactly as before: six pictures from the old and the new version are
-  the same to the last pixel (`vehicle.gd` as it is now).
+  the same to the last pixel. Blue Hour was not compared by picture. Its own check passes, and it uses the same tank.
 * The colours are nearer to the cover's. At the opening, the mean difference over the whole cover (Lab, after a blur
   of 14 cover pixels) is 5.38, where the old title had 7.70. On the tank and the ground (9 pixels) it is 5.92, where
   it was 8.54, and what was 3.5 too dark and 3.0 too blue there is now within 0.2.
 * With Camera Motion off the title stays the same to the byte from frame to frame.
-* The Python tests that read these files pass, except for two failures from other uncommitted work, left as they are:
-  `tests/test_packaging.py:385` (the local picture `local-art/pc-graphics-native-v1/expected.png` has a new hash) and
-  `tests/test_player_reference.py:255` (it looks for "The Mossel Defense", now spelled "Mosel").
+* The Python tests that read these files or the docs pass, except for failures that come from other work in this tree,
+  left as they are: `tests/test_packaging.py:385` (the local picture `local-art/pc-graphics-native-v1/expected.png`
+  has a new hash), `tests/test_player_reference.py:255` (it looks for "The Mossel Defense", now spelled "Mosel") and
+  `tests/test_git_boundary.py:446` (64 files in `local-art` differ from the list for the Web edition).
 
 Not run: the full gate, the full Python suite and the browser edition. Pictures, a film and the logs are in
 `artifacts/title-replica-20261224/`.
@@ -11266,11 +11268,14 @@ Not run: the full gate, the full Python suite and the browser edition. Pictures,
 ### What is left
 
 * **Speed is not measured.** Performance profiling is on Nell's hold. One comparison was run on an earlier draft
-  before the hold was read. No more were run, and its figures are not used. The title now draws 349,132 faces where it
+  before the hold was read. No more were run, and its figures are not used. The title now draws 349,146 faces where it
   drew 414,423, and 7,013 particles.
 * Web Play and the packaged apps still hold the earlier title until they are rebuilt.
-* The thrown mud is crisper than the painting's curled flakes, and the dust beside the near track is a little too
-  dark.
+* The source-only package leaves out `cover_finish_v1.json`. There the title keeps the plain tank it had, under the
+  new sky, dust and mud.
+* The thrown mud is crisper than the painting's curled flakes. The dust is about 11 steps of lightness (of 100) too
+  light at the cover's left edge and as much too dark beside the near track, and the coals beside the mantlet burn
+  about 9 too bright.
 * The engine setting `AO_LIGHT_AFFECT` does nothing in Godot 4.7.2 on this renderer (0 pixels differ without it), but
   4.8 is reported to apply it. It was removed from `vehicle.gd` and kept out of the new shaders, so a later move does
   not darken the title.
@@ -11461,3 +11466,78 @@ then `sh tools/dev_app_icon.sh`. It takes only these edits out and keeps later w
 export is not part of that: run `python3 web-prototype/build_remaster.py` again, and `package_site.py` if the site was
 packaged on 4.8. The last 4.7.2 build of it is kept in
 `artifacts/tactical-switch-20261223/godot48/web-generated-before`.
+
+## 2026-12-25: The title's paint, mud and dust are laid the way the cover's are
+
+The replica of 24 December had the cover's shapes. Nell asked to go on polishing it until it is "stunning and perfect
+in every aspect", so this work gives it the cover's hand. It replaces "What is left" in that entry. Nothing was pushed,
+published or deployed.
+
+### What is new
+
+* **The armour** is painted plate by plate: washes, creases, chips and raised strokes where the cover has them.
+* **The tracks** carry mud: cracked clay on the near one, flakes and strands on the far one. Each shoe has four tread
+  bars.
+* **The dust** hangs in the cover's brush strokes, with dark crumbs lying over them. The cloud beside the gun turns
+  with the turret, and a brown bank stands behind the turret's tail.
+* **The thrown mud** is torn into pointed shards, with crumbs and threads of root between them.
+* **The ground** is ragged slabs of churned mud, wet and black at the lower right.
+* **The sky** was fitted again on Godot 4.8, and its dark plume is thinner.
+* **The ride** shows in the earth: each time the bow drops hard, every few seconds, it shakes dust and clods loose.
+
+Changed: `cover_hero.gd`, `cover_scene.gd` and `vehicle.gd`. How the parts work together is in
+[the simulation contract](simulation-contract.md#cover-presentation).
+
+### Found on the way and mended
+
+* The steel bars between the track shoes showed through the clay. They are hidden on the title only, because Blue Hour
+  uses the same tank and the same steel.
+* As the turret turned, a sliver of sky opened between its tail and the shade below it (up to 125 square cover pixels).
+  The shade is now tucked behind the side plate and the lip. In 41 moments of the first 40 seconds no sliver is left
+  there.
+* The far cheek ended in a saw-toothed edge against the sky, and its shadow in a straight cut. Two soft strips in the
+  painting's own colours now let both melt into the dust.
+
+### Checks
+
+On Godot 4.8, with the finished files unless it says otherwise:
+
+* The gate's own commands for the title and what stands near it pass without a window: `simulation` 1,736 checks,
+  `blue_hour` 2,046, `wreck_continuity` 1,003, `pc_play_menu` 527, `pc_tactical_world` 176, `pc_frontdoor` 141,
+  `pc_tactical_scaling` 80, `field_endurance` 71, `surface_bounce` 18, `range_coach` and `geometry`. `simulation` has
+  fewer checks than on 24 December (1,856), because it makes two for every particle emitter and there are now 35 where
+  there were 99. The Python tests that read these files pass (`tests.test_menu_art_slices`,
+  `web-prototype/test_build_remaster.py`).
+* The practice range and the tank on its own look exactly as before: six pictures from the committed and the new
+  version, drawn on the same day, are the same to the last pixel. The last fixes came later. They touch only the two
+  files that draw the title and nothing else.
+* The colours are nearer to the cover's. At the opening the mean difference over the whole cover (Lab) is 3.08, where
+  the version of 24 December has 5.11 on the same engine; on the tank and the ground it is 3.90, where it was 5.55.
+  This was measured on commit `8c8d9ad`, before the last fixes.
+* The title draws about 567,000 faces where the version of 24 December drew 779,000, and 5,340 particles where it drew
+  6,954.
+
+### Not checked
+
+* **The last fixes have not been seen in the engine.** These are the turret's tail and the far cheek above, the shards,
+  the slabs on the ground, the threads, and small corrections of tone. They were judged on drawings made without the
+  engine, from the same shapes and shaders. The engine's own stills, the title with Camera Motion off, and the two tests that drive
+  the original game (`pc_frontdoor_live`, `pc_frontdoor_standard`) wait for a quiet Mac.
+  `zsh artifacts/title-replica-20261224/last-look.zsh` runs them one after the other and refuses before that.
+* The full gate, the full Python suite, the browser edition and the packaged apps. Web Play and the packaged apps hold
+  the earlier title until they are rebuilt.
+* **Speed is not measured.** Performance profiling is on Nell's hold.
+
+Nell's limit is that tests with a window run only after processor and memory pressure have subsided. The runs
+that drew the title on this Mac in the night to 25 December and on that day, until 13:08, broke it: the load was about
+130 to 200, and their runner asked only about memory. The pictures do not depend on the load, because the clock steps
+by the picture. The runner that is left asks about both.
+
+### What is left
+
+* The thrown mud is still a little crisper than the painting's.
+* The source-only package leaves out `cover_finish_v1.json`. There the title keeps the plain tank it had, under the new
+  sky, dust and mud.
+
+Working if: the title beside `branding/abrams-cover-remastered.png` matches it part for part, no sky shows through the
+tank in the first 40 seconds, and the practice range looks exactly as before.

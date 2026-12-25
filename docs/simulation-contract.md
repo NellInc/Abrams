@@ -64,11 +64,22 @@ over time, they give the cover's colours, so judge a change to any of them on ma
 
 `vehicle.gd` still builds its whole model first, because the Blender refinements are matched by a hash of each mesh.
 With the verified finish, the title then hides that rigid shell and shows the replica in its place (`cover_hull`,
-`cover_turret`, `cover_gun`). Both share the running gear, the crew rig, the faces and the shirts. Without the finish
-the replica is not built. The practice range, Blue Hour and every other view of the vehicle keep the model they had.
+`cover_turret`, `cover_gun`). Both share the running gear, the crew rig, the faces and the shirts. Without the finish,
+as in the source-only package, the replica is not built and the title keeps the plain model under the new sky. The
+practice range, Blue Hour and every other view of the vehicle keep the model they had.
 
 The replica fits the title's one fixed camera. The sides that face away from it are left open, so it must not be shown
 from anywhere else.
+
+Three rules hold the picture together when parts of it are changed:
+
+* Blue Hour builds its tank with the same details (`cover_detail`) but without the finish, and shares the materials.
+  What is meant for the title alone must therefore depend on the finish. The steel bars between the track shoes, for
+  one, are hidden there by `_outer_shell()`, never repainted.
+* Everything that drifts is sorted from one point, so only `render_priority` decides what lies on top: the soft strips
+  at the turret's far edge (-1), the soft dust (0), the brush strokes and threads (1), the dark crumbs (2).
+* The strips hang on the turret, and `pose()` moves the cloud beside the gun along with it. The shade under the turret's
+  tail is tucked behind the side plate and the lip, so that no sky opens between them on the move.
 
 The crew keep the places the cover gives them, so the loader stays down in the hatch and the commander no longer lifts
 a hand to the headset. The sway, bob and turn of the bodies that Nell chose for this title on 23 October 2026 are added

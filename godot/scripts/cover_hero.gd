@@ -171,8 +171,17 @@ void fragment(){
  ALBEDO=glass*mix(vec3(1.0),vec3(0.62,0.34,0.20),smoothstep(0.90,1.0,r));
 }"""
 
+# What melts into the dust: painted colours, each with its own cover.
+const VEIL := """shader_type spatial;
+render_mode unshaded, depth_draw_never;
+void fragment(){
+ ALBEDO=COLOR.rgb;
+ ALPHA=COLOR.a;
+}"""
+
 static var _paint_shader: Shader
 static var _lamp_shader: Shader
+static var _veil_shader: Shader
 static func paint_shader() -> Shader:
 	if _paint_shader == null:
 		_paint_shader = Shader.new()
@@ -1597,22 +1606,22 @@ static func _hull_strip(kit: Kit) -> void:
 	var d := n.dot(Vector3(0,1.246,-3.924))
 	kit.on("hull_hollow").slab([Vector2(-3.930,1.184),Vector2(-3.900,1.25),Vector2(-3.72,1.316),Vector2(-3.72,1.18)],-0.775,0.80,0.0)
 	var foot := [446.6,1048.4,448.6,1067.4,475,1064.6,500,1061.6,550,1056.6,600,1052.6,650,1049.2,700,1045.2,740,1042,770.6,1041]
-	var brown := [[592,1018,700,1010,5.5,-0.40],[600,1029,668,1022,4.0,-0.14],[668,1020,694,1023.4,1.7,-0.50],[691,1014.6,703,1013,1.6,-0.45],[727,1015,737,1015,1.2,-0.30],[640,1040,680,1040,1.3,-0.24],
+	var brown := [[592,1018,700,1010,5.5,-0.40],[589,1021,668,1012.6,3.6,-0.42],[589,1021,590,1031,4.5,-0.38],[626,1039,700,1041,3.0,0.18],[600,1029,668,1022,4.0,-0.14],[668,1020,694,1023.4,1.7,-0.50],[691,1014.6,703,1013,1.6,-0.45],[727,1015,737,1015,1.2,-0.30],[640,1040,680,1040,1.3,-0.24],
 			[656,1030,664,1028,6.0,-0.10],[708,1032,726,1034,7.0,-0.06],[734,1022,742,1026,7.0,0.18],[718,1019,722,1019,3.5,0.22],[690,1040,730,1038,5.0,0.12],[745,1017,745,1021,2.0,-0.50],[700,1026.6,726,1025.6,1.0,-0.40],[684,1024.6,712,1024.2,1.3,0.32],
 			[752,1013,757,1029,1.6,0.34],[758,1033,770,1039,2.2,-0.20]]
 	_hull_skin(kit,"hull_tan",[560,1033,586,1031,590.6,1020.6,612,1018.8,640,1016.2,700,1010.4,748,1009.4,752,1012.4,755.4,1018,757,1024,757.6,1031.4,763,1036,770.6,1040.4],foot,n,d,5.0,8,0.62,brown)
-	_hull_creases(kit,"hull_tan",[[652,1027,657,1033,668,1036],[662,1031,665.6,1027],[670,1023,682,1034],[638,1037,656,1039.4],[697,1034,699,1043],[706,1028,714,1038],[704,1019,703,1027],[690,1034,694,1029],[725,1026,735,1030.4,745,1033,738,1036.4,718,1034.6],[745.4,1033,752,1037.6],[630,1026,637,1034],[599,1022,598.6,1034],[645,1021,646,1028]],1.0,n,d+0.007,0.62,0.26,0.42,brown)
+	_hull_creases(kit,"hull_tan",[[652,1027,657,1033,668,1036],[662,1031,665.6,1027],[670,1023,682,1034],[638,1037,656,1039.4],[697,1034,699,1043],[706,1028,714,1038],[704,1019,703,1027],[690,1034,694,1029],[725,1026,735,1030.4,745,1033,738,1036.4,718,1034.6],[745.4,1033,752,1037.6],[630,1026,637,1034],[599,1022,598.6,1034],[645,1021,646,1028]],1.0,n,d+0.007,0.60,0.14,0.40,brown)
 	# The clean end runs on as a pale band under the dents.
-	var clean := [[570,1034,640,1038,8.0,-0.26],[455,1040,590,1031,3.6,-0.26],[650,1044,715,1043,6.0,-0.10],[450,1060,458,1062,4.0,-0.14],[455,1052,462,1046,5.0,0.10],[464,1053,476,1050,5.0,0.12],[500,1040,524,1038,3.0,-0.12],[474,1062,480,1061,2.2,-0.22],[512,1057,535,1055,3.0,0.10],[560,1052,650,1046,4.0,0.16],[560,1048.4,590,1047,1.0,-0.18],
+	var clean := [[598,1031.6,624,1040,3.6,-0.30],[624,1040.4,713,1043.4,3.0,-0.30],[628,1048,672,1045,7.0,0.14],[570,1034,640,1038,8.0,-0.26],[455,1040,590,1031,3.6,-0.26],[650,1044,715,1043,6.0,-0.10],[450,1060,458,1062,4.0,-0.14],[455,1052,462,1046,5.0,0.10],[464,1053,476,1050,5.0,0.12],[500,1040,524,1038,3.0,-0.12],[474,1062,480,1061,2.2,-0.22],[512,1057,535,1055,3.0,0.10],[560,1052,650,1046,4.0,0.16],[560,1048.4,590,1047,1.0,-0.18],
 			[590,1040,622,1041,4.0,-0.14],[455,1064,600,1050,2.0,0.10],[578,1041,584,1040,5.0,-0.12]]
-	_hull_skin(kit,"hull_rose",[446.6,1047.8,449.5,1043.4,454,1040,460,1038,467,1037.2,500,1036.4,555,1033.4,586,1031.4,598,1031.6,612,1033.6,625,1040.2,640,1040.6,672,1041.2,700,1042.4,713,1043.4],foot.slice(0,16)+[713,1044.2],n,d+0.005,6.0,6,0.80,clean)
-	_hull_creases(kit,"hull_rose",[[472,1058,476,1064],[477,1062,484,1058],[483,1054.6,488.6,1060],[489.6,1057,493,1053,501,1052,506,1055.6],[519,1052.4,529,1053.4],[530.4,1049,530.6,1060],[541,1050,547,1046],[540,1056.6,551,1055],[556,1049,592,1047.4],[584,1036,589,1040],[609,1043,609.6,1052],[626,1042,629,1050],[482,1048,490,1042]],0.9,n,d+0.010,0.80,0.12,0.24,clean)
+	_hull_skin(kit,"hull_rose",[446.6,1047.8,449.5,1043.4,454,1040,460,1038,467,1037.2,500,1036.4,555,1033.4,586,1031.4,598,1031.6,612,1033.6,625,1040.2,640,1040.6,672,1041.2,700,1042.4,713,1043.4],foot.slice(0,16)+[713,1044.2],n,d+0.005,5.0,9,0.63,clean)
+	_hull_creases(kit,"hull_rose",[[472,1058,476,1064],[477,1062,484,1058],[483,1054.6,488.6,1060],[489.6,1057,493,1053,501,1052,506,1055.6],[519,1052.4,529,1053.4],[530.4,1049,530.6,1060],[541,1050,547,1046],[540,1056.6,551,1055],[556,1049,592,1047.4],[584,1036,589,1040],[609,1043,609.6,1052],[626,1042,629,1050],[482,1048,490,1042]],0.9,n,d+0.010,0.64,0.10,0.24,clean)
 	var skim := d+0.009
 	for patch: Array in [[499,1050,503,1045,512,1043.4,522,1045,519,1050,508,1050.6],[549,1053.4,553,1047,562,1045.6,569,1048,566,1052.6],[462,1064.4,466,1060.4,474,1059.4,482,1060.6,480,1063]]:
-		_hull_flake(kit,"hull_slate",patch,n,skim,0.78)
+		_hull_flake(kit,"hull_slate",patch,n,skim,0.60)
 	_hull_flake(kit,"hull_crust",[592,1023,612,1021.6,640,1019.6,668,1019.4,660,1024,648,1027.4,639,1033,633,1031.6,622,1030.6,614,1031.4,606,1030,592,1031],n,d+0.005,0.62)
 	for patch: Array in [[607,1038,612,1034.4,619,1032.4,625,1033.6,628.4,1036,625.6,1039.4,616,1039.6],[629,1037.6,631,1032.4,634,1030.4,638,1036,636,1038.4,630,1039.2],[639,1034,646,1029,651.6,1027.4,654,1030,650,1032,644,1034.4]]:
-		_hull_flake(kit,"hull_slate",patch,n,skim,0.60)
+		_hull_flake(kit,"hull_slate",patch,n,skim,0.52)
 	var near := d+0.012
 	# The lower lip is worn bright. It thins toward the far end and comes back in scraps.
 	_hull_stroke(kit,"hull_slate",[540,1058.8,600,1054.6,650,1051.4,700,1047.4,752,1042.4],1.0,n,near,0.30)
@@ -1814,10 +1823,11 @@ static func _armour(kit: Kit) -> void:
 	var skin := kit.on("armour")
 	# The side is bright beside the seam and lies in the shadow of its strap and rails further
 	# back, deepest beside the strap. The cheek is brightest beside the seam and falls away
-	# towards the gun.
+	# towards the gun, but its corner there takes the light again.
 	skin.shade = func(p: Vector3, n: Vector3) -> float:
 		var low := lerpf(0.74,1.0,smoothstep(0.05,0.50,p.y))
 		var front := low*lerpf(0.46,1.0,smoothstep(0.84,1.34,p.x))*lerpf(1.0,0.86,smoothstep(1.50,1.74,p.x))
+		front *= 1.0+0.62*smoothstep(0.92,0.56,p.x)*smoothstep(0.62,0.40,p.y)
 		var edge := lerpf(-0.84,-1.28,smoothstep(0.26,0.38,p.y))
 		var side := lerpf(0.26,0.78,smoothstep(edge+0.26,edge-0.26,p.z))*lerpf(1.0,1.27,smoothstep(-1.55,-1.85,p.z))*lerpf(0.45,1.0,smoothstep(-0.50,-0.95,p.z))
 		side *= lerpf(1.0,0.34,smoothstep(edge-0.14,edge+0.20,p.z)*smoothstep(0.58,0.51,p.y))
@@ -1840,7 +1850,8 @@ static func _armour(kit: Kit) -> void:
 	kit.trail("lid",[344.6,879.8,365,878.9,390,877.2,416,875.4,456,872.7,490,870.4],CHEEK,2.46,1.0,0.008,0.90)
 	kit.trail("lid",[490,870.4,520,868.6,545,867.2,569,865.6],CHEEK,2.46,0.72,0.008,0.85)
 	# Rubbed edges, bright where the fire looks along them.
-	kit.trail("worn",[568.6,867,579,888,590,911,601.4,933],CHEEK,2.46,0.45,0.004,0.9)
+	kit.trail("worn",[568.6,867,579,888,588,907],CHEEK,2.46,0.32,0.004,0.40)
+	kit.trail("gleam",[588,907,595,921,601.4,933],CHEEK,2.46,0.42,0.004,0.55)
 	kit.trail("gleam",[601.8,933.4,588,942.4,574,951.6],CHEEK,2.46,0.60,0.004,0.62)
 	kit.trail("worn",[574,951.6,556,963.2,531,979.2],CHEEK,2.46,0.50,0.004,1.0)
 	kit.trail("worn",[530,979.4,470,982.6,410,985,350,987.4],CHEEK,2.46,0.40,0.004,0.9)
@@ -1891,10 +1902,37 @@ static func _armour(kit: Kit) -> void:
 		if y < 914.0: near -= 8.0*smoothstep(867.0,873.0,y)
 		var away: float = lost.call(y)
 		var row := PackedVector3Array()
-		for i in 15: row.append(kit.cast(lerpf(near,away,i/14.0),y,FAR_CHEEK,REACH))
+		for i in 15: row.append(kit.cast(lerpf(minf(near,away),away,i/14.0),y,FAR_CHEEK,REACH))
 		rows.append(row)
 	far.sheet(rows,FAR_CHEEK)
 	far.shade = Callable()
+	# Over that edge lies a strip of the painting's own dust, tan to dark red, so that the plate
+	# melts away at every moment and not only where a cloud happens to pass. Each row lists its
+	# place down the page and its colours, going outward.
+	var strip := []
+	for line: Array in [[868,"a56342","bc5e36","c5441d","b83816","a4321c",0.0],[868,"a56342","bc5e36","c5441d","b83816","a4321c"],[880,"bc7246","d07a49","ce6d3a","b05228","9f3119"],[890,"b76c42","ad532b","a34321","882814","942b17"],
+		[902,"b96b42","a24b2a","8f371d","661f0f","8e2614"],[915,"aa6a44","9e5633","904226","832915","7f2112"],[930,"9f633d","a45f37","7d4124","622615","4f190d"],
+		[945,"a46038","924e2b","8c4627","672815","4a160c"],[960,"985d3a","955936","955530","612d19","5f2515"],[976,"6a4228","7a4a2e","844c2b","62331d","672f1b"],
+		[990,"6e4026","7e4627","884c2e","6d3a23","57301d"],[1006,"6e4026","7e4627","884c2e","6d3a23","57301d",0.0]]:
+		var y: float = line[0]
+		var x := lerpf(712.6,742.0+0.80*(y-870.0),sqrt(clampf((y-867.2)/30.0,0.0,1.0)))
+		var whole: float = line[6] if line.size() > 6 else 1.0
+		# At its head the strip fades out up the page, behind the gun.
+		if strip.is_empty(): y -= 14.0
+		var row := []
+		for i in 7:
+			var out: float = [-18.0,-8.0,0.0,8.0,18.0,30.0,44.0][i]
+			row.append([kit.cast(x+0.78*out,y-0.62*out,FAR_CHEEK,REACH+0.0034),Color(line[clampi(i,1,5)],whole*[0.0,0.80,0.97,0.94,0.62,0.25,0.0][i])])
+		strip.append(row)
+	# The shadow below it ends the same way.
+	var smoke := []
+	for line: Array in [[969,0.0],[974,0.55],[981,1.0],[1000,1.0],[1040,1.0]]:
+		var row := []
+		for i in 6:
+			row.append([kit.cast([774.0,792.0,812.0,828.0,841.0,858.0][i],line[0],FAR_CHEEK,REACH+0.0036),
+				Color(["0a0504","0d0705","140b08","21130d","3c2416","5a3520"][i],line[1]*[0.0,1.0,0.98,0.80,0.36,0.0][i])])
+		smoke.append(row)
+	_melt(kit.hero.cover_turret,"TurretVeil",[strip,smoke])
 	# The dark plate under it reaches up to that edge.
 	var panel := kit.depth(740,955,TURRET_VIEW.z.dot(kit.point(655,885,-2.175))-0.1975)
 	kit.cut("gun_shield",panel,[712,912.4,715.6,919.6,718.6,927.6,730,935,746,948,747.4,950.6,753,952,768.6,963,774.6,971.6,776,975,752,961,718.4,936,711.8,920],0.002,0.0,0.0002,0.52)
@@ -1908,7 +1946,8 @@ static func _armour(kit: Kit) -> void:
 	_turret_flecks(kit,"turret_rust",FAR_CHEEK,REACH+0.0030,[[722.6,883.6,1.6,1.0],[735,886.8,0.9,1.0],[749,893.2,0.9,0.9],[759.4,944,1.3,1.1],[766.6,926.8,1.1,1.0],[779,914.2,1.0,0.9],
 		[789,965.2,0.8,1.1],[794,957,1.1,0.8],[800.6,964.8,0.9,1.0],[758.4,949,0.8,1.0]],0.5)
 	# Everything under the cheeks is lost in shadow, but not in one flat black: a warm breath
-	# of the dust lies along the deck, and streaks run back beneath the turret.
+	# of the dust lies along the deck, and streaks run back beneath the turret. Its upper edge
+	# is tucked behind the side plate and the lip, so that no sky opens between them on the move.
 	var under := kit.on("black")
 	under.sky = 0.14
 	var dim := kit.on("turret_under")
@@ -1917,14 +1956,15 @@ static func _armour(kit: Kit) -> void:
 	var hull_side := [[Vector3(0.468,0.338,-2.290),Vector3(0.50,-0.16,-1.98),Vector3(0.50,-0.16,-1.2)],
 		[Vector3(0.864,0.138,-2.262),Vector3(0.78,-0.16,-1.95),Vector3(0.78,-0.16,-1.2)],
 		[Vector3(1.905,0.166,-2.070),Vector3(1.56,-0.16,-1.72),Vector3(1.50,-0.16,-1.1)],
-		[Vector3(1.920,0.126,-1.810),Vector3(1.64,-0.16,-1.55),Vector3(1.55,-0.16,-1.0)],
-		[Vector3(1.946,0.060,-1.062),Vector3(1.72,-0.16,-1.00),Vector3(1.60,-0.16,-0.8)],
-		[Vector3(1.957,0.030,-0.509),Vector3(1.76,-0.16,-0.45),Vector3(1.60,-0.16,-0.4)],
-		[Vector3(1.940,0.006,0.60),Vector3(1.76,-0.16,0.60),Vector3(1.60,-0.16,0.6)],
-		[Vector3(1.940,0.055,2.40),Vector3(1.925,0.020,2.40),Vector3(1.80,0.010,2.4)]]
+		[Vector3(1.908,0.150,-1.810),Vector3(1.64,-0.16,-1.55),Vector3(1.55,-0.16,-1.0)],
+		[Vector3(1.930,0.095,-1.062),Vector3(1.72,-0.16,-1.00),Vector3(1.60,-0.16,-0.8)],
+		[Vector3(1.925,0.080,-0.509),Vector3(1.76,-0.16,-0.45),Vector3(1.60,-0.16,-0.4)],
+		[Vector3(1.905,0.055,0.60),Vector3(1.76,-0.16,0.60),Vector3(1.60,-0.16,0.6)],
+		[kit.cast(40,1020.5,FLANK,1.905),kit.cast(44,1034,FLANK,1.90),kit.cast(56,1036,FLANK,1.80)],
+		[kit.cast(-26,1013.5,FLANK,1.905),kit.cast(-26,1021.4,FLANK,1.935),kit.cast(-20,1022,FLANK,1.80)]]
 	var slope := []
-	for i in 29:
-		var k := mini(i/4,6)
+	for i in 33:
+		var k := mini(i/4,7)
 		var row := []
 		for j in 10:
 			var a: Vector3 = hull_side[k][0].lerp(hull_side[k][1],j/7.0) if j < 8 else hull_side[k][1].lerp(hull_side[k][2],(j-7)/2.0)
@@ -1941,9 +1981,9 @@ static func _armour(kit: Kit) -> void:
 	_turret_flecks(kit,"turret_ember",kit.view.z,drift,[[531,1001,1.0,0.9],[574,978,1.3,1.0],[596,986,0.8,0.7],[307.6,1032.4,1.0,0.7],[365,1023.6,1.0,0.9],[267,1041,1.3,1.0],[273.6,1041.6,1.0,0.8],[483,1034.6,1.2,1.0],[505,1005,0.7,0.6],[446,996,0.7,0.6],[352,1015,0.6,0.6]],0.7)
 	# On the far side its top follows the lower edge of the plate.
 	var hem := []
-	for p: Vector2 in _v2([712,912,717.6,927,735,939,752.4,951,773.4,969,812,972.4,850,974.6]):
+	for p: Vector2 in _v2([712,912,717.6,927,735,939,752.4,951,773.4,969,800,971.4]):
 		var top := kit.cast(p.x,p.y,FAR_CHEEK,REACH-0.012)
-		hem.append([top,Vector3(top.x*0.94,-0.10,top.z+0.06)])
+		hem.append([top,Vector3(top.x*0.94,-0.24,top.z+0.06)])
 	under.sheet(hem,Vector3(-0.6,0,-1))
 	under.box(Vector3(2.35,0.34,3.4),Transform3D(Basis(),Vector3(0.275,-0.03,0.10)),0.02)
 	under.box(Vector3(0.60,0.24,3.0),Transform3D(Basis(),Vector3(-1.18,-0.09,0.32)),0.02)
@@ -1981,7 +2021,7 @@ static func _armour(kit: Kit) -> void:
 	kit.on("gleam").bolt(kit.cast(268.4,990.2,SIDE,SKIN+0.004),SIDE.normalized(),0.0070,0.004,7)
 	for p: Vector2 in _v2([263.6,915.4]): kit.on("worn").bolt(kit.cast(p.x,p.y,SIDE,SKIN+0.004),SIDE.normalized(),0.0075,0.006,8)
 	# The cheek's far edges, turned to the fire above and to the lamps below.
-	_turret_dash(kit,"turret_ember",CHEEK,2.4668,[569.8,868,0.3,579,887,0.6,590,909.6,0.7,601,932.4,0.5],0.58)
+	_turret_dash(kit,"turret_ember",CHEEK,2.4668,[569.8,868,0.2,579,887,0.35,590,909.6,0.30,601,932.4,0.2],0.30)
 	_turret_dash(kit,"turret_pale",CHEEK,2.4668,[600.6,934.6,0.4,588,943,0.7,574,952.2,0.6,556,963.6,0.6,534,977.4,0.3],0.80)
 	# Pits in the plate, and beads of bare metal along its foot.
 	_turret_flecks(kit,"turret_rust",SIDE,SKIN+0.0036,[[263.4,917.2,1.0,0.8],[242,900.4,1.1,0.8],[301,895,1.1,0.9],[313.6,883.2,0.7,1.3],[316.4,888.6,0.8,0.8],[290,917,1.2,0.7],[294.6,921,0.8,0.9],
@@ -1993,7 +2033,7 @@ static func _armour(kit: Kit) -> void:
 	_turret_flecks(kit,"turret_pale",CHEEK,2.466,[[348.6,987.6,0.9,0.9],[374,985.8,1.4,0.9],[384.6,985.4,0.8,0.8],[433,983.2,2.0,1.0],[456,982.6,1.0,0.8],[331.4,988.4,1.2,0.7],[552.4,964.6,1.0,1.1]])
 	_turret_flecks(kit,"black",CHEEK,2.467,[[325.4,989.4,1.3,1.5],[550,966.8,1.4,0.8]])
 	# Torn earth thrown up at the far corner breaks the line of the shadow.
-	kit.plate("turret_deep",kit.cast(800,980,FAR_CHEEK,REACH),FAR_CHEEK,[770,969,776,970.4,781,969.6,786,971.4,790,970.4,792.6,973,796.4,971.6,802.6,973.4,800.6,976,806,975.2,812,975.8,818,977.4,825,976.6,830,978.4,839,979.8,832,983.4,824,984.6,816,986,808,987.4,801,986.4,797,989,796.6,995,800,998,770,1000],0.0,0.004,0.002,0.30)
+	kit.plate("turret_deep",kit.cast(800,980,FAR_CHEEK,REACH),FAR_CHEEK,[770,969,776,970.4,781,969.6,786,971.4,790,970.4,792.6,973,796.4,971.6,802.6,973.4,800.6,976,806,975.2,812,975.8,818,977.4,823,977.4,827,980,824,983.4,816,986,808,987.4,801,986.4,797,989,796.6,995,800,998,770,1000],0.0,0.004,0.002,0.30)
 	_turret_flecks(kit,"turret_deep",FAR_CHEEK,REACH+0.0034,[[832.6,989,1.3,1.6],[843.6,993.4,1.4,1.0],[843.8,976.4,1.4,0.8],[803,974.4,1.8,1.1],[788.8,980.6,1.2,1.0],[810.4,971.6,1.4,0.6]],0.9)
 	_turret_flecks(kit,"turret_pale",FAR_CHEEK,REACH+0.0220,[[819.6,979.8,1.8,1.2],[807,987.4,1.2,0.7]],0.5)
 
@@ -2073,6 +2113,35 @@ const GUN_UNDER := [
 	"acc5c970574 00000000033 44455544555", "f664bb84ida 00003333333 45567755555", "b982b8065ai 00033333336 55556665565",
 	"26affd72ahn 00366333366 55555676565",
 ]
+
+# Soft strips as one mesh. Each strip is rows of [point, colour], and every row runs outward.
+static func _melt(parent: Node3D, name: String, strips: Array) -> void:
+	if _veil_shader == null:
+		_veil_shader = Shader.new()
+		_veil_shader.code = VEIL
+	var points := PackedVector3Array()
+	var colours := PackedColorArray()
+	for rows: Array in strips:
+		for i in rows.size()-1:
+			for j in rows[i].size()-1:
+				for corner: Array in [rows[i][j],rows[i][j+1],rows[i+1][j+1],rows[i][j],rows[i+1][j+1],rows[i+1][j]]:
+					points.append(corner[0])
+					colours.append(corner[1])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = points
+	arrays[Mesh.ARRAY_COLOR] = colours
+	var out := MeshInstance3D.new()
+	out.name = name
+	out.mesh = ArrayMesh.new()
+	out.mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	var mat := ShaderMaterial.new()
+	mat.shader = _veil_shader
+	# Laid down before any dust or smoke, which then drift over it.
+	mat.render_priority = -1
+	out.material_override = mat
+	out.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(out)
 
 # Between the cheeks: a dark shield in two steps under a pale sloping sheet, and the
 # short tube that stands on it.
