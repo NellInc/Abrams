@@ -11312,10 +11312,12 @@ December). Nothing was pushed or published: the site and the released apps still
   when the player changes seats and then plays twice at 1.7 to 2.6 times its level, is gone too (right 7 of 7 times).
   In the real page with the original game: on 4.7.2 a mission is silent as soon as the music is off: six sounds start,
   the gun among them, and nothing reaches the speakers. On 4.8 the page starts with the right title and its music, but
-  **a mission with sound has not been shown there yet**. Two runs ended early on this overloaded Mac: in one the
-  browser's graphics process restarted, for a reason that was not found, in the other the page gave up waiting for the
-  emulator. What speaks for 4.8 so far: a browser played 13 of 13 staged sounds on 24 December, and the export passes
-  `test_browser_sound.mjs`.
+  **a mission with sound has not been shown there yet**. Two runs ended early and the cause is open. In the first the
+  page lost its graphics context; by mistake the checkout's browser build was renewed while that page was still
+  loading. In the second the emulator gave no answer for 30 seconds and the viewer stopped; that page had newer game
+  scripts than the run on 4.7.2. All of them ran on a very busy Mac, the one on 4.7.2 too, and that one reached the
+  battle. So it is not shown that a mission works on 4.8 in the browser, nor that it does not. What speaks for it: a
+  browser played 13 of 13 staged sounds on 24 December, and the export passes `test_browser_sound.mjs`.
 * The browser's engine file is 32.0 MB instead of 39.5 MB.
 * **Pictures: almost nothing by itself.** Reflections of the sky in the practice range now include its haze and are
   blurred more correctly, lit models in the object viewer reflect the plain backdrop, and the smoothed corners of menu
@@ -11420,9 +11422,10 @@ other sessions are editing the checkout. On 4.8, by 12:58 UTC on 25 December:
 * **Five fail, none because of 4.8.** `pc_tactical_vehicles_format_0` rejects the same four shapes (137, 141, 143,
   159) on 4.7.2. `pc_modern` and `pc_modern_mapping_reuse` find no error, but do not finish within their own time
   limits on this busy Mac, on either version. `pc_tandem_frame` reads `last_speaking`, which the portrait engine no
-  longer keeps since that morning. `reference` is all Python tests: 1,201 ran here, 77 of them skipped, and the same
-  four fail as on 4.7.2 the day before, over other sessions' files: `test_local_publication_bytes_match_when_present`,
-  `test_private_runtime_asset_provenance`, `test_mossel_defense_uses_the_approved_restoration` and
+  longer keeps since that morning. `reference` is all Python tests: 1,201 ran here, 8 of them skipped (those that need
+  `unicorn` ran in an environment that has it), and the same four fail as on 4.7.2 the day before, over other
+  sessions' files: `test_local_publication_bytes_match_when_present`, `test_private_runtime_asset_provenance`,
+  `test_mossel_defense_uses_the_approved_restoration` and
   `test_damage_additions_installed_with_matching_source_script_and_wording_qa`.
 * The checkout's browser export was built again on 4.8 at 12:18 UTC, with `ABRAMS_WEB_PORTRAIT_SNAPSHOT=1`; every
   published file is still checked against the reviewed list. `web_prototype_unit` passes on it. On the 4.7.2 export
@@ -11435,7 +11438,8 @@ other sessions are editing the checkout. On 4.8, by 12:58 UTC on 25 December:
 
 * **A mission with sound in the browser on 4.8, and the battle's speed on this Mac's graphics card.** Both wait for a
   quiet Mac. `zsh artifacts/tactical-switch-20261223/left-over.zsh` runs them one after the other and refuses before
-  that: load under 52, no other drawing Godot, no other test browser, enough free memory.
+  that: load under 52, no other drawing Godot, no other test browser, enough free memory. If the page fails on 4.8, it
+  runs the last 4.7.2 build for comparison.
 * Nell's limit for tests with a window or a browser is that processor and memory pressure have subsided first. The
   runs of 25 December with a window or a browser on this Mac broke it: the load was 177 to 436, and the new runners
   asked only about memory. They ask about both now. Pictures compared byte for byte do not depend on the load; the
