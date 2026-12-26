@@ -3601,8 +3601,6 @@ const STEEL_LAYER := 4
 const COVER_GLASS := """shader_type spatial;
 uniform sampler2D sky_plate : source_color, filter_linear_mipmap, repeat_disable;
 uniform float drift = 0.0;
-uniform bool hero = false;
-uniform vec3 pane_normal;
 void fragment(){
  // Each BoxMesh face occupies one tile of Godot's 3 by 2 atlas.
  vec2 p=fract(UV*vec2(3.0,2.0))*2.0-1.0;
@@ -3610,10 +3608,6 @@ void fragment(){
  float d=length(max(edge,vec2(0.0)))+min(max(edge.x,edge.y),0.0)-0.085;
  float aa=clamp(fwidth(d),0.006,0.12);
  float opening=1.0-smoothstep(-aa,aa,d);
- if(hero){
-  // The narrow sides of the pane are black enamel, never another reflection.
-  opening*=smoothstep(0.06,0.28,abs(dot(NORMAL,mat3(VIEW_MATRIX)*mat3(MODEL_MATRIX)*pane_normal)));
- }
  vec3 ray=reflect(-VIEW,NORMAL);
  vec2 view=ray.xy*vec2(0.29,-0.55);
  // Late-eighties cover art: smoked, almost opaque glass behind a
@@ -3628,14 +3622,6 @@ void fragment(){
  float seal=smoothstep(0.0,0.25,-d);
  vec3 glass=mix(vec3(0.039,0.043,0.044),vec3(0.116,0.151,0.152),top);
  glass+=smoke*vec3(0.22,0.195,0.158)*(0.21+0.79*top);
- if(hero){
-  // A cool sky return under the projecting shade.
-  glass+=vec3(0.141,0.163,0.17)*(0.71+0.37*fleck+0.63*top);
-  // Two reflected banks of smoke continue across the face of the glass.
-  float flare=exp(-abs(p.y+0.087*p.x-0.617+0.097*view.x)*11.0);
-  float brow=exp(-abs(p.y-0.031*p.x-0.007+0.082*view.x)*14.0);
-  glass+=vec3(0.364,0.195,0.066)*flare+vec3(0.177,0.159,0.136)*brow;
- }
  glass+=vec3(0.07,0.085,0.092)*exp(-abs(p.x+p.y*0.28+0.59)*14.0)*top;
  glass+=vec3(0.42,0.36,0.22)*smoothstep(0.63,0.96,p.y)*fleck*fine;
  glass+=vec3(0.37,0.38,0.33)*exp(-abs(d+0.036)*118.0)*smoothstep(-0.1,0.74,p.y-p.x)*fine;
@@ -3643,7 +3629,7 @@ void fragment(){
  float inset=opening*(0.42+0.58*seal)*(0.52+0.48*ledge);
  ALBEDO=mix(vec3(0.042,0.039,0.032)+lip*vec3(0.19,0.16,0.12),vec3(0.009,0.012,0.013),opening);
  AO=0.52+0.48*inset;
- EMISSION=glass*inset*(hero ? 1.19 : 0.61);
+ EMISSION=glass*inset*0.61;
  ROUGHNESS=mix(0.62,0.23,opening);
  METALLIC=0.32;
  SPECULAR=0.16;
@@ -3673,9 +3659,7 @@ func _dress_glass(node: MeshInstance3D, sky: Texture2D) -> void:
 		pane.shader.code = COVER_GLASS
 	else:
 		pane.shader = _panes[0].shader
-	pane.set_shader_parameter("hero",node.material_override.get_meta("cover_pane"))
 	pane.set_shader_parameter("sky_plate",sky)
-	pane.set_shader_parameter("pane_normal",node.material_override.get_meta("pane_normal",Vector3.FORWARD))
 	pane.set_shader_parameter("drift",0.0 if is_nan(_last_cover_time) else _last_cover_time)
 	_panes.append(pane)
 	_cover_trim.append({"node":node,"original":node.material_override,"oxide":pane})
@@ -3726,6 +3710,9 @@ func _prepare_trim(node: MeshInstance3D, surface: StandardMaterial3D) -> void:
 		return
 	if surface.has_meta("range_only"):
 		_cover_trim.append({"node":node,"original":surface,"oxide":surface})
+		return
+	if surface.has_meta("plain_lid"):
+		_cover_trim.append({"node":node,"original":surface,"oxide":_trim_steel(Color("2f3133"))})
 		return
 	# Preserve transparent, emissive and coloured details. Only dull, neutral
 	# fittings get a dark oxide version of the same finish as the bodywork.
@@ -4730,7 +4717,6 @@ func _dress_roof() -> void:
 	# The weapon station's vision blocks: dark glass set into its armoured ring.
 	var pane := _glow(Color("1d1614"),0.1)
 	pane.set_meta("cover_pane",false)
-	pane.set_meta("pane_normal",Basis(Vector3.UP,-0.261)*Vector3.FORWARD)
 	for x in [0.969,1.117,1.269]:
 		var block := Transform3D(Basis(Vector3.UP,-0.261),Vector3(x,0.931,-0.319+0.33*(x-1.18)))
 		_add(f,_chamfer_box(Vector3(0.146,0.219,0.153),0.012),block,enamel)
@@ -5155,11 +5141,12 @@ func _crew() -> void:
 	if _portrait_window != null:
 		# A fine worn lip follows the two tilted edges of the window.
 		var glint := _glow(Color("e6b079"),0.527)
+		glint.set_meta("range_only",true)
 		_add(c,_chamfer_box(Vector3(0.289,0.011,0.346),0.004),
 			Transform3D(sight,sight_at+sight*Vector3(0,0.116,-0.046)),glint)
+	# On the title this is the gun's ammunition box: a pressed steel lid, not a lit pane.
 	var pane := _glow(Color("53675b"),0.08)
-	pane.set_meta("cover_pane",true)
-	pane.set_meta("pane_normal",sight*Vector3.FORWARD)
+	pane.set_meta("plain_lid",true)
 	_add(c,_box_mesh(Vector3(0.22,0.16,0.018)),Transform3D(sight,sight_at+sight*Vector3(0,0,-0.156)),pane)
 	c = support
 	# Bracket carrying the sight box off the gun cradle. The title's gun stands on its own mount.
