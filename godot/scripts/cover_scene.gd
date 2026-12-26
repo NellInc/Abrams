@@ -545,18 +545,22 @@ void fragment(){
 const EARTH_MOTION_SHADER := """shader_type spatial;
 uniform float travel_distance = 0.0;
 uniform vec4 soil : source_color = vec4(0.475,0.38,0.278,1.0);
+varying vec2 lies_at;
 void vertex(){
  float local_z=MODEL_MATRIX[3].z+travel_distance;
  float shift=mod(local_z+travel_distance+12.0,20.0)-12.0-local_z;
  VERTEX+=inverse(mat3(MODEL_MATRIX))*vec3(0.0,0.0,shift);
+ lies_at=(MODEL_MATRIX*vec4(VERTEX,1.0)).xz;
 }
 void fragment(){
+ // No fire reaches the stones under the tank, where lit rims looked like hairs in the dust.
+ float lit=max(smoothstep(1.75,2.15,abs(lies_at.x)),max(1.0-smoothstep(-5.3,-4.4,lies_at.y),smoothstep(3.6,4.3,lies_at.y)));
  // Low wet facets catch the light between ridges of crumbled earth.
  float facet=clamp(dot(NORMAL,VIEW),0.0,1.0);
  ALBEDO=soil.rgb*COLOR.rgb*vec3(0.49,0.62,0.802);
  ROUGHNESS=mix(0.32,0.81,facet);
- SPECULAR=0.46;
- EMISSION=vec3(0.399,0.312,0.245)*pow(1.0-facet,3.3);
+ SPECULAR=0.46*lit;
+ EMISSION=vec3(0.399,0.312,0.245)*pow(1.0-facet,3.3)*lit;
 }
 """
 
