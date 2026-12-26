@@ -1985,6 +1985,7 @@ func _commit() -> void:
 			if node.mesh != original:
 				node.set_meta("blender_source_batch",_cover_batch_selector(original.surface_get_arrays(0)))
 				authored_cover_batches += 1
+		if entry.frame==turret_root and entry.mat==dark: _seat_coax(node)
 		node.material_override = entry.mat
 		# The box shows him in a plain white shirt. Between two raised hands the black vest
 		# read as a box he was holding, so it and its webbing stay fitted but unseen.
@@ -2198,6 +2199,19 @@ func _commit() -> void:
 	_tailor_panels.clear()
 	_collar_pattern.clear()
 	_shoe_rebind.clear()
+
+# The coaxial gun fires from the gunner's side, the tank's right. The port was drawn on the
+# left; move it after the Blender lookup and keep the key of the mesh as it was exported.
+func _seat_coax(node: MeshInstance3D) -> void:
+	var arrays: Array = node.mesh.surface_get_arrays(0)
+	node.set_meta("cover_key",_cover_batch_selector(arrays))
+	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	for i in points.size():
+		if absf(points[i].x+0.34)<0.04 and absf(points[i].y-0.59)<0.04 and absf(points[i].z+1.79)<0.035: points[i].x += 0.68
+	arrays[Mesh.ARRAY_VERTEX] = points
+	var seated := ArrayMesh.new()
+	seated.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	node.mesh = seated
 
 # The Blender batches are keyed to the original sample points. Move each
 # rigid island to its evenly spaced rest frame only after matching the mesh.
@@ -3922,7 +3936,7 @@ func set_cover_finish(art: Dictionary) -> void:
 			if node.skin != null or mat.shader != _shared_paint_shader: continue
 			if node.get_parent() != self and node.get_parent() != turret_root: continue
 			var arrays: Array = node.mesh.surface_get_arrays(0)
-			var key := _cover_batch_selector(arrays)
+			var key: String = node.get_meta("cover_key") if node.has_meta("cover_key") else _cover_batch_selector(arrays)
 			if not art.visibility.has(key): continue
 			if art.edges.has(key):
 				var edge: Dictionary = art.edges[key]
