@@ -4131,11 +4131,8 @@ func set_cover_finish(art: Dictionary) -> void:
 		# Carry its pane, shade, chamfers and inset lens through a single pivot.
 		var window := _window_pose()
 		_portrait_window.transform = _roof_portrait.transform.affine_inverse()*window if dress else Transform3D.IDENTITY
-		# The far roof silhouette is strongly foreshortened in the print.
-		# Move the complete prop, including its relief, as one rigid group.
-		var turn := (Basis(Vector3.UP,0.261)*Basis(Vector3.RIGHT,0.023)).scaled_local(Vector3(1.486,1.278,1.112))
-		var tuck := Vector3(0.385,0.339,-1.457)-turn*Vector3(-0.98,1.25,-0.40)
-		_far_portrait.transform = Transform3D(turn,tuck) if dress else Transform3D.IDENTITY
+		# The loader's machine gun stands on its own mount, swung round the hatch ring clear of the coax.
+		_far_portrait.transform = Transform3D(Basis.IDENTITY,Vector3(-0.154,0.0,0.126)) if dress else Transform3D.IDENTITY
 		_far_trim.visible = dress
 	if not art.is_empty() and _link_edges == null and not _shoe_path.is_empty():
 		_link_edges = _track_edges()
@@ -4960,32 +4957,29 @@ func _cover_grip_stand(f: Node3D, band: Material, recess: Material, oxide: Mater
 	for y in [-0.036,0.036]:
 		_limb(f,grip*Vector3(0.056,y,0),grip*Vector3(0.06,y,0),0.0055,band)
 
-# This cover detail is only a few pixels across. Paint the recessed
-# centre and rolled edge together so their coverage changes continuously
-# without a second, overlapping disc or a moving specular hotspot.
-const COVER_INK_RING := """shader_type spatial;
-render_mode unshaded;
-uniform vec3 centre;
-varying vec3 offset;
-varying vec3 facing;
-void vertex(){
- offset=VERTEX-centre;
- facing=NORMAL;
-}
-void fragment(){
- float r=length(offset.xy);
- float aa=max(0.0001,0.85*fwidth(r));
- float top=smoothstep(-0.056,0.064,offset.y);
- float warm=smoothstep(0.0,0.052,offset.x);
- vec3 wall=mix(vec3(0.074,0.049,0.044),vec3(0.194,0.154,0.132),top);
- wall+=vec3(0.048,0.019,0.006)*warm;
- vec3 rim=mix(vec3(0.063,0.077,0.092),vec3(0.102,0.131,0.159),top);
- float face=1.0-smoothstep(-0.105,-0.084,offset.z);
- vec3 ink=mix(wall,rim,face);
- float lip=smoothstep(0.037-aa,0.037+aa,r);
- ink=mix(ink,mix(vec3(0.026,0.021,0.021),rim,lip),face*max(-facing.z,0.0));
- ALBEDO=ink;
-}"""
+# A turned metal part along -z, from an outline of (radius, distance) pairs that runs along
+# the outer wall, over the lip and back down the bore. Shallow bends shade smoothly.
+func _turned(frame: Node3D, outline: Array, at: Transform3D, mat: Material, segments := 32) -> void:
+	var facing := []
+	for i in range(1,outline.size()):
+		var run: Vector2 = outline[i]-outline[i-1]
+		facing.append(Vector2(run.y,-run.x).normalized())
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_uv(Vector2.ZERO)
+	for i in facing.size():
+		var ends := [facing[i],facing[i]]
+		if i>0 and facing[i].dot(facing[i-1])>0.8: ends[0] = (facing[i]+facing[i-1]).normalized()
+		if i+1<facing.size() and facing[i].dot(facing[i+1])>0.8: ends[1] = (facing[i]+facing[i+1]).normalized()
+		for j in segments:
+			for corner in [[0,0],[0,1],[1,0],[0,1],[1,1],[1,0]]:
+				var ring: Vector2 = outline[i+corner[0]]
+				var slope: Vector2 = ends[corner[0]]
+				var spoke := Vector2.from_angle(TAU*((j+corner[1])%segments)/segments)
+				st.set_normal(Vector3(spoke.x*slope.x,spoke.y*slope.x,-slope.y))
+				st.add_vertex(Vector3(spoke.x*ring.x,spoke.y*ring.x,-ring.y))
+	st.index()
+	_add(frame,st.commit(),at,mat)
 
 func _dress_roof() -> void:
 	_rolled_aprons()
@@ -5066,13 +5060,18 @@ func _dress_roof() -> void:
 	for x in [-0.239,0.349]:
 		for y in [0.559,0.608,0.654]:
 			cylinder(f,0.007,0.007,Vector3(x,y,-2.268+0.153*(y-0.535)),oxide,Vector3(PI/2,0,0),8)
-	var motif := Vector3(0.243,0.752,-2.131)
-	var ink_ring := ShaderMaterial.new()
-	ink_ring.shader = Shader.new()
-	ink_ring.shader.code = COVER_INK_RING
-	ink_ring.set_shader_parameter("centre",motif)
-	cylinder(f,0.068,0.16,motif,ink_ring,Vector3(PI/2,0,0),32)
-	cylinder(f,0.052,0.058,motif+Vector3.FORWARD*0.10,ink_ring,Vector3(PI/2,0,0),32)
+	# The coaxial machine gun, on the side the box art and the M1A1 carry it: a steel tube
+	# through a welded boss, parallel to the main gun and open at the muzzle.
+	var gunmetal := material(Color("161514"),0.56,0.28)
+	gunmetal.metallic_specular = 0.36
+	var soot := material(Color("040404"),0.98)
+	soot.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+	var coax := Transform3D(Basis(Vector3.RIGHT,0.29),Vector3(0.236,0.757,-2.06))
+	_turned(f,[Vector2(0.057,-0.17),Vector2(0.057,0.042),Vector2(0.052,0.049),Vector2(0.043,0.049),
+		Vector2(0.043,0.076),Vector2(0.040,0.081),Vector2(0.031,0.081),Vector2(0.031,0.408),
+		Vector2(0.035,0.413),Vector2(0.035,0.456),Vector2(0.032,0.461),Vector2(0.024,0.461),
+		Vector2(0.0215,0.457)],coax,gunmetal,40)
+	_turned(f,[Vector2(0.0215,0.457),Vector2(0.0215,0.25),Vector2(0.0,0.25)],coax,soot,40)
 	# A rolled dark collar meets the prow above the shadowed step.
 	var collar := material(Color("141211"),0.91,0.086)
 	collar.metallic_specular = 0.13
