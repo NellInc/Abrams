@@ -746,13 +746,13 @@ void fragment(){
  }
  if(has_finish && outer_skirt){
   // Light grazes the bent top edge, fading into the dust shadow
-  // below the hinge. The grain runs diagonally across the return.
+  // below the hinge. Dried dust lies in even patches across the plate.
   float edge=smoothstep(0.25,0.78,ln.y);
-  float stain=fbm(vec2(37.0*lp.z+7.0*lp.y,15.0*lp.y)+wash*2.1);
+  float stain=fbm(vec2(13.0*lp.z+3.0*lp.y,15.0*lp.y)+wash);
   float graze=smoothstep(-0.574,-0.027,lp.y+0.109*(wash-0.5));
   float outboard=smoothstep(0.05,0.57,lp.z);
-  float scratch=smoothstep(0.35,0.77,stain)*(0.49+0.68*grit);
-  float dirt=smoothstep(0.5,0.85,runs+0.23*grit);
+  float scratch=smoothstep(0.24,0.88,stain)*(0.66+0.34*grit);
+  float dirt=smoothstep(0.5,0.85,drip+0.23*grit);
   EMISSION+=vec3(0.169,0.113,0.076)*(0.37+0.42*outboard+0.25*graze)*scratch;
   EMISSION+=vec3(0.079,0.072,0.064)*(0.66+0.57*edge)*(0.43+0.97*wash)*(0.71+0.29*graze);
   EMISSION+=vec3(0.172,0.131,0.135)*edge*(0.39+0.38*scratch)*graze;
