@@ -106,6 +106,21 @@ is a rolled upper sheet and a flat lower one, and the armour has a plain steel
 grain and its own light layer. Crew joints, faces, movement, track shoes and the
 cover's composition are unchanged.
 
+Later that day the title's two men were sculpted anew. `godot/scripts/title_crew.gd`
+draws them from `godot/assets/title_crew_v1.json`. They have no movement of their
+own: on every frame each row of their joint texture follows the joints of the
+fitted figures described above, which are still built, posed and counted, but
+hidden. Blink, gaze, brow, jaw, lips and the press on the ear cup run on the same
+values as before, in the men's own shader. If the file is missing or does not match
+its pinned hash, the fitted figures stay in view. The pose differs in three places.
+At the headset each near hand comes further in, its wrist by up to eleven
+centimetres, because the new ear cups are smaller, and the commander's fist opens
+into a flat glove there. Both his fists are turned to close round the bar, and the
+left one sits about seven centimetres nearer its middle. His left elbow is aimed by
+the script: out while he faces forward, drawn in while he turns to his left, so that
+it stays behind his gun's post as the fitted one does. Neither man is shown on the
+Practice Range.
+
 The existing Camera Motion setting also freezes the cover's particle systems,
 sky clock and firelight variation. Entering the range hides the cover and stops
 its particles; returning restores the atmosphere. These are presentation-only

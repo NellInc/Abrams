@@ -39,6 +39,8 @@ var sculpted_crew_surfaces := 0
 var baked_crew_surfaces := 0
 var tailored_crew_surfaces := 0
 var _eyes: Array[ShaderMaterial] = []
+const TitleCrew := preload("res://scripts/title_crew.gd")
+var _title_crew: TitleCrew
 var _running_parts: Array[Dictionary] = []
 var _shoe_path: Array = []
 var _shoe_stations: Array[float] = []
@@ -2704,6 +2706,23 @@ func _grip_load(time: float) -> float:
 	var force := absf(road_impulse(time))
 	return force*force*(2.0-force)
 
+# The sculpted men take their moves from the fitted figures' joints. Those figures stay built,
+# and stay in view when the new file is missing or altered.
+func _seat_title_crew() -> void:
+	var men := TitleCrew.new()
+	if not men.load_men(crew): return
+	_title_crew = men
+	_eyes.append_array(men.materials)
+	for node in crew.get_children():
+		if node is MeshInstance3D and node.skin == _portrait_skin: node.visible = false
+
+func _title_joints() -> Array:
+	var move := func(bind: int) -> Transform3D:
+		return crew_rig.get_bone_global_pose(_portrait_skin.get_bind_bone(bind))*_portrait_skin.get_bind_pose(bind)
+	var near := _sleeves[0].first
+	var far := _sleeves[1].first
+	return [[1,2,_chief_wrist,_chief_wrist-1,_chief_wrist+20].map(move),[3,4,near,far,near+20,far+20].map(move)]
+
 func _pose_crew(time: float) -> void:
 	var watch := fposmod(time,13.7)
 	var beat := fposmod(time,17.8)
@@ -2924,6 +2943,8 @@ func _pose_crew(time: float) -> void:
 
 	for cloth in _uniforms:
 		cloth.set_shader_parameter("inhale",breathing)
+	if _title_crew != null:
+		_title_crew.pose(time,_title_joints(),grip,pressure,Vector2(4.0*listen*(1.0-listen),smoothstep(0.64,1.0,listen)),breathing)
 
 # Carry the near glove on the fitted ear cup. The cuff shares its transform;
 # the elbow leads out and falls back towards the ribs on the return.
@@ -3237,6 +3258,7 @@ func _ready() -> void:
 	if cover_detail:
 		_crew()
 	_commit()
+	if _portrait_skin != null: _seat_title_crew()
 
 func _hull(rubber: Material, lamp: Material) -> void:
 	# Main hull between the tracks: rear plate, long deck, almost flat upper glacis ending
@@ -4001,6 +4023,8 @@ func set_cover_finish(art: Dictionary) -> void:
 		# Everything but the men themselves is steel, and takes the title's paler firelight.
 		if node.skin == null or not crew.is_ancestor_of(node):
 			node.layers = 1 if art.is_empty() else STEEL_LAYER
+	if _title_crew != null:
+		for man in _title_crew.nodes: man.layers = 1
 	for panel in _cover_panels:
 		panel.node.mesh = panel.original if art.is_empty() else panel.rounded
 	for item in _cover_trim:
