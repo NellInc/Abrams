@@ -1,9 +1,11 @@
 """The low-memory menu reader must extract exactly the original JSON values."""
+import base64
 import hashlib
 import json
 from pathlib import Path
 import re
 import unittest
+import zlib
 
 GODOT = Path(__file__).resolve().parents[1] / "godot"
 SLICE = r"bytes\.slice\((\d+),\s*(\d+)\)"
@@ -42,3 +44,28 @@ class MenuArtSlices(unittest.TestCase):
             "face": r"portrait_" + SLICE + r" if entry\.portrait",
             "glove": r"if entry\.portrait else portrait_" + SLICE,
         })
+
+    def test_title_crew(self):
+        path = GODOT / "assets" / "title_crew_v1.json"
+        if not path.exists():
+            self.skipTest("Optional artwork absent: title_crew_v1.json")
+        raw = path.read_bytes()
+        self.assertIn(f'const FILE_SHA := "{hashlib.sha256(raw).hexdigest()}"',
+                      (GODOT / "scripts" / "title_crew.gd").read_text())
+        start = raw.index(b"\n") + 1
+        values = iter(json.loads(raw)["data"])
+        for man in json.loads(raw[:start] + b"]}")["men"]:
+            points = man["vertices"]
+            sizes = {"points": points * 12, "normals": points * 12, "bulk": points * 4, "uv": points * 8,
+                     "joints": points * 16, "weights": points * 16, "index": man["triangles"] * 12}
+            for name, (first, last, size) in man["blocks"].items():
+                with self.subTest(man=man["name"], block=name):
+                    text = raw[start + first:start + last].decode("ascii")
+                    self.assertTrue(text == next(values), "Incorrect slice")
+                    part = base64.b64decode(text, validate=True)
+                    if name in sizes:
+                        self.assertEqual((size, len(zlib.decompress(part))), (sizes[name], sizes[name]))
+                    else:
+                        self.assertEqual((size, part[:2]), (0, b"\xff\xd8"))
+            self.assertLessEqual(set(sizes), set(man["blocks"]))
+        self.assertIsNone(next(values, None))
