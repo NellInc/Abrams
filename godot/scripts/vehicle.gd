@@ -117,6 +117,24 @@ float noise(vec2 p){vec2 i=floor(p);vec2 f=fract(p);vec2 u=f*f*f*(f*(f*6.0-15.0)
 // The same cloud, with its finer octaves faded by how squarely the plate is seen.
 float cloud(vec2 p,float fine){mat2 r=mat2(vec2(0.8,0.6),vec2(-0.6,0.8));return noise(p)*0.56+mix(0.22,noise(r*p*2.05+7.3)*0.29+noise(r*p*4.25-3.1)*0.15,fine);}
 float fbm(vec2 p){mat2 r=mat2(vec2(0.8,0.6),vec2(-0.6,0.8));return noise(p)*0.56+noise(r*p*2.05+7.3)*0.29+noise(r*p*4.25-3.1)*0.15;}
+// Fine grit in the anti-slip paint, as on the box. Each axis of the plate picks its own
+// scale from the picture, so the grains stay round and even on a plate seen at a slant,
+// where one shared scale smeared them into wood grain.
+float seed(vec2 p){vec3 q=fract(p.xyx*0.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+float grains(vec2 p){
+ vec2 i=floor(p),f=fract(p);
+ f*=f*(3.0-2.0*f);
+ return mix(mix(seed(i),seed(i+vec2(1,0)),f.x),mix(seed(i+vec2(0,1)),seed(i+vec2(1,1)),f.x),f.y);
+}
+float speckle(vec2 p){
+ vec2 level=-log2(1.5*max(fwidth(p),vec2(0.0002)));
+ vec2 low=floor(level),t=smoothstep(0.0,1.0,level-low);
+ vec2 a=p*exp2(low)+17.0*low, b=p*exp2(low+1.0)+17.0*(low+1.0);
+ float g=mix(mix(grains(a),grains(vec2(b.x,a.y)),t.x),mix(grains(vec2(a.x,b.y)),grains(b),t.x),t.y);
+ // Blending evens the grains out. Restore the contrast, so no band shows between scales.
+ vec2 k=t*t+(1.0-t)*(1.0-t);
+ return (g-0.5)/sqrt(k.x*k.y);
+}
 void vertex(){
  local_view=rigid_local ? mat3(MODELVIEW_MATRIX) : mat3(VIEW_MATRIX)*transpose(mat3(to_local));
  lp=rigid_local ? VERTEX : (to_local*(MODEL_MATRIX*vec4(VERTEX,1.0))).xyz;
@@ -148,6 +166,8 @@ void fragment(){
   fleck=mix(0.5,fleck,quiet);
   speck=mix(0.5,speck,quiet);
   mott=mix((noise(lp.zy*1.8+3.0)*w.x+noise(lp.xy*1.8+7.0)*w.z+noise(lp.xz*1.8)*w.y)/wsum,mott,quiet);
+  // Soft clouds and stains are what turned the plates into hide and bark. Keep a trace.
+  mott=mix(0.5,mott,0.28);
  }
  float pixel=length(fwidth(lp));
  // A small radius can turn through most of a highlight in one pixel.
@@ -200,6 +220,7 @@ void fragment(){
   if(axis.x>0.01) wash+=axis.x*cloud(lp.zy*vec2(4.0,8.0)+soft,quiet);
   if(axis.z>0.01) wash+=axis.z*cloud(lp.xy*vec2(11.0,8.0)+soft,quiet);
   if(axis.y>0.01) wash+=axis.y*cloud(lp.xz*9.0+soft,quiet);
+  wash=mix(0.5,wash,0.28);
  }
  float stain=smoothstep(0.51,0.82,wash*0.65+drip*0.35)*(1.0-w.y);
  colour*=1.015-0.155*stain;
@@ -250,6 +271,7 @@ void fragment(){
   // A broken tide mark, damp at its base, with splash fans beside either track.
   float shoulder=smoothstep(0.45,1.08,abs(lp.x));
   float dirt=fbm(panel*9.0+vec2(0.0,lp.x*lp.x*3.0));
+  if(has_finish) dirt=mix(0.5,dirt,0.28);
   float level=lp.y-0.46-0.24*shoulder-0.45*dirt-0.11*(grit-0.5);
   float crust=1.0-smoothstep(-0.08,0.09,level);
   float spray=smoothstep(0.65,0.84,0.47*speck+0.33*dirt+0.2*wash);
@@ -273,7 +295,7 @@ void fragment(){
   vec3 q=lp*vec3(0.31,-0.62,0.31)+vec3(0.41,0.94,0.67);
   vec3 coat=finish_sample(q.zy,0.0)*axis.x+finish_sample(q.xy,0.0)*axis.z+
             finish_sample(q.xz*vec2(1.0,2.0),0.0)*axis.y;
-  coat=mix(vec3(0.103,0.087,0.024),coat,0.25+0.75*quiet);
+  coat=mix(vec3(0.103,0.087,0.024),coat,(0.25+0.75*quiet)*0.28);
   // The roof fittings keep whole paint.
   if(roof_box) coat=mix(coat,vec3(0.103,0.089,0.034),0.7);
   float crust=1.0-smoothstep(0.36,0.99,height+0.57*(mott-0.5)+0.18*(speck-0.5)*resolve);
@@ -289,7 +311,7 @@ void fragment(){
   // several normals inside one pixel, amplifying the fine height slope.
   float flatness=1.0-smoothstep(0.022,0.14,spread);
   tooth=(pits-0.5)*(0.55+0.91*prow+(swept ? 0.56 : 0.0))*(1.0-0.62*crust);
-  tooth*=flatness*(1.0-smoothstep(0.012,0.035,pixel));
+  tooth*=flatness*(1.0-smoothstep(0.012,0.035,pixel))*0.28;
   float pigment=smoothstep(0.035,0.26,base_color.g);
   // Softer colour breaks beneath the rain streaks on the long panels.
   float faded=smoothstep(0.34,0.64,mott*0.49+wash*0.22+noise(lp.xz*1.84+lp.y*0.84)*0.29);
@@ -332,7 +354,7 @@ void fragment(){
  ALBEDO=colour*(1.0-occlusion)*mix(1.0,exposure,0.79);
  // Machined gun steel is smooth and small fittings nearly so; only armour is rough cast.
  float coarse_cast=blued ? 0.22 : (trim ? 0.5 : (roof_box ? 0.4 : (apron ? 0.32 : 1.0)));
- coarse_cast*=quiet;
+ coarse_cast*=quiet*(has_finish ? 0.28 : 1.0);
  if(has_finish){
   float score=dot(colour,vec3(0.45,0.45,0.1));
   vec2 ridge=vec2(dFdx(score),dFdy(score));
@@ -404,7 +426,7 @@ void fragment(){
     // The projecting brow screens this plane from the orange sky.
     float splash=1.0-smoothstep(0.65,0.93,lp.y-0.18*(wash-0.5));
     ALBEDO*=mix(vec3(0.39,0.40,0.47),vec3(0.63,0.53,0.45),splash);
-    float loam=fbm(panel*12.0+0.76*wash);
+    float loam=mix(0.5,fbm(panel*12.0+0.76*wash),0.28);
     float earth=smoothstep(0.517,0.777,loam*0.715+0.125*grit+0.16*runs);
     float outboard=smoothstep(0.57,0.99,abs(lp.x)+0.44*(loam-0.5))*splash;
     ALBEDO*=0.64+0.51*loam;
@@ -464,11 +486,11 @@ void fragment(){
     }
     float dust_edge=smoothstep(0.693,0.722,lp.y);
     ALBEDO+=vec3(0.168,0.138,0.125)*dust_edge*grit;
-    float pock=fbm(lp.xy*14.0+fbm(lp.xy*4.0)*2.0);
+    float pock=mix(0.5,fbm(lp.xy*14.0+fbm(lp.xy*4.0)*2.0),0.28);
     // Dried clay in the cast surface, turned off the vertical.
     vec2 slant=mat2(vec2(0.85,0.52),vec2(-0.52,0.85))*lp.xy;
     slant+=vec2(0.044,0.027)*(vec2(pock,wash)-0.5);
-    float clay=fbm(slant*vec2(17.0,23.0)+1.76*pock);
+    float clay=mix(0.5,fbm(slant*vec2(17.0,23.0)+1.76*pock),0.28);
     ALBEDO*=0.815+0.305*clay;
     float return_light=smoothstep(1.314,1.762,lp.x+0.088*clay);
     EMISSION+=vec3(0.099,0.081,0.059)*return_light*(0.52+0.65*clay);
@@ -491,19 +513,6 @@ void fragment(){
     EMISSION+=vec3(0.042,0.023,0.009)*body*(0.57+clay);
     EMISSION*=vec3(1.022,0.996,0.982)*(1.0-0.16*return_stain);
     ALBEDO*=vec3(0.925,0.904,0.857)*(1.0-0.12*return_stain);
-   }
-   if(side_plate && lp.x< -0.32 && lp.y<0.79 && ln.y<0.8){
-    // The far cheek is the same rough casting, but too far off to resolve
-    // its relief. Carry the grain in tone, spaced wider across than down.
-    // Each size of grain fades as it nears a pixel, so it cannot crawl.
-    vec2 pitting=vec2(w.x>w.z ? lp.z : lp.x,lp.y)*vec2(17.0,31.0);
-    float cast_grain=1.0;
-    for(int i=0;i<3;i++){
-     float size=exp2(float(i));
-     cast_grain+=0.24*(noise(size*pitting+3.0*float(i))-0.5)*(1.0-smoothstep(0.9,1.9,31.0*size*pixel));
-    }
-    ALBEDO*=cast_grain;
-    EMISSION*=cast_grain;
    }
   }
  }
@@ -538,11 +547,11 @@ void fragment(){
   float roll=smoothstep(1.191,1.321,rise)*(1.0-smoothstep(1.341,1.402,rise));
   float hem=1.0-smoothstep(1.118,1.144,top);
   float strip=smoothstep(1.278,1.327,rise)*(1.0-smoothstep(1.326,1.37,rise));
-  float flow=fbm(panel*vec2(11.0,17.0)+0.48*wash);
+  float flow=mix(0.5,fbm(panel*vec2(11.0,17.0)+0.48*wash),0.28);
   float drift=0.027+0.348*grit+0.49*wash+0.348*mott+0.726*flow;
   vec2 skew=mat2(vec2(0.82,0.572),vec2(-0.572,0.82))*panel;
-  float crust=fbm(skew*vec2(28.0,39.0)+vec2(wash,wash)*1.41);
-  float spot=noise(skew*vec2(66.0,83.0)+vec2(crust,wash)*2.051);
+  float crust=mix(0.5,fbm(skew*vec2(28.0,39.0)+vec2(wash,wash)*1.41),0.28);
+  float spot=mix(0.5,noise(skew*vec2(66.0,83.0)+vec2(crust,wash)*2.051),0.28);
   float bright=mix(roll*0.523+0.394*strip,0.543+0.27*roll,centre);
   // The shadow of the overhang thins towards the far lamp.
   float sky_wrap=1.0-smoothstep(-0.642,0.314,lp.x+0.096*(wash-0.5));
@@ -721,6 +730,7 @@ void fragment(){
   ROUGHNESS=0.85;
   SPECULAR=0.12;
  }
+ float marked=0.0;
  // Paint directly on the bin. Let the chipped silhouette soften as the
  // marks recede, with the same runs and shadows as the surrounding enamel.
  if(smoked_enamel && lp.x>1.80 && ln.x>0.97){
@@ -733,13 +743,14 @@ void fragment(){
   float stamp=(1.0-smoothstep(-aa,aa,ink))*(1.0-0.22*smoothstep(0.81,0.96,fleck)*resolve);
   ALBEDO=mix(ALBEDO,vec3(0.4,0.231,0.094)*(0.88+0.12*grit),stamp);
   EMISSION+=vec3(0.154,0.073,0.023)*stamp;
+  marked=stamp;
  }
  if(has_finish && rail_steel){
   // Satin edges worn clean on the sky side. The thin interruptions
   // are in metal space so the glints slide with a change of angle.
   float dusted=0.49*wash+0.31*mott+0.2*grit;
   float high=smoothstep(0.1,0.83,ln.y);
-  float rub=noise(lp.zy*vec2(21.0,49.0)+1.7*runs);
+  float rub=mix(0.5,noise(lp.zy*vec2(21.0,49.0)+1.7*runs),0.28);
   float glint=high*smoothstep(0.18,0.8,ln.x+0.34*ln.z)*(0.19+0.81*rub);
   float pit=smoothstep(0.48,0.79,rub)*grit;
   ALBEDO=vec3(0.074,0.054,0.045)*(0.69+0.6*dusted+0.55*high);
@@ -753,7 +764,7 @@ void fragment(){
   // Light grazes the bent top edge, fading into the dust shadow
   // below the hinge. Dried dust lies in even patches across the plate.
   float edge=smoothstep(0.25,0.78,ln.y);
-  float stain=fbm(vec2(13.0*lp.z+3.0*lp.y,15.0*lp.y)+wash);
+  float stain=mix(0.5,fbm(vec2(13.0*lp.z+3.0*lp.y,15.0*lp.y)+wash),0.28);
   float graze=smoothstep(-0.574,-0.027,lp.y+0.109*(wash-0.5));
   float outboard=smoothstep(0.05,0.57,lp.z);
   float scratch=smoothstep(0.24,0.88,stain)*(0.66+0.34*grit);
@@ -773,6 +784,19 @@ void fragment(){
   ALBEDO*=1.0+0.36*tooth;
   EMISSION*=1.0+0.23*tooth;
   ROUGHNESS=clamp(ROUGHNESS-0.24*tooth,0.23,1.0);
+  // The box's tank is neutral, nearly black steel. Keep the light and shade of every
+  // plate and take the brown out of it; only the painted marks stay gold.
+  float facing=dot(normalize(local_view*ln),VIEW);
+  float value=1.0;
+  if(swept) value=(lp.x>0.0 ? 1.5 : 1.8)*(1.0-0.6*smoothstep(0.684,0.728,lp.y));
+  if(lower_plate) value=1.15;
+  if(apron && abs(lp.x)>1.1) value=mix(0.85,0.95,smoothstep(1.11,1.24,lp.y))*(lp.x>0.0 ? 1.0 : 1.4);
+  if(apron && abs(lp.x)<1.1 && lp.y>1.29) value=0.5;
+  value*=1.0+(blued || rail_steel ? 0.0 : (trim || charcoal || lower_plate ? 0.18 : 0.36))*smoothstep(0.30,0.80,facing)*speckle(axis.x>0.5 ? lp.zy : (axis.y>0.5 ? lp.xz : lp.xy));
+  const vec3 tone=vec3(0.30,0.59,0.11);
+  const vec3 steel=vec3(1.0,1.0,0.99);
+  ALBEDO=mix(dot(ALBEDO,tone)*steel,ALBEDO,mix(0.1,0.75,marked))*value;
+  EMISSION=mix(vec3(dot(EMISSION,tone)),EMISSION,mix(0.12,0.75,marked))*value;
  }
  RIM=lower_plate && has_finish ? 0.0 : 0.055;
  RIM_TINT=0.78;
@@ -3530,6 +3554,9 @@ func _stowed_canvas() -> MeshInstance3D:
 	turret_root.add_child(bundle)
 	return bundle
 
+# The title's light layer for everything steel. cover_scene.gd lights it.
+const STEEL_LAYER := 4
+
 # The cover's panes reflect the same painted sky as the backdrop. Two
 # reflections at different depths slide past one another as the body rocks.
 const COVER_GLASS := """shader_type spatial;
@@ -3945,6 +3972,10 @@ func set_cover_finish(art: Dictionary) -> void:
 	if not art.is_empty() and _link_edges == null and not _shoe_path.is_empty():
 		_link_edges = _track_edges()
 	if _link_edges != null: _link_edges.visible = not art.is_empty()
+	for node: MeshInstance3D in find_children("*","MeshInstance3D",true,false):
+		# Everything but the men themselves is steel, and takes the title's paler firelight.
+		if node.skin == null or not crew.is_ancestor_of(node):
+			node.layers = 1 if art.is_empty() else STEEL_LAYER
 	for panel in _cover_panels:
 		panel.node.mesh = panel.original if art.is_empty() else panel.rounded
 	for item in _cover_trim:
@@ -4523,16 +4554,16 @@ func _dress_roof() -> void:
 	var f := _cover_fittings
 	var band := material(Color("464945"),0.48,0.43)
 	band.set_meta("blued",true)
-	var recess := material(Color("15120e"),0.91)
+	var recess := material(Color("131211"),0.91)
 	recess.metallic_specular = 0.09
-	var pewter := material(Color("5d564a"),0.5,0.4)
+	var pewter := material(Color("5a5855"),0.5,0.4)
 	var enamel := paint_material(Color("352c24"),0.0,1.0,0.12)
 	enamel.set_shader_parameter("rigid_local",true)
 	enamel.set_shader_parameter("trim",true)
 	enamel.set_shader_parameter("smoked_enamel",true)
 	# Narrow bevels under the top shelf catch the light; the longer
 	# face turns down into the shadow just above the deck.
-	var oxide := material(Color("312f2a"),0.792,0.16)
+	var oxide := material(Color("302f2d"),0.792,0.16)
 	# The broad return stays behind the diagonal cuts on both sides.
 	# Its two tapering wings catch just the reflected light from below.
 	for side in [-1.0,1.0]:
@@ -4594,7 +4625,7 @@ func _dress_roof() -> void:
 			cylinder(f,0.007,0.007,Vector3(x,y,-2.268+0.153*(y-0.535)),oxide,Vector3(PI/2,0,0),8)
 	# The coaxial machine gun, on the side the box art and the M1A1 carry it: a steel tube
 	# through a welded boss, parallel to the main gun and open at the muzzle.
-	var gunmetal := material(Color("161514"),0.56,0.28)
+	var gunmetal := material(Color("171615"),0.56,0.28)
 	gunmetal.metallic_specular = 0.36
 	var soot := material(Color("040404"),0.98)
 	soot.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
@@ -4605,7 +4636,7 @@ func _dress_roof() -> void:
 		Vector2(0.0215,0.457)],coax,gunmetal,40)
 	_turned(f,[Vector2(0.0215,0.457),Vector2(0.0215,0.25),Vector2(0.0,0.25)],coax,soot,40)
 	# A rolled dark collar meets the prow above the shadowed step.
-	var collar := material(Color("141211"),0.91,0.086)
+	var collar := material(Color("131211"),0.91,0.086)
 	collar.metallic_specular = 0.13
 	var angle := Vector3(PI/2+0.294,0,0)
 	var collar_centre := Vector3(-0.012,0.687,-2.302)
@@ -4621,7 +4652,7 @@ func _dress_roof() -> void:
 	_cover_side(f,enamel,recess)
 	# Shadow boxes, catches, curved cloth straps and the worn return
 	# bridge the gaps between the two hatches at the low cover angle.
-	var trim := material(Color("34281f"),0.81,0.19)
+	var trim := material(Color("2d2c2a"),0.81,0.19)
 	_roof_stowage(f,enamel,band,recess,pewter,oxide,trim)
 	_cover_grip_arm(f,band,recess)
 	var strap := material(Color("0d0b0a"),0.95)

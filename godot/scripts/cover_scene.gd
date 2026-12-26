@@ -31,6 +31,7 @@ static func frame(camera: Camera3D, size: Vector2, push := 0.0) -> void:
 
 # Render layer for the ground, which the rim light skips.
 const GROUND_LAYER := 2
+const STEEL_LAYER := 4 # the tank, as vehicle.gd sets it
 var _track_dust: Array[CPUParticles3D] = []
 var _stones: Array[CPUParticles3D] = []
 
@@ -43,6 +44,7 @@ var atmosphere_time := 14.0
 var _motion_enabled := true
 var _sky_material: ShaderMaterial
 var _fire: OmniLight3D
+var _steel_fire: OmniLight3D
 var _rim: DirectionalLight3D
 var motion_time := 0.0
 var travel_distance := 0.0
@@ -595,7 +597,7 @@ func _ready() -> void:
 	key.shadow_opacity = 0.88
 	key.shadow_blur = 1.58
 	# The entire moving set fits in one short, high-resolution shadow map.
-	key.shadow_normal_bias = 0.71
+	key.shadow_normal_bias = 1.6
 	key.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	key.directional_shadow_max_distance = 25.0
 	add_child(key)
@@ -608,7 +610,7 @@ func _ready() -> void:
 	rim.light_energy = 1.88
 	rim.shadow_enabled = false
 	# The rim catches the tank, crew and dust, not the churned ground at the camera's feet.
-	rim.light_cull_mask = 1
+	rim.light_cull_mask = 1|STEEL_LAYER
 	add_child(rim)
 	# A restrained cool bounce keeps the gun and shaded armour dimensional.
 	var bounce := DirectionalLight3D.new()
@@ -618,13 +620,24 @@ func _ready() -> void:
 	bounce.light_specular = 0.72
 	bounce.light_cull_mask = 1
 	add_child(bounce)
+	# The same bounce nearly white on the tank, where the blue turned dark steel navy.
+	var steel_bounce := bounce.duplicate() as DirectionalLight3D
+	steel_bounce.light_color = Color("e2e6ec")
+	steel_bounce.light_cull_mask = STEEL_LAYER
+	add_child(steel_bounce)
 	_fire = OmniLight3D.new()
 	_fire.position = Vector3(4.5,3.3,3.0)
 	_fire.light_color = Color("ff6c27")
 	_fire.light_energy = 3.0
 	_fire.omni_range = 11.0
 	_fire.omni_attenuation = 1.5
+	_fire.light_cull_mask = 0xFFFFF & ~STEEL_LAYER
 	add_child(_fire)
+	# The same fire on the tank, paler and dimmer: full orange turned grey steel to leather.
+	_steel_fire = _fire.duplicate()
+	_steel_fire.light_color = Color("ffc4a6")
+	_steel_fire.light_cull_mask = STEEL_LAYER
+	add_child(_steel_fire)
 	_ground()
 	_lamp_glow()
 	_dust()
@@ -717,7 +730,7 @@ func _lamp_glow() -> void:
 	glacis_bounce.light_energy = 0.48
 	glacis_bounce.omni_range = 3.4
 	glacis_bounce.omni_attenuation = 1.8
-	glacis_bounce.light_cull_mask = 1
+	glacis_bounce.light_cull_mask = 1|STEEL_LAYER
 	_lamp_mount.add_child(glacis_bounce)
 
 func _print_finish() -> void:
@@ -750,6 +763,7 @@ func _firelight() -> void:
 	var veil := smoothstep(0.08,0.89,0.61*sin(atmosphere_time*0.53)+0.39*sin(atmosphere_time*0.87))
 	_rim.light_energy = (2.06+0.52*glow)*(1.0-0.22*veil)
 	_fire.light_energy = (3.22+0.71*glow+0.07*sin(atmosphere_time*5.7))*(1.0-0.29*veil)
+	_steel_fire.light_energy = 0.24*_fire.light_energy
 
 func advance(delta: float, motion_enabled := true) -> void:
 	if _motion_enabled != motion_enabled:
