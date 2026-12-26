@@ -4994,7 +4994,6 @@ func _dress_roof() -> void:
 	_cover_fittings.visible = false
 	turret_root.add_child(_cover_fittings)
 	var f := _cover_fittings
-	var fan_paint := material(Color("494331"),0.76)
 	var band := material(Color("464945"),0.48,0.43)
 	band.set_meta("blued",true)
 	var recess := material(Color("15120e"),0.91)
@@ -5174,24 +5173,6 @@ func _dress_roof() -> void:
 	_limb(f,Vector3(1.473,1.302,0.56),Vector3(1.186,1.387,0.919),0.019,trim)
 	# End the short post below the helmet skyline as in the cover.
 	cylinder(f,0.039,0.095,Vector3(1.0,1.26,1.42),band)
-	for side in [-1.0,1.0]:
-		# A staggered fan of capped smoke props, with a dark gasket under each rim.
-		var foot := Vector3(side*1.745,0.60,-1.04)
-		_add(f,_chamfer_box(Vector3(0.162,0.224,0.544),0.026),
-			Transform3D(Basis(),foot+Vector3(0,0.006,0)),oxide)
-		_add(f,_chamfer_box(Vector3(0.104,0.127,0.461),0.016),
-			Transform3D(Basis(),foot+Vector3(side*0.117,0.031,0)),band)
-		for row in 2:
-			for col in 3:
-				var base := foot+Vector3(side*(0.075+0.127*row),0.096-0.091*row,(col-1)*0.158+row*0.043)
-				var up := Vector3(side*(0.31+row*0.29),0.86,-0.76+0.19*col).normalized()
-				var axis := Basis(Quaternion(Vector3.UP,up))
-				for layer in [[0.076,0.104,0.015,band],[0.066,0.29,0.147,fan_paint],
-						[0.069,0.029,0.258,band],[0.072,0.018,0.292,fan_paint],
-						[0.060,0.009,0.304,recess],[0.049,0.008,0.309,band]]:
-					cylinder(f,layer[0],layer[1],base+up*float(layer[2]),layer[3],axis.get_euler(),20)
-		for z in [-0.255,0.255]:
-			cylinder(f,0.022,0.018,foot+Vector3(side*0.082,-0.058,z*0.84),pewter,Vector3(0,0,PI/2),6)
 
 # In the painted view the tall, dark case is nearly edge-on, clear
 # of the white cuff. Carry the pressed ribs with the case at all times.
