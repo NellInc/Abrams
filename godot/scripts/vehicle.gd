@@ -267,11 +267,12 @@ void fragment(){
   edge=0.7*max(roll,bevel);
   occlusion=0.34*(1.0-smoothstep(0.0,0.24,abs(lp.x)-throat));
  }
- if(lower_plate) {
+ // The box shows this plate bare and even, so the title leaves the mud and worn edge off.
+ if(lower_plate) occlusion=0.54*smoothstep(1.02,1.20,lp.y)+0.42*smoothstep(0.96,1.1,abs(lp.x));
+ if(lower_plate && !has_finish) {
   // A broken tide mark, damp at its base, with splash fans beside either track.
   float shoulder=smoothstep(0.45,1.08,abs(lp.x));
   float dirt=fbm(panel*9.0+vec2(0.0,lp.x*lp.x*3.0));
-  if(has_finish) dirt=mix(0.5,dirt,0.28);
   float level=lp.y-0.46-0.24*shoulder-0.45*dirt-0.11*(grit-0.5);
   float crust=1.0-smoothstep(-0.08,0.09,level);
   float spray=smoothstep(0.65,0.84,0.47*speck+0.33*dirt+0.2*wash);
@@ -279,7 +280,6 @@ void fragment(){
   colour=mix(colour,mud*(0.42+0.9*grit),0.79*(1.0-smoothstep(-0.18,-0.025,level)));
   float border=min(1.10-abs(lp.x),abs(lp.y-0.62));
   edge=(1.0-smoothstep(0.002,0.017,border))*0.67;
-  occlusion=0.54*smoothstep(1.02,1.20,lp.y)+0.42*smoothstep(0.96,1.1,abs(lp.x));
   wet_splat=max(wet_splat,crust*smoothstep(0.45,0.79,grit)*0.64);
  }
  float scuff=edge*smoothstep(0.31,0.81,grit*0.68+wash*0.32);
@@ -424,20 +424,13 @@ void fragment(){
    EMISSION*=1.0-0.59*flank;
    if(lower_plate){
     // The projecting brow screens this plane from the orange sky.
-    float splash=1.0-smoothstep(0.65,0.93,lp.y-0.18*(wash-0.5));
-    ALBEDO*=mix(vec3(0.39,0.40,0.47),vec3(0.63,0.53,0.45),splash);
-    float loam=mix(0.5,fbm(panel*12.0+0.76*wash),0.28);
-    float earth=smoothstep(0.517,0.777,loam*0.715+0.125*grit+0.16*runs);
-    float outboard=smoothstep(0.57,0.99,abs(lp.x)+0.44*(loam-0.5))*splash;
-    ALBEDO*=0.64+0.51*loam;
-    EMISSION=EMISSION*0.29+vec3(0.023,0.034,0.051)*(0.61+0.45*loam);
-    // Clumps catch a little of the orange reflected sky. Retain the
-    // long dark band directly beneath the bright folded strip.
-    EMISSION+=vec3(0.218,0.108,0.045)*earth*(0.245+0.224*outboard+splash*0.417);
-    // A low broken reflection on the lip beneath the overhang.
+    float splash=1.0-smoothstep(0.65,0.93,lp.y);
+    ALBEDO*=mix(vec3(0.39,0.40,0.47),vec3(0.63,0.53,0.45),splash)*0.895;
+    EMISSION=EMISSION*0.29+vec3(0.019,0.028,0.043);
+    // A low reflection on the lip beneath the overhang.
     float deck=smoothstep(1.198,1.251,lp.y);
     ALBEDO*=mix(vec3(1.0),vec3(0.084,0.094,0.108),deck);
-    EMISSION=mix(EMISSION,vec3(0.052,0.037,0.033)*(0.176+0.58*loam+0.812*wash),deck);
+    EMISSION=mix(EMISSION,vec3(0.045,0.032,0.029),deck);
     METALLIC*=1.0-deck;
     ROUGHNESS=max(ROUGHNESS,0.78+0.19*deck);
    }
@@ -523,19 +516,17 @@ void fragment(){
  }
  if(has_finish && lower_plate){
   float under_lip=smoothstep(1.198,1.251,lp.y);
-  float line=lp.y+0.017*(grit-0.5)+0.033*(wash-0.5);
-  float bottom=1.0-smoothstep(0.647,0.702,line);
+  float bottom=1.0-smoothstep(0.647,0.702,lp.y);
   SPECULAR=0.11;
   ALBEDO=ALBEDO*vec3(0.813,0.91,1.06)+vec3(0.028,0.019,0.015);
   EMISSION+=mix(vec3(0.062,0.036,0.025),vec3(0.052,0.046,0.042),under_lip);
-  // Broken reflected earth catches the outside corners but fades
+  // Reflected earth catches the outside corners but fades
   // quickly under the centre of the overhang.
-  float outer=smoothstep(0.49,1.085,abs(lp.x)+0.167*(grit-0.5))*(1.0-smoothstep(0.625,0.962,lp.y));
-  EMISSION+=vec3(0.118,0.068,0.041)*outer*(0.29+0.735*wash+0.29*grit);
-  EMISSION+=vec3(0.039,0.021,0.014)*under_lip*max(ln.y,0.0)*(wash-0.512);
+  float outer=smoothstep(0.49,1.085,abs(lp.x))*(1.0-smoothstep(0.625,0.962,lp.y));
+  EMISSION+=vec3(0.094,0.054,0.033)*outer;
   // Below this crease the reflected light is cut off by the ground.
   ALBEDO*=1.0-0.62*bottom;
-  EMISSION=(EMISSION+vec3(0.015,0.013,0.006)*(1.0-under_lip)*grit)*(1.0-0.448*bottom);
+  EMISSION=(EMISSION+vec3(0.008,0.007,0.003)*(1.0-under_lip))*(1.0-0.448*bottom);
  }
  if(has_finish && apron){
   // The bent lip catches a long pale reflection. A second, much
@@ -789,7 +780,7 @@ void fragment(){
   float facing=dot(normalize(local_view*ln),VIEW);
   float value=1.0;
   if(swept) value=(lp.x>0.0 ? 1.5 : 1.8)*(1.0-0.6*smoothstep(0.684,0.728,lp.y));
-  if(lower_plate) value=1.15;
+  if(lower_plate) value=w.x>0.9 && lp.y<1.17 ? 0.25 : 1.15; // its ends stand in the shade of the tracks
   if(apron && abs(lp.x)>1.1) value=mix(0.85,0.95,smoothstep(1.11,1.24,lp.y))*(lp.x>0.0 ? 1.0 : 1.4);
   if(apron && abs(lp.x)<1.1 && lp.y>1.29) value=0.5;
   value*=1.0+(blued || rail_steel ? 0.0 : (trim || charcoal || lower_plate ? 0.18 : 0.36))*smoothstep(0.30,0.80,facing)*speckle(axis.x>0.5 ? lp.zy : (axis.y>0.5 ? lp.xz : lp.xy));
