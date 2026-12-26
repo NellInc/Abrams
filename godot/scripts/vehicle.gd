@@ -811,7 +811,6 @@ uniform sampler2D relief_tile : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float flutter = 0.0;
 uniform bool stowed = false;
 uniform bool rolled_lining = false;
-uniform bool satchel = false;
 uniform vec3 tab_anchor = vec3(0.0);
 uniform bool vest_panel = false;
 uniform bool harness = false;
@@ -1116,13 +1115,6 @@ void fragment(){
  float fres=pow(1.0-clamp(dot(NORMAL,VIEW),0.0,1.0),2.8);
  float fire_side=smoothstep(-0.45,0.65,wn.x+wn.z*0.4);
  EMISSION=vec3(1.04,0.386,0.106)*(0.36+0.64*fire_side)*fres*smoothstep(-0.6,0.23,wn.y);
- if(satchel){
-  // The bedroll sits in the shadow of the seat. Thin broken light
-  // picks up the canvas where the bindings draw the ends together.
-  float crown=smoothstep(0.25,0.89,wn.y);
-  ALBEDO*=0.55+0.32*crown;
-  EMISSION=EMISSION*0.093+vec3(0.034,0.021,0.019)*(0.47+0.71*fold+0.8*crown);
- }
  if(rolled_lining){
   // The seam follows the cut edge through the sag and the two crests.
   // UV.x is signed distance along the fold, UV.y distance to a binding.
@@ -1202,13 +1194,13 @@ void fragment(){
    ALBEDO*=1.0-0.19*overlap;
   }
   if(vest_panel){
-   ALBEDO*=vec3(0.74,0.78,0.82);
+   ALBEDO=dot(ALBEDO,vec3(0.30,0.59,0.11))*vec3(0.80,0.79,0.76);
    EMISSION*=0.252;
-   // Russet light bounces off the rim into the vest below the wrists.
+   // Warm light bounces off the rim into the black vest below the wrists.
    float bounce=1.0-smoothstep(1.127,1.264,wp.y);
    float lay=0.49+0.51*fold;
-   EMISSION+=vec3(0.086,0.059,0.055)*lay*(0.46+0.54*access_light);
-   EMISSION+=vec3(0.139,0.084,0.068)*bounce*(0.44+0.71*ridge)*access_light;
+   EMISSION+=vec3(0.064,0.059,0.053)*lay*(0.46+0.54*access_light);
+   EMISSION+=vec3(0.082,0.066,0.052)*bounce*(0.44+0.71*ridge)*access_light;
   }
   if(harness){
    float shoulder=smoothstep(1.307,1.415,wp.y);
@@ -2050,6 +2042,10 @@ func _commit() -> void:
 			_chest_guard = node
 		if _portrait_skin and entry.mat.has_meta("hand_contact"):
 			node.transform = _hand_contact()
+			if entry.mat.has_meta("trigger_housing"):
+				# A slim housing between the gloves, not a box he is carrying.
+				var slim := Basis.from_scale(Vector3(0.62,0.5,0.62))
+				node.transform *= Transform3D(slim,GRIP_CENTRE-slim*GRIP_CENTRE)
 		entry.frame.add_child(node)
 		# Add runtime skin weights after matching the unchanged Blender buffers.
 		# Working if all authored batches still match and the rest pose is exact.
@@ -3856,6 +3852,9 @@ func _prepare_trim(node: MeshInstance3D, surface: StandardMaterial3D) -> void:
 		faded.metallic_specular = 0.08
 		_cover_trim.append({"node":node,"original":surface,"oxide":faded})
 		return
+	if surface.has_meta("range_only"):
+		_cover_trim.append({"node":node,"original":surface,"oxide":surface})
+		return
 	# Preserve transparent, emissive and coloured details. Only dull, neutral
 	# fittings get a dark oxide version of the same finish as the bodywork.
 	if node.skin != null or surface.emission_enabled or surface.albedo_texture != null: return
@@ -3864,17 +3863,11 @@ func _prepare_trim(node: MeshInstance3D, surface: StandardMaterial3D) -> void:
 	if surface.roughness < 0.3 or surface.albedo_color.v < (0.069 if crew_trim else 0.09): return
 	if surface.albedo_color.s > 0.36 or surface.albedo_color.v > 0.62: return
 	var oxide := _trim_steel(surface.albedo_color)
-	var rail := surface.has_meta("roof_return")
-	if (rail or surface.has_meta("side_studs")) and node.get_parent()==turret_root:
+	if surface.has_meta("side_studs") and node.get_parent()==turret_root:
 		var data := node.mesh.surface_get_arrays(0)
 		var vertices: PackedVector3Array = data[Mesh.ARRAY_VERTEX]
 		for i in vertices.size():
-			if rail:
-				# Seat the two welded edges on their respective shoulders.
-				var near_side := vertices[i].x>0.0
-				vertices[i].z *= 0.904 if near_side else 0.34
-				vertices[i].y -= 0.038 if near_side else 0.089
-			elif vertices[i].z < -1.9:
+			if vertices[i].z < -1.9:
 				vertices[i].z += 0.80 if vertices[i].x>0.0 else 1.55
 		data[Mesh.ARRAY_VERTEX] = vertices
 		var moved := ArrayMesh.new()
@@ -4011,16 +4004,15 @@ func _seat_roof(arrays: Array, mat: Material) -> void:
 		if mat == dark:
 			var disc := lid*(p-Vector3(0.82,1.4,0.98))
 			var strap := absf(absf(p.x-0.98)-0.13)<0.016 and absf(absf(p.y-1.38)-0.268)<0.006 and absf(p.z-0.62)<0.052
-			if strap:
-				# Seat the straight returns inside the roll. Only the
-				# webbing following the compressed surface is visible.
-				pivot = Vector3(0.98,1.4,0.62)
-				scale_by = Vector3(0.92,0.62,0.9)
-				offset = Vector3(0.061,-0.069,0.282)
-			elif absf(disc.y)<0.033 and disc.length()<0.365:
-				pivot = Vector3(0.82,1.4,0.98)
-				scale_by = Vector3(0.92,0.78,0.92)
-				offset = Vector3(0.048,-0.086,0)
+			if strap or (absf(disc.y)<0.033 and disc.length()<0.365):
+				# The title has its own hatch lid and no pack: fold the plain disc and
+				# the pack's straps away inside the ring.
+				points[i] = Vector3(0.75,0.9,0.45)
+				continue
+			elif p.y>0.70 and p.z< -1.49 and p.z> -1.75 and absf(p.x)<0.51:
+				# Keep the shield's rolled top below the roof line.
+				pivot.y = 0.70
+				scale_by.y = 0.3
 			elif p.y>0.96 and p.z>0.04 and p.z<0.86 and p.x>0.35:
 				pivot.y = 0.97
 				scale_by.y = 0.51
@@ -4134,7 +4126,7 @@ func set_cover_finish(art: Dictionary) -> void:
 		panel.node.mesh = panel.original if art.is_empty() else panel.rounded
 	for item in _cover_trim:
 		item.node.material_override = item.original if art.is_empty() else item.oxide
-		if item.original.has_meta("stowed_pack"):
+		if item.original.has_meta("range_only"):
 			item.node.visible = art.is_empty()
 	for mat in _coats:
 		if mat.shader==_shared_paint_shader: mat.set_shader_parameter("relief_tile",art.get("detail"))
@@ -4271,7 +4263,7 @@ func _turret(rubber: Material, glass: Material) -> void:
 	extrude_x(t,cheek,-1.7,-0.55,turret_paint)
 	# Worn, dust-polished roof edge along each slab side, which catches the light on the cover.
 	var edge_paint := material(Color("625b4a"),0.7)
-	edge_paint.set_meta("roof_return",true)
+	edge_paint.set_meta("range_only",true)
 	for side in [-1.0,1.0]:
 		box(t,Vector3(0.05,0.04,2.21),Vector3(side*1.69,0.765,-1.12),edge_paint,Vector3(0.0136,0,0))
 	# Centre section, recessed behind the cheeks so the mantlet sits in a slot.
@@ -4322,7 +4314,7 @@ func _turret(rubber: Material, glass: Material) -> void:
 	cylinder(t,0.36,0.06,Vector3(0.82,1.4,0.98),dark,Vector3(-1.25,0,0.25),18)
 	# Bedroll and pack strapped against the lid.
 	var pack := material(Color("1c1d19"),0.95)
-	pack.set_meta("stowed_pack",true)
+	pack.set_meta("range_only",true)
 	sphere(t,0.3,Vector3(1.0,1.15,0.8),Vector3(0.98,1.38,0.86),pack)
 	for i in range(6):
 		var a := TAU*i/6.0+0.3
@@ -4591,8 +4583,8 @@ func _cover_side(f: Node3D, enamel: Material, recess: Material) -> void:
 		for y in [0.205,h-0.048]:
 			cylinder(f,0.011,0.008,Vector3(1.838,y,z),band,Vector3(0,0,PI/2),8)
 	box(f,Vector3(0.013,0.59,0.014),Vector3(1.818,0.479,1.287),recess)
-	_limb(f,Vector3(1.827,0.803,1.751),Vector3(1.827,0.847,0.31),0.016,edge)
-	_limb(f,Vector3(1.827,0.847,0.31),Vector3(1.827,0.824,-0.636),0.016,edge)
+	_limb(f,Vector3(1.827,0.803,1.751),Vector3(1.827,0.847,0.31),0.016,band)
+	_limb(f,Vector3(1.827,0.847,0.31),Vector3(1.827,0.824,-0.636),0.016,band)
 	_limb(f,Vector3(1.836,0.174,0.032),Vector3(1.836,0.767,-0.462),0.019,recess)
 	# Hinge plate, raised boss and short strap beneath the upper corner.
 	extrude_x(f,[Vector2(-0.437,0.815),Vector2(-0.401,0.717),
@@ -4620,41 +4612,22 @@ func _cover_side(f: Node3D, enamel: Material, recess: Material) -> void:
 	_limb(f,Vector3(1.855,0.212,2.092),Vector3(1.855,0.719,2.092),0.01,band)
 	_limb(f,Vector3(1.855,0.719,2.092),Vector3(1.8,0.73,2.092),0.01,band)
 
-func _kit_roll(f: Node3D, trim: Material, band: Material, oxide: Material) -> void:
-	var pose := Transform3D(Basis.from_euler(Vector3(-0.15,-0.31,-0.141)),Vector3(1.004,1.321,0.926))
-	var cloth := cloth_material(Color("211918"))
-	cloth.set_shader_parameter("satchel",true)
-	var rings := []
-	const STRAPS := [7,20,26]
-	const SIDES := 48
-	for k in 33:
-		var t := float(k)/16.0-1.0
-		var pinch := 0.0
-		for at in STRAPS: pinch+=exp(-pow(float(k-at)/1.4,2))
-		var ring := []
-		# Squared, rolled ends pulled in at three transverse bindings.
-		var ease := 0.96+0.061*cos(5.0*t)-0.178*pow(t,6)-0.408*pow(t,24)
-		for i in SIDES:
-			var a := TAU*i/SIDES
-			var fold := 0.029*sin(5.0*a-2.3*t)+0.015*sin(9.0*a+2.8*t)+0.012*cos(3.0*a+13.6*t)
-			var bulge := ease*(1.0+fold-0.066*pinch)
-			var y := signf(cos(a))*pow(absf(cos(a)),0.58)
-			var z := signf(sin(a))*pow(absf(sin(a)),0.69)
-			ring.append(Vector3(0.237*t,0.24*y*bulge,0.188*z*bulge))
-		rings.append(ring)
-	_crew_volume(f,rings,cloth,pose,2)
-	for at in STRAPS:
-		var tape := []
-		for i in range(SIDES+1):
-			var p: Vector3 = rings[at][(i+12)%SIDES]
-			tape.append(pose*Vector3(p.x,p.y*1.041,p.z*1.041))
-		_crew_webbing(f,tape,0.034,0.011,pose.basis*Vector3.BACK,band,1)
-		var clip := Transform3D(pose.basis,tape[25])
-		_add(f,_chamfer_box(Vector3(0.052,0.033,0.014),0.004),clip,trim)
-		_add(f,_chamfer_box(Vector3(0.038,0.013,0.008),0.002),clip.translated_local(Vector3(0,0,-0.008)),oxide)
-	var tab := pose.translated_local(Vector3(-0.096,0.229,-0.014))
-	_add(f,_chamfer_box(Vector3(0.047,0.051,0.028),0.006),tab,trim)
-	_add(f,_chamfer_box(Vector3(0.069,0.013,0.038),0.003),tab.translated_local(Vector3(0,0.022,0)),band)
+# The commander's round hatch lid, locked open behind the seat. Its inner face looks
+# forward: a rolled rim, the seal in its groove and a shallow domed pad.
+func _hatch_lid(f: Node3D, steel: Material, recess: Material) -> void:
+	var pose := Transform3D(Basis.from_euler(Vector3(-0.15,-0.31,0.0)),Vector3(1.004,1.321,0.926))
+	_turned(f,[Vector2(0.0,-0.052),Vector2(0.19,-0.052),Vector2(0.232,-0.041),Vector2(0.244,-0.029),
+		Vector2(0.244,0.024),Vector2(0.236,0.034),Vector2(0.213,0.034),Vector2(0.206,0.027),
+		Vector2(0.206,0.002)],pose,steel,64)
+	_turned(f,[Vector2(0.206,0.002),Vector2(0.173,0.002)],pose,recess,64)
+	_turned(f,[Vector2(0.173,0.002),Vector2(0.168,0.017),Vector2(0.158,0.023),
+		Vector2(0.09,0.031),Vector2(0.0,0.034)],pose,steel,64)
+	# Grab handle on the pad, and two arms down to the hinge on the roof.
+	for side in [-1.0,1.0]:
+		_limb(f,pose*Vector3(0.062*side,0.088,-0.022),pose*Vector3(0.062*side,0.088,-0.062),0.0085,recess)
+		_add(f,_chamfer_box(Vector3(0.044,0.35,0.046),0.008),pose.translated_local(Vector3(0.088*side-0.1,-0.322,0.02)),steel)
+	_limb(f,pose*Vector3(-0.062,0.088,-0.062),pose*Vector3(0.062,0.088,-0.062),0.0085,recess)
+	_limb(f,pose*Vector3(-0.25,-0.44,0.02),pose*Vector3(0.05,-0.44,0.02),0.034,steel)
 
 # Folded canvas on the low rim. The front edge doubles back on itself:
 # depth, height, then distance along the cloth from the inside of the hem.
@@ -4868,8 +4841,7 @@ func _canvas_bag(f: Node3D, trim: Material) -> void:
 
 func _roof_stowage(f: Node3D, enamel: Material, band: Material, recess: Material,
 		pewter: Material, oxide: Material, trim: Material) -> void:
-	# Compressed rolls behind the two hatches, kept under the shoulders.
-	_kit_roll(f,trim,band,oxide)
+	_hatch_lid(f,oxide,recess)
 	_folded_roll(f)
 	_canvas_bag(f,trim)
 	# The case sits on its own short stepped metal foot. The canvas
@@ -4923,32 +4895,15 @@ func _roof_stowage(f: Node3D, enamel: Material, band: Material, recess: Material
 	for x in [0.713,0.77]:
 		cylinder(f,0.008,0.015,Vector3(x,1.218+0.15*(x-0.713),-0.946),band,Vector3(PI/2,0,0),8)
 
-# The cover lowers the sill and reposes the hands. Span those two points
-# in the same frame as the grip, independent of the swaying shoulders.
-func _cover_grip_stand(f: Node3D, band: Material, recess: Material, oxide: Material) -> void:
-	var grip := _hand_contact()*Transform3D(Basis(Vector3.UP,GRIP_TURN),GRIP_CENTRE)
-	var top := grip*Vector3(0,-0.052,0)
-	var foot := Vector3(0.872,1.062,-0.148)
-	var up := (top-foot).normalized()
-	var across := up.cross(grip.basis.z).normalized()
-	var stem := Transform3D(Basis(across,up,across.cross(up)),foot.lerp(top,0.5))
-	var length := top.distance_to(foot)
-	_add(f,_chamfer_box(Vector3(0.064,length,0.067),0.008),stem,band)
-	_add(f,_chamfer_box(Vector3(0.007,length-0.066,0.036),0.003),
-		stem.translated_local(Vector3(0.032,0.005,0)),oxide)
-	var base := Transform3D(Basis(Vector3.UP,0.57),foot)
-	_add(f,_chamfer_box(Vector3(0.153,0.046,0.138),0.009),base,oxide)
-	_add(f,_chamfer_box(Vector3(0.098,0.032,0.112),0.007),
-		base.translated_local(Vector3(0,0.031,0.007)),band)
-	_add(f,_chamfer_box(Vector3(0.079,0.032,0.078),0.005),
-		grip.translated_local(Vector3(0,-0.076,0)),oxide)
-	# A worn lip and two small catches keep the centre readable against the vest.
-	_add(f,_chamfer_box(Vector3(0.009,0.115,0.057),0.004),
-		grip.translated_local(Vector3(0.051,0,0)),oxide)
-	_add(f,_chamfer_box(Vector3(0.006,0.097,0.044),0.002),
-		grip.translated_local(Vector3(0.056,0,0)),recess)
-	for y in [-0.036,0.036]:
-		_limb(f,grip*Vector3(0.056,y,0),grip*Vector3(0.06,y,0),0.0055,band)
+# The commander's handles are part of the gun: one steel arm runs from the
+# trigger housing between the gloves down to a pivot on the cradle.
+func _cover_grip_arm(f: Node3D, band: Material, recess: Material) -> void:
+	var near := _hand_contact()*GRIP_CENTRE
+	var pivot := Vector3(0.628,1.19,-0.352)
+	var run := pivot-near
+	var arm := Transform3D(Basis.looking_at(run,Vector3.UP),near.lerp(pivot,0.5))
+	_add(f,_chamfer_box(Vector3(0.036,0.052,run.length()),0.008),arm,band)
+	cylinder(f,0.036,0.062,pivot,recess,arm.basis.get_euler()+Vector3(0,0,PI/2),20)
 
 # A turned metal part along -z, from an outline of (radius, distance) pairs that runs along
 # the outer wall, over the lip and back down the bore. Shallow bends shade smoothly.
@@ -4985,7 +4940,7 @@ func _dress_roof() -> void:
 	band.set_meta("blued",true)
 	var recess := material(Color("15120e"),0.91)
 	recess.metallic_specular = 0.09
-	var pewter := material(Color("938975"),0.43,0.55)
+	var pewter := material(Color("5d564a"),0.5,0.4)
 	var enamel := paint_material(Color("352c24"),0.0,1.0,0.12)
 	enamel.set_shader_parameter("rigid_local",true)
 	enamel.set_shader_parameter("trim",true)
@@ -5029,7 +4984,7 @@ func _dress_roof() -> void:
 		Vector3(0.39,0.535,-2.266),Vector3(0.475,0.535,-2.205),
 		Vector3(0.401,0.535,-1.74),Vector3(-0.32,0.535,-1.74)]
 	var crown := [Vector3(-0.302,0.671,-2.192),Vector3(-0.26,0.671,-2.244),
-		Vector3(0.365,0.685,-2.244),Vector3(0.503,0.694,-2.167),
+		Vector3(0.365,0.685,-2.244),Vector3(0.466,0.692,-2.178),
 		Vector3(0.401,0.685,-1.74),Vector3(-0.302,0.671,-1.74)]
 	loft(f,brow,crown,enamel)
 	var cap := []
@@ -5042,7 +4997,6 @@ func _dress_roof() -> void:
 		var x: float = 0.385 if side>0.0 else -0.218
 		extrude_x(f,[Vector2(-1.755,0.803),Vector2(-1.86,0.877),
 			Vector2(-2.04,0.842),Vector2(-2.206,0.697),Vector2(-1.76,0.749)],x-0.086,x+0.086,enamel)
-		_limb(f,Vector3(x,0.876,-1.86),Vector3(x,0.842,-2.04),0.009,oxide)
 	# Separate the dark undercut from the taller centre step.
 	loft(f,[Vector3(-0.296,0.46,-2.22),Vector3(0.148,0.46,-2.22),
 		Vector3(0.173,0.46,-2.145),Vector3(-0.296,0.46,-2.145)],
@@ -5084,16 +5038,9 @@ func _dress_roof() -> void:
 	# bridge the gaps between the two hatches at the low cover angle.
 	var trim := material(Color("34281f"),0.81,0.19)
 	_roof_stowage(f,enamel,band,recess,pewter,oxide,trim)
-	_cover_grip_stand(f,band,recess,oxide)
-	# A sloping shadow above the rim ties the two fixed contacts to
-	# the raised silhouette, with a slim strip of light along its fold.
+	_cover_grip_arm(f,band,recess)
 	var strap := material(Color("0d0b0a"),0.95)
 	strap.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
-	var left_catch := Vector3(0.926,1.281,0.249)
-	var right_catch := Vector3(0.763,1.346,0.024)
-	_limb(f,left_catch,right_catch,0.027,strap)
-	_limb(f,left_catch+Vector3.UP*0.022,right_catch+Vector3.UP*0.038,0.019,band)
-	_limb(f,right_catch,Vector3(0.745,1.354,-0.451),0.021,strap)
 	# A padded return behind the sleeve, clear of the moving elbow.
 	# Carry the upholstery down to the sill so the sky cannot flash
 	# through the bottom of the seat on the upstroke.
@@ -5105,28 +5052,16 @@ func _dress_roof() -> void:
 	extrude_x(f,[Vector2(0.119,1.051),Vector2(0.157,1.137),
 		Vector2(0.174,1.149),Vector2(0.232,1.142),
 		Vector2(0.27,1.034)],0.456,0.642,recess)
-	# Three worn facets rather than a single featureless front plate.
+	# The weapon station's vision blocks: dark glass set into its armoured ring.
+	var pane := _glow(Color("1d1614"),0.1)
+	pane.set_meta("cover_pane",false)
+	pane.set_meta("pane_normal",Basis(Vector3.UP,-0.261)*Vector3.FORWARD)
 	for x in [0.969,1.117,1.269]:
-		var at := Vector3(x,0.931,-0.319+0.33*(x-1.18))
-		_add(f,_chamfer_box(Vector3(0.146,0.219,0.153),0.012),
-			Transform3D(Basis(Vector3.UP,-0.261),at),enamel)
-		cylinder(f,0.021,0.106,at+Vector3(0,0.095,-0.066),band,Vector3(0,0,PI/2),9)
-		_limb(f,at+Vector3(-0.047,0.103,-0.095),at+Vector3(0.039,0.103,-0.067),0.006,oxide)
-		cylinder(f,0.012,0.026,at+Vector3(0.032,-0.064,-0.076),trim,Vector3(PI/2,0,0),8)
-	var clasp := Vector3(1.283,0.906,-0.401)
-	for i in 13:
-		var a := TAU*i/13.0
-		var b := TAU*(i+1)/13.0
-		var radius := Vector3(0.039,0.048,0.008)
-		_limb(f,clasp+radius*Vector3(cos(a),sin(a),sin(a)),
-			clasp+radius*Vector3(cos(b),sin(b),sin(b)),0.009,trim)
-	_limb(f,clasp+Vector3.UP*0.044,Vector3(1.27,0.995,-0.357),0.014,band)
-	_limb(f,Vector3(1.326,0.848,0.128),Vector3(1.119,0.844,-0.331),0.014,band)
+		var block := Transform3D(Basis(Vector3.UP,-0.261),Vector3(x,0.931,-0.319+0.33*(x-1.18)))
+		_add(f,_chamfer_box(Vector3(0.146,0.219,0.153),0.012),block,enamel)
+		_add(f,_box_mesh(Vector3(0.112,0.084,0.014)),block.translated_local(Vector3(0,0.04,-0.073)),pane)
 	for x in [0.68,0.893,1.154]:
 		box(f,Vector3(0.027,0.216,0.047),Vector3(x,0.944,-0.151),recess,Vector3(0,0,-0.105))
-		cylinder(f,0.018,0.042,Vector3(x,1.032,-0.163),trim,Vector3(0,0,PI/2),9)
-	_limb(f,Vector3(1.223,1.034,0.281),Vector3(1.123,1.053,-0.214),0.021,trim)
-	_limb(f,Vector3(1.123,1.053,-0.214),Vector3(0.613,1.047,-0.261),0.018,trim)
 	# The opposite flank retains the original rails.
 	var far_side := -1.0
 	# Fill the open rear silhouette with a chamfered dark end panel
@@ -5157,12 +5092,11 @@ func _dress_roof() -> void:
 			box(ties,Vector3(0.012,0.085,0.012),centre+Vector3(0,0,0.041*sign_at),pewter)
 			box(ties,Vector3(0.012,0.012,0.087),centre+Vector3(0,0.038*sign_at,0),pewter)
 		box(ties,Vector3(0.014,0.048,0.009),centre+Vector3(0.004,0.017,0),band)
-	# Lean the squared stay in front of the pack back into the top rail.
-	var stay := Transform3D(Basis(Vector3.BACK,-0.088),Vector3(1.453,1.079,0.55))
-	_add(f,_chamfer_box(Vector3(0.065,0.516,0.066),0.007),stay,trim)
-	for y in [-0.218,0.239]:
-		_add(f,_chamfer_box(Vector3(0.078,0.028,0.086),0.006),stay.translated_local(Vector3(0,y,0)),oxide)
-	_limb(f,Vector3(1.473,1.302,0.56),Vector3(1.186,1.387,0.919),0.019,trim)
+	# The crosswind sensor's mast at the back of the roof, with its foot and cap.
+	var mast := Transform3D(Basis(Vector3.BACK,-0.03),Vector3(1.453,1.079,0.55))
+	_turned(f,[Vector2(0.0,-0.258),Vector2(0.05,-0.258),Vector2(0.05,-0.236),Vector2(0.031,-0.226),
+		Vector2(0.031,0.196),Vector2(0.041,0.202),Vector2(0.041,0.252),Vector2(0.034,0.258),Vector2(0.0,0.258)],
+		mast*Transform3D(Basis(Vector3.RIGHT,PI/2),Vector3.ZERO),oxide,24)
 	# End the short post below the helmet skyline as in the cover.
 	cylinder(f,0.039,0.095,Vector3(1.0,1.26,1.42),band)
 
@@ -5173,8 +5107,8 @@ func _window_pose() -> Transform3D:
 	return Transform3D(upright,Vector3(0.396,1.559,-0.64)-upright*WINDOW_CENTRE)
 
 func _case_pose() -> Transform3D:
-	var lip := Basis(Vector3.BACK,-0.201).scaled_local(Vector3(0.726,1.31,0.585))
-	return Transform3D(lip,Vector3(0.926,1.674,-0.448)-lip*Vector3(0.93,1.2,-0.3))
+	var lip := Basis(Vector3.BACK,-0.201).scaled_local(Vector3(1.18,0.64,0.585))
+	return Transform3D(lip,Vector3(0.905,1.7,-0.448)-lip*Vector3(0.93,1.2,-0.3))
 
 func _cover_inlay(pose: Transform3D, large: bool) -> void:
 	# Raised side panels, pressed ribs and rubbed fasteners. Keep the hands clear.
@@ -5212,7 +5146,7 @@ func _cover_inlay(pose: Transform3D, large: bool) -> void:
 		for y in [-0.042,0.042]:
 			for z in [-0.082,0.082]:
 				var stud := panel.translated_local(Vector3(side*0.011,y*scale_y,z))
-				cylinder(f,0.010*scale_y,0.006,stud.origin,bright,(stud.basis*Basis(Vector3.BACK,PI/2)).get_euler(),8)
+				cylinder(f,0.010*scale_y,0.006,stud.origin,bright,(stud.basis.orthonormalized()*Basis(Vector3.BACK,PI/2)).get_euler(),8)
 		for y in [-0.043,0.043]:
 			var bead := panel.translated_local(Vector3(side*0.011,y*scale_y,0))
 			_add(f,_chamfer_box(Vector3(0.008,0.012,0.125),0.003),bead,steel)
@@ -5253,16 +5187,16 @@ func _cover_inlay(pose: Transform3D, large: bool) -> void:
 		lip.ring_segments = 8
 		var end := pose*Transform3D(Basis(Vector3.RIGHT,PI/2),Vector3(0,0.01,-1.0025))
 		_add(f,lip,end,steel)
-		cylinder(f,0.019,0.002,end.origin,inset,end.basis.get_euler(),24)
+		cylinder(f,0.019,0.002,end.origin,inset,end.basis.orthonormalized().get_euler(),24)
 		# Narrow vertical return, dark at the foot with a little worn
 		# gold showing through the break between its two raised edges.
 		var heel := Vector3(0.876,1.168,-0.381)
-		var peak := Vector3(0.974,1.756,-0.444)
+		var peak := Vector3(0.958,1.66,-0.434)
 		_limb(f,heel,peak,0.023,steel)
 		_limb(f,heel+Vector3.FORWARD*0.106,peak+Vector3.FORWARD*0.073,0.022,inset)
 		for a in [0.207,0.56,0.89]:
 			var pin := heel.lerp(peak,a)
-			_limb(f,pin,pin+Vector3.FORWARD*0.105,0.013,bright)
+			_limb(f,pin+Vector3.FORWARD*0.016,pin+Vector3.FORWARD*0.089,0.013,steel)
 		_portrait_case = Node3D.new()
 		_roof_portrait.add_child(_portrait_case)
 		var raised := Node3D.new()
@@ -5415,7 +5349,7 @@ func _hero_hardware() -> void:
 	var worn := material(Color("716958"),0.68,0.25)
 	worn.set_meta("side_studs",true)
 	var roof_weld := weld.duplicate() as StandardMaterial3D
-	roof_weld.set_meta("roof_return",true)
+	roof_weld.set_meta("range_only",true)
 	for side in [-1.0,1.0]:
 		# Fender fasteners and rolled weld along the exposed front band.
 		for i in range(6):
@@ -5470,19 +5404,22 @@ func _crew() -> void:
 		"el_l":Vector3(0.96,1.17,0.58),"hand_l":Vector3(0.98,1.34,0.3),"el_r":Vector3(0.52,1.24,0.02),"hand_r":Vector3(0.74,1.36,0.02),
 		"head":Vector3(0.77,1.61,0.39)},Vector3(0.72,-0.05,-0.69),shirt,vest,glove,skin,helmet,lens)
 	# The M2's spade grips and back plate across his chest, between his hands.
-	var grip_steel := material(Color("121311"),0.54,0.35)
-	var grip_block := material(Color("121311"),0.5,0.4)
+	var grip_steel := material(Color("121311"),0.74,0.14)
+	var grip_block := material(Color("121311"),0.7,0.16)
 	grip_steel.set_meta("hand_contact",true)
 	grip_block.set_meta("hand_contact",true)
+	grip_block.set_meta("trigger_housing",true)
 	_limb(c,Vector3(0.98,1.305,0.3),Vector3(0.74,1.325,0.02),0.012,grip_steel)
 	for hand in [Vector3(0.98,1.34,0.3),Vector3(0.74,1.36,0.02)]:
 		_limb(c,hand-Vector3.UP*0.038,hand+Vector3.UP*0.038,0.013,grip_steel)
 	box(c,Vector3(0.1,0.14,0.08),GRIP_CENTRE,grip_block,Vector3(0,GRIP_TURN,0))
 	# Weapon-station housing at chest height ahead of him, under the gun.
 	_add(c,_chamfer_box(Vector3(0.62,0.29,0.42),0.018),Transform3D(Basis(Vector3.UP,-0.5),Vector3(0.82,1.06,0.0)),dark)
-	# M2HB .50 cal pointed high, with sculpted receiver, perforated barrel jacket, sight hood and ammunition belt.
-	# Swung toward the camera so its receiver side and ammunition belt show, as on the cover.
-	var gun := Transform3D(Basis(Vector3.UP,-0.35)*Basis(Vector3.RIGHT,1.38),Vector3(0.75,1.2,-0.33))
+	# M2HB .50 cal pointed high, with sculpted receiver, perforated barrel jacket and sight hood.
+	# Swung toward the camera so its receiver side shows, as on the cover.
+	# The receiver is drawn in about its bore, so it stands clear of the rail beside it.
+	var gun := Transform3D((Basis(Vector3.UP,-0.35)*Basis(Vector3.RIGHT,1.38)).scaled_local(Vector3(0.68,0.76,1.0)),
+		Vector3(0.75,1.2,-0.33))
 	var receiver := material(Color("171815"),0.48,0.42)
 	var parker := material(Color("22241f"),0.56,0.36)
 	if _cover_fittings != null:
@@ -5541,18 +5478,6 @@ func _crew() -> void:
 	flash.height = 0.085
 	flash.radial_segments = 20
 	_add(c,flash,gun*Transform3D(Basis(Vector3.RIGHT,PI/2),Vector3(0,0.01,-0.96)),parker)
-	# Feed belt guide and brass .50 cal cartridge belt.
-	_add(c,_chamfer_box(Vector3(0.024,0.036,0.40),0.004),gun.translated_local(Vector3(-0.092,0.02,-0.19)),material(Color("b08a3a"),0.4,0.6))
-	if cover_detail:
-		# Individual cartridges follow the feed belt, with tips at the receiver.
-		var brass := material(Color("86704b"),0.48,0.55)
-		for i in range(9):
-			var round_mesh := CylinderMesh.new()
-			round_mesh.top_radius = 0.006
-			round_mesh.bottom_radius = 0.011
-			round_mesh.height = 0.075
-			round_mesh.radial_segments = 10
-			_add(c,round_mesh,gun*Transform3D(Basis(Vector3.FORWARD,PI/2),Vector3(-0.125,0.025,-0.37+float(i)*0.039)),brass)
 	# Sculpted CWS sight head with chamfered housing, overhanging glare hood and recessed lit objective glass.
 	var support := c
 	if _roof_portrait != null:
@@ -5578,7 +5503,7 @@ func _crew() -> void:
 	_add(c,_box_mesh(Vector3(0.22,0.16,0.018)),Transform3D(sight,sight_at+sight*Vector3(0,0,-0.156)),pane)
 	c = support
 	# Bracket carrying the sight box off the gun cradle.
-	_limb(c,Vector3(0.74,1.3,-0.4),Vector3(0.66,1.5,-0.62),0.024,metal)
+	_limb(c,Vector3(0.747,1.302,-0.387),Vector3(0.701,1.508,-0.56),0.018,metal)
 	if _portrait_case != null: c = _portrait_case
 	_add(c,_chamfer_box(Vector3(0.12,0.18,0.28),0.010),Transform3D(Basis(),Vector3(0.93,1.2,-0.3)),material(Color("1d1e1a")))
 	# Loader leans from the hips, with the neck extending naturally above the lowered
