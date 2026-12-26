@@ -871,6 +871,10 @@ void vertex(){
  wn=normalize(NORMAL);
  obj_to_view=mat3(MODELVIEW_MATRIX);
  access_light=mix(1.0,CUSTOM0.w,use_bind_pos);
+ // The commander's bake was made under his vest and behind the old gun mount. Both are gone
+ // on the title, so only a trace of their shade stays on his white shirt.
+ if(has_plate && !leather && camo<0.5 && wp.x>0.0 && dot(base_color,vec3(0.299,0.587,0.114))>0.65)
+  access_light=mix(1.0,access_light,0.2);
  if(bedroll){
   // Only the unsupported fabric moves; both straps stay seated.
   float free_cloth=smoothstep(0.04,0.21,abs(abs(wp.z-0.835)-0.415));
@@ -927,7 +931,7 @@ void fragment(){
  if(has_plate){
   vec2 fibre_uv=vec2(wp.x+0.62*wp.z,wp.y-0.31*wp.z);
   float thread=texture(relief_tile,fibre_uv*(leather ? vec2(3.6) : vec2(1.95,4.1))).r-0.5;
-  colour*=1.0+thread*(leather ? 0.31 : 0.19);
+  colour*=1.0+thread*(leather ? 0.31 : 0.07);
  }
  // Large soft camouflage blotches.
  float blot=noise(wp*11.0)*0.65+noise(wp*24.0+3.1)*0.35;
@@ -954,7 +958,9 @@ void fragment(){
  // weave; vary the dye and keep dust on outward-facing ridges.
  float ridge=noise(wp*vec3(18.0,57.0,22.0)+fold*1.8);
  float crease=smoothstep(0.51,0.81,ridge)*(1.0-smoothstep(0.22,0.71,fold));
- colour*=mix(0.81,0.60,light_shirt)+mix(0.26,0.36,light_shirt)*fold+0.055*weave;
+ // Even dye on the white cotton. Clouds of it look like stains on an open chest.
+ float blotch=1.0-0.7*light_shirt;
+ colour*=mix(0.81,0.60,light_shirt)+mix(0.26,0.36,light_shirt)*mix(0.5,fold,blotch)+0.055*weave;
  // Broken, compressed folds in the drill fabric, with dusty high points.
  float fabric=max(camo,light_shirt);
  // At each bent elbow the fabric gathers diagonally on the upper arm.
@@ -971,7 +977,7 @@ void fragment(){
  colour*=1.0+gather*(0.095*roll-0.17*valley);
  float crimp=noise(wp*vec3(38.0,108.0,51.0)+2.8*fold+0.48*ridge);
  float welt=smoothstep(0.27,0.74,crimp);
- colour*=1.0-0.15*crease+fabric*(0.092*welt+0.18*ridge-0.17);
+ colour*=1.0-0.15*crease*blotch+fabric*(mix(0.136,0.092*welt+0.18*ridge,blotch)-0.17);
  colour*=0.935+0.13*weave;
  if(bedroll){
   float strap=abs(abs(wp.z-0.835)-0.415);
@@ -1028,20 +1034,21 @@ void fragment(){
   vec2 cloth=vec2(970.0,510.0)+uv*vec2(116.0,211.0);
   float vest=1.0-smoothstep(0.102,0.15,base_color.r);
   cloth=mix(cloth,vec2(203.0,594.0)+uv*vec2(132.0,153.0),vest);
-  vec3 drill=texture(field_plate,cloth/vec2(1672.0,941.0)).rgb;
+  // Soften the scan: sharp, its mirrored repeats drew wood grain and diamonds on the cotton.
+  vec3 drill=texture(field_plate,cloth/vec2(1672.0,941.0),3.5*fabric).rgb;
   vec2 bias=vec2(0.36*st.y+st.x,st.y-0.21*st.x);
   vec2 dart=1.0-abs(2.0*fract(bias*vec2(4.4,3.6)+0.42)-1.0);
   vec2 flap=vec2(762.0,611.0)+dart*vec2(94.0,179.0);
-  drill=mix(drill,texture(field_plate,flap/vec2(1672.0,941.0)).rgb,0.38*fabric);
+  drill=mix(drill,texture(field_plate,flap/vec2(1672.0,941.0),3.5*fabric).rgb,0.38*fabric);
   colour=mix(colour,drill*(0.85+0.21*roll*gather),0.79*fabric+0.56*vest);
   // Preserve the light shirt against the commander's dark vest. Keep the
   // scanned folds, but pull the orange cast out of the sunlit cotton.
   if(light_shirt>0.0 && !leather && wp.x>0.0){
    float value=dot(colour,vec3(0.30,0.59,0.11));
-   vec3 cotton=vec3(1.0,0.947,0.86)*(1.84*value+0.066*fold);
+   vec3 cotton=vec3(1.0,0.947,0.86)*(1.84*value+0.066*mix(0.5,fold,blotch));
    colour=mix(colour,cotton,light_shirt*0.87);
   }
-  colour*=1.0-0.19*gather*valley-0.12*crease;
+  colour*=1.0-0.19*gather*valley-0.12*crease*blotch;
   if(leather){
    vec3 hide=texture(field_plate,UV).rgb;
    hide=min(hide,vec3(0.49,0.417,0.32))*vec3(0.81,0.73,0.64);
@@ -1085,7 +1092,7 @@ void fragment(){
    NORMAL=normalize(NORMAL-obj_to_view*grain*(0.31*resolved));
   }
  }
- NORMAL=normalize(NORMAL-obj_to_view*grain*(0.11*resolved));
+ NORMAL=normalize(NORMAL-obj_to_view*grain*((0.11-0.07*light_shirt)*resolved));
  colour+=vec3(0.025,0.022,0.014)*smoothstep(0.52,0.85,blot)*max(0.0,wn.y);
  ALBEDO=colour;
  float fres=pow(1.0-clamp(dot(NORMAL,VIEW),0.0,1.0),2.8);
@@ -1151,14 +1158,14 @@ void fragment(){
    float collar=smoothstep(1.296,1.413,wp.y)*(1.0-smoothstep(0.047,0.095,abs(wp.x-0.768)));
    float neck_shadow=(1.0-smoothstep(0.051,0.104,abs(wp.x-0.768)+0.46*(1.412-wp.y)))
                       *smoothstep(1.287,1.387,wp.y)*smoothstep(0.14,0.3,wp.z);
-   EMISSION*=1.0-0.49*collar;
-   ALBEDO*=1.0-0.53*collar;
+   EMISSION*=1.0-0.22*collar;
+   ALBEDO*=1.0-0.22*collar;
    // White cotton: the pale sky above and ahead fills each fold by the way it faces.
    float open_sky=smoothstep(-0.35,0.90,dot(wn,vec3(0.33,0.60,-0.73)));
    ALBEDO*=0.92*vec3(0.985,1.0,1.03);
    EMISSION=EMISSION*0.42+0.42*vec3(0.95,0.98,1.06)*open_sky*light_shirt*(0.45+0.55*access_light);
-   EMISSION*=1.0-0.739*neck_shadow;
-   ALBEDO*=1.0-0.815*neck_shadow;
+   EMISSION*=1.0-0.3*neck_shadow;
+   ALBEDO*=1.0-0.3*neck_shadow;
    // The underside of the raised arm stays in its own shade.
    float underarm=(1.0-smoothstep(0.911,0.985,wp.x))*smoothstep(0.37,0.49,wp.z);
    ALBEDO*=1.0-0.23*underarm;
@@ -1167,7 +1174,7 @@ void fragment(){
    EMISSION*=1.0-0.37*tuck;
    // The opposite cuff is shadowed below the hands.
    float inner=smoothstep(0.48,0.611,wp.x)*(1.0-smoothstep(0.60,0.691,wp.x));
-   float shadow=inner*(1.0-smoothstep(1.325,1.427,wp.y))*smoothstep(0.064,0.174,wp.z);
+   float shadow=inner*(1.0-smoothstep(1.325,1.427,wp.y))*smoothstep(0.064,0.174,wp.z)*(1.0-smoothstep(0.19,0.28,wp.z));
    EMISSION*=1.0-0.27*shadow;
    ALBEDO*=1.0-0.31*shadow;
    // The hem is in the shadow of the wrist. Carry the falloff in
@@ -1192,6 +1199,23 @@ void fragment(){
    EMISSION*=1.0-0.53*foldback;
    EMISSION*=1.0-0.86*crook;
    ALBEDO*=1.0-0.66*crook;
+   // His shirt buttons down the front, as the loader's does.
+   vec3 torso=wp-vec3(0.70,0.98,0.48);
+   vec3 across=vec3(0.643,0.050,0.764);
+   vec2 breast=vec2(dot(torso,across),dot(torso,vec3(0.056,0.992,-0.112)));
+   float reach=dot(torso,vec3(0.764,-0.114,-0.635));
+   float open_front=smoothstep(0.0,0.03,reach)*(1.0-smoothstep(0.19,0.21,reach));
+   float px=max(fwidth(breast.x),0.0002);
+   float hem=abs(breast.x)-0.0145;
+   float lip=open_front*(1.0-smoothstep(0.0,max(0.0022,1.3*px),abs(hem)));
+   float sewn=open_front*(1.0-smoothstep(0.0,max(0.0008,px),abs(hem+0.0042)))*min(1.0,0.0011/px);
+   vec2 at=vec2(breast.x,(fract(breast.y/0.078+0.22)-0.5)*0.078);
+   float button=open_front*(1.0-smoothstep(0.0056-0.7*px,0.0056+0.7*px,length(at)));
+   float under_button=open_front*(1.0-smoothstep(0.0056,0.0098,length(at+vec2(0.0,0.0026))));
+   NORMAL=normalize(NORMAL+obj_to_view*across*(lip*sign(breast.x)*0.55));
+   float sewing=(1.0-0.30*lip*step(0.0,breast.x))*(1.0-0.20*lip)*(1.0-0.17*sewn)*(1.0-0.34*under_button);
+   ALBEDO=mix(ALBEDO*sewing,vec3(0.46,0.44,0.41),button);
+   EMISSION=mix(EMISSION*sewing,EMISSION*0.62,button);
    if(sleeve_cap && wp.x>0.76){
     float dart=wp.y-1.42-0.88*(wp.x-0.89)+0.23*(wp.z-0.52)+0.0019*(fold-0.5);
     float edge=max(0.0009,0.63*fwidth(dart));
@@ -1962,6 +1986,9 @@ func _commit() -> void:
 				node.set_meta("blender_source_batch",_cover_batch_selector(original.surface_get_arrays(0)))
 				authored_cover_batches += 1
 		node.material_override = entry.mat
+		# The box shows him in a plain white shirt. Between two raised hands the black vest
+		# read as a box he was holding, so it and its webbing stay fitted but unseen.
+		node.visible = not (entry.mat.has_meta("outer_layer") or entry.mat.has_meta("webbing") or entry.mat.has_meta("cap"))
 		if entry.frame==crew and entry.mat==dark and not entry.anatomy:
 			_chest_guard = node
 		if _portrait_skin and entry.mat.has_meta("hand_contact"):
@@ -2541,6 +2568,10 @@ func _turn_collar(arrays: Array, pattern: PackedVector3Array) -> void:
 	var ids: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
 	var v: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var n: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	for i in pattern.size():
+		var spot: Vector3 = _collar_pattern.get(pattern[i],Vector3.ZERO)
+		# Seat the band deeper round the back of the neck, or sky shows below it.
+		if spot.y<-0.9: v[i] += Vector3.DOWN*0.02*(1.0-smoothstep(0.55,0.9,absf(spot.x)))
 	var shell := {}
 	var outer := {}
 	var faces := PackedInt32Array()
@@ -5715,6 +5746,8 @@ func _man(c: Node3D, j: Dictionary, look: Vector3, shirt: Material, vest: Materi
 		var thread_detail := material(Color("716b52"),0.94)
 		var canvas := cloth_material(Color("414233"),false,0.88)
 		canvas.set_shader_parameter("harness",true)
+		canvas.set_meta("webbing",true)
+		thread_detail.set_meta("webbing",true)
 		var twill := cloth_material(Color("e5dcd1"))
 		twill.set_meta("cap",true)
 		twill.set_shader_parameter("sleeve_cap",true)
