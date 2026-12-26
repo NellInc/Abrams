@@ -11866,3 +11866,98 @@ Working if: every body is crisper than before at High, Ultra and Maximum in the
 object viewer, the practice range and a mission, the M1A1's launchers ride with
 its turret, no black patch shows beside a turned turret, and every wreck kit
 still matches its bodies.
+
+## 2026-12-26: The title's two men sculpted anew
+
+After the polish above, Nell asked for the title's crew at "very high quality". They are the same two men in the same
+places: the commander with goggles, moustache and white shirt, the loader with the dirty cheek and tan overalls. Their
+movements and the timing are the old ones. What you see of the men is new from helmet to waist.
+
+### What was replaced
+
+* **Both men, whole** (`6798bba`, `b234ae6`): faces, helmets, ear cups, microphones, chin straps, goggles, gloves,
+  shirt and overalls. The commander has 62,279 triangles, the loader 52,125.
+* **The old figures are still there**, built, posed and counted by `vehicle.gd`, but hidden. `b234ae6` alone puts the
+  new men in view, so reverting it brings the old ones back. The same happens if the file is missing or altered.
+* **Not touched:** the tank, both guns, the roof, sky, dust and camera, and the Practice Range, which shows neither man.
+
+### How they were made
+
+* **Reference.** The project's own crew portraits and grey views of the old figures on the tank. From those came one
+  painted target and six view sheets by Google's image model.
+* **Sculpts.** Tripo H3.5 made the commander's head and body and the loader's body, Rodin 2.5 the loader's head. They
+  came back in one fixed pose, with brown stains on the cuffs, streaks in the cloth and nothing modelled under the
+  arms. Our scripts thinned them, set them on the old joints, closed the fists round the bar, mended cuffs, collars and
+  elbows, made the cloth that was missing under the raised arm, and took painted-in light out of the clothes.
+* **Light.** White shirt with deep shade on the chest, as on the box. Shade is laid by direction, the fire shows where
+  the cloth turns away, and the goggles are dark amber with one curved reflection of the sky that moves with his head.
+* **Cost.** $4.20 at fal.ai and $0.73 at OpenRouter. The painted target was made by mistake on the key that the
+  `gemini-api` tool falls back to, not on one of the three Ultra keys, which all report that payment is due. What that
+  one picture cost, and whom, is not known. A Colab T4 on the second Ultra account did the heavy work. Sheets, prompts,
+  sculpts, scripts and the reviews are in `artifacts/title-crew-20261226/`.
+
+### What moves differently
+
+* **At the headset** each near hand comes further in, its wrist by up to eleven centimetres, because the new ear cups
+  are smaller, and the commander's fist opens into a flat glove. On the old figure a closed fist hung beside the helmet.
+* **On the bar** both his fists are turned to close round it, and the left one sits about seven centimetres nearer its
+  middle.
+* **His left elbow** stands out while he faces forward and draws in while he turns to his left. It stays behind his
+  gun's post, as the old one did.
+
+### Evidence
+
+* **Joints.** 3,360 groups of joint values worked out by the game match a separate calculation to within 0.01 mm.
+* **Blind comparisons.** Fresh reviewers (Claude Opus, not told which was which, sides drawn by lot, the expected result
+  written down first) looked at stills of eight moments. Three compared the old men with the new and chose the new in
+  all 24 pairs. Two compared one version of the new men with the next and chose the later in all 16. Asked whether the
+  work is "very high quality", the last three said "nearly". What the fifth found is fixed or stands under Open; the
+  elbow was changed after it, and that change was judged only by the one who made it.
+* **Outside the men** nothing changed. In eight stills at 2560 by 1440 the changes lie where the two men are. Elsewhere
+  no patch is larger than 68 pixels or differs by more than two levels of 255, apart from 20 to 162 pixels of the
+  commander's sleeve seen through a gap in his gun's mount at three of the eight moments.
+* **Movement.** The whole 22.8-second loop was filmed with the old men and the new. The new ones jolt with the tank at
+  the same moments, and the frames round the largest changes show no pop. Change from frame to frame within each
+  figure, once its own shift is taken out, as a share of brightness, old and new: commander 5.06% and 5.48% at the
+  median, 12.79% and 12.34% at the 95th percentile; loader 7.82% and 7.33%, 21.33% and 19.22%. The commander shimmers a
+  little more at a typical moment, because his shirt has folds and weave now.
+* **Weight.** The picture draws 507,905 triangles in 281 calls, where it drew 612,457 in 351; the two men and their
+  fittings are 125,076 of them, where they were 229,628. Pictures take 86.3 MB of graphics memory instead of 50.3 and
+  meshes 40.4 instead of 35.5. Ordinary memory peaks at 208 MB as before. Opening the file took 0.5 to 0.7 s on the test
+  machine and posing both men up to a quarter of a millisecond a frame.
+* **Tests.** The eleven headless checks that load this tank pass with no script error, on the test machine and again on
+  this Mac with the folder as it stood that evening. This Mac's counts: simulation 1,814, play menu 550, front door
+  141, Blue Hour 2,046, Tactical world 176, Tactical scaling 80, field endurance 71, wreck continuity 1,003, surface
+  bounce 18, range coach and geometry. Simulation counts four more than with the old men, because its two checks of a
+  face at rest now cover the new men too. With a file that does not match its pin the old men were in view and nothing
+  was logged. `tests/test_menu_art_slices.py` holds the file to its pin, and the Git boundary check passes. The
+  packing-list and art-slice tests give one failure in 31, over the local picture that the entry "The tank on the title
+  is a replica of the box cover" already names.
+* **Where it ran.** Pictures, film and weights come from Godot 4.8 for Linux on a Colab machine with an NVIDIA T4, on a
+  copy of this folder as it was at about 09:30 that day, other sessions' uncommitted edits included, with the final
+  files put in. After them only the opening comment of `title_crew.gd` was reworded. Twenty-five other scripts have
+  changed here since, which is why the checks were run again on this Mac.
+* **This Mac's graphics driver** (4.1 Metal 91.7, M1 Max) compiles and links the men's shader in all seven forms that
+  the engine asked for on the test machine. That takes no window. The picture itself has not been seen on this Mac.
+* **Pictures and film** of old and new are in `artifacts/title-crew-20261226/final/`, with the reviews word for word.
+
+### Open
+
+* **The loader's low pose.** At about 1, 8, 11 and 12 s he leans down until the armour hides his mouth or half his face,
+  and his near sleeve ends in a round bend with no hand in view. The old figure has the same pose and the same bend at
+  the same moments. The last reviewer names it as the first thing between this and "very high quality". Raising him is
+  Nell's decision.
+* **The tank beside them.** The men are now finer than the cupola, the gun mount and the armour, which are plain dark
+  shapes. The same reviewer names that second, together with a commander lit whiter than the sky behind him; that light
+  follows the box.
+* **Not checked:** a window on this Mac, which was fully loaded all evening (Nell's rule is to wait then), the packaged
+  apps, the browser edition, and frame time, which is on hold.
+* **Size.** The file is 11.8 MB. The app installed on 6 November and the live web edition do not have it. It is on the
+  packing list, so the next builds will carry it; `website/asset-provenance.json` needs a line for it then.
+* **The branch still does not run from its commits alone**, for the two reasons given in "The title polished in place,
+  with the tank and crew that were there".
+
+Working if: at full-screen size both men read as real men in real cloth throughout the loop, apart from the loader's
+low moments named under Open; both hands of the commander close round his bar; the near hand of each lies on his ear cup
+when he listens; no part of an arm shows beyond the gun's post; reverting `b234ae6` alone brings the old figures back;
+and `test_simulation` still counts two sculpted and twelve tailored crew parts.
