@@ -11491,7 +11491,9 @@ published or deployed.
   rim and dies away towards the other, and over it leaves that one can see through. Crumbs and threads of root fly
   between them.
 * **The ground** at the lower right lies in curls: short bent strokes that overlap every way, each lit from above and
-  dark beneath, wet and black towards the corner. A few round slabs lie loose on it.
+  dark beneath, wet and black towards the corner. A few round slabs lie loose on it. In the corner itself is the
+  painter's black clod: a small heap of wet lumps that steps down to the right, with a few cold points of light along
+  its top, a low ridge to its left and pale grains strewn round it.
 * **The sky** was fitted again on Godot 4.8, and its dark plume is thinner. Right of the gun the smoke breaks up into
   small splinters of ember with pockets of soot between them.
 * **The ride** shows in the earth: each time the bow drops hard, every few seconds, it shakes dust and clods loose.
@@ -11532,6 +11534,12 @@ Changed: `cover_hero.gd`, `cover_scene.gd` and `vehicle.gd`. How the parts work 
   better than what was there.
 * The first pockets of soot between the embers lay in the wrong places at the opening, and the smoke's tones moved away
   from the cover's. Their pattern now starts where the painted ones are.
+* The clod in the corner looked like a cube. It was one lump with a brown side and a black one, and its gleam lay on it
+  like hair, because the noise behind it was finer than a pixel. No turn of a single lump came near the painter's
+  outline, so it is a heap of five now, laid out against that outline, and the noise is read coarse. The other lumps
+  are thrown anew, so that none lies beside it when the title opens.
+* Softer strokes and a narrower range of tones were tried for the soil round the clod. They took some of the hard edges
+  away, but light and dark then spread less than the cover's, so the strokes stay as they are.
 * 32 colours and three constants of the tank's first version were left over, and are deleted.
 
 In the hardest drops a wedge of sky a few pixels wide still opens between the gun and the far plate. That is the wedge
@@ -11567,21 +11575,25 @@ On Godot 4.8, with the finished files unless it says otherwise:
   `vehicle.gd`, drawn on the same machine, are the same to the last pixel.
 * The colours are nearer to the cover's. At the opening the mean difference over the whole cover (Lab) is 3.08, where
   the version of 24 December has 5.11 on the same engine; on the tank and the ground it is 3.90, where it was 5.55.
-  This was measured on this Mac on commit `8c8d9ad`. The finished version, drawn on the Linux machine, has 3.37 and
-  3.87. Commit `ed39c83` had 3.22 and 3.77 there. Over the whole cover nearly all of the difference comes from the smoke
+  This was measured on this Mac on commit `8c8d9ad`. The finished version, drawn on the Linux machine, has 3.38 and
+  3.81. Commit `ed39c83` had 3.22 and 3.77 there. Over the whole cover nearly all of the difference comes from the smoke
   right of the gun: its splinters and pockets of soot do not lie exactly where the painter's do, and point for point a
   smooth cloud scores better. This was accepted, because the smooth cloud was the honeycomb. On the tank and the ground,
   runs with the same dust differ by up to 0.07 among themselves.
 * Of 134 patches of 80 by 40 cover pixels on the tank and the ground, averaged over six moments, 63 % are within 2 L of
-  the cover's light and 93 % within 4 L; the largest difference is 5.8 L. A grid laid elsewhere finds up to
+  the cover's light and 93 % within 4 L; the largest difference is 5.0 L. A grid laid elsewhere finds up to
   8.5 L, on the pale strip above the bow plate. That strip rocks with the hull: it is 4.9 L off at the opening and
   18.5 L in the hard drop at 2 seconds.
 * The thrown mud has the painting's hand. Beside the near track and under the bow, averaged over the six moments, its
-  mean light is 11.4 L where the cover has 11.9, it spreads over 8.7 where the cover has 9.3, and 7.7 % of the
+  mean light is 11.7 L where the cover has 11.9, it spreads over 8.6 where the cover has 9.3, and 7.0 % of the
   picture is hard edge where the cover has 6.7 % (commit `0285273`: 12.4, 9.9 and 11.7 %). At every size from one to
-  thirty of the cover's pixels its contrast is within about an eighth of the painting's.
-* The shaded ground at the lower right, measured the same way: mean light 14.9 L where the cover has 17.8, and hard
-  edges on 21.7 % where it has 19.2 % (commit `ed39c83`: 13.8 L and 16.2 %).
+  thirty of the cover's pixels its contrast is within about a sixth of the painting's.
+* The ground at the lower right, measured the same way. On the ridge light and spread are the cover's (36.5 L and
+  15.5), with hard edges on 19.2 % where it has 25.5 %. In the shade below it the mean light is 15.5 L where the cover
+  has 17.8, the spread 11.4 where it has 12.5, and hard edges lie on 25.4 % where it has 19.2 % (commit `ed39c83`:
+  13.8 L and 16.2 %).
+* Cold light, brighter than 25 L, lies on 0.33 % of the corner at the opening and on 0.10 % averaged over the six
+  moments. The cover has 0.15 % there, and commit `15eb29d` had practically none.
 * The thin openings in the tank were measured at 41 moments of the first 40 seconds, on commit `0285273`; no solid part
   of the tank has changed since. Together they cover 931 square cover pixels on average, where commit `288034e` had
   1,079. A few small ones at the foot of the near belt and in the turret's tail moved or grew, the largest of them to
@@ -11595,11 +11607,11 @@ On Godot 4.8, with the finished files unless it says otherwise:
 ### Not checked
 
 * **This Mac's graphics card has not drawn the finished version**, only that of commit `8c8d9ad`. The mud's second pass,
-  the ground's curls and the smoke's splinters have only been seen in Mesa's drawing. That had to do without anisotropic
-  filtering, because Mesa 23.2 hangs in it on this scene, so the ground may look a little sharper here. The engine's
-  stills on this Mac and the two tests that drive the original game (`pc_frontdoor_live`, `pc_frontdoor_standard`) wait
-  for a quiet Mac. `zsh artifacts/title-replica-20261224/last-look.zsh` runs them one after the other and refuses
-  before that.
+  the ground's curls, the clod in the corner and the smoke's splinters have only been seen in Mesa's drawing. That had
+  to do without anisotropic filtering, because Mesa 23.2 hangs in it on this scene, so the ground may look a little
+  sharper here. The engine's stills on this Mac and the two tests that drive the original game (`pc_frontdoor_live`,
+  `pc_frontdoor_standard`) wait for a quiet Mac. `zsh artifacts/title-replica-20261224/last-look.zsh` runs them one
+  after the other and refuses before that.
 * The full gate, the full Python suite, the browser edition and the packaged apps. Web Play and the packaged apps hold
   the earlier title until they are rebuilt.
 * **Speed is not measured.** Performance profiling is on Nell's hold. The last changes ask more of the graphics card
@@ -11612,7 +11624,7 @@ by the picture. The runner that is left asks about both.
 
 ### What is left
 
-* At the very bottom right the painter has a few large black clods with cold white glints. Ours are smaller and browner.
+* The strokes in the shade at the lower right are still a little crisper than the painter's.
 * The source-only package leaves out `cover_finish_v1.json`. There the title keeps the plain tank it had, under the new
   sky, dust and mud.
 

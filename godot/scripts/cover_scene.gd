@@ -608,14 +608,14 @@ void fragment(){
   // Towards the lower edge the crust sinks into shade.
   float ridge=smoothstep(-6.60,-4.70,low+0.7*wave.x);
   tone=min((tone+0.22*ridge)*mix(0.86,1.0,ridge),mix(0.85,0.95,ridge));
-  // Under the crust, at the lower edge, the earth is wet: black, with cold light on its lips.
+  // Under the crust, at the lower edge, the earth is wet, with cold light on its lips.
   float wet=smoothstep(-5.20,-5.75,low+0.5*wave.x)*smoothstep(0.42,0.10,side);
-  soil=mix(vec3(0.040,0.018,0.011),vec3(0.60,0.345,0.215),clamp(tone,0.0,1.0))*mix(1.0,0.86,wet);
+  soil=mix(vec3(0.040,0.018,0.011),vec3(0.60,0.345,0.215),clamp(tone,0.0,1.0));
   soil+=mix(vec3(0.40,0.225,0.135),vec3(0.47,0.43,0.45),wet)*lip;
   // Here and there a wet grain catches the light.
   vec2 cell=at*vec2(13.0,13.0);
   vec3 grain=chance(floor(cell)+3.7);
-  soil=mix(soil,vec3(0.90,0.68,0.54),step(0.90,grain.z)*(1.0-smoothstep(0.08,0.20,length(fract(cell)-0.28-0.44*grain.xy)))*(0.5+0.5*grain.x));
+  soil=mix(soil,vec3(0.90,0.68,0.54),step(0.76,grain.z)*(1.0-smoothstep(0.04,0.22,length(fract(cell)-0.28-0.44*grain.xy)))*(0.5+0.5*grain.x));
   // To the left, dust lies over all of it.
   soil=mix(soil,dust*(0.78+0.62*tone+0.35*lip),0.80*max(smoothstep(0.02,0.62,side),smoothstep(-4.75,-4.05,low+0.7*wave.y)));
  }
@@ -634,7 +634,7 @@ void fragment(){
 
 # The loose crust before the tank: slabs that lie flat in the soil until the tracks come near, then
 # break up and stand on edge against the light. The belt comes round again out of sight, under
-# the bow. Wet, it draws a whole lump instead, black but for a cold gleam along its top.
+# the bow. Wet, it draws a whole lump instead, black but for a few cold points along its top.
 const CRUST_SHADER := """shader_type spatial;
 render_mode unshaded, cull_disabled;
 uniform sampler2D billow_tile : filter_linear_mipmap, repeat_enable;
@@ -678,10 +678,12 @@ void fragment(){
  float veil=smoothstep(0.02,0.62,lie.y);
  if(wet){
   vec3 n=normalize((INV_VIEW_MATRIX*vec4(NORMAL,0.0)).xyz);
-  float torn=texture(billow_tile,own.xy*1.3+own.z*0.7+pick.xy).r-0.5;
+  // The noise is read coarse, or the light would lie on the lump like hair.
+  float torn=textureLod(billow_tile,own.xy*0.42+own.zx*0.31+pick.xy,2.0).r-0.5;
+  float spot=textureLod(billow_tile,own.xz*0.16+pick.yz,3.0).r-0.5;
   float edge=1.0-abs(dot(normalize(NORMAL),VIEW));
-  float gleam=smoothstep(0.52,0.86,edge)*smoothstep(0.30,0.75,n.y)*smoothstep(-0.06,0.14,torn);
-  vec3 lump=vec3(0.040,0.017,0.013)+vec3(0.20,0.105,0.066)*max(0.0,dot(n,vec3(0.80,0.35,-0.48))-0.25+1.2*torn)+vec3(0.50,0.52,0.60)*gleam;
+  float gleam=smoothstep(0.55,0.85,edge)*smoothstep(0.10,0.50,n.y)*mix(0.09,1.0,smoothstep(0.04,0.11,spot));
+  vec3 lump=vec3(0.050,0.026,0.024)+vec3(0.11,0.055,0.036)*max(0.0,dot(n,vec3(0.80,0.35,-0.48))-0.30+2.2*torn)+vec3(0.70,0.77,0.90)*gleam;
   ALBEDO=mix(lump,dust*0.72,0.72*veil);
  }else{
   // Dark at the foot, light towards the raised lip, and a hair of the fire along it.
@@ -975,6 +977,13 @@ func pose(vehicle: Node3D, camera: Camera3D, size: Vector2) -> void:
 	camera.frustum_offset.x += camera.near/focal*drift*drift/(drift+2.2)
 	_lamp_mount.transform = Transform3D(vehicle.basis,vehicle.position-position)
 
+# The wet lumps the painter set at the frame's lower corner, as [where, turn, size]: a heap that steps
+# down to the right, a low ridge to its left, and one more at the edge. All others lie by chance.
+const LUMPS := [
+	[Vector3(-0.810,0.02,-6.254),1.4,0.66],[Vector3(-0.811,0.02,-6.444),0.4,0.56],[Vector3(-0.811,0.02,-6.596),5.2,0.52],
+	[Vector3(-0.736,0.02,-6.384),3.0,0.65],[Vector3(-0.686,0.02,-6.735),2.4,0.77],[Vector3(-0.564,0.02,-6.278),0.8,0.30],
+	[Vector3(-0.613,0.02,-6.285),2.9,0.30],[Vector3(-0.665,0.02,-6.295),4.4,0.30],[Vector3(-0.912,0.02,-6.794),1.9,0.48]]
+
 func _ground() -> void:
 	_dirt_material = ShaderMaterial.new()
 	_dirt_material.shader = Shader.new()
@@ -999,6 +1008,8 @@ func _ground() -> void:
 	rng.seed = 1988
 	# [mesh, how many, across, wet]: the ridge on the far side, stray slabs under the dust, wet lumps
 	for field in [[_slabs(6),60,Vector2(-2.4,0.9),false],[_slabs(4),40,Vector2(0.9,6.4),false],[_lump(),150,Vector2(-2.2,0.7),true]]:
+		# This throw leaves the painter's corner to his own lumps when the title opens, and strews the rest evenly.
+		if field[3]: rng.seed = 263
 		var crust := MultiMesh.new()
 		crust.transform_format = MultiMesh.TRANSFORM_3D
 		crust.use_colors = true
@@ -1009,10 +1020,10 @@ func _ground() -> void:
 			var at := Vector3(rng.randf_range(field[2].x,field[2].y),0.03,rng.randf_range(-8.0,-1.6))
 			var shape := Basis.IDENTITY
 			if field[3]:
-				# The one the painter set at the frame's lower corner, and others behind it.
-				if i == 0: at = Vector3(-0.72,0.02,-6.62)
-				var size := 1.0 if i == 0 else 0.16+0.62*pow(rng.randf(),2.5)
-				shape = Basis(Vector3.UP,rng.randf()*TAU if i else 0.4).scaled(Vector3(1.0,1.15,0.9)*0.1*size)
+				var size: float = LUMPS[i][2] if i < LUMPS.size() else 0.16+0.62*pow(rng.randf(),2.5)
+				var turn: float = LUMPS[i][1] if i < LUMPS.size() else rng.randf()*TAU
+				if i < LUMPS.size(): at = LUMPS[i][0]
+				shape = Basis(Vector3.UP,turn).scaled(Vector3(1.0,1.15,0.9)*0.1*size)
 			crust.set_instance_transform(i,Transform3D(shape,at))
 			crust.set_instance_color(i,Color("2e170d").lerp(Color("9c5e3b"),pow(rng.randf(),2.0)))
 			crust.set_instance_custom_data(i,Color(at.z,rng.randf(),0,0))
