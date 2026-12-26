@@ -389,12 +389,12 @@ void sky(){
   // transparent in flakes, rather than tinting the whole bank red.
   vec2 split=mix(wind,q,0.42)+vec2(0.026,-0.028)*(twist-0.5);
   float fringe=pc_gaussian((split.x-0.881)/0.029)*pc_gaussian((split.y-0.486)/0.031);
-  float coal_vein=smoothstep(0.447,0.651,0.55*wisp+0.45*twist+0.11*(detail-0.49));
+  float coal_vein=smoothstep(0.30,0.82,0.62*wisp+0.38*twist+0.11*(detail-0.49));
   float depth=smoothstep(0.732,0.957,wind.x)*smoothstep(0.297,0.433,wind.y);
   plume*=1.0-0.39*depth-0.321*distant*(1.0-coal_vein);
   plume+=vec3(0.044,0.012,0.023)*distant+vec3(0.037,0.019,0.056)*depth;
-  plume+=vec3(0.391,0.045,0.021)*coal_vein*(0.499*distant+1.777*fringe);
-  plume+=vec3(0.466,0.028,0.02)*fringe;
+  plume+=vec3(0.391,0.045,0.021)*coal_vein*(0.499*distant+0.35*fringe);
+  plume+=vec3(0.466,0.028,0.02)*0.25*fringe;
   float foldover=pc_gaussian((q.x-0.935)/0.114)*pc_gaussian((q.y-0.419-0.17*(0.914-q.x))/0.053);
   plume*=vec3(1.0)-vec3(0.73,0.497,0.451)*foldover;
   plume+=vec3(0.129,0.016,0.024)*pc_gaussian((q.x-0.915)/0.087)*pc_gaussian((q.y-0.354)/0.048);
