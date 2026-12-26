@@ -1942,10 +1942,6 @@ func _commit() -> void:
 			_chest_guard = node
 		if _portrait_skin and entry.mat.has_meta("hand_contact"):
 			node.transform = _hand_contact()
-			if entry.mat.has_meta("trigger_housing"):
-				# A slim housing between the gloves, not a box he is carrying.
-				var slim := Basis.from_scale(Vector3(0.62,0.5,0.62))
-				node.transform *= Transform3D(slim,GRIP_CENTRE-slim*GRIP_CENTRE)
 		entry.frame.add_child(node)
 		# Add runtime skin weights after matching the unchanged Blender buffers.
 		# Working if all authored batches still match and the rest pose is exact.
@@ -4484,15 +4480,15 @@ func _roof_stowage(f: Node3D, enamel: Material, band: Material, recess: Material
 	for x in [0.713,0.77]:
 		cylinder(f,0.008,0.015,Vector3(x,1.218+0.15*(x-0.713),-0.946),band,Vector3(PI/2,0,0),8)
 
-# The commander's handles are part of the gun: one steel arm runs from the
-# trigger housing between the gloves down to a pivot on the cradle.
+# The commander's handles are part of the gun: the bar between his gloves runs
+# straight on, in front of his sleeve, to a collar on the cradle's upright.
 func _cover_grip_arm(f: Node3D, band: Material, recess: Material) -> void:
-	var near := _hand_contact()*GRIP_CENTRE
-	var pivot := Vector3(0.628,1.19,-0.352)
-	var run := pivot-near
-	var arm := Transform3D(Basis.looking_at(run,Vector3.UP),near.lerp(pivot,0.5))
-	_add(f,_chamfer_box(Vector3(0.036,0.052,run.length()),0.008),arm,band)
-	cylinder(f,0.036,0.062,pivot,recess,arm.basis.get_euler()+Vector3(0,0,PI/2),20)
+	var contact := _hand_contact()
+	var right := contact*Vector3(0.74,1.325,0.02)
+	var upright := Vector3(0.757,1.322,-0.408)
+	_limb(f,contact*Vector3(0.98,1.305,0.3),right,0.019,band)
+	_limb(f,right,upright,0.019,band)
+	_limb(f,right.lerp(upright,0.84),upright,0.028,recess)
 
 # A turned metal part along -z, from an outline of (radius, distance) pairs that runs along
 # the outer wall, over the lip and back down the bore. Shallow bends shade smoothly.
@@ -4988,7 +4984,7 @@ func _crew() -> void:
 	var grip_block := material(Color("121311"),0.7,0.16)
 	grip_steel.set_meta("hand_contact",true)
 	grip_block.set_meta("hand_contact",true)
-	grip_block.set_meta("trigger_housing",true)
+	grip_block.set_meta("range_only",true)
 	_limb(c,Vector3(0.98,1.305,0.3),Vector3(0.74,1.325,0.02),0.012,grip_steel)
 	for hand in [Vector3(0.98,1.34,0.3),Vector3(0.74,1.36,0.02)]:
 		_limb(c,hand-Vector3.UP*0.038,hand+Vector3.UP*0.038,0.013,grip_steel)
