@@ -3736,16 +3736,24 @@ func _prepare_trim(node: MeshInstance3D, surface: StandardMaterial3D) -> void:
 	if surface.albedo_color.s > 0.36 or surface.albedo_color.v > 0.62: return
 	var oxide := _trim_steel(surface.albedo_color)
 	var studs := surface.has_meta("side_studs")
-	if (studs or surface==metal) and node.get_parent()==turret_root:
+	var grips := surface.has_meta("hand_contact")
+	if grips or ((studs or surface==metal) and node.get_parent()==turret_root):
 		var data := node.mesh.surface_get_arrays(0)
 		var vertices: PackedVector3Array = data[Mesh.ARRAY_VERTEX]
 		for i in vertices.size():
-			if studs:
+			if grips:
+				# One plain bar. The two upright handles stay inside it, so no peg is left
+				# standing when he lifts a hand to his headset.
+				vertices[i].y = minf(vertices[i].y,1.311 if vertices[i].x>0.86 else 1.331)
+			elif studs:
 				if vertices[i].z < -1.9:
 					vertices[i].z += 0.80 if vertices[i].x>0.0 else 1.55
 			elif vertices[i].x < -1.7 and vertices[i].z < 0.0:
 				# No loose rail end may show past the far cheek.
 				vertices[i].z += 1.85
+			elif absf(vertices[i].x-1.0)<0.04 and absf(vertices[i].z-1.42)<0.04 and vertices[i].y>0.76:
+				# The box has one mast behind the hatch lid. Fold this second post away.
+				vertices[i] = Vector3(1.0,0.6,1.42)
 		data[Mesh.ARRAY_VERTEX] = vertices
 		var moved := ArrayMesh.new()
 		moved.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,data)
@@ -4528,38 +4536,28 @@ func _cover_side(f: Node3D, enamel: Material, recess: Material) -> void:
 	_limb(f,Vector3(1.855,0.719,2.092),Vector3(1.8,0.73,2.092),0.01,band)
 
 # The commander's round hatch lid, locked open behind the seat. Its inner face looks
-# forward: a rolled rim, the seal in its groove and a shallow domed pad.
-func _hatch_lid(f: Node3D, steel: Material, recess: Material) -> void:
+# forward: one solid domed plate with a rolled rim.
+func _hatch_lid(f: Node3D, steel: Material) -> void:
 	var pose := Transform3D(Basis.from_euler(Vector3(-0.15,-0.31,0.0)),Vector3(1.004,1.321,0.926))
 	_turned(f,[Vector2(0.0,-0.052),Vector2(0.19,-0.052),Vector2(0.232,-0.041),Vector2(0.244,-0.029),
-		Vector2(0.244,0.024),Vector2(0.236,0.034),Vector2(0.213,0.034),Vector2(0.206,0.027),
-		Vector2(0.206,0.002)],pose,steel,64)
-	_turned(f,[Vector2(0.206,0.002),Vector2(0.173,0.002)],pose,recess,64)
-	_turned(f,[Vector2(0.173,0.002),Vector2(0.168,0.017),Vector2(0.158,0.023),
-		Vector2(0.09,0.031),Vector2(0.0,0.034)],pose,steel,64)
-	# Grab handle on the pad, and two arms down to the hinge on the roof.
+		Vector2(0.244,0.024),Vector2(0.236,0.033),Vector2(0.219,0.036),Vector2(0.213,0.031),
+		Vector2(0.196,0.031),Vector2(0.15,0.037),Vector2(0.08,0.042),Vector2(0.0,0.044)],pose,steel,64)
+	# Two arms down to the hinge on the roof.
 	for side in [-1.0,1.0]:
-		_limb(f,pose*Vector3(0.062*side,0.088,-0.022),pose*Vector3(0.062*side,0.088,-0.062),0.0085,recess)
 		_add(f,_chamfer_box(Vector3(0.044,0.35,0.046),0.008),pose.translated_local(Vector3(0.088*side-0.1,-0.322,0.02)),steel)
-	_limb(f,pose*Vector3(-0.062,0.088,-0.062),pose*Vector3(0.062,0.088,-0.062),0.0085,recess)
 	_limb(f,pose*Vector3(-0.25,-0.44,0.02),pose*Vector3(0.05,-0.44,0.02),0.034,steel)
 
 func _roof_stowage(f: Node3D, enamel: Material, band: Material, recess: Material,
-		pewter: Material, oxide: Material, trim: Material) -> void:
-	_hatch_lid(f,oxide,recess)
+		oxide: Material, trim: Material) -> void:
+	_hatch_lid(f,oxide)
 	# Low folded plinth below the gasket, tucked against the rim.
 	extrude_x(f,[Vector2(-1.102,0.836),Vector2(-1.108,0.725),
 		Vector2(-0.427,0.717),Vector2(-0.447,0.848)],0.687,1.184,recess)
-	_limb(f,Vector3(0.774,0.997,-1.083),Vector3(0.777,0.797,-1.122),0.019,trim)
-	_limb(f,Vector3(0.729,0.807,-1.103),Vector3(1.181,0.801,-1.114),0.013,trim)
-	for y in [0.867,0.951]:
-		cylinder(f,0.014,0.025,Vector3(0.758,y,-1.143),pewter,Vector3(PI/2,0,0),8)
 	# A dark rebate and folded perimeter close the front of the plinth.
 	var inset := Transform3D(Basis(Vector3.UP,0.166),Vector3(0.694,0.905,-1.117))
 	_add(f,_chamfer_box(Vector3(0.206,0.217,0.132),0.012),inset,recess)
 	_add(f,_chamfer_box(Vector3(0.19,0.195,0.023),0.009),inset.translated_local(Vector3(0,0,-0.068)),oxide)
 	_add(f,_chamfer_box(Vector3(0.173,0.169,0.022),0.007),inset.translated_local(Vector3(0,0,-0.077)),recess)
-	_limb(f,inset*Vector3(-0.064,0.004,-0.096),inset*Vector3(0.064,0.004,-0.096),0.006,trim)
 	# Box-section stay running down the left edge, in front of the fabric.
 	var upright := Transform3D(Basis.from_euler(Vector3(0.122,-0.324,0.465)),Vector3(0.666,1.367,-0.806))
 	_add(f,_chamfer_box(Vector3(0.117,0.185,0.103),0.01),
@@ -4714,7 +4712,7 @@ func _dress_roof() -> void:
 	# Shadow boxes, catches, curved cloth straps and the worn return
 	# bridge the gaps between the two hatches at the low cover angle.
 	var trim := material(Color("2d2c2a"),0.81,0.19)
-	_roof_stowage(f,enamel,band,recess,pewter,oxide,trim)
+	_roof_stowage(f,enamel,band,recess,oxide,trim)
 	_cover_grip_arm(f,band,recess)
 	var strap := material(Color("0d0b0a"),0.95)
 	strap.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
@@ -4765,8 +4763,6 @@ func _dress_roof() -> void:
 	_turned(f,[Vector2(0.0,-0.258),Vector2(0.05,-0.258),Vector2(0.05,-0.236),Vector2(0.031,-0.226),
 		Vector2(0.031,0.196),Vector2(0.041,0.202),Vector2(0.041,0.252),Vector2(0.034,0.258),Vector2(0.0,0.258)],
 		mast*Transform3D(Basis(Vector3.RIGHT,PI/2),Vector3.ZERO),oxide,24)
-	# End the short post below the helmet skyline as in the cover.
-	cylinder(f,0.039,0.095,Vector3(1.0,1.26,1.42),band)
 
 # In the painted view the tall, dark case is nearly edge-on, clear
 # of the white cuff. Carry the pressed ribs with the case at all times.
@@ -4858,13 +4854,10 @@ func _cover_inlay(pose: Transform3D, large: bool) -> void:
 		cylinder(f,0.019,0.002,end.origin,inset,end.basis.orthonormalized().get_euler(),24)
 		# Narrow vertical return, dark at the foot with a little worn
 		# gold showing through the break between its two raised edges.
-		var heel := Vector3(0.876,1.168,-0.381)
+		var heel := Vector3(0.853,1.03,-0.366)
 		var peak := Vector3(0.958,1.66,-0.434)
 		_limb(f,heel,peak,0.023,steel)
 		_limb(f,heel+Vector3.FORWARD*0.106,peak+Vector3.FORWARD*0.073,0.022,inset)
-		for a in [0.207,0.56,0.89]:
-			var pin := heel.lerp(peak,a)
-			_limb(f,pin+Vector3.FORWARD*0.016,pin+Vector3.FORWARD*0.089,0.013,steel)
 		_portrait_case = Node3D.new()
 		_roof_portrait.add_child(_portrait_case)
 		var raised := Node3D.new()
@@ -5169,8 +5162,8 @@ func _crew() -> void:
 	pane.set_meta("pane_normal",sight*Vector3.FORWARD)
 	_add(c,_box_mesh(Vector3(0.22,0.16,0.018)),Transform3D(sight,sight_at+sight*Vector3(0,0,-0.156)),pane)
 	c = support
-	# Bracket carrying the sight box off the gun cradle.
-	_limb(c,Vector3(0.747,1.302,-0.387),Vector3(0.701,1.508,-0.56),0.018,metal)
+	# Bracket carrying the sight box off the gun cradle. The title's gun stands on its own mount.
+	if _roof_portrait == null: _limb(c,Vector3(0.747,1.302,-0.387),Vector3(0.701,1.508,-0.56),0.018,metal)
 	if _portrait_case != null: c = _portrait_case
 	_add(c,_chamfer_box(Vector3(0.12,0.18,0.28),0.010),Transform3D(Basis(),Vector3(0.93,1.2,-0.3)),material(Color("1d1e1a")))
 	# Loader leans from the hips, with the neck extending naturally above the lowered
