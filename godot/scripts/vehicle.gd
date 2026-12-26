@@ -495,8 +495,13 @@ void fragment(){
    if(side_plate && lp.x< -0.32 && lp.y<0.79 && ln.y<0.8){
     // The far cheek is the same rough casting, but too far off to resolve
     // its relief. Carry the grain in tone, spaced wider across than down.
-    vec2 pitting=vec2(w.x>w.z ? lp.z : lp.x,lp.y)*vec2(56.0,125.0);
-    float cast_grain=0.76+0.30*noise(pitting)+0.18*noise(2.0*pitting+3.0);
+    // Each size of grain fades as it nears a pixel, so it cannot crawl.
+    vec2 pitting=vec2(w.x>w.z ? lp.z : lp.x,lp.y)*vec2(17.0,31.0);
+    float cast_grain=1.0;
+    for(int i=0;i<3;i++){
+     float size=exp2(float(i));
+     cast_grain+=0.24*(noise(size*pitting+3.0*float(i))-0.5)*(1.0-smoothstep(0.9,1.9,31.0*size*pixel));
+    }
     ALBEDO*=cast_grain;
     EMISSION*=cast_grain;
    }
