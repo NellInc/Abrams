@@ -14,7 +14,10 @@ static func preload_faces() -> void:
 	image.generate_mipmaps()
 	portraits=ImageTexture.create_from_image(image)
 
-const NECK := Vector3(0.0,192.0,61.5)
+const NECK := Vector3(1.0,110.0,84.0)
+# The same point in the Mi-24V of the detailed tiers. Its pilot sits
+# further forward and lower than in the Standard model.
+const DETAILED_NECK := Vector3(0.0,192.0,61.5)
 # Passenger eye line and portrait scale in each authored cabin. The driver
 # sits opposite at -x. Aircraft retain their tandem layout and neck pivot.
 const STYLES := [137,141,143,159]
@@ -27,8 +30,8 @@ const ROAD := {
 const WINDOWS := ["truck_split_windscreen","truck_cab_sideglass","btr_crew_windscreen",
 	"brdm_broad_crew_windscreen","brdm_crew_side_glass"]
 
-static func pivot(shape: int) -> Vector3:
-	if shape not in ROAD: return NECK
+static func pivot(shape: int, detailed := false) -> Vector3:
+	if shape not in ROAD: return DETAILED_NECK if detailed else NECK
 	var seat: Vector4 = ROAD[shape]
 	return Vector3(seat.x,seat.y,seat.z)
 

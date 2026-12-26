@@ -132,7 +132,7 @@ func _tripo_model(shape: int) -> Node3D:
 		return actor
 	if actor is CabinActor:
 		actor.shell = actor.get_child(0) as MeshInstance3D
-		actor.pivot = CabinActor.Crew.pivot(shape)
+		actor.pivot = CabinActor.Crew.pivot(shape, true)
 	var contact := MeshInstance3D.new()
 	if not _contact_mesh:
 		_contact_mesh = PlaneMesh.new()

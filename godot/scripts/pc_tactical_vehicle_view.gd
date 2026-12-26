@@ -384,7 +384,7 @@ func prepare_object(assets:RefCounted,object:Dictionary,frame:Dictionary,owner:i
 					if crew.materials.is_empty():
 						var gb: Basis = fit.basis
 						var go: Vector3 = fit.origin
-						crew.observe(-(gb.inverse()*go)-HindCrew.pivot(shape))
+						crew.observe(-(gb.inverse()*go)-HindCrew.pivot(shape, true))
 				var strict_cov:bool=shape not in assets.ROSTER_SHAPES
 				count=_submit_tripo_record(assets,tripo_rec,shape,fit,owner,ownership,basis,strict_cov,crew)
 				# Attach live breathing/grazing MillOS cow atop the Tripo Farm grass!
