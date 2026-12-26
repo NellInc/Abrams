@@ -3305,7 +3305,7 @@ void fragment(){
   ROUGHNESS=mix(mix(ROUGHNESS,0.36,gloss),1.0,occlusion);
   if(rubber) ROUGHNESS=max(ROUGHNESS,0.79-0.22*packed_mud);
   EMISSION=vec3(0.069,0.04,0.037)*gloss*(1.0-lip)*(1.0-occlusion);
-  ALBEDO*=vec3(0.57,0.60,0.76);
+  ALBEDO*=vec3(0.61,0.605,0.60);
   if(crown){
    // The rearmost corner of each lug traps clay. The centre
    // ridge breaks into two short, slanting reflective facets.
@@ -3315,9 +3315,9 @@ void fragment(){
    float body=smoothstep(0.01,0.18,dist)*(1.0-0.48*mud);
    float patina=clamp(0.66*coarse+0.22*fine+0.12*grain,0.0,1.0);
    float catchlight=smoothstep(0.414,0.79,patina)*body*(0.51+1.53*bevel);
-   ALBEDO=mix(vec3(0.11,0.105,0.124),vec3(0.203,0.17,0.15),mud*0.81)*(0.59+0.29*body+0.21*grain);
+   ALBEDO=mix(vec3(0.112,0.107,0.100),vec3(0.203,0.17,0.15),mud*0.81)*(0.59+0.29*body+0.21*grain);
    ALBEDO*=vec3(0.941,0.81,0.735)*(0.87+0.19*bevel+0.23*fine);
-   EMISSION=(vec3(0.064,0.05,0.051)*body+vec3(0.119,0.115,0.128)*catchlight)*(1.0-occlusion);
+   EMISSION=(vec3(0.060,0.052,0.046)*body+vec3(0.121,0.117,0.108)*catchlight)*(1.0-occlusion);
    EMISSION+=vec3(0.15,0.114,0.082)*relief_edge*body*smoothstep(0.39,0.656,fine);
    EMISSION+=vec3(0.078,0.027,0.017)*mud*(1.0-body)*grain;
    // A narrow pool of reflected sky under each rolled fender.
@@ -3327,8 +3327,8 @@ void fragment(){
    float shaded=smoothstep(0.004,0.288,lane.x)*(1.0-0.321*arch);
    ALBEDO*=1.0-0.65*shaded;
    EMISSION*=1.0-0.55*shaded;
-   EMISSION+=vec3(0.069,0.068,0.088)*shoulder*(0.51+0.49*lane.y)*arch*(0.55+0.69*body+0.34*bevel);
-   EMISSION+=vec3(0.042,0.038,0.048)*shoulder*(1.0-occlusion)*smoothstep(0.21,0.48,height)*(1.0-arch)*body;
+   EMISSION+=vec3(0.073,0.070,0.066)*shoulder*(0.51+0.49*lane.y)*arch*(0.55+0.69*body+0.34*bevel);
+   EMISSION+=vec3(0.042,0.040,0.037)*shoulder*(1.0-occlusion)*smoothstep(0.21,0.48,height)*(1.0-arch)*body;
    // The middle split fills with earth, while the short worn
    // ends catch the warm reflected light from adjacent links.
    float key=1.0-smoothstep(0.017,0.099,abs(lane.x));
@@ -3354,7 +3354,7 @@ void fragment(){
    EMISSION+=vec3(0.097,0.047,0.027)*shelter*(0.25+0.94*earthlight);
    // A muted flash of sky traces the roll into the foreground.
    float roll=smoothstep(0.376,0.585,height)*(1.0-smoothstep(0.59,0.69,height));
-   EMISSION+=vec3(0.065,0.062,0.088)*roll*shoulder*(0.62+0.38*lane.y)*(0.23+0.65*body+0.38*gleam);
+   EMISSION+=vec3(0.069,0.066,0.062)*roll*shoulder*(0.62+0.38*lane.y)*(0.23+0.65*body+0.38*gleam);
    EMISSION*=1.0-0.22*smoothstep(0.238,0.442,height)*(1.0-smoothstep(0.645,0.743,height));
    // Cool reflected sky on the turning run, soot and packed soil
    // in the lee of each mudguard. Keep the far run in deeper shade.
