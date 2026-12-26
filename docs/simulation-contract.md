@@ -96,6 +96,16 @@ a broader lower jaw, curved lip contours, a philtrum and restrained nostril and
 mouth-cavity colour. The exact crew joint dictionaries and gaze vectors remain
 unchanged, as do the cover camera, lighting and armour geometry.
 
+The polish of 26 December 2026 (its evidence is in `docs/WORK_LEDGER.md`)
+replaces parts of these passes on the title only. The commander's vest, webbing
+and shoulder caps are still built but hidden: he wears the box art's white shirt
+with a drawn button front, and both gloves hold one bar that runs to his machine
+gun. The smoke launchers and the loose fittings round his hatch are gone; the
+open hatch lid and the sensor mast stand where the box has them. Each mudguard
+is a rolled upper sheet and a flat lower one, and the armour has a plain steel
+grain and its own light layer. Crew joints, faces, movement, track shoes and the
+cover's composition are unchanged.
+
 The existing Camera Motion setting also freezes the cover's particle systems,
 sky clock and firelight variation. Entering the range hides the cover and stops
 its particles; returning restores the atmosphere. These are presentation-only

@@ -11667,8 +11667,9 @@ as they were. Fittings were taken out, hidden or built new; they are listed belo
 * **Dust** (`36ea982`): the patch over the far side of the turret is gone, and there are about half as many specks,
   smaller.
 * **Roof** (`23d5f90`): out went the rolled pack behind the commander, which read as a rucksack, the stand under his
-  handles, the ammunition belt and some loose fittings. In came an open hatch lid, a sensor mast and panes in the vision
-  blocks. The shared tank's own hatch disc is folded away on the title. The machine gun is narrower.
+  handles, the ammunition belt and some loose fittings. In came an open hatch lid, a sensor mast and panes in the
+  vision blocks. The lid behind the commander's shoulder and the mast to its left are both on the box, in those
+  places, so they stay. The shared tank's own hatch disc is folded away on the title. The machine gun is narrower.
 * **One bar** (`83d2805`) runs from the commander's gloves to his gun, as on the box.
 * **Gunsight** (`8fb655c`): a plain dark pane. Its glass held a shape like a small helmeted head.
 * **Bag and roll** (`f3638c6`): gone from under the gunsight, where they read as a third person with a box for a head.
@@ -11733,8 +11734,10 @@ there, so that report was wrong. What was left, and why:
   366,447 triangles; it drew 414,423.
 * **Every version in between** was rendered without a script or shader error, each of the seventeen in the second round
   on its own.
-* **Looked at.** The final title at 2560 by 1440, whole at 2, 5 and 8 s, and in tiles at 2.6 times at 2 and 8 s. The
-  picture at 12 s was looked at just before the last two small fixes, not after them.
+* **Looked at.** The committed files at 2560 by 1440 and 2, 5, 8 and 12 s, whole, and enlarged by the camera: the crew
+  two and a half times, the front from mudguard to mudguard twice. The first report's two leftovers, the streak on the
+  lamp and the rough strip down the left of the near mudguard, were compared with the first round's picture at three
+  times. The post, the lid and the ammunition box beside the gun were compared with the box art.
 * **Tests.** The eleven headless checks that load this tank pass on the folder as it stood after the last commit, with
   no script error: simulation (1,810), play menu (547), front door (140), Blue Hour (2,046), Tactical world (176),
   Tactical scaling (80), field endurance (71), wreck continuity (18), surface bounce (18), range coach and geometry.
