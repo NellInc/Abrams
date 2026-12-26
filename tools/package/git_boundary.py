@@ -53,7 +53,8 @@ WEB_GENERATED = 'website/dist/play/.generated/'
 WEB_ZIPS = {'python-source.zip', 'pyodide/python_stdlib.zip'}
 WEB_ASSET_ZIP = re.compile(r'remaster-assets-[0-9]{2}\.zip\Z')
 WEB_WASM = WEB_GENERATED + 'godot/index.wasm'
-WEB_WASM_SHA256 = 'fc74679e3b97f76878947fcd4fbe1268cbfa6188182a2e33bbc3f5dc9bfa57d0'
+WEB_WASM_SHA256 = {'fc74679e3b97f76878947fcd4fbe1268cbfa6188182a2e33bbc3f5dc9bfa57d0',  # Godot 4.7.2, in the history
+                   'ff9a6dd128625680e56144c68144397c3ae8118f7b4af23ade85e5adee4446e0'}  # Godot 4.8
 PUBLICATION = 'tools/package/web-publication.json'
 # A person's own mailbox is private although it is no credential. Tools read
 # account names from an ignored local file (see tools/ultra_accounts.py).
@@ -303,9 +304,9 @@ def inspect_blob(data, known_hashes, name=None, publication=None, published=Fals
         return historical_archive_problem(data, known_hashes, publication or load_publication())
     if kind:
         return inspect_public_web_zip(data, kind, known_hashes, publication)
-    # This exact pinned Godot 4.7.2 binary includes a false-positive key
-    # header sequence. New engine bytes must be reviewed rather than bypassed.
-    if name == WEB_WASM and digest == WEB_WASM_SHA256:
+    # These exact pinned Godot binaries include the headers of private keys as
+    # bare text labels, with no key. New engine bytes must be reviewed rather than bypassed.
+    if name == WEB_WASM and digest in WEB_WASM_SHA256:
         return None
     if secret_match(data):
         return 'credential signature'

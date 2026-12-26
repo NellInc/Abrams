@@ -209,7 +209,7 @@ class GitBoundaryTests(unittest.TestCase):
         self.add(PREFIX + 'remaster-assets-00.zip', archive(art))
         wasm = b'\x00asm\x01\x00\x00\x00' + b'ghp_' + b'A' * 36
         self.add(PREFIX + 'godot/index.wasm', wasm)
-        with patch.object(boundary, 'WEB_WASM_SHA256', sha(wasm)):
+        with patch.object(boundary, 'WEB_WASM_SHA256', {sha(wasm)}):
             self.assertEqual(self.check(), [])
         self.assertIn((PREFIX + 'godot/index.wasm', 'credential signature'), self.check())
         self.add(PREFIX + 'remaster-assets-01.zip', archive(('local-art/../../GAME/SIM.EXE', b'private')))
