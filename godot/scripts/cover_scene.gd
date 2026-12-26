@@ -935,15 +935,11 @@ func _cloud_texture(clods := false, wisp := false) -> ImageTexture:
 				a = (0.128+0.87*curl)*smoothstep(0.025,0.82,falloff)
 				shade = 0.391+0.619*n+0.354*grain+0.143*curl
 			elif clods:
-				# Ragged holes between clumps, with much smaller satellite
-				# droplets. A thin upper edge catches the orange backlight.
-				var crumb := 0.829*n+0.171*grain
-				var ridge := noise.get_noise_2d(x,y-1.14)*0.5+0.5
-				var fleck := smoothstep(0.688,0.796,grain)*smoothstep(0.52,0.83,n)
-				a = smoothstep(0.544,0.628,crumb)*smoothstep(0.06,0.64,falloff)
-				a = maxf(a,fleck*falloff)
-				shade = 0.099+0.284*grain+0.407*n+9.81*maxf(0.0,n-ridge)
+				# Soft clumps of earth. Sharp holes with thin lit edges looked like hair.
+				a = smoothstep(0.50,0.75,0.84*n+0.16*grain)*smoothstep(0.04,0.62,falloff)
+				shade = 0.15+0.27*grain+0.47*n
 			image.set_pixel(x,y,Color(shade,shade,shade,a))
+	if clods: image.generate_mipmaps()
 	return ImageTexture.create_from_image(image)
 
 func _dust() -> void:
@@ -1271,7 +1267,7 @@ func _mud_spray() -> void:
 		var backlit: bool = spec[0].x > 2.0 or foreground
 		clump.size = Vector2(0.24,0.24)
 		if broken:
-			clump.size = Vector2(0.387,0.267) if backlit else Vector2(0.437,0.306)
+			clump.size = Vector2.ONE*(0.33 if backlit else 0.37)
 		clump.material = crumbled if broken else puff_material
 		spray.mesh = clump
 		spray.amount = (182 if foreground else 69) if broken else 85
