@@ -3656,79 +3656,37 @@ void fragment(){
  vec2 view=ray.xy*vec2(0.29,-0.55);
  // Late-eighties cover art: smoked, almost opaque glass behind a
  // blackened metal lip. The sky is reflected, never a luminous overlay.
- vec2 q=p;
- vec2 disc=q*vec2(1.375,1.0);
- float r=length(disc);
- float f=clamp(fwidth(r),0.004,0.15);
- float lens=hero ? 1.0-smoothstep(0.665-f,0.665+f,r) : 0.0;
- float surround=hero ? 1.0-smoothstep(0.838-f,0.838+f,r) : 0.0;
  float fine=1.0-smoothstep(0.025,0.105,length(fwidth(p)));
  vec2 sky=vec2(0.68,0.44)+p*vec2(0.17,0.22)+view*0.53;
  sky+=vec2(0.035*sin(0.39*drift),0.047*sin(0.31*drift+0.7*p.x));
  vec3 smoke=texture(sky_plate,sky).rgb;
- vec3 curved=texture(sky_plate,sky+disc*(0.22-0.105*r*r)-view*0.29).rgb;
  float fleck=texture(sky_plate,vec2(0.52,0.43)+p*vec2(0.31,0.24)).g;
- float top=1.0-smoothstep(-0.45,0.19,q.y+0.18*q.x);
+ float top=1.0-smoothstep(-0.45,0.19,p.y+0.18*p.x);
  float ledge=1.0-smoothstep(0.53,0.98,-p.y);
  float seal=smoothstep(0.0,0.25,-d);
- float rim=exp(-abs(r-0.806)*68.0)+0.57*exp(-abs(r-0.696)*94.0);
- float sweep=clamp(0.49+dot(disc/max(r,0.001),vec2(0.54,-0.69)),0.0,1.0);
- vec3 frame=vec3(0.079,0.073,0.061)*(0.8+0.58*fleck);
- frame+=vec3(0.31,0.272,0.214)*rim*(0.28+0.72*sweep);
- frame*=1.0-0.69*exp(-abs(r-0.746)*112.0)*fine;
- float slot=min(abs(disc.x),abs(disc.y));
- frame*=1.0-0.83*(1.0-smoothstep(0.017,0.026,slot))*smoothstep(0.72,0.75,r)*fine;
- float band=disc.y+0.14*disc.x-0.24*r*r+view.y*1.1;
  vec3 glass=mix(vec3(0.039,0.043,0.044),vec3(0.116,0.151,0.152),top);
  glass+=smoke*vec3(0.22,0.195,0.158)*(0.21+0.79*top);
- vec3 mineral=mix(vec3(0.032,0.029,0.028),vec3(0.144,0.109,0.071),smoothstep(0.03,0.56,band));
- mineral+=curved*vec3(0.50,0.54,0.48)*(1.0-smoothstep(-0.38,0.01,band));
- mineral+=vec3(0.164,0.213,0.235)*smoothstep(0.125,0.62,-band);
  if(hero){
-  // A cool sky return under the projecting shade. Keep the warm
-  // horizon and the curved centre legible inside the square rebate.
-  vec3 pearl=vec3(0.141,0.163,0.17)*(0.71+0.37*fleck+0.63*top);
-  glass+=pearl;
-  mineral+=pearl*(0.88-0.26*r);
-  frame+=pearl*0.27;
- }
- mineral+=vec3(0.43,0.253,0.10)*exp(-abs(band+0.16+curved.g*0.13)*22.0);
- mineral*=1.0-0.72*smoothstep(0.47,0.69,r);
- vec2 glint=(disc-vec2(-0.145,-0.33)+view*0.42);
- glint.x+=0.54*glint.y;
- float spread=1.0+48.0*f*f;
- mineral+=vec3(0.99,0.84,0.60)*exp(-dot(glint,glint*vec2(96.0,580.0))/spread)/spread;
- mineral+=vec3(0.31,0.185,0.068)*exp(-abs(r-0.623)*66.0)*(1.0-sweep);
- vec3 coat=mix(glass,frame,surround);
- coat=mix(coat,mineral,lens);
- if(hero){
+  // A cool sky return under the projecting shade.
+  glass+=vec3(0.141,0.163,0.17)*(0.71+0.37*fleck+0.63*top);
   // Two reflected banks of smoke continue across the face of the glass.
   float flare=exp(-abs(p.y+0.087*p.x-0.617+0.097*view.x)*11.0);
   float brow=exp(-abs(p.y-0.031*p.x-0.007+0.082*view.x)*14.0);
-  coat+=vec3(0.364,0.195,0.066)*flare+vec3(0.177,0.159,0.136)*brow;
+  glass+=vec3(0.364,0.195,0.066)*flare+vec3(0.177,0.159,0.136)*brow;
  }
- coat+=vec3(0.07,0.085,0.092)*exp(-abs(q.x+q.y*0.28+0.59)*14.0)*top;
- coat+=vec3(0.42,0.36,0.22)*smoothstep(0.63,0.96,p.y)*fleck*fine;
- coat+=vec3(0.37,0.38,0.33)*exp(-abs(d+0.036)*118.0)*smoothstep(-0.1,0.74,p.y-p.x)*fine;
+ glass+=vec3(0.07,0.085,0.092)*exp(-abs(p.x+p.y*0.28+0.59)*14.0)*top;
+ glass+=vec3(0.42,0.36,0.22)*smoothstep(0.63,0.96,p.y)*fleck*fine;
+ glass+=vec3(0.37,0.38,0.33)*exp(-abs(d+0.036)*118.0)*smoothstep(-0.1,0.74,p.y-p.x)*fine;
  float lip=exp(-abs(d-0.043)*42.0)*(0.48+0.92*fleck);
  float inset=opening*(0.42+0.58*seal)*(0.52+0.48*ledge);
- // Perturb the highlight around the glass dome and the stepped rim.
- vec3 dx=dFdx(VERTEX),dy=dFdy(VERTEX);
- vec3 tx=cross(dy,NORMAL),ty=cross(NORMAL,dx);
- float area=dot(dx,tx);
- float h=0.00085*rim*fine;
- vec3 slope=(tx*dFdx(h)+ty*dFdy(h))*sign(area)/max(abs(area),0.000001);
- NORMAL=normalize(NORMAL-clamp(slope,vec3(-0.36),vec3(0.36))*inset);
  ALBEDO=mix(vec3(0.042,0.039,0.032)+lip*vec3(0.19,0.16,0.12),vec3(0.009,0.012,0.013),opening);
- ALBEDO+=vec3(0.078,0.083,0.072)*(surround-lens)*inset;
  AO=0.52+0.48*inset;
- EMISSION=coat*inset*(hero ? 1.19 : 0.61);
- ROUGHNESS=mix(0.62,0.23,opening)+0.29*(surround-lens);
- METALLIC=0.32+0.29*(surround-lens);
+ EMISSION=glass*inset*(hero ? 1.19 : 0.61);
+ ROUGHNESS=mix(0.62,0.23,opening);
+ METALLIC=0.32;
  SPECULAR=0.16;
 }"""
 var _panes: Array[ShaderMaterial] = []
-var _cover_lens: MeshInstance3D
 var _cover_fittings: Node3D
 var _cover_aprons: Node3D
 var _skirt_returns: Array[Node3D] = []
@@ -3739,39 +3697,6 @@ var _chest_guard: Node3D
 var _portrait_trim: Node3D
 var _far_portrait: Node3D
 var _far_trim: Node3D
-
-# Menu-only glass insert. Smooth normals across the curved face, separate
-# rings for the lip and bevel. Share the parent pane's reflection space.
-func _lens_insert(parent: MeshInstance3D, pane: ShaderMaterial, frame: Transform3D) -> MeshInstance3D:
-	const STEPS := 64
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var rings := [Vector2(0,0.005)]
-	for i in range(1,11):
-		var t := i/10.0
-		rings.append(Vector2(0.665*t,0.005-0.003*t*t))
-	rings.append_array([Vector2(0.681,0.006),Vector2(0.704,0.0075),
-		Vector2(0.796,0.0075),Vector2(0.828,0.005),Vector2(0.838,-0.001)])
-	for i in range(1,rings.size()):
-		var step: Vector2 = rings[i]-rings[i-1]
-		var slope := -step.y/(0.08*step.x)
-		for j in STEPS:
-			for k in ([0,1,2] if i==1 else [0,1,2,0,2,3]):
-				var angle := TAU*(j+int(k>=2))/STEPS
-				var dir := Vector2.from_angle(angle)
-				var ring: Vector2 = rings[i if k==1 or k==2 else i-1]
-				var p := dir*ring.x
-				var n := 0.006*ring.x/(0.08*0.665*0.665) if i<=10 else slope
-				st.set_normal(frame.basis*Vector3(-dir.x*n,-dir.y*n,-1).normalized())
-				st.set_uv((Vector2(p.x/1.375,p.y)*0.5+Vector2.ONE*0.5)/Vector2(3,2))
-				st.add_vertex(frame*Vector3(-p.x*0.08,-p.y*0.08,-ring.y))
-	st.index()
-	var insert := MeshInstance3D.new()
-	insert.name = "SmokedGlass"
-	insert.mesh = st.commit()
-	insert.material_override = pane
-	parent.add_child(insert)
-	return insert
 
 func _dress_glass(node: MeshInstance3D, sky: Texture2D) -> void:
 	if node.get_parent()==turret_root:
@@ -3790,8 +3715,6 @@ func _dress_glass(node: MeshInstance3D, sky: Texture2D) -> void:
 	pane.set_shader_parameter("sky_plate",sky)
 	pane.set_shader_parameter("pane_normal",node.material_override.get_meta("pane_normal",Vector3.FORWARD))
 	pane.set_shader_parameter("drift",0.0 if is_nan(_last_cover_time) else _last_cover_time)
-	if node.material_override.has_meta("glass_frame"):
-		_cover_lens = _lens_insert(node,pane,node.material_override.get_meta("glass_frame"))
 	_panes.append(pane)
 	_cover_trim.append({"node":node,"original":node.material_override,"oxide":pane})
 
@@ -4088,7 +4011,6 @@ func set_cover_finish(art: Dictionary) -> void:
 				_cover_trim.append({"node":node,"original":mat,"oxide":_trim_steel(Color("312f2a"))})
 	if not art.is_empty() and _blanket == null: _blanket = _stowed_canvas()
 	if _blanket != null: _blanket.visible = not art.is_empty()
-	if _cover_lens != null: _cover_lens.visible = not art.is_empty()
 	if _cover_fittings != null: _cover_fittings.visible = not art.is_empty()
 	if _chest_guard != null:
 		_chest_guard.position.y = 0.0 if art.is_empty() else -0.134
@@ -5499,7 +5421,6 @@ func _crew() -> void:
 	var pane := _glow(Color("53675b"),0.08)
 	pane.set_meta("cover_pane",true)
 	pane.set_meta("pane_normal",sight*Vector3.FORWARD)
-	pane.set_meta("glass_frame",Transform3D(sight,sight_at+sight*Vector3(0,0,-0.165)))
 	_add(c,_box_mesh(Vector3(0.22,0.16,0.018)),Transform3D(sight,sight_at+sight*Vector3(0,0,-0.156)),pane)
 	c = support
 	# Bracket carrying the sight box off the gun cradle.
