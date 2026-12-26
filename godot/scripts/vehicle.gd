@@ -719,13 +719,14 @@ void fragment(){
  // Paint directly on the bin. Let the chipped silhouette soften as the
  // marks recede, with the same runs and shadows as the surrounding enamel.
  if(smoked_enamel && lp.x>1.80 && ln.x>0.97){
-  vec2 uv=vec2((lp.z-1.267)*0.479,lp.y-0.632+0.027*(lp.z-1.267));
-  float disks=length(vec2(abs(uv.x)-0.062,uv.y))-0.034;
-  float tri=max(0.593-lp.y,lp.y-0.662+0.648*abs(lp.z-0.892));
-  float ink=min(disks,tri)+0.005*(grit-0.5);
+  vec2 uv=vec2((lp.z-0.809)*0.36,lp.y-0.622+0.027*(lp.z-0.809));
+  float disc=length(uv-vec2(0.098,0.0))-0.039;
+  float tile=max(abs(uv.x),abs(uv.y))-0.036;
+  float tri=max(-0.037-uv.y,0.447*(uv.y-0.045+2.0*abs(uv.x+0.098)));
+  float ink=min(min(disc,tile),tri)+0.003*(grit-0.5);
   float aa=clamp(pixel*0.55,0.002,0.014);
   float stamp=(1.0-smoothstep(-aa,aa,ink))*(1.0-0.22*smoothstep(0.81,0.96,fleck)*resolve);
-  ALBEDO=mix(ALBEDO,vec3(0.4,0.231,0.094)*(0.76+0.34*grit),stamp);
+  ALBEDO=mix(ALBEDO,vec3(0.4,0.231,0.094)*(0.88+0.12*grit),stamp);
   EMISSION+=vec3(0.154,0.073,0.023)*stamp;
  }
  if(has_finish && rail_steel){
