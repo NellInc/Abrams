@@ -4184,42 +4184,77 @@ func _turret(rubber: Material, glass: Material) -> void:
 	cylinder(t,0.025,0.5,Vector3(0,1.02,1.4),metal,Vector3.ZERO,6)
 	box(t,Vector3(0.06,0.06,0.26),Vector3(0,1.27,1.4),metal)
 
-# The two pressed guards sag differently. Carry each bend through the
-# section so it catches one continuous reflection around the corner.
+# A pressed sheet swept across the tank. Every row of the section keeps its own normal,
+# so the bend rolls smoothly while folds, ends and flat faces stay crisp.
+func _pressed_sheet(sections: Array, coat: Material) -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_uv(Vector2.ZERO)
+	var facing := []
+	for ring in sections:
+		var turns := []
+		for j in range(1,ring.size()):
+			var run: Vector3 = ring[j]-ring[j-1]
+			turns.append(Vector3(0,-run.z,run.y).normalized())
+		facing.append(turns)
+	for i in range(1,sections.size()):
+		for j in range(1,sections[i].size()):
+			var corner := func(row: int, side: int) -> Array:
+				var turn: Vector3 = facing[row][j-1]
+				var next: int = j-1+(1 if side==1 else -1)
+				if next>=0 and next<facing[row].size() and turn.dot(facing[row][next])>0.8:
+					turn = (turn+facing[row][next]).normalized()
+				return [sections[row][j-1+side],turn]
+			var quad := [corner.call(i-1,0),corner.call(i-1,1),corner.call(i,1),corner.call(i,0)]
+			var order := [0,1,2,0,2,3]
+			var out: Vector3 = (quad[2][0]-quad[0][0]).cross(quad[1][0]-quad[0][0])
+			if out.dot(quad[0][1])<0.0: order = [0,2,1,0,3,2]
+			for k in order:
+				st.set_normal(quad[k][1])
+				st.add_vertex(quad[k][0])
+	for end in [0,sections.size()-1]:
+		var ring: Array = sections[end]
+		var out := Vector3.RIGHT*signf(ring[0].x-sections[sections.size()-1-end][0].x)
+		var centre := Vector3.ZERO
+		for p in ring: centre += p/ring.size()
+		for j in ring.size():
+			var a: Vector3 = ring[j]
+			var b: Vector3 = ring[(j+1)%ring.size()]
+			st.set_normal(out)
+			for p in ([centre,a,b] if (b-centre).cross(a-centre).dot(out)>0.0 else [centre,b,a]): st.add_vertex(p)
+	st.index()
+	_add(_cover_aprons,st.commit(),Transform3D(),coat,"pressed")
+
+# The two guards sit at slightly different heights. Each is one sheet bent over the
+# track, with a flat flap hinged below it.
 func _rolled_guard(side: float, coat: Material, seam: Material, worn: Material) -> void:
 	var upper := []
 	var lower := []
-	var previous := Vector3.ZERO
-	for t: float in [0.0,0.009,0.026,0.051,0.16,0.285,0.49,0.65,0.82,0.91,0.96,0.985,1.0]:
+	var hinge := []
+	for t: float in [0.0,0.012,0.5,0.86,0.93,0.975,1.0]:
 		var x := side*lerpf(1.132 if side>0 else 1.112,1.787,t)
-		var rolled := smoothstep(0.90,1.0,t)
-		var inset := 0.012*(1.0-smoothstep(0,0.026,minf(t,1.0-t)))
-		var dent := 0.006*sin(t*8.2+side)-0.009*exp(-pow((t-0.23)*12.0,2))
-		var crest := 1.358+0.59*dent-0.038*rolled-0.013*t-inset
-		var fall := (0.037 if side>0 else 0.015)*t-0.43*dent
-		var base := NOSE+0.025*rolled
-		var split := 1.146-fall
-		var ring := [Vector3(x,crest-0.019,base+0.287)]
-		for j in 15:
-			var angle := PI*j/28.0
-			var lip := 0.228-inset+0.26*dent
-			ring.append(Vector3(x,lerpf(split+0.059,crest,cos(angle)),base+0.119-lip*sin(angle)))
-		ring.append(Vector3(x,split+0.013+inset,base-0.107+inset))
-		ring.append(Vector3(x,split+inset,base-0.097+inset))
-		ring.append(Vector3(x,split+inset,base+0.063))
-		upper.append(ring)
-		var sag := 0.019*smoothstep(0.0,0.34,t) if side>0.0 else 0.003
-		var bottom := 1.003-fall*0.87+inset-0.71*dent-sag
-		lower.append([Vector3(x,split-0.009-inset,base+0.08),
-			Vector3(x,split-0.009-inset,base-0.074+inset),
-			Vector3(x,split-0.017-inset,base-0.08+inset),
-			Vector3(x,bottom+0.012,base-0.035+inset),
-			Vector3(x,bottom,base-0.023+inset),Vector3(x,bottom,base+0.061)])
-		var bead := Vector3(x,split-0.004,base-0.059)
-		if t>0.0: _limb(_cover_aprons,previous,bead,0.009,seam)
-		previous = bead
-	_crew_volume(_cover_aprons,upper,coat)
-	_crew_volume(_cover_aprons,lower,coat)
+		var rolled := smoothstep(0.84,1.0,t)
+		var inset := 0.004*(1.0-smoothstep(0.0,0.012,minf(t,1.0-t)))
+		var crest := 1.358-0.022*rolled-0.013*t-inset
+		var base := NOSE+0.016*rolled
+		var split := 1.146-(0.037 if side>0 else 0.015)*t
+		var section := [Vector3(x,crest-0.006,base+0.287),Vector3(x,crest,base+0.119)]
+		for j in range(1,13):
+			var angle := PI*j/24.0
+			section.append(Vector3(x,lerpf(split+0.06,crest,pow(cos(angle),0.78) if j<12 else 0.0),
+				base+0.119-(0.228-inset)*pow(sin(angle),0.78)))
+		section.append(Vector3(x,split+0.004,base-0.109+inset))
+		section.append(Vector3(x,split,base-0.103+inset))
+		section.append(Vector3(x,split,base+0.063))
+		upper.append(section)
+		var bottom := 1.003-(0.032 if side>0 else 0.013)*t+inset
+		lower.append([Vector3(x,split-0.009,base+0.08),Vector3(x,split-0.009,base-0.094+inset),
+			Vector3(x,split-0.014,base-0.1+inset),Vector3(x,bottom+0.005,base-0.074+inset),
+			Vector3(x,bottom,base-0.067+inset),Vector3(x,bottom,base+0.061)])
+		hinge.append(Vector3(x,split-0.0045,base-0.091))
+	_pressed_sheet(upper,coat)
+	_pressed_sheet(lower,coat)
+	for j in range(1,hinge.size()): _limb(_cover_aprons,hinge[j-1],hinge[j],0.0085,seam)
 	for j in 5:
 		var t := 0.115+j*0.195
 		cylinder(_cover_aprons,0.009,0.013,Vector3(side*(1.125+0.662*t),1.197-0.033*t,NOSE-0.108),worn,Vector3(PI/2,0,0),10)
