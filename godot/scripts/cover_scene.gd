@@ -950,10 +950,6 @@ func _dust() -> void:
 		[Vector3(-1.9,0.2,-1.5),Vector3(0.3,0.15,2.2),70,2.6,1.1,Color(0.26,0.17,0.11,0.75)],
 		[Vector3(-3.38,1.134,-0.8),Vector3(0.341,0.258,0.58),50,3.4,1.674,Color(0.087,0.058,0.059,0.343)],
 		[Vector3(-2.24,1.27,-2.2),Vector3(0.34,0.129,0.25),52,2.4,0.957,Color(0.238,0.133,0.108,0.606)],
-		# Fire-lit dust rising across the far cheek, right of the gun root.
-		[Vector3(-1.147,1.659,-3.09),Vector3(0.128,0.062,0.088),48,1.79,0.401,Color(0.495,0.315,0.239,0.341)],
-		[Vector3(-1.088,1.774,-2.991),Vector3(0.073,0.049,0.055),52,1.66,0.369,Color(0.668,0.466,0.342,0.471)],
-		[Vector3(-1.094,1.895,-2.827),Vector3(0.117,0.084,0.105),38,1.56,0.479,Color(0.829,0.447,0.269,0.476)],
 		[Vector3(3.4,0.45,0.25),Vector3(0.9,0.35,2.7),126,3.6,1.9,Color(0.66,0.43,0.29,0.66)],
 		# Fire-lit dust billowing high behind the rear of the tank, left of the bustle.
 		[Vector3(3.15,1.33,3.48),Vector3(0.44,0.21,0.57),64,3.5,1.72,Color(0.965,0.26,0.08,0.41)],
@@ -1002,8 +998,6 @@ func _dust() -> void:
 		72,1.683,0.579,Color(0.221,0.117,0.091,0.813)])
 	plumes.append([Vector3(2.55,0.867,-4.61),Vector3(0.133,0.111,0.181),
 		81,1.735,0.549,Color(0.964,0.615,0.424,0.671)])
-	plumes.append([Vector3(-1.458,1.472,-3.196),Vector3(0.169,0.047,0.064),
-		77,1.586,0.419,Color(0.573,0.332,0.205,0.403)])
 	# Tight knots at contact open into a wide, thinning wake.
 	var billow := Curve.new()
 	billow.add_point(Vector2(0.0,0.42))
@@ -1136,7 +1130,7 @@ func _grains() -> void:
 	silt.render_priority = 1
 	spray.material = silt
 	var scatter := Gradient.new()
-	scatter.colors = PackedColorArray([Color("110907"),Color("47231a"),Color("db7845"),Color("ffc382")])
+	scatter.colors = PackedColorArray([Color("110907"),Color("47231a"),Color("b9643a"),Color("e79a58")])
 	scatter.offsets = PackedFloat32Array([0.0,0.493,0.853,1.0])
 	# [centre, extents, amount, tint or null for foreground spray]
 	var clouds := [
@@ -1178,16 +1172,16 @@ func _grains() -> void:
 			grains.direction = Vector3(0.41*signf(grains.position.x),0.94,-0.63)
 			grains.gravity = Vector3(0,-3.8,0)
 			grains.initial_velocity_max = 2.09
-			grains.scale_amount_max = 2.893
+			grains.scale_amount_max = 1.7
 			if grains.position.y > 1.0:
 				grains.direction = Vector3(0.81,1.0,0.35)
 				grains.initial_velocity_max = 2.211
-				grains.scale_amount_max = 2.382
+				grains.scale_amount_max = 1.5
 				grains.color = Color(0.51,0.354,0.295,0.772)
 			elif grains.position.z < -5.0:
 				# The front lip of the cloud skims the ground. Dark grit
 				# in silhouette breaks up this low stripe of reflected fire.
-				grains.scale_amount_max = 3.72
+				grains.scale_amount_max = 2.2
 				grains.direction = Vector3(-0.23,0.495,-0.82)
 				grains.initial_velocity_max = 1.59
 				grains.color = Color(0.36,0.28,0.27,1)
@@ -1354,7 +1348,6 @@ func _debris() -> void:
 		[Vector3(-1.6,0.3,0.4),Vector3(0.3,0.2,2.8),Vector3(-0.6,1.0,0.7)],
 		[Vector3(1.434,0.405,-4.036),Vector3(0.364,0.178,0.24),Vector3(0.52,1.0,-0.8)],
 		[Vector3(-1.434,0.405,-4.036),Vector3(0.364,0.178,0.24),Vector3(-0.52,1.0,-0.8)],
-		[Vector3(0.0,0.15,-4.2),Vector3(2.2,0.1,0.3),Vector3(0.0,0.7,-1.0)],
 		[Vector3(2.8,0.2,-2.5),Vector3(0.5,0.15,1.5),Vector3(0.8,0.8,-0.4)],
 		[Vector3(2.274,0.614,-5.075),Vector3(0.404,0.235,0.192),Vector3(0.48,0.598,-0.35)],
 		[Vector3(0.136,0.081,-6.07),Vector3(1.865,0.039,0.194),Vector3(-0.025,0.22,-0.93)]]
@@ -1364,7 +1357,7 @@ func _debris() -> void:
 		debris.mesh = chunk
 		debris.color_initial_ramp = soil
 		debris.local_coords = spec[0].z < -3.0
-		debris.amount = 341 if debris.local_coords else 153
+		debris.amount = 170 if debris.local_coords else 92
 		debris.lifetime = 1.4
 		debris.preprocess = 1.4
 		debris.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
@@ -1384,15 +1377,15 @@ func _debris() -> void:
 		debris.angular_velocity_min = -558.0
 		debris.angular_velocity_max = 539.0
 		debris.scale_amount_min = 0.25
-		debris.scale_amount_max = 2.16 if debris.local_coords else 1.71
+		debris.scale_amount_max = 1.5 if debris.local_coords else 1.3
 		# Shorter, lower arcs just in front of the translucent spray.
 		if debris.position.z < -5.0:
-			debris.amount = 403 if debris.position.z < -6.0 else 116
+			debris.amount = 240 if debris.position.z < -6.0 else 70
 			debris.initial_velocity_min = 0.44
 			debris.initial_velocity_max = 1.93
 			debris.gravity = Vector3(0,-5.4,0)
 			debris.lifetime = 0.79
 			debris.preprocess = debris.lifetime
-			debris.scale_amount_max = 1.94 if debris.position.z < -6.0 else 1.45
+			debris.scale_amount_max = 1.5 if debris.position.z < -6.0 else 1.2
 		debris.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_add_particles(debris)
