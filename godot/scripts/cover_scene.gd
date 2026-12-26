@@ -655,7 +655,7 @@ func _add_particles(particles: CPUParticles3D) -> void:
 	_particles.append(particles)
 	add_child(particles)
 
-# Layered halogen headlight bloom, hot tungsten core, horizontal dust flare & practical beams.
+# Layered halogen headlight bloom, hot tungsten core & practical beams.
 func _lamp_glow() -> void:
 	_lamp_mount = Node3D.new()
 	_lamp_mount.position.y = RIDE_HEIGHT
@@ -677,12 +677,6 @@ func _lamp_glow() -> void:
 	var quad := QuadMesh.new()
 	quad.size = Vector2(0.302,0.302)
 	quad.material = halo
-	# Subtle horizontal anamorphic headlight streak slicing through airborne battlefield dust.
-	var streak_mat := halo.duplicate() as StandardMaterial3D
-	streak_mat.albedo_color = Color(1.0,0.515,0.13,0.176)
-	var streak_quad := QuadMesh.new()
-	streak_quad.size = Vector2(0.66,0.047)
-	streak_quad.material = streak_mat
 	# Volumetric 3D halogen dust-beam cone (Fresnel-faded so no polygon edge ever reads).
 	_beam_material = ShaderMaterial.new()
 	var beam_shader := Shader.new()
@@ -702,10 +696,6 @@ func _lamp_glow() -> void:
 		lamp.mesh = quad
 		lamp.position = Vector3(0.865*side+(0.07 if side > 0.0 else 0.0),1.26,-3.93)
 		_lamp_mount.add_child(lamp)
-		var streak := MeshInstance3D.new()
-		streak.mesh = streak_quad
-		streak.position = lamp.position+Vector3(0,0,-0.02)
-		_lamp_mount.add_child(streak)
 		var beam := MeshInstance3D.new()
 		beam.mesh = cone
 		beam.rotation_degrees = Vector3(82.0,0.0,0.0)
