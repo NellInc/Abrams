@@ -3681,12 +3681,17 @@ func _prepare_trim(node: MeshInstance3D, surface: StandardMaterial3D) -> void:
 	if surface.roughness < 0.3 or surface.albedo_color.v < (0.069 if crew_trim else 0.09): return
 	if surface.albedo_color.s > 0.36 or surface.albedo_color.v > 0.62: return
 	var oxide := _trim_steel(surface.albedo_color)
-	if surface.has_meta("side_studs") and node.get_parent()==turret_root:
+	var studs := surface.has_meta("side_studs")
+	if (studs or surface==metal) and node.get_parent()==turret_root:
 		var data := node.mesh.surface_get_arrays(0)
 		var vertices: PackedVector3Array = data[Mesh.ARRAY_VERTEX]
 		for i in vertices.size():
-			if vertices[i].z < -1.9:
-				vertices[i].z += 0.80 if vertices[i].x>0.0 else 1.55
+			if studs:
+				if vertices[i].z < -1.9:
+					vertices[i].z += 0.80 if vertices[i].x>0.0 else 1.55
+			elif vertices[i].x < -1.7 and vertices[i].z < 0.0:
+				# No loose rail end may show past the far cheek.
+				vertices[i].z += 1.85
 		data[Mesh.ARRAY_VERTEX] = vertices
 		var moved := ArrayMesh.new()
 		moved.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,data)
@@ -4641,7 +4646,7 @@ func _dress_roof() -> void:
 		_add(f,_box_mesh(Vector3(0.112,0.084,0.014)),block.translated_local(Vector3(0,0.04,-0.073)),pane)
 	for x in [0.68,0.893,1.154]:
 		box(f,Vector3(0.027,0.216,0.047),Vector3(x,0.944,-0.151),recess,Vector3(0,0,-0.105))
-	# The opposite flank retains the original rails.
+	# The opposite flank keeps the original rails, cut short behind the turret.
 	var far_side := -1.0
 	# Fill the open rear silhouette with a chamfered dark end panel
 	# behind the rack. Leave a fine line of firelight between posts.
@@ -4649,15 +4654,6 @@ func _dress_roof() -> void:
 	extrude_x(f,[Vector2(1.47,0.74),Vector2(1.47,0.18),Vector2(1.89,0.19),
 		Vector2(2.04,0.27),Vector2(2.04,0.62),Vector2(1.91,0.729)],
 		bin_x-0.05,bin_x+0.05,recess)
-	extrude_x(f,[Vector2(-1.066,0.733),Vector2(-0.92,0.286),
-		Vector2(-0.302,0.201),Vector2(-0.236,0.748)],-1.736,-1.578,enamel)
-	var rail: float = 1.78*far_side
-	for y in [0.23,0.48,0.765]:
-		var end: float = -0.42-0.48*y
-		_limb(f,Vector3(rail,y+0.041,-0.25),Vector3(rail,y+0.05,end),0.017,band)
-	_limb(f,Vector3(rail,0.28,-0.53),Vector3(rail,0.815,-0.79),0.022,band)
-	_limb(f,Vector3(rail,0.28,-0.53),Vector3(far_side*1.68,0.28,-0.53),0.023,oxide)
-	_limb(f,Vector3(rail,0.815,-0.79),Vector3(far_side*1.68,0.745,-0.79),0.023,oxide)
 	extrude_x(f,[Vector2(-0.42,0.21),Vector2(-0.16,0.026),
 		Vector2(1.52,-0.044),Vector2(1.52,0.21)],far_side*1.64-0.058,far_side*1.64+0.058,oxide)
 	var ties := Node3D.new()
