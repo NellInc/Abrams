@@ -49,7 +49,7 @@ const MODEL_QUALITY_TOOLTIPS := [
 	"Classic 8k-tri tactical models and shared 4K texture banks (lowest VRAM, Web-safe).",
 	"Tripo H3.5 45k-tri models with 2K PBR maps (~250 MB active VRAM).",
 	"Tripo H3.5 100k-tri models with 4K albedo and 2K PBR (~700 MB active VRAM).",
-	"Full 300k-tri Tripo H3.5 masters with 8K albedo and 4K PBR (lazy-loaded; for serious systems)."
+	"Tripo H3.5 300k-tri models with 8K albedo and 4K PBR (lazy-loaded; for serious systems)."
 ]
 const DEFAULT_MODEL_QUALITY := 2
 var model_quality_tiers: Array[int] = [0]

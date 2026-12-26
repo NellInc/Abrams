@@ -14,7 +14,7 @@ static func preload_faces() -> void:
 	image.generate_mipmaps()
 	portraits=ImageTexture.create_from_image(image)
 
-const NECK := Vector3(1.0,110.0,84.0)
+const NECK := Vector3(0.0,192.0,61.5)
 # Passenger eye line and portrait scale in each authored cabin. The driver
 # sits opposite at -x. Aircraft retain their tandem layout and neck pivot.
 const STYLES := [137,141,143,159]

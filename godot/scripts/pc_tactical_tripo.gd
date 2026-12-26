@@ -9,7 +9,7 @@ const QUALITY_TOOLTIPS := [
 	"Classic 8k-tri models and shared 4K texture banks (lowest VRAM, Web-safe).",
 	"Tripo H3.5 45k-tri models with 2K PBR maps (~250 MB active VRAM).",
 	"Tripo H3.5 100k-tri models with 4K albedo and 2K PBR (~700 MB active VRAM).",
-	"Full 300k-tri Tripo H3.5 masters with verbatim 8K albedo and 4K PBR (lazy-loaded per mission; for high-VRAM systems)."
+	"Tripo H3.5 300k-tri models with 8K albedo and 4K PBR (lazy-loaded per mission; for high-VRAM systems)."
 ]
 const CACHE_LIMITS := {1: 28, 2: 18, 3: 10}
 const COW_GRASS_Z_DOS := 15.17 # 0.237m Tripo Farm grass height * 64 DOS units
@@ -224,6 +224,13 @@ func _collect_parts(node: Node, parent_xf: Transform3D, out: Array[Dictionary], 
 							if not tex_dedup.has(tid_k):
 								tex_dedup[tid_k] = _ensure_mipmaps(t)
 							mat_info[pair[0]] = tex_dedup[tid_k]
+					# The mesh's own material takes the same pictures. The import's, which
+					# have no smaller versions, then leave graphics memory.
+					if mat_info.albedo_tex != null: bm.albedo_texture = mat_info.albedo_tex
+					if mat_info.normal_tex != null: bm.normal_texture = mat_info.normal_tex
+					if mat_info.orm_tex != null:
+						bm.roughness_texture = mat_info.orm_tex
+						bm.metallic_texture = mat_info.orm_tex
 				surfaces.append(mat_info)
 			out.append({
 				"name": str(mi.name),

@@ -160,6 +160,7 @@
     "godot/scripts/pc_native_graphics.gd",
     "godot/scripts/pc_native_graphics.gdshader",
     "godot/scripts/pc_newspaper_art.gd",
+    "godot/scripts/pc_object_relief.gdshader",
     "godot/scripts/pc_orientation_art.gd",
     "godot/scripts/pc_original_cursor.gd",
     "godot/scripts/pc_outline_fonts.gd",
