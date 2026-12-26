@@ -51,53 +51,6 @@ Win: all four targets destroyed. Loss: fuel or hull reaches zero. No range enemy
 
 ## Cover presentation
 
-### The title is a replica of the box cover (24 December 2026)
-
-Nell asked on 24 December 2026 for a replica of the box cover, not only its composition. The tank on the title is now
-drawn the way the cover shows it. `cover_hero.gd` holds its shapes, read off the scanned cover: the turret's planes,
-mantlet, gun, fenders, lamps, roof fittings, weapon station and headgear, and a third crew member seen from behind. It
-also holds the pigments, and one light read off the painted sky that every one of them shares. `cover_scene.gd` paints
-the sky, the dust and the thrown earth to the same picture.
-
-The sky's coarse grid of colours allows for the smoke that rolls over it and the haze in front of it. Together, averaged
-over time, they give the cover's colours, so judge a change to any of them on many moments, not on one.
-
-`vehicle.gd` still builds its whole model first, because the Blender refinements are matched by a hash of each mesh.
-With the verified finish, the title then hides that rigid shell and shows the replica in its place (`cover_hull`,
-`cover_turret`, `cover_gun`). Both share the running gear, the crew rig, the faces and the shirts. Without the finish,
-as in the source-only package, the replica is not built and the title keeps the plain model under the new sky. The
-practice range, Blue Hour and every other view of the vehicle keep the model they had.
-
-The replica fits the title's one fixed camera. The sides that face away from it are left open, so it must not be shown
-from anywhere else. The title is wider than the cover, which ends at the turret's tail. What stands to the left of that
-is our own: the last of the rack with its corner post, and the sky, dust and ground beyond.
-
-Three rules hold the picture together when parts of it are changed:
-
-* Blue Hour builds its tank with the same details (`cover_detail`) but without the finish, and shares the materials.
-  What is meant for the title alone must therefore depend on the finish. The steel bars between the track shoes, for
-  one, are hidden there by `_outer_shell()`, never repainted.
-* Everything that drifts is sorted from one point, so only `render_priority` decides what lies on top: the soft strips
-  on the turret, beside the near track and over the far track's foot (-3), the soft rims of the torn mud (-2), its clear
-  leaves (-1), the soft dust (0), the brush strokes and threads (1), and the dark crumbs (2).
-* The strips on the turret turn with it, and so does the cloud beside the gun, which `pose()` moves along. The strip
-  beside the near track rides with the hull. The one over the far track's foot stands still with the ground, so that
-  the track goes under in it when the hull rocks. The shade under the turret's tail is tucked behind the side plate and
-  the lip, so that no sky opens between them on the move.
-
-The crew keep the places the cover gives them, so the loader stays down in the hatch and the commander no longer lifts
-a hand to the headset. The sway, bob and turn of the bodies that Nell chose for this title on 23 October 2026 are added
-to that pose, with half the forward nod for the loader. Larger glances and gestures play on top of it in part. What the
-commander holds stays with the gun. The turret keeps the gentle sweep of 2.6 degrees it has had since 15 December 2026.
-At time zero the picture is the cover's own pose, and with Camera Motion off it does not change by a byte.
-
-Working if: the title at rest can be laid beside the cover and matches it part for part, no sky shows between the crew
-and the turret as they move, and the range views do not change by a single pixel.
-
-### The model underneath
-
-The paragraphs below describe the authored model, which the range still shows and the title builds its replica over.
-
 The calibration menu uses `cover_scene.gd` and the authored `vehicle.gd` model to
 recreate the restored cover's low, three-quarter composition. The hero model has
 chamfered armour edges, a recessed gun bore, welds, fasteners, tow eyes and crew

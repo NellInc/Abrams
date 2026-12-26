@@ -96,7 +96,6 @@
     "godot/scenes/main.tscn",
     "godot/scripts/art_review.gd",
     "godot/scripts/audio.gd",
-    "godot/scripts/cover_hero.gd",
     "godot/scripts/cover_scene.gd",
     "godot/scripts/interface.gd",
     "godot/scripts/landscape.gd",

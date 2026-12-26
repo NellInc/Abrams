@@ -11203,6 +11203,10 @@ gear look as they did before.
 
 ## 2026-12-24: The tank on the title is a replica of the box cover
 
+**Withdrawn on 26 December 2026.** Nell rejected this version. It replaced the modelled crew, their faces and movement
+and the track shoes with painted copies, and it spoiled the title. The title is back exactly as it was before 24 December
+2026 (commit `163ae6c`). What follows describes work that is no longer in the game.
+
 Nell asked: "Please polish the menu tank 3D scene further. I'm pretty happy with it, but I would like it to be
 stunning and perfect in every aspect please." With it came a reconstructed photo, and then: "I mean, a replication of
 the cover is more what I want, but I gave you the reconstructed photo because it might be easier." So the cover and
@@ -11468,6 +11472,10 @@ packaged on 4.8. The last 4.7.2 build of it is kept in
 `artifacts/tactical-switch-20261223/godot48/web-generated-before`.
 
 ## 2026-12-25: The title's paint, mud and dust are laid the way the cover's are
+
+**Withdrawn on 26 December 2026.** Nell rejected this version. It replaced the modelled crew, their faces and movement
+and the track shoes with painted copies, and it spoiled the title. The title is back exactly as it was before 24 December
+2026 (commit `163ae6c`). What follows describes work that is no longer in the game.
 
 The replica of 24 December had the cover's shapes. Nell asked to go on polishing it until it is "stunning and perfect
 in every aspect", so this work gives it the cover's hand. It replaces "What is left" in that entry. Nothing was pushed,
