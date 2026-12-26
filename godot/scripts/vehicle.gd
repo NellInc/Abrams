@@ -1042,7 +1042,7 @@ void fragment(){
    vec2 cup=vec2(631.0-360.0*h.z,267.0-1370.0*h.y);
    float shell=smoothstep(0.10,0.14,abs(h.x))*(1.0-smoothstep(0.0,0.042,h.y));
    colour=mix(colour,texture(field_plate,cup/vec2(1672.0,941.0)).rgb,0.70*shell);
-   colour*=wp.x>0.0 ? vec3(0.24,0.27,0.33) : vec3(0.68,0.75,0.74);
+   colour*=wp.x>0.0 ? vec3(0.62,0.66,0.67) : vec3(0.88,0.93,0.90);
   }
  }else if(has_plate){
   // Wrap small areas of the original drill and vest along the rest
@@ -1201,7 +1201,7 @@ void fragment(){
    ALBEDO*=1.0-0.19*overlap;
   }
   if(vest_panel){
-   ALBEDO*=vec3(0.48,0.545,0.62);
+   ALBEDO*=vec3(0.74,0.78,0.82);
    EMISSION*=0.252;
    // Russet light bounces off the rim into the vest below the wrists.
    float bounce=1.0-smoothstep(1.127,1.264,wp.y);
@@ -1216,7 +1216,7 @@ void fragment(){
    EMISSION=EMISSION*0.28+vec3(0.326,0.301,0.277)*shoulder*(wp.x<0.71?1.5:1.03);
   }
   if(headset){
-   ALBEDO*=0.44;
+   ALBEDO*=0.82;
    EMISSION=EMISSION*0.177+vec3(0.023,0.021,0.027);
   }
   if(canvas_cover){
@@ -1225,7 +1225,7 @@ void fragment(){
    vec3 cap=(cover_frame*vec4(wp,1.0)).xyz;
    float dome=smoothstep(0.027,0.137,cap.y);
    float nap=smoothstep(0.12,0.89,wn.y);
-   ALBEDO*=wp.x>0.0 ? (0.55+0.16*dome) : 0.55;
+   ALBEDO*=0.80+0.12*dome;
    EMISSION*=0.095+0.096*dome;
    EMISSION+=vec3(0.049,0.04,0.045)*smoothstep(0.26,0.86,access_light);
    EMISSION+=vec3(0.092,0.083,0.067)*dome*(0.35+0.65*nap);
@@ -1234,37 +1234,25 @@ void fragment(){
    float collar=smoothstep(1.296,1.413,wp.y)*(1.0-smoothstep(0.047,0.095,abs(wp.x-0.768)));
    float neck_shadow=(1.0-smoothstep(0.051,0.104,abs(wp.x-0.768)+0.46*(1.412-wp.y)))
                       *smoothstep(1.287,1.387,wp.y)*smoothstep(0.14,0.3,wp.z);
-   float cuff=(1.0-smoothstep(0.083,0.231,length(local)))*(1.0-smoothstep(0.56,0.73,wp.x));
-   EMISSION+=(vec3(0.517,0.454,0.448)+vec3(0.252,0.226,0.207)*cuff)*light_shirt*(0.48+0.52*access_light);
    EMISSION*=1.0-0.49*collar;
    ALBEDO*=1.0-0.53*collar;
-   ALBEDO*=vec3(0.917,0.92,0.949);
-   float yoke=smoothstep(1.307,1.448,wp.y);
-   float chest=1.0-smoothstep(0.092,0.178,abs(wp.x-0.731));
-   EMISSION+=vec3(0.326,0.268,0.256)*yoke*chest*light_shirt;
+   // White cotton: the pale sky above and ahead fills each fold by the way it faces.
+   float open_sky=smoothstep(-0.35,0.90,dot(wn,vec3(0.33,0.60,-0.73)));
+   ALBEDO*=0.92*vec3(0.985,1.0,1.03);
+   EMISSION=EMISSION*0.42+0.42*vec3(0.95,0.98,1.06)*open_sky*light_shirt*(0.45+0.55*access_light);
    EMISSION*=1.0-0.739*neck_shadow;
    ALBEDO*=1.0-0.815*neck_shadow;
-   // A white outer fold catches the sky along the near elbow.
-   float seam=smoothstep(0.961,1.014,wp.x)*smoothstep(0.365,0.52,wp.z);
-   EMISSION+=vec3(0.33,0.277,0.271)*seam;
+   // The underside of the raised arm stays in its own shade.
    float underarm=(1.0-smoothstep(0.911,0.985,wp.x))*smoothstep(0.37,0.49,wp.z);
    ALBEDO*=1.0-0.23*underarm;
    EMISSION*=1.0-0.23*underarm;
    float tuck=smoothstep(0.16,0.80,-wn.y)*smoothstep(0.81,0.964,wp.x);
    EMISSION*=1.0-0.37*tuck;
-   // The near shoulder faces open sky; the opposite cuff is
-   // shadowed below the hands. Leave the fold ridges lit.
-   float bicep=smoothstep(0.813,0.923,wp.x)*smoothstep(0.455,0.542,wp.z);
-   EMISSION+=vec3(0.133,0.096,0.079)*bicep*(0.51+0.58*fold);
+   // The opposite cuff is shadowed below the hands.
    float inner=smoothstep(0.48,0.611,wp.x)*(1.0-smoothstep(0.60,0.691,wp.x));
    float shadow=inner*(1.0-smoothstep(1.325,1.427,wp.y))*smoothstep(0.064,0.174,wp.z);
    EMISSION*=1.0-0.27*shadow;
    ALBEDO*=1.0-0.31*shadow;
-   float turn=smoothstep(1.34,1.39,wp.y)*(1.0-smoothstep(1.41,1.46,wp.y));
-   turn*=1.0-smoothstep(0.032,0.091,abs(wp.x-0.657));
-   EMISSION+=vec3(0.48,0.431,0.402)*turn*smoothstep(0.135,0.241,wp.z);
-   float puff=smoothstep(0.94,1.014,wp.x)*smoothstep(0.489,0.55,wp.z);
-   EMISSION+=vec3(0.21,0.207,0.19)*puff*(1.0-smoothstep(1.294,1.366,wp.y));
    // The hem is in the shadow of the wrist. Carry the falloff in
    // cloth space so it stays on the inside as the elbow flexes.
    float shade=smoothstep(0.886,0.967,wp.x)*(1.0-smoothstep(0.408,0.538,wp.z));
@@ -1285,7 +1273,6 @@ void fragment(){
    float crook=far_cuff*(1.0-smoothstep(1.215,1.302,wp.y));
    ALBEDO*=1.0-0.48*foldback;
    EMISSION*=1.0-0.53*foldback;
-   EMISSION+=vec3(0.615,0.508,0.475)*far_cuff*(1.0-smoothstep(1.301,1.349,wp.y));
    EMISSION*=1.0-0.86*crook;
    ALBEDO*=1.0-0.66*crook;
    if(sleeve_cap && wp.x>0.76){
@@ -1303,14 +1290,11 @@ void fragment(){
    float fold_line=min(abs(drape),abs(drape-0.029+0.27*(wp.x-0.932)));
    float groove=1.0-smoothstep(0.0,0.009,fold_line);
    float upper=smoothstep(1.274,1.355,wp.y)*smoothstep(0.486,0.527,wp.z)*front;
-   EMISSION+=vec3(0.213,0.18,0.173)*upper;
-   float cap=smoothstep(0.881,0.967,wp.x)*smoothstep(0.44,0.516,wp.z);
-   EMISSION+=vec3(0.244,0.185,0.165)*cap*(1.0-smoothstep(0.01,0.055,abs(wp.y-1.33)));
    ALBEDO*=1.0-0.36*upper*groove;
    EMISSION*=1.0-0.42*upper*groove;
   }
   if(leather){
-   ALBEDO*=0.307+0.17*COLOR.r;
+   ALBEDO*=0.60+0.32*COLOR.r;
    EMISSION*=0.119+0.142*COLOR.r;
    EMISSION+=vec3(0.017,0.019,0.024)*access_light;
    EMISSION+=vec3(0.064,0.028,0.012)*COLOR.r*smoothstep(0.12,0.9,wn.y);
@@ -1567,17 +1551,17 @@ void fragment(){
   ROUGHNESS-=0.08*sheen;
   // The cover catches only the cheek and nose below the visor;
   // preserve warm reflected light rather than erasing the features.
-  ALBEDO*=(commander ? 0.472 : 0.674)*(1.0+0.045*(variation-0.5)*tissue);
+  ALBEDO*=(commander ? 0.92 : 0.98)*(1.0+0.045*(variation-0.5)*tissue);
   if(commander){
    float visor=smoothstep(-0.082,0.005,p.y);
-   ALBEDO*=1.0-0.43*visor;
-   EMISSION*=0.55-0.29*visor;
+   ALBEDO*=1.0-0.16*visor;
+   EMISSION*=0.80-0.20*visor;
    EMISSION+=vec3(0.087,0.028,0.021)*(0.46+0.54*cheekbone)*(1.0-0.55*visor);
   }
   EMISSION+=vec3(0.46,0.147,0.046)*fres*(0.31+0.69*fire_side)*tissue;
  }
- AO=mix(0.43,1.0,skin_light);
- AO_LIGHT_AFFECT=0.24;
+ AO=mix(0.55,1.0,skin_light);
+ AO_LIGHT_AFFECT=0.12;
  ALBEDO*=mix(vec3(0.85,0.75,0.69),vec3(1.0),skin_light);
  EMISSION*=0.55+0.45*skin_light;
  float eye_filter=clamp(fwidth(mm.y)*0.52,0.35,1.45);
@@ -1623,9 +1607,9 @@ void fragment(){
  // The bowed face falls into the same shade as the jacket. Release
  // the shadow as the man lifts his head, including on the wet eyes.
  if(!commander && studio_face && has_plate){
-  ALBEDO*=1.0-0.432*under_cover;
-  EMISSION*=1.0-0.612*under_cover;
-  SPECULAR*=1.0-0.56*under_cover;
+  ALBEDO*=1.0-0.18*under_cover;
+  EMISSION*=1.0-0.35*under_cover;
+  SPECULAR*=1.0-0.35*under_cover;
  }
 }"""
 
@@ -6224,7 +6208,7 @@ void fragment(){
   float band=reflection.y+6.4*glass.y+26.0*glass.x*glass.x;
   float flash=exp(-abs(band+0.035)*23.0);
   float shade=smoothstep(0.003,0.021,glass.y);
-  EMISSION=(EMISSION*0.080+sunset*0.121+vec3(0.091,0.054,0.047)*flash)*(1.0-0.61*shade);
+  EMISSION=(EMISSION*0.080+sunset*0.8+vec3(0.091,0.054,0.047)*flash)*(1.0-0.35*shade);
   float trim=1.0-smoothstep(0.001,0.007,abs(length(glass*vec2(0.76,1.0))-0.03));
   EMISSION+=vec3(0.022,0.022,0.029)*(0.69+0.31*sky)+vec3(0.096,0.066,0.042)*trim*sky;
   float lip=length(glass*vec2(0.70,1.03));
