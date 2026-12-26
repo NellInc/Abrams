@@ -3660,29 +3660,16 @@ void vertex(){
  lens=(VERTEX.xy-vec2(x,1.255))/0.0544;
 }
 void fragment(){
+ // As on the box: an even, pale yellow disc with a hot centre and a thin amber rim.
  float r=length(lens);
- float beam=1.0-smoothstep(0.275,1.016,r);
- float rib=0.54+0.46*sin(lens.x*22.0+1.8*lens.y);
- float gleam=exp(-14.0*dot(lens-vec2(0.25,-0.27),lens-vec2(0.25,-0.27)));
- ALBEDO=vec3(0.91,0.257,0.031)+vec3(0.31,0.47,0.135)*beam+vec3(0.52,0.64,0.99)*gleam;
- // A broken diagonal across the fluted glass and a second
- // hot reflection low in the bowl.
- float cut=abs(lens.y+mix(-0.54,0.92,near_glass)*lens.x-0.13);
- float streak=1.0-smoothstep(0.039,0.177,cut);
- float glint=exp(-21.0*dot(lens+vec2(0.27,-0.35),lens+vec2(0.27,-0.35)));
- ALBEDO+=vec3(0.14,0.247,0.313)*beam*rib+vec3(0.21,0.405,0.896)*glint;
- ALBEDO-=vec3(0.087,0.294,0.556)*streak*(0.63+0.37*rib)*(0.28+0.72*near_glass);
- // The nearer reflector splits the sky into a low crescent
- // and an oblique streak; the far bowl catches one amber pool.
- float edge=1.0-smoothstep(0.725,0.97,r);
- vec2 bowl=(lens-vec2(-0.055,-0.49))*vec2(1.25,1.95);
- float lower=exp(-dot(bowl,bowl)*1.71);
- float blaze=smoothstep(0.09,0.76,lens.x+lens.y)*edge;
- ALBEDO*=mix(vec3(0.995,0.921,0.646),vec3(1.0,1.079,1.096),near_glass);
- ALBEDO+=vec3(0.134,0.228,0.564)*near_glass*(lower+0.14*edge+0.27*blaze);
- ALBEDO-=vec3(0.024,0.135,0.324)*near_glass*streak*edge;
- ALBEDO+=vec3(0.124,0.139,0.189)*(1.0-near_glass)*beam*edge;
- ALBEDO*=1.0-0.109*smoothstep(0.885,0.996,r);
+ float aa=fwidth(r);
+ float flute=0.5+0.5*sin(lens.x*22.0);
+ vec3 glass=mix(vec3(1.06,0.77,0.34),vec3(0.98,0.38,0.05),smoothstep(0.54,0.86,r));
+ glass*=mix(vec3(0.97,0.86,0.72),vec3(1.0),near_glass)*(0.95+0.08*flute);
+ vec2 spot=lens-vec2(0.14,-0.12);
+ glass+=vec3(0.34,0.40,0.50)*exp(-6.0*dot(spot,spot));
+ // The sphere's own outline is a coarse polygon. Cut a true circle just inside it.
+ ALBEDO=mix(glass,vec3(0.016,0.011,0.008),smoothstep(0.86-aa,0.86+aa,r));
 }"""
 
 # The dark painted steel the title's small fittings share.
