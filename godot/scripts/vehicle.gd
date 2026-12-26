@@ -532,17 +532,17 @@ void fragment(){
   // The bent lip catches a long pale reflection. A second, much
   // narrower highlight glances off the returned metal at the fold.
   float centre=1.0-smoothstep(0.642,0.761,abs(lp.x));
-  float top=lp.y-0.014*(wash-0.5)-0.008*(grit-0.5);
+  float top=lp.y-0.003*(wash-0.5)-0.002*(grit-0.5);
   float slope=smoothstep(1.1,1.76,abs(lp.x));
   float rise=top+0.017*slope;
   float roll=smoothstep(1.191,1.321,rise)*(1.0-smoothstep(1.341,1.402,rise));
   float hem=1.0-smoothstep(1.118,1.144,top);
   float strip=smoothstep(1.278,1.327,rise)*(1.0-smoothstep(1.326,1.37,rise));
-  float flow=mix(0.5,fbm(panel*vec2(11.0,17.0)+0.48*wash),0.28);
-  float drift=0.027+0.348*grit+0.49*wash+0.348*mott+0.726*flow;
+  float flow=mix(0.5,fbm(panel*vec2(11.0,17.0)+0.48*wash),0.08);
+  float drift=0.375+0.174*grit+0.245*wash+0.174*mott+0.726*flow;
   vec2 skew=mat2(vec2(0.82,0.572),vec2(-0.572,0.82))*panel;
-  float crust=mix(0.5,fbm(skew*vec2(28.0,39.0)+vec2(wash,wash)*1.41),0.28);
-  float spot=mix(0.5,noise(skew*vec2(66.0,83.0)+vec2(crust,wash)*2.051),0.28);
+  float crust=mix(0.5,fbm(skew*vec2(28.0,39.0)+vec2(wash,wash)*1.41),0.12);
+  float spot=mix(0.5,noise(skew*vec2(66.0,83.0)+vec2(crust,wash)*2.051),0.12);
   float bright=mix(roll*0.523+0.394*strip,0.543+0.27*roll,centre);
   // The shadow of the overhang thins towards the far lamp.
   float sky_wrap=1.0-smoothstep(-0.642,0.314,lp.x+0.096*(wash-0.5));
