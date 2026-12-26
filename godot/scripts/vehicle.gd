@@ -618,6 +618,8 @@ void fragment(){
   ROUGHNESS=0.66;
  }
  if(smoked_enamel && has_finish){
+  // Seen at a slant the finest noise draws upright lines, like planks.
+  grit=mix(0.5,grit,0.2);
   // Keep the recesses matte even when the backlight grazes the panel.
   float patina=0.60+0.50*mott+0.22*wash+0.08*grit;
   float front=1.0-smoothstep(0.57,0.92,abs(lp.x));
@@ -783,7 +785,7 @@ void fragment(){
   if(lower_plate) value=w.x>0.9 && lp.y<1.17 ? 0.25 : 1.15; // its ends stand in the shade of the tracks
   if(apron && abs(lp.x)>1.1) value=mix(0.85,0.95,smoothstep(1.11,1.24,lp.y))*(lp.x>0.0 ? 1.0 : 1.4);
   if(apron && abs(lp.x)<1.1 && lp.y>1.29) value=0.5;
-  value*=1.0+(blued || rail_steel ? 0.0 : (trim || charcoal || lower_plate ? 0.18 : 0.36))*smoothstep(0.30,0.80,facing)*speckle(axis.x>0.5 ? lp.zy : (axis.y>0.5 ? lp.xz : lp.xy));
+  value*=1.0+(blued || rail_steel ? 0.0 : (trim || charcoal || lower_plate ? 0.18 : 0.36))*smoothstep(side_plate || smoked_enamel ? 0.02 : 0.30,side_plate || smoked_enamel ? 0.45 : 0.80,facing)*speckle(axis.x>0.5 ? lp.zy : (axis.y>0.5 ? lp.xz : lp.xy));
   const vec3 tone=vec3(0.30,0.59,0.11);
   const vec3 steel=vec3(1.0,1.0,0.99);
   ALBEDO=mix(dot(ALBEDO,tone)*steel,ALBEDO,mix(0.1,0.75,marked))*value;
