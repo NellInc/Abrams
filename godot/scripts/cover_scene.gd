@@ -624,9 +624,9 @@ func _ready() -> void:
 	bounce.light_specular = 0.72
 	bounce.light_cull_mask = 1
 	add_child(bounce)
-	# The same bounce nearly white on the tank, where the blue turned dark steel navy.
+	# The same bounce on the tank, a little paler: at full blue its dark roof turns navy.
 	var steel_bounce := bounce.duplicate() as DirectionalLight3D
-	steel_bounce.light_color = Color("e2e6ec")
+	steel_bounce.light_color = Color("b5d0f9")
 	steel_bounce.light_cull_mask = STEEL_LAYER
 	add_child(steel_bounce)
 	_fire = OmniLight3D.new()
