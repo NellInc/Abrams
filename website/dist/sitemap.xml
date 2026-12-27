@@ -23,9 +23,14 @@
     <image:image><image:loc>https://abramsremastered.com/assets/images/colonel-ega.webp</image:loc></image:image>
     <image:image><image:loc>https://abramsremastered.com/assets/images/colonel-genesis.webp</image:loc></image:image>
     <image:image><image:loc>https://abramsremastered.com/assets/images/colonel-upscaled.webp</image:loc></image:image>
-    <image:image><image:loc>https://abramsremastered.com/assets/images/gunner-upscaled.webp</image:loc></image:image>
-    <image:image><image:loc>https://abramsremastered.com/assets/images/modern-cupola.webp?v=21600af9ca26</image:loc></image:image>
-    <image:image><image:loc>https://abramsremastered.com/assets/images/modern-driver.webp</image:loc></image:image>
+    <image:image><image:loc>https://abramsremastered.com/assets/images/abrams-woodland.webp?v=637e07822bd9</image:loc></image:image>
+    <image:image><image:loc>https://abramsremastered.com/assets/images/abrams-moonlight.webp?v=ed32b17723b1</image:loc></image:image>
+    <image:image><image:loc>https://abramsremastered.com/assets/images/tactical-gunner.webp?v=fb203c557f7b</image:loc></image:image>
+    <image:image><image:loc>https://abramsremastered.com/assets/images/tactical-driver.webp?v=cb9ba318d757</image:loc></image:image>
+    <image:image><image:loc>https://abramsremastered.com/assets/images/tactical-cupola.webp?v=7b5e43265f18</image:loc></image:image>
+    <image:image><image:loc>https://abramsremastered.com/assets/images/abrams-firing.webp?v=8973bfc82552</image:loc></image:image>
+    <image:image><image:loc>https://abramsremastered.com/assets/images/hind-firing.webp?v=33cec5f185ca</image:loc></image:image>
+    <image:image><image:loc>https://abramsremastered.com/assets/images/spigot-firing.webp?v=691bdbeabfeb</image:loc></image:image>
   </url>
   <url>
     <loc>https://abramsremastered.com/assets/guides/field-guide.pdf</loc>

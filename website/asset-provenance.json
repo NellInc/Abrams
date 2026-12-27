@@ -2,6 +2,70 @@
   "kind": "Approved project artwork, polished scenario maps and the accepted project trailer",
   "rasters": [
     {
+      "file": "dist/assets/images/abrams-woodland.webp",
+      "source": "artifacts/landscape-studies-20261227/proof/exhibit-haze9/woodland-day.png",
+      "source_sha256": "0a2e5ef3c66fcda61c89264693ecce376f90c3b445f509af44fa57f02a39d382",
+      "output_sha256": "637e07822bd97b6748e3e2671fb927e750be98c4ac94641e71eb52870de8a585",
+      "origin": "Godot development build, Object Viewer. M1A1 in woodland (Object Viewer).",
+      "conversion": "Full 1280x720 frame, WebP quality 92."
+    },
+    {
+      "file": "dist/assets/images/abrams-moonlight.webp",
+      "source": "artifacts/landscape-studies-20261227/proof/exhibit-haze9/moonlit-night.png",
+      "source_sha256": "7337bdde5778b6c1223ff3969264a4a79d9f23c0f3e926b34996095200959b2f",
+      "output_sha256": "ed32b17723b1131d07cb1a70347071d972639557b675e5ae14bb33a372597226",
+      "origin": "Godot development build, Object Viewer. M1A1 by moonlight (Object Viewer).",
+      "conversion": "Full 1280x720 frame, WebP quality 92."
+    },
+    {
+      "file": "dist/assets/images/tactical-gunner.webp",
+      "source": "artifacts/promo-20261227-v28/capture/horizon/frame_00020.jpg",
+      "source_sha256": "6f2fdcb3cba3ba1fb20ac25e2a69176ea635a49549e23d5b2102723b28195251",
+      "output_sha256": "fb203c557f7b6e99aac7f8964c695b17d666418e1d8f59962667ecb91b07bf93",
+      "origin": "Godot development build, Tactical gameplay. Gunner (Tactical).",
+      "conversion": "Full 1600x900 frame, WebP quality 92."
+    },
+    {
+      "file": "dist/assets/images/tactical-driver.webp",
+      "source": "artifacts/promo-20261227-v28/capture/terrain/frame_00010.jpg",
+      "source_sha256": "e847ceb1766bf6573fff2ff3c03f5f7be857e067bbb9d39e3ec07656f0d0fcf1",
+      "output_sha256": "cb9ba318d757d88b82c1f2315f4681fb07b42f8756abb9180538c4aca38a026a",
+      "origin": "Godot development build, Tactical gameplay. Driver (Tactical).",
+      "conversion": "Full 1600x900 frame, WebP quality 92."
+    },
+    {
+      "file": "dist/assets/images/tactical-cupola.webp",
+      "source": "artifacts/promo-20261227-v28/capture/fast-forward/frame_00048.jpg",
+      "source_sha256": "b4a1d4988df92d89c4ada8bbb164cba45e591902772b98e73dc53477d4944a78",
+      "output_sha256": "7b5e43265f18abbfb28f0c7597611bf4e3312332366828a14addf37373cf2fcf",
+      "origin": "Godot development build, Tactical gameplay. Cupola (Tactical).",
+      "conversion": "Full 1600x900 frame, WebP quality 92."
+    },
+    {
+      "file": "dist/assets/images/abrams-firing.webp",
+      "source": "artifacts/promo-20261227-v28/fire/125-015.jpg",
+      "source_sha256": "5a251c53ec6b1ba762f2c6ef990638c6e438f37bea6946d1ef5b515431f9cdbf",
+      "output_sha256": "8973bfc8255217731ebb2769ef850dc71a378baf26fa541359e0b26b8824d4a2",
+      "origin": "Godot development build, Object Viewer. M1A1 Abrams (Main gun).",
+      "conversion": "Full 1920x1080 frame, WebP quality 92."
+    },
+    {
+      "file": "dist/assets/images/hind-firing.webp",
+      "source": "artifacts/promo-20261227-v28/fire/163-048.jpg",
+      "source_sha256": "dc174691e6785c06ce4157d9fd7f749769d3208bbd5f600b1c5d6011ef871300",
+      "output_sha256": "33cec5f185cabc775d9c34ac42bb902d6b10496d6724055b01ebae27b7562a4b",
+      "origin": "Godot development build, Object Viewer. Mi-24 Hind (Rocket launch).",
+      "conversion": "Full 1920x1080 frame, WebP quality 92."
+    },
+    {
+      "file": "dist/assets/images/spigot-firing.webp",
+      "source": "artifacts/promo-20261227-v28/fire/162-038.jpg",
+      "source_sha256": "c854bc08650394eca8833c2b18c4bfc4a61f786dc72218c3991662765032edd1",
+      "output_sha256": "691bdbeabfebde305ba8df2f47db28a882d44bf05da0c288ae362a0508fc23b9",
+      "origin": "Godot development build, Object Viewer. AT-4 Spigot (Missile launch).",
+      "conversion": "Full 1920x1080 frame, WebP quality 92."
+    },
+    {
       "file": "dist/assets/images/abrams-cover-remastered.webp",
       "source": "docs/images/abrams-cover-remastered.png",
       "source_sha256": "111c6fd833ded4cabc9bc3f8afc6453039ee2275e5d1455a6f065a89a84d7c49",

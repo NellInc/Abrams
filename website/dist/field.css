@@ -111,3 +111,19 @@ figcaption{padding-top:17px}
   .hero-actions a[href="#trailer"]{flex-grow:1.5}
   .hero-actions a[href="#install"]:first-child{flex-basis:36%}
 }
+
+/* Full-width captures from the development build. */
+.inside .station-gallery{grid-template-columns:repeat(6,minmax(0,1fr));gap:32px 24px}
+.station-gallery figure{grid-column:span 2}
+.station-gallery figure:nth-child(-n+2){grid-column:span 3}
+.station-gallery a img{aspect-ratio:16/9}
+.station-gallery figcaption{align-items:baseline;gap:3px 10px}
+.station-gallery figcaption strong{color:var(--paper);font:1.35rem/1.15 var(--display)}
+.station-gallery figcaption span{color:var(--yellow)}
+@media(max-width:960px){
+  .inside .station-gallery{grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}
+  .inside .station-gallery figure{grid-column:auto}
+}
+@media(max-width:620px){
+  .inside .station-gallery{grid-template-columns:1fr}
+}
