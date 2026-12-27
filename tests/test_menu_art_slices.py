@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import struct
 import unittest
 import zlib
 
@@ -69,3 +70,24 @@ class MenuArtSlices(unittest.TestCase):
                         self.assertEqual((size, part[:2]), (0, b"\xff\xd8"))
             self.assertLessEqual(set(sizes), set(man["blocks"]))
         self.assertIsNone(next(values, None))
+
+    def test_title_station(self):
+        path = GODOT / "assets" / "title_station_v1.json"
+        if not path.exists():
+            self.skipTest("Optional artwork absent: title_station_v1.json")
+        raw = path.read_bytes()
+        source = (GODOT / "scripts" / "vehicle.gd").read_text()
+        self.assertIn(f'const STATION_SHA := "{hashlib.sha256(raw).hexdigest()}"', source)
+        tones = json.loads(re.search(r"const STATION_TONES := (\{.*?\})", source, re.S).group(1))
+        parts = json.loads(raw)["parts"]
+        self.assertEqual({part["kind"].split(":")[-1] for part in parts}, set(tones))
+        for part in parts:
+            points, corners = part["vertices"], part["triangles"] * 3
+            sizes = {"points": points * 12, "normals": points * 12, "shade": points, "edge": points,
+                     "index": corners * 4}
+            for name, size in sizes.items():
+                with self.subTest(part=part["kind"], block=name):
+                    text, length = part[name]
+                    block = zlib.decompress(base64.b64decode(text, validate=True))
+                    self.assertEqual((length, len(block)), (size, size))
+            self.assertLess(max(struct.unpack(f"<{corners}i", block)), points)
