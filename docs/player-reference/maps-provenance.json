@@ -52,7 +52,7 @@
       }
     }
   },
-  "geometry_catalog_sha256": "438dfe2349e2eaa5686d1aa4e9b154ba3467774afc88415bb75b6ba81a4149b6",
+  "geometry_catalog_sha256": "917fae46535999990ea1352e427a5521fd6d39f6a112df655b106b07d65cc31f",
   "maps": [
     {
       "name": "Nuremberg Highway",
@@ -170,12 +170,12 @@
       "native_render": "2400-pixel ReportLab/Poppler rendering of the same authored SVG, including its labels"
     },
     {
-      "name": "The Mossel Intercept",
-      "file": "scenario-the-mossel-intercept.svg",
+      "name": "The Mosel Intercept",
+      "file": "scenario-the-mosel-intercept.svg",
       "caption": "PC terrain map",
       "resource": "SNARIO5.WLD",
       "source_sha256": "db883b69bdd348599dfe0fba1acd9f953b872be466c30f3c29d29d16e57f451b",
-      "svg_sha256": "7f24ff8e28973d126e13733676124a656a72dd5cdd70b8cc133a7a3739a49eb2",
+      "svg_sha256": "014901ffe421afd0393a1189fd2f1931803ec18d9cefd7313ec8cf395abcb321",
       "faces": 1742,
       "frame_cells": [
         3,
@@ -188,17 +188,17 @@
         "building": 1,
         "tree": 28
       },
-      "native_file": "scenario-the-mossel-intercept.png",
+      "native_file": "scenario-the-mosel-intercept.png",
       "native_png_sha256": "3e3e25fcd8c460e45bdd5b53b84fb81014a0b7ed30a9fa6273f6dfe1f16086c5",
       "native_render": "2400-pixel ReportLab/Poppler rendering of the same authored SVG, including its labels"
     },
     {
-      "name": "The Mossel Defense",
-      "file": "scenario-the-mossel-defense.svg",
+      "name": "The Mosel Defense",
+      "file": "scenario-the-mosel-defense.svg",
       "caption": "PC terrain map",
       "resource": "SNARIO6.WLD",
       "source_sha256": "6f91df781b00a0d483f179c621b610c529671a61c4c5e61bb92642304a9cc1ef",
-      "svg_sha256": "7de54b447498c578c9556e9f904ce13e4b00c49144fa8aca926896e9d5a80700",
+      "svg_sha256": "f210d364deccef3a6d0c372a0ba946b37e2d41d3d3535f1be152828eb19fb6d7",
       "faces": 1746,
       "frame_cells": [
         3,
@@ -211,7 +211,7 @@
         "building": 2,
         "tree": 29
       },
-      "native_file": "scenario-the-mossel-defense.png",
+      "native_file": "scenario-the-mosel-defense.png",
       "native_png_sha256": "d2a5bfe3c42400b428dd1b2c94e713f817cb2e0befd546c60c1a7f8bc9c6503f",
       "native_render": "2400-pixel ReportLab/Poppler rendering of the same authored SVG, including its labels"
     },

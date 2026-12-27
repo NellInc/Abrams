@@ -3,7 +3,7 @@
     "path": "Abrams-Battle-Tank_Manual_DOS_EN.pdf",
     "bytes": 16062061,
     "sha256": "4545710cf18793fe03f4147808a58db4cae72b62e96bb28cd791db661934b618",
-    "scope": "DOS manual only; paraphrased inventory, no historical substitutions.",
+    "scope": "DOS manual paraphrase with remastered place names. Original spellings are recorded in manual-maps-provenance.json. Landscape references identify the viewpoints used for the remaster artwork. See docs/graphics-modes.md for the evidence behind each choice.",
     "page_mapping": "Printed page = 1-based PDF page minus 4 for numbered main text.",
     "visual_checked_pdf_pages": [
       8,
@@ -30,8 +30,9 @@
   },
   "missions": [
     {
-      "name": "The Mossel Defense",
-      "description": "Soviet forces have broken Allied defenses and approach the Mossel River in successive waves.",
+      "name": "The Mosel Defense",
+      "landscape": "Nennig, Upper Mosel valley · 49.536° N, 6.378° E",
+      "description": "Soviet forces have broken Allied defenses and approach the Mosel River in successive waves.",
       "page_refs": [
         {
           "pdf_page_1_based": 27,
@@ -64,7 +65,8 @@
     },
     {
       "name": "Siegen Infiltration",
-      "description": "Supply convoys from Essen have disappeared near hilly Siegen. Intelligence suggests one or possibly two Soviet bases; Hind sightings remain unconfirmed in the briefing.",
+      "landscape": "Graurheindorf, across the Rhine from the mouth of the Sieg · 50.758° N, 7.074° E",
+      "description": "Supply convoys from Essen have disappeared in the hills near Siegen. Intelligence suggests one or possibly two Soviet bases. Hind sightings remain unconfirmed.",
       "page_refs": [
         {
           "pdf_page_1_based": 28,
@@ -97,7 +99,8 @@
     },
     {
       "name": "Nuremberg Highway",
-      "description": "An Allied base has lost resupply; two convoys failed to arrive. Intelligence reports heavy ATGW activity in roadside hills.",
+      "landscape": "Heilbronn, A6 crossing of the Neckar · 49.185° N, 9.167° E",
+      "description": "Two supply convoys have failed to reach an Allied base. Intelligence reports heavy ATGW activity in the hills along the highway.",
       "page_refs": [
         {
           "pdf_page_1_based": 28,
@@ -126,7 +129,8 @@
     },
     {
       "name": "Mass Destruction",
-      "description": "Soviet troops approach from north and west, threatening the M1 base near the Emes River.",
+      "landscape": "Geeste, Ems lowlands · 52.603° N, 7.305° E",
+      "description": "Soviet troops approach from the north and west, threatening the M1 base on a riverbank. The Ems River is a possible match.",
       "page_refs": [
         {
           "pdf_page_1_based": 29,
@@ -134,7 +138,6 @@
         }
       ],
       "primary_objective": "Destroy all three nearby enemy bases.",
-      "named_geography_as_printed": "Emes River",
       "loadout": "Player chooses ammunition mix and governor in the Motor Pool; no mission-specific compulsory loadout stated.",
       "loadout_page_refs": [
         {
@@ -152,10 +155,12 @@
           "pdf_page_1_based": 12,
           "printed_page": 8
         }
-      ]
+      ],
+      "named_geography": "Ems River"
     },
     {
       "name": "The Road to Bonn",
+      "landscape": "Mainz-Laubenheim, Rhine floodplain · 49.970° N, 8.318° E",
       "description": "After Frankfurt falls, Soviet armor moves toward Bonn. The Mainz bridge offers passage across the Rhine around Allied forces at Koblenz.",
       "page_refs": [
         {
@@ -190,6 +195,7 @@
     },
     {
       "name": "Hannover Push",
+      "landscape": "Rinteln, where the Exter meets the Weser · 52.177° N, 9.068° E",
       "description": "Soviet forces have overrun Hannover and amassed weapons and vehicles for an attack toward Cologne. A communications fort lies east of their base.",
       "page_refs": [
         {
@@ -220,6 +226,7 @@
     },
     {
       "name": "Convoy",
+      "landscape": "Geislar, lower Sieg near Bonn · 50.767° N, 7.119° E",
       "description": "Soviet attacks threaten civilian relief supplies moving through Siegen toward Weller.",
       "page_refs": [
         {
@@ -250,8 +257,9 @@
       ]
     },
     {
-      "name": "The Mossel Intercept",
-      "description": "Damaged Allied vehicles lie west of the player, across the Mossel, after defeating a Soviet reconnaissance group. A powerful Soviet patrol approaches southward along the river.",
+      "name": "The Mosel Intercept",
+      "landscape": "Nennig, Upper Mosel valley · 49.536° N, 6.378° E",
+      "description": "After defeating a Soviet reconnaissance group, damaged Allied vehicles lie west of your position, across the Mosel. A powerful Soviet patrol is heading south along the river.",
       "page_refs": [
         {
           "pdf_page_1_based": 31,
@@ -263,7 +271,6 @@
         }
       ],
       "primary_objective": "Reach the damaged Allied vehicles before the Soviet patrol, then escort them to your base.",
-      "named_geography_as_printed": "Pirmansens and the French border",
       "loadout": "Player chooses ammunition mix and governor in the Motor Pool; no mission-specific compulsory loadout stated.",
       "loadout_page_refs": [
         {
@@ -281,12 +288,14 @@
           "pdf_page_1_based": 12,
           "printed_page": 8
         }
-      ]
+      ],
+      "named_geography": "Pirmasens and the French border"
     }
   ],
   "training": {
     "named_training_missions": [],
-    "description": "No separately named training missions in this manual. Scenario play is described as command training, with selectable mission, skill and day/night.",
+    "description": "The original game uses the eight scenarios for command training. Choose a mission, skill level and time of day. The remaster adds a separate Practice Range with a view of the hills south of Fulda.",
+    "landscape": "Fulda basin · 50.52583° N, 9.6725° E",
     "page_refs": [
       {
         "pdf_page_1_based": 13,
@@ -810,7 +819,7 @@
     },
     {
       "name": "Air scouts",
-      "description": "Report incoming patrol in Mossel Intercept; no aircraft type or simulation role stated.",
+      "description": "Report incoming patrol in Mosel Intercept; no aircraft type or simulation role stated.",
       "page_refs": [
         {
           "pdf_page_1_based": 31,
@@ -1878,7 +1887,7 @@
     },
     {
       "kind": "manual_spelling",
-      "item": "Emes / Pirmansens / Mossel",
+      "item": "Ems / Pirmasens / Mosel / Weser / Rhineland",
       "page_refs": [
         {
           "pdf_page_1_based": 27,
@@ -1893,7 +1902,7 @@
           "printed_page": 27
         }
       ],
-      "detail": "Printed spellings retained rather than silently corrected to real-world geography."
+      "detail": "Ems is a tentative reading of the river name. The Mosel crossing on the map conflicts with the reference to Pirmasens in the briefing."
     }
   ],
   "joystick": {
@@ -1930,7 +1939,14 @@
     },
     {
       "name": "Cmd+G / Ctrl+Alt+G",
-      "description": "Cycle graphics. Desktop macOS uses Command; Windows, Linux and the browser use Ctrl+Alt.",
+      "description": "Cycle graphics. On desktop macOS use Command. Windows, Linux and the browser use Ctrl+Alt. In Tactical, distant ridges and treetops beyond the map offer no cover. EGA and EGA Upscaled keep the original place names.",
+      "stations": [
+        "remaster"
+      ]
+    },
+    {
+      "name": "Cmd+J / Ctrl+Alt+J",
+      "description": "Open the mission guide. On desktop macOS use Command. Windows, Linux and the browser use Ctrl+Alt. You can also open Scenarios & vehicles from Help.",
       "stations": [
         "remaster"
       ]

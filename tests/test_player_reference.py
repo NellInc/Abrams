@@ -204,14 +204,16 @@ class PlayerReference(unittest.TestCase):
         self.assertIn("('Toggle 8x / normal speed','Tab','Tab')",text)
         self.assertEqual(len([r for r in DATA['remaster_controls'] if r['name']=='Tab']),1)
 
-    def test_mossel_defense_uses_the_approved_restoration(self):
+    def test_mosel_defense_uses_the_approved_restoration(self):
         visuals=json.loads((REF/'visuals.json').read_text())
-        row=next(r for r in visuals['manual_maps'] if r['name']=='The Mossel Defense')
-        self.assertEqual(row['file'],'manual-map-the-mossel-defense.png')
+        row=next(r for r in visuals['manual_maps'] if r['name']=='The Mosel Defense')
+        self.assertEqual(row['file'],'manual-map-the-mosel-defense.png')
         self.assertEqual(row['caption'],'Remastered manual map')
         provenance=json.loads((REF/'manual-maps-provenance.json').read_text())
-        restored=next(r for r in provenance['maps'] if r['name']=='the-mossel-defense')
-        expected='c12045bb2985854396164e839821cd6e7abb37c0463af82bc4394a1b343761cb'
+        restored=next(r for r in provenance['maps'] if r['name']=='the-mosel-defense')
+        expected='b34c2014c62ad70e582b5e88b5c42768306b35acbfc3164ecad41b0338373221'
+        self.assertEqual(restored['restoration_source'],'website/artwork/maps/the-mosel-defense-nato.png')
+        self.assertEqual(restored['previous_restoration_sha256'],'6a4b5d33e17802515179adfa74b6f947ff2a89729bd469e5d1593bb21a907427')
         self.assertEqual(restored['output_sha256'],expected)
         self.assertEqual(restored['restoration_source_sha256'],expected)
         self.assertEqual(restored['source_crop_sha256'],'aa85012ec5c429d89369aa54ff0fbbb4c5f249b35360c8a49d6316079a8fb9a2')
@@ -220,11 +222,11 @@ class PlayerReference(unittest.TestCase):
             raw=path.read_bytes()
             self.assertEqual(hashlib.sha256(raw).hexdigest(),expected)
             self.assertEqual((int.from_bytes(raw[16:20],'big'),int.from_bytes(raw[20:24],'big')),(1254,1254))
-        terrain=next(r for r in visuals['maps'] if r['name']=='The Mossel Defense')
-        self.assertEqual(terrain['file'],'scenario-the-mossel-defense.svg')
+        terrain=next(r for r in visuals['maps'] if r['name']=='The Mosel Defense')
+        self.assertEqual(terrain['file'],'scenario-the-mosel-defense.svg')
         html=REF/'field-guide.html'
         if html.exists():
-            self.assertIn('alt="The Mossel Defense: Remastered manual map"',html.read_text())
+            self.assertIn('alt="The Mosel Defense: Remastered manual map"',html.read_text())
 
     def test_interface_capture_flushes_the_owned_viewport(self):
         fixture=(ROOT/'godot/tests/test_pc_interface_reference.gd').read_text()
@@ -272,7 +274,7 @@ class PlayerReference(unittest.TestCase):
         visuals=json.loads((REF/'visuals.json').read_text())
         provenance=json.loads((REF/'manual-maps-provenance.json').read_text())
         by_file={r['file']:r for r in provenance['maps']}
-        style='c12045bb2985854396164e839821cd6e7abb37c0463af82bc4394a1b343761cb'
+        style='6a4b5d33e17802515179adfa74b6f947ff2a89729bd469e5d1593bb21a907427'
         self.assertEqual(len(visuals['manual_maps']),8)
         for row in visuals['manual_maps']:
             self.assertEqual(row['caption'],'Remastered manual map')

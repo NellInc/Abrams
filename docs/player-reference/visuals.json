@@ -31,16 +31,16 @@
       "native_file": "scenario-convoy.png"
     },
     {
-      "name": "The Mossel Intercept",
-      "file": "scenario-the-mossel-intercept.svg",
+      "name": "The Mosel Intercept",
+      "file": "scenario-the-mosel-intercept.svg",
       "caption": "PC terrain map",
-      "native_file": "scenario-the-mossel-intercept.png"
+      "native_file": "scenario-the-mosel-intercept.png"
     },
     {
-      "name": "The Mossel Defense",
-      "file": "scenario-the-mossel-defense.svg",
+      "name": "The Mosel Defense",
+      "file": "scenario-the-mosel-defense.svg",
       "caption": "PC terrain map",
-      "native_file": "scenario-the-mossel-defense.png"
+      "native_file": "scenario-the-mosel-defense.png"
     },
     {
       "name": "Siegen Infiltration",
@@ -215,8 +215,8 @@
   ],
   "manual_maps": [
     {
-      "name": "The Mossel Defense",
-      "file": "manual-map-the-mossel-defense.png",
+      "name": "The Mosel Defense",
+      "file": "manual-map-the-mosel-defense.png",
       "caption": "Remastered manual map"
     },
     {
@@ -250,8 +250,8 @@
       "caption": "Remastered manual map"
     },
     {
-      "name": "The Mossel Intercept",
-      "file": "manual-map-the-mossel-intercept.png",
+      "name": "The Mosel Intercept",
+      "file": "manual-map-the-mosel-intercept.png",
       "caption": "Remastered manual map"
     }
   ]
