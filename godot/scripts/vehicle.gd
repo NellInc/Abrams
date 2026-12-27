@@ -81,7 +81,7 @@ const NOSE := -3.86
 # Outward splay of the front skirt plates.
 const FLARE := 0.3
 const STATION := "res://assets/title_station_v1.json"
-const STATION_SHA := "17dc93fb2b9825ca60b74d9c60d31635535a44e025eaaf45dabe322ed2daf4b3"
+const STATION_SHA := "14555f480835f2c46d9358a770ed9b06e7b859d10af13bed1073cd73fa54d524"
 var _station: Array[Node3D] = []
 
 # Box-cover finish: a single coat of worn olive drab under heavy field dust, grime and
