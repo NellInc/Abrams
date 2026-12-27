@@ -802,6 +802,16 @@ void fragment(){
   ALBEDO*=dried;
   EMISSION*=dried;
  }
+ // On the box the plate that slopes out below the bins is plain, gritty dark steel, darker towards the rear.
+ bool ledge=has_finish && smoked_enamel && lp.y<0.3 && ln.y>0.25 && abs(ln.x)>0.3;
+ if(ledge){
+  float lit=(0.62+0.62*smoothstep(-1.75,-1.0,dot(lp,vec3(-0.892,-0.062,-0.447))))*(0.88+0.24*mott);
+  ALBEDO=vec3(0.052,0.048,0.047)*lit;
+  EMISSION=vec3(0.092,0.088,0.086)*lit;
+  METALLIC=0.2;
+  ROUGHNESS=0.75;
+  SPECULAR=0.2;
+ }
  // Paint directly on the bin. Let the chipped silhouette soften as the
  // marks recede, with the same runs and shadows as the surrounding enamel.
  if(smoked_enamel && lp.x>1.80 && ln.x>0.97){
@@ -859,7 +869,7 @@ void fragment(){
   // Fine, even grain on every plate, whichever way it is turned.
   float facing=dot(normalize(local_view*ln),VIEW);
   bool turret=side_plate || smoked_enamel;
-  float grain=blued || rail_steel ? 0.0 : (trim || charcoal || lower_plate ? 0.05 : 0.1);
+  float grain=blued || rail_steel ? 0.0 : (ledge ? 0.8 : (trim || charcoal || lower_plate ? 0.05 : 0.1));
   grain*=smoothstep(turret ? 0.02 : 0.30,turret ? 0.45 : 0.80,facing);
   float value=1.0+grain*speckle(axis.x>0.5 ? lp.zy : (axis.y>0.5 ? lp.xz : lp.xy));
   if(lower_plate && w.x>0.9 && lp.y<1.17) value*=0.25; // its ends stand in the shade of the tracks
@@ -3839,6 +3849,12 @@ func _plain_steel(tone: Color, gloss := 1.0) -> ShaderMaterial:
 	steel.set_shader_parameter("gloss",gloss)
 	return steel
 
+# The boxes round the commander's feet are nearly black on the box, and all of a piece.
+var _roof_boxes: ShaderMaterial
+func _box_steel() -> ShaderMaterial:
+	if _roof_boxes == null: _roof_boxes = _plain_steel(Color("0b0b0c"),0.4)
+	return _roof_boxes
+
 # The dark painted steel the title's small fittings share.
 func _trim_steel(colour: Color) -> ShaderMaterial:
 	var steel := paint_material(colour,1.0,0.65,0.14)
@@ -4107,6 +4123,8 @@ func set_cover_finish(art: Dictionary) -> void:
 			coated.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
 			_cover_panels.append({"node":node,"original":node.mesh,"rounded":coated})
 			baked_coats += 1
+			if node.get_parent()==turret_root and coated.get_aabb().end.y>0.95:
+				_cover_trim.append({"node":node,"original":mat,"oxide":_box_steel()})
 			if mat == bustle_paint:
 				# Body paint looks navy in the cold shade behind the roof fittings.
 				_cover_trim.append({"node":node,"original":mat,"oxide":_trim_steel(Color("312f2a"))})
@@ -4821,8 +4839,7 @@ func _dress_roof() -> void:
 			cylinder(f,0.007,0.007,Vector3(x,y,-2.268+0.153*(y-0.535)),oxide,Vector3(PI/2,0,0),8)
 	# The coaxial machine gun, on the side the box art and the M1A1 carry it: a steel tube
 	# through a welded boss, parallel to the main gun and open at the muzzle.
-	var gunmetal := material(Color("171615"),0.56,0.28)
-	gunmetal.metallic_specular = 0.36
+	var gunmetal := _plain_steel(Color("111112"),0.9)
 	var soot := material(Color("040404"),0.98)
 	soot.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 	var coax := Transform3D(Basis(Vector3.RIGHT,0.29),Vector3(0.236,0.757,-2.06))
@@ -4862,7 +4879,7 @@ func _dress_roof() -> void:
 	pane.set_meta("cover_pane",false)
 	for x in [0.969,1.117,1.269]:
 		var block := Transform3D(Basis(Vector3.UP,-0.261),Vector3(x,0.931,-0.319+0.33*(x-1.18)))
-		_add(f,_chamfer_box(Vector3(0.146,0.219,0.153),0.012),block,enamel)
+		_add(f,_chamfer_box(Vector3(0.146,0.219,0.153),0.012),block,_box_steel())
 		_add(f,_box_mesh(Vector3(0.112,0.084,0.014)),block.translated_local(Vector3(0,0.04,-0.073)),pane)
 	for x in [0.68,0.893,1.154]:
 		box(f,Vector3(0.027,0.216,0.047),Vector3(x,0.944,-0.151),recess,Vector3(0,0,-0.105))
