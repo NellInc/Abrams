@@ -213,7 +213,8 @@ kbd{display:inline-block;background:var(--surface);border:1px solid var(--line-s
 .web-option small{display:inline-block;margin-left:8px;padding:4px 8px;border:1px solid var(--orange);border-radius:var(--radius);color:var(--orange);font-family:var(--body);font-size:.8125rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;vertical-align:middle}
 .web-option>span+span{font-size:.8125rem;color:var(--muted);text-wrap:balance}
 .reference-title{font-size:1.1rem;color:var(--muted);margin-top:32px}
-.reference-downloads{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:12px;margin-top:12px}
+.reference-downloads{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px;margin-top:12px}
+.reference-downloads .button:last-child{grid-column:1/-1}
 .reference-downloads .button{margin:0;padding:14px 18px;height:100%;justify-content:flex-start}
 .reference-downloads .download-button>span:first-child{font-size:1.35rem}
 .reference-downloads .button>span+span{color:var(--muted)}

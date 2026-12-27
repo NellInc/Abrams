@@ -5,6 +5,7 @@ import hashlib
 import json
 import re
 import struct
+import zipfile
 import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 from pathlib import Path
@@ -14,6 +15,31 @@ from urllib.parse import unquote, urlsplit
 ROOT = Path(__file__).resolve().parent
 DIST = ROOT / "dist"
 LOCAL_BROWSER_LOCK = ".generated/.abrams-build.lock"
+COLLECTION_ZIP = "assets/guides/collectors-edition.zip"
+
+
+def candidate_evidence(browser: Path, revision: str) -> dict:
+    """Identify the frozen checkout separately from its original export inputs."""
+    inventory = (browser / "BUNDLE.json").read_bytes()
+    bundle = json.loads(inventory)
+    outputs = {name: bundle["files"][".generated/godot/" + name]["sha256"] for name in (
+        "index.js", "index.wasm", "index.pck", "index.icon.png",
+        "index.audio.worklet.js", "index.audio.position.worklet.js")}
+    # Earlier frozen inventories retained only the six exported output hashes.
+    recipe = bundle.get("export_recipe")
+    if "export_recipe" in bundle and (
+            not isinstance(recipe, dict) or recipe.get("schema") != 1 or recipe.get("outputs") != outputs
+            or any(not re.fullmatch("[0-9a-f]{64}", recipe.get(key, ""))
+                   for key in ("builder_sha256", "sources_sha256"))):
+        raise ValueError("Invalid browser export recipe")
+    with zipfile.ZipFile(browser / ".generated/python-source.zip") as archive:
+        members = {item.filename: hashlib.sha256(archive.read(item)).hexdigest()
+                   for item in archive.infolist()}
+        if not members or len(members) != len(archive.infolist()):
+            raise ValueError("Expected unique observer members")
+    return {"schema": 1, "revision": revision, "observer_members": members,
+            "export_recipe": recipe, "export_outputs": outputs,
+            "bundle_sha256": hashlib.sha256(inventory).hexdigest(), "files": bundle["files"]}
 
 
 def read_pck_member(pck_path: Path, member: str) -> bytes:
@@ -330,7 +356,7 @@ def main():
             continue
         if path.is_symlink():
             errors.append(f"Symbolic link in publication artifact: {path.name}")
-        elif path.is_file() and path.suffix not in permitted and path.name != "CNAME":
+        elif path.is_file() and path.suffix not in permitted and path.name != "CNAME" and path != DIST / COLLECTION_ZIP:
             errors.append(f"Unexpected publication file: {path.name}")
     for forbidden in ("<iframe", "<audio"):
         if forbidden in html.lower():
@@ -379,6 +405,13 @@ def main():
                 errors.append("Remaster asset parts differ from the browser bundle inventory")
         errors.extend(verify_tactical_and_menu_provenance(provenance, browser, ROOT.parent))
         remaster_page = (browser / "remaster.html").read_text()
+        for name, anchor in [("restored-manual.pdf", "web-manual"), ("collectors-edition.pdf", "web-collection"),
+                             ("collectors-edition.zip", "web-collection-zip")]:
+            path = f"assets/guides/{name}"
+            links = re.findall(r'<a\b[^>]*href="\.\./(' + re.escape(path) + r'[^"]*)"[^>]*>', remaster_page)
+            if (len(links) != 2 or not all(map(token_matches, links))
+                    or f'id="{anchor}" href="../{path}?' not in remaster_page):
+                errors.append(f"Browser setup and play must link to the current {name}")
         if 'id="game-folder"' not in remaster_page or 'webkitdirectory' not in remaster_page:
             errors.append("Browser remaster must require a local PC game folder")
         source_name = ".generated/web-core-corresponding-source.tar.gz"
@@ -435,24 +468,40 @@ def main():
         errors.append("CNAME must match the requested domain")
     if "Starts muted" in html or "Download the trailer" in html or "nodownload" in html:
         errors.append("Trailer download controls must remain native to the player")
-    documents = {str(p.relative_to(ROOT)) for p in DIST.rglob("*.pdf")}
-    expected_documents = {"dist/assets/guides/field-guide.pdf", "dist/assets/guides/keyboard-controls.pdf"}
+    documents = {str(p.relative_to(ROOT)) for p in DIST.rglob("*") if p.suffix in {".pdf", ".zip"}
+                 and not p.is_relative_to(browser)}
+    expected_documents = {"dist/assets/guides/field-guide.pdf", "dist/assets/guides/keyboard-controls.pdf",
+                          "dist/assets/guides/restored-manual.pdf", "dist/assets/guides/collectors-edition.pdf",
+                          "dist/" + COLLECTION_ZIP}
     if documents != {r["file"] for r in provenance["documents"]} or documents != expected_documents:
-        errors.append("Only the two authored player-reference PDFs may be published")
+        errors.append("Expected the two guides, DOS manual, collector’s book and complete ZIP")
     reference_block = re.search(r'<div class="reference-downloads".*?</div>', html, re.S)
     if not reference_block:
         errors.append("Missing prominent player-reference download buttons")
     else:
         references = Page()
         references.feed(reference_block[0])
-        expected_links = {"assets/guides/field-guide.pdf", "assets/guides/keyboard-controls.pdf"}
-        if len(references.refs) != 2 or {urlsplit(r).path for r in references.refs} != expected_links or reference_block[0].count('download=') != 2:
-            errors.append("Reference buttons must download the two authored PDFs")
+        expected_links = {name.removeprefix("dist/") for name in expected_documents}
+        if (len(references.refs) != len(expected_links) or {urlsplit(r).path for r in references.refs} != expected_links
+                or reference_block[0].count('download=') != len(expected_links)):
+            errors.append("Reference buttons must download all five publications")
+        for path, pages in [("assets/guides/restored-manual.pdf", 48), ("assets/guides/collectors-edition.pdf", 116),
+                            (COLLECTION_ZIP, None)]:
+            asset = DIST / path
+            button = re.search(r'<a\b[^>]*href="' + re.escape(path) + r'[^"]*"[^>]*>.*?</a>', reference_block[0], re.S)
+            if (not button or not asset.is_file() or f"{asset.stat().st_size / 1e6:.1f}&nbsp;MB" not in button[0]
+                    or (pages and (len(re.findall(rb"/Type\s*/Page\b", asset.read_bytes())) != pages
+                                   or f"{pages} pages" not in button[0]))):
+                errors.append(f"Page count or size label is out of date for {path}")
+    with zipfile.ZipFile(DIST / COLLECTION_ZIP) as archive:
+        book = "Abrams Battle Tank/Abrams-Battle-Tank-Collectors-Edition.pdf"
+        if archive.read(book) != (DIST / "assets/guides/collectors-edition.pdf").read_bytes():
+            errors.append("The book inside the collection must match the standalone PDF")
     # Refreshed PDFs and trailer media need a new cache token, or browsers keep serving stale files.
     for ref in page.refs:
         parts = urlsplit(ref)
         is_local = (not parts.scheme and not parts.netloc) or (parts.scheme == "https" and parts.netloc == "abramsremastered.com")
-        if is_local and parts.path.lower().endswith((".pdf", ".vtt", ".mp4")) and not token_matches(ref):
+        if is_local and parts.path.lower().endswith((".pdf", ".zip", ".vtt", ".mp4")) and not token_matches(ref):
             errors.append(f"Asset cache token must be the file's own hash: {ref}")
     # Stated field-guide size and page count must follow the published file.
     guide = (DIST / "assets/guides/field-guide.pdf").read_bytes()

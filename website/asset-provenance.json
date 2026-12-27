@@ -312,8 +312,8 @@
     {
       "file": "dist/assets/guides/field-guide.pdf",
       "source": "docs/player-reference/field-guide.pdf",
-      "source_sha256": "40fffb31102292298553382a9a547c951ecea255fa56bfa98a0f6d12ba17d7e4",
-      "output_sha256": "40fffb31102292298553382a9a547c951ecea255fa56bfa98a0f6d12ba17d7e4",
+      "source_sha256": "86dee048aebe22b81f21702e99e03cb726201591d862344ffbbce926431752fb",
+      "output_sha256": "86dee048aebe22b81f21702e99e03cb726201591d862344ffbbce926431752fb",
       "kind": "Authored illustrated field guide with eight NATO/manual and extracted PC-data map pairs"
     },
     {
@@ -322,6 +322,27 @@
       "source_sha256": "d712797dba6b75c7a93073e1574520e188c03653f0c063b858cc1b0c380ffe0d",
       "output_sha256": "d712797dba6b75c7a93073e1574520e188c03653f0c063b858cc1b0c380ffe0d",
       "kind": "Authored three-page remaster keyboard-controls reference."
+    },
+    {
+      "file": "dist/assets/guides/restored-manual.pdf",
+      "source": "docs/player-reference/restored-manual.pdf",
+      "source_sha256": "f3039615399d1afc81ab7e0b19ba63958055c99648275eff536c04bf2e2416b0",
+      "output_sha256": "f3039615399d1afc81ab7e0b19ba63958055c99648275eff536c04bf2e2416b0",
+      "kind": "Restored 48-page DOS manual, corrected reading edition with original printed pagination."
+    },
+    {
+      "file": "dist/assets/guides/collectors-edition.pdf",
+      "source": "docs/player-reference/collectors-edition.pdf",
+      "source_sha256": "8017226443b695579fd9d37f8bdf859be9847a4f906e6d25da4f66204796ecd7",
+      "output_sha256": "8017226443b695579fd9d37f8bdf859be9847a4f906e6d25da4f66204796ecd7",
+      "kind": "116-page collector’s edition with IBM PC and Sega Genesis manuals, packaging, inside flap and disk labels."
+    },
+    {
+      "file": "dist/assets/guides/collectors-edition.zip",
+      "source": "docs/player-reference/collectors-edition.zip",
+      "source_sha256": "9942cd226d8b2c8948f053419bbc48f058f9bce11a3c48ffe103839b6bec3e49",
+      "output_sha256": "9942cd226d8b2c8948f053419bbc48f058f9bce11a3c48ffe103839b6bec3e49",
+      "kind": "Complete collector’s edition with the book, print files, player guides, artwork and SHA256SUMS."
     }
   ],
   "browser_bundle": {

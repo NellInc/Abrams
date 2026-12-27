@@ -33,8 +33,26 @@ BINARY_SUFFIXES = {'.rom', '.smd', '.bin', '.exe', '.com', '.dylib', '.dll', '.s
                    # inspect_scenarios --extract writes decompressed original resources.
                    '.decoded'}
 # The authored player-reference PDFs; manual scans and other PDFs stay local.
+RESTORED_MANUAL_PATHS = {'docs/player-reference/restored-manual.pdf',
+                         'website/dist/assets/guides/restored-manual.pdf'}
+RESTORED_MANUAL_SHA256 = 'f3039615399d1afc81ab7e0b19ba63958055c99648275eff536c04bf2e2416b0'
+COLLECTOR_FILES = {
+    'collectors-edition.pdf': '8017226443b695579fd9d37f8bdf859be9847a4f906e6d25da4f66204796ecd7',
+    'collectors-edition.zip': '9942cd226d8b2c8948f053419bbc48f058f9bce11a3c48ffe103839b6bec3e49',
+}
+COLLECTOR_PATHS = {f'{directory}/{name}': sha for name, sha in COLLECTOR_FILES.items()
+                   for directory in ('docs/player-reference', 'website/dist/assets/guides')}
+PRIVATE_MANUAL_HASHES = {
+    '51f80f352ebc0ceacfcbb983168a6ec23667e414a1e1d063f7cef94da5b6d149',  # DOS linework proof
+    '363abe0fe63d3d4d2205380661118170e939d51f804e9d3025767e96dae5580f',  # IBM PC linework proof
+    'b3d130e1264ac6e2efb90da143cf01af07f7dfee625d5a9a43f96da714600f3f',  # Genesis linework proof
+    '5740b811b799abf9fe1a6e9da5f00e776bdce36a32ac8beb2c9616bd6173cca7',  # revised DOS proof
+    '4545710cf18793fe03f4147808a58db4cae72b62e96bb28cd791db661934b618',  # DOS scan
+    'e147c3d4ad1c61786c74b54aa456a77ded1733f99ff2c5dd23d3c260c0fcb6cc',  # comparison proof
+}
 PUBLISHED_PDFS = {'docs/player-reference/keyboard-controls.pdf', 'docs/player-reference/field-guide.pdf',
-                  'website/dist/assets/guides/field-guide.pdf', 'website/dist/assets/guides/keyboard-controls.pdf'}
+                  'website/dist/assets/guides/field-guide.pdf', 'website/dist/assets/guides/keyboard-controls.pdf'} | RESTORED_MANUAL_PATHS
+PUBLISHED_PDFS.update(name for name in COLLECTOR_PATHS if name.endswith('.pdf'))
 # Each pattern starts with a literal so the regex engine can skip quickly; the
 # leading word boundary is checked separately (see secret_match).
 SECRET_PATTERNS = [
@@ -141,7 +159,7 @@ def path_problem(name, allow_web_zips=True, private_parts=PRIVATE_PARTS, allow_b
     if any(part in private_parts or part.startswith('.env') or part.endswith('.env') for part in parts):
         return 'private directory or environment file'
     suffix = p.suffix.lower() or (p.name.lower() if p.name.startswith('.') else '')
-    if (suffix in BINARY_SUFFIXES and not (allow_web_zips and web_zip_kind(name))) or p.name.lower() in {'credentials', 'id_rsa', 'id_ed25519'}:
+    if (suffix in BINARY_SUFFIXES and not (allow_web_zips and (web_zip_kind(name) or name in COLLECTOR_PATHS))) or p.name.lower() in {'credentials', 'id_rsa', 'id_ed25519'}:
         return 'original/runtime/archive/credential format'
     if suffix == '.pdf' and name not in PUBLISHED_PDFS:
         return 'unreviewed PDF; manual scans stay local'
@@ -270,6 +288,14 @@ def inspect_blob(data, known_hashes, name=None, publication=None, published=Fals
     if len(data) > max_bytes:
         return f'file exceeds {limit_text()}'
     digest = hashlib.sha256(data).hexdigest() if data else None
+    if digest in PRIVATE_MANUAL_HASHES:
+        return 'private manual scan or comparison proof'
+    if name in RESTORED_MANUAL_PATHS and digest != RESTORED_MANUAL_SHA256:
+        return 'restored manual differs from the reviewed reading edition'
+    if name in COLLECTOR_PATHS and digest != COLLECTOR_PATHS[name]:
+        return 'collector file differs from the reviewed edition'
+    if digest in COLLECTOR_FILES.values() and name not in COLLECTOR_PATHS:
+        return 'collector file outside the reviewed paths'
     # An original zero-byte marker is indistinguishable from harmless empty
     # Python package markers; it carries no original game content.
     if digest in known_hashes:

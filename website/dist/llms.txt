@@ -28,6 +28,9 @@ Key facts:
 - [Releases](https://github.com/NellInc/Abrams/releases): macOS, Windows and Linux packages, checksums and corresponding source.
 - [Keyboard controls (PDF)](https://abramsremastered.com/assets/guides/keyboard-controls.pdf): Three pages of station controls, remaster shortcuts and map guidance.
 - [Field guide (PDF)](https://abramsremastered.com/assets/guides/field-guide.pdf): 31 illustrated pages with paired scenario maps, landscape references, 16 vehicle profiles, weapons and crew stations.
+- [Restored DOS manual (PDF)](https://abramsremastered.com/assets/guides/restored-manual.pdf) reproduces the original booklet in 48 pages with corrected text, restored drawings and linked contents.
+- [Collector’s edition (PDF)](https://abramsremastered.com/assets/guides/collectors-edition.pdf) combines the PC and Genesis manuals, PC box, inside flap and disk labels in 116 pages.
+- [Complete collector’s edition (ZIP)](https://abramsremastered.com/assets/guides/collectors-edition.zip) includes the book, separate print files, artwork and both remaster guides.
 
 ## Optional
 
