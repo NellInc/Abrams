@@ -1306,12 +1306,13 @@ func _mud_spray() -> void:
 
 # A broken handful of earth, shared by the foreground and the spray.
 # Recompute the facet normals after breaking the regular sphere profile.
-func _clod(radius: float) -> ArrayMesh:
+# What the tracks throw is torn earth: deep bites out of it, and every face its own shade of wet or dry soil.
+func _clod(radius: float, torn := false) -> ArrayMesh:
 	var shape := SphereMesh.new()
 	shape.radius = radius
 	shape.height = radius*1.51
-	shape.radial_segments = 6
-	shape.rings = 3
+	shape.radial_segments = 9 if torn else 6
+	shape.rings = 5 if torn else 3
 	var pieces := shape.surface_get_arrays(0)
 	var lumps: PackedVector3Array = pieces[Mesh.ARRAY_VERTEX]
 	for i in lumps.size():
@@ -1320,6 +1321,7 @@ func _clod(radius: float) -> ArrayMesh:
 		lumps[i] = p*(0.974+0.22*sin(u.dot(Vector3(4.21,9.37,3.06))))
 		lumps[i].x += 0.19*p.y
 		lumps[i].z += 0.18*p.x
+		if torn: lumps[i] *= 0.9+0.3*sin(u.dot(Vector3(5.3,3.1,-2.7)))*sin(u.dot(Vector3(2.9,-4.3,6.7)))
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	st.set_smooth_group(-1)
@@ -1333,19 +1335,20 @@ func _clod(radius: float) -> ArrayMesh:
 		# Round the wet edges without losing the broken facets. A
 		# perfectly flat normal makes each crumb flash as it tumbles.
 		face = face.normalized()
+		if torn: st.set_color(Color.WHITE*(0.30+0.70*absf(sin((a+b+c).dot(Vector3(23.1,17.7,31.3))/radius))))
 		for v: Vector3 in [a,b,c]:
 			var outward := (v*Vector3(1.0,1.65,1.0)).normalized()
-			st.set_normal(outward.lerp(face,0.39).normalized())
+			st.set_normal(outward.lerp(face,0.6 if torn else 0.39).normalized())
 			st.add_vertex(v)
 	return st.commit()
 
 func _debris() -> void:
 	# Earth flung up by the tracks: small dark clods arcing out and falling back.
-	var chunk := _clod(0.0127)
+	var chunk := _clod(0.0127,true)
 	var earth := StandardMaterial3D.new()
-	earth.albedo_color = Color("392119")
-	earth.roughness = 0.729
-	earth.metallic_specular = 0.344
+	earth.albedo_color = Color("2b241f")
+	earth.roughness = 1.0
+	earth.metallic_specular = 0.12
 	earth.vertex_color_use_as_albedo = true
 	chunk.surface_set_material(0,earth)
 	var soil := Gradient.new()
