@@ -637,9 +637,9 @@ func _ready() -> void:
 	_fire.omni_attenuation = 1.5
 	_fire.light_cull_mask = 0xFFFFF & ~STEEL_LAYER
 	add_child(_fire)
-	# The same fire on the tank, paler and dimmer: full orange turned grey steel to leather.
+	# The same fire on the tank at half strength: at full, the plain boxes on the roof look wooden.
 	_steel_fire = _fire.duplicate()
-	_steel_fire.light_color = Color("ffc4a6")
+	_steel_fire.light_color = Color("ff9e6b")
 	_steel_fire.light_cull_mask = STEEL_LAYER
 	add_child(_steel_fire)
 	_ground()
@@ -757,7 +757,7 @@ func _firelight() -> void:
 	var veil := smoothstep(0.08,0.89,0.61*sin(atmosphere_time*0.53)+0.39*sin(atmosphere_time*0.87))
 	_rim.light_energy = (2.06+0.52*glow)*(1.0-0.22*veil)
 	_fire.light_energy = (3.22+0.71*glow+0.07*sin(atmosphere_time*5.7))*(1.0-0.29*veil)
-	_steel_fire.light_energy = 0.24*_fire.light_energy
+	_steel_fire.light_energy = 0.5*_fire.light_energy
 
 func advance(delta: float, motion_enabled := true) -> void:
 	if _motion_enabled != motion_enabled:
@@ -929,9 +929,12 @@ func _cloud_texture(clods := false, wisp := false) -> ImageTexture:
 				a = (0.128+0.87*curl)*smoothstep(0.025,0.82,falloff)
 				shade = 0.391+0.619*n+0.354*grain+0.143*curl
 			elif clods:
-				# Soft clumps of earth. Sharp holes with thin lit edges looked like hair.
-				a = smoothstep(0.50,0.75,0.84*n+0.16*grain)*smoothstep(0.04,0.62,falloff)
-				shade = 0.15+0.27*grain+0.47*n
+				# Torn clumps of wet earth with smaller crumbs around them. No lit edges: they looked like hair.
+				var crumb := 0.829*n+0.171*grain
+				var fleck := smoothstep(0.688,0.796,grain)*smoothstep(0.52,0.83,n)
+				a = smoothstep(0.544,0.628,crumb)*smoothstep(0.06,0.64,falloff)
+				a = maxf(a,fleck*falloff)
+				shade = 0.179+0.284*grain+0.407*n
 			image.set_pixel(x,y,Color(shade,shade,shade,a))
 	if clods: image.generate_mipmaps()
 	return ImageTexture.create_from_image(image)
@@ -1134,7 +1137,7 @@ func _grains() -> void:
 	silt.render_priority = 1
 	spray.material = silt
 	var scatter := Gradient.new()
-	scatter.colors = PackedColorArray([Color("110907"),Color("47231a"),Color("b9643a"),Color("e79a58")])
+	scatter.colors = PackedColorArray([Color("110907"),Color("47231a"),Color("db7845"),Color("ffc382")])
 	scatter.offsets = PackedFloat32Array([0.0,0.493,0.853,1.0])
 	# [centre, extents, amount, tint or null for foreground spray]
 	var clouds := [
@@ -1176,16 +1179,16 @@ func _grains() -> void:
 			grains.direction = Vector3(0.41*signf(grains.position.x),0.94,-0.63)
 			grains.gravity = Vector3(0,-3.8,0)
 			grains.initial_velocity_max = 2.09
-			grains.scale_amount_max = 1.7
+			grains.scale_amount_max = 2.893
 			if grains.position.y > 1.0:
 				grains.direction = Vector3(0.81,1.0,0.35)
 				grains.initial_velocity_max = 2.211
-				grains.scale_amount_max = 1.5
+				grains.scale_amount_max = 2.382
 				grains.color = Color(0.51,0.354,0.295,0.772)
 			elif grains.position.z < -5.0:
 				# The front lip of the cloud skims the ground. Dark grit
 				# in silhouette breaks up this low stripe of reflected fire.
-				grains.scale_amount_max = 2.2
+				grains.scale_amount_max = 3.72
 				grains.direction = Vector3(-0.23,0.495,-0.82)
 				grains.initial_velocity_max = 1.59
 				grains.color = Color(0.36,0.28,0.27,1)
@@ -1352,6 +1355,7 @@ func _debris() -> void:
 		[Vector3(-1.6,0.3,0.4),Vector3(0.3,0.2,2.8),Vector3(-0.6,1.0,0.7)],
 		[Vector3(1.434,0.405,-4.036),Vector3(0.364,0.178,0.24),Vector3(0.52,1.0,-0.8)],
 		[Vector3(-1.434,0.405,-4.036),Vector3(0.364,0.178,0.24),Vector3(-0.52,1.0,-0.8)],
+		[Vector3(0.0,0.15,-4.2),Vector3(2.2,0.1,0.3),Vector3(0.0,0.7,-1.0)],
 		[Vector3(2.8,0.2,-2.5),Vector3(0.5,0.15,1.5),Vector3(0.8,0.8,-0.4)],
 		[Vector3(2.274,0.614,-5.075),Vector3(0.404,0.235,0.192),Vector3(0.48,0.598,-0.35)],
 		[Vector3(0.136,0.081,-6.07),Vector3(1.865,0.039,0.194),Vector3(-0.025,0.22,-0.93)]]
@@ -1361,7 +1365,7 @@ func _debris() -> void:
 		debris.mesh = chunk
 		debris.color_initial_ramp = soil
 		debris.local_coords = spec[0].z < -3.0
-		debris.amount = 170 if debris.local_coords else 92
+		debris.amount = 341 if debris.local_coords else 153
 		debris.lifetime = 1.4
 		debris.preprocess = 1.4
 		debris.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
@@ -1381,15 +1385,15 @@ func _debris() -> void:
 		debris.angular_velocity_min = -558.0
 		debris.angular_velocity_max = 539.0
 		debris.scale_amount_min = 0.25
-		debris.scale_amount_max = 1.5 if debris.local_coords else 1.3
+		debris.scale_amount_max = 2.16 if debris.local_coords else 1.71
 		# Shorter, lower arcs just in front of the translucent spray.
 		if debris.position.z < -5.0:
-			debris.amount = 240 if debris.position.z < -6.0 else 70
+			debris.amount = 403 if debris.position.z < -6.0 else 116
 			debris.initial_velocity_min = 0.44
 			debris.initial_velocity_max = 1.93
 			debris.gravity = Vector3(0,-5.4,0)
 			debris.lifetime = 0.79
 			debris.preprocess = debris.lifetime
-			debris.scale_amount_max = 1.5 if debris.position.z < -6.0 else 1.2
+			debris.scale_amount_max = 1.94 if debris.position.z < -6.0 else 1.45
 		debris.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_add_particles(debris)
