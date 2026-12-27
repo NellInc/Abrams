@@ -1,36 +1,43 @@
-Worked countryside and steel crossings for Tactical, as one patch. NOT IN THE GAME YET.
+Worked countryside and steel crossings for Tactical, as one patch.
 
-What it does stands in the lines it adds to docs/graphics-modes.md and docs/WORK_LEDGER.md.
+IN THE GAME since 27 December 2026, 05:40 UTC, in the working tree. The 32 files themselves are not committed: 17 of them
+also hold lines of other sessions that are not in Git, and 3 are not in Git at all. What the change does stands in the lines
+it adds to docs/graphics-modes.md and docs/WORK_LEDGER.md.
 
-Checked: offline drawings of recorded views, Godot's own parsers, and four checks in the engine without a window: every
-changed file loads (27 checks), no plant or mark of today's ground is missing (253), trees (46), and the bridge (313). All
-had 0 errors. The bridge's run was stopped before it closed.
-Not checked: anything the engine draws, 21 other checks without a window, all 53 with one, and frame time. The Mac had no
-memory free for them. Work stopped on 27 December 2026 at Nell's word.
+Checked in the engine, without a window: every changed file loads (27 checks), no plant or mark of the older ground is
+missing (253), trees (46), the bridge (313, in a run that was cut off before it closed) and ten more checks that another
+session ran on the installed files plus its own lines. All had 0 errors.
+Checked on this Mac's graphics chip, without the engine: all 42 shader programs that the change touches, and the ground of
+the 32 recorded starting views.
+Not checked: a battlefield drawn by the game itself, and frame time.
 
-It fits the working tree of 27 December 2026, 04:42 UTC, with what other sessions had not committed yet. It was made from
-those files, so it does not fit commit 81c5367 by itself.
-  in:   git apply _contprompts/abrams-environment-level-polish_2026-12-27.patch
-  out:  the same with -R
-If the ledger has grown since, add --exclude=docs/WORK_LEDGER.md and put its entry in by hand.
-On the Mac where it was made, artifacts/environment-20261223 has the same change with an installer that checks more
-(candidate/install.py), the checks still to run (proof/kit/NOTES.md) and the review (Review.md).
+  out:  python3 artifacts/environment-20261223/candidate/install.py --undo \
+          artifacts/environment-20261223/installed/20261227T054002517489Z --write
+        On the Mac where it was made. What others have written in these files since then stays.
+  out, without that folder:  git apply -R _contprompts/abrams-environment-level-polish_2026-12-27.patch
+        It stops at a file in which somebody has written right beside a changed line.
+  in:   the same without -R, on the working tree of 05:39 UTC, with what others had not committed yet
+The same folder holds the checks still to run (proof/kit/checks.zsh) and the review (Review.md).
+
 
 diff --git a/docs/WORK_LEDGER.md b/docs/WORK_LEDGER.md
-index 50f4964adfc192948bb032328ed6c4fec08c5ac4..4dd75921e00f515656aeb1bc045628daa3fc71e6 100644
+index 50f4964adfc192948bb032328ed6c4fec08c5ac4..73ea14c26bc272cd62fa9250c267d847dfcdb34e 100644
 --- a/docs/WORK_LEDGER.md
 +++ b/docs/WORK_LEDGER.md
-@@ -12336,3 +12336,128 @@ On 27 December Nell answered the question left open in the entry on the models (
+@@ -12336,3 +12336,131 @@ On 27 December Nell answered the question left open in the entry on the models (
  
  Working if: in the object viewer the M1A1's gun reaches a quarter of the hull's length past the hull (191 of 792 cm), its rings and
  sight are as crisp as before at High, Ultra and Maximum, and in the firing drill the shot leaves from the muzzle.
-+## 2026-12-26: Worked countryside and steel crossings in Tactical
++## 2026-12-27: Worked countryside and steel crossings in Tactical
 +
 +Nell asked for the environment and level polish in `_contprompts/abrams-environment-level-polish_2026-12-23.md`, with the
 +colours, defaults and gameplay decisions kept. On 26 December she asked for the new bridge model to be wired in, for the six
 +weaknesses left on the list to be fixed, and for nothing more to be taken away. So the ground of 23 December stays in the
 +shader word for word, and everything new is laid over it. An earlier version of this pass had replaced that ground and taken
 +most of its plants away. It was never installed.
++
++On 27 December she was told that only 3 of its 85 engine checks had passed and that no picture of it had come from the
++engine yet. She answered "Wire it all up please", and it went in that day.
 +
 +The change is 27 source and test files and 12 edits to the project's texts. `docs/graphics-modes.md` says what is drawn, under
 +"Worked countryside" and "Tactical crossings". Game data, emulator code, simulation, restored maps and the planting rule were
@@ -4269,7 +4276,7 @@ index f2249c3fc72ee30c7ca680ac703ca08c8f3d36e3..fc5899ba48df48bac401d11bc151da0f
      "godot/scripts/pc_tactical_dynamics.gdshaderinc",
      "godot/scripts/crew_glass.gdshaderinc",
 diff --git a/tools/validate.sh b/tools/validate.sh
-index 71022dca2117fb45e3364290c5a543d984502f94..ecd071b2d2b12d06495bc8024005871aa2c6c12e 100755
+index 71022dca2117fb45e3364290c5a543d984502f94..ecd071b2d2b12d06495bc8024005871aa2c6c12e 100644
 --- a/tools/validate.sh
 +++ b/tools/validate.sh
 @@ -171,6 +171,7 @@ receipt_for() {
