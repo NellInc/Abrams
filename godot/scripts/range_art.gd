@@ -4,8 +4,10 @@ const Surface = preload("res://scripts/range_vehicle.gdshader")
 const Roster = preload("res://scripts/pc_tactical_vehicle_assets.gd")
 const FieldPanel = preload("res://scripts/pc_tactical_panel.gd")
 const Effects = preload("res://scripts/pc_effect_art.gd")
-const AIRCRAFT_UNIT := 0.025
+const AIRCRAFT_UNIT := 0.0232
 const SHAPES := [115,117,119,121]
+# Real widths in metres. Length and height follow from the model.
+const WIDTH := {115:3.30, 117:3.42, 119:3.58, 121:3.58, 125:3.66}
 var roster: RefCounted
 var terrain: Texture2D
 var effects: RefCounted
@@ -89,7 +91,7 @@ func _tripo_model(shape: int) -> Node3D:
 	else:
 		actor = CabinActor.new() if bool(rec.get("has_cabin", false)) else Node3D.new()
 	actor.set_meta("tactical_shape", shape)
-	var unit := 0.02 if shape == 157 else 3.5 / bounds.size.x
+	var unit: float = 0.02 if shape == 157 else WIDTH.get(shape,3.5) / bounds.size.x
 	if shape in [163, 164]: unit = AIRCRAFT_UNIT
 	var basis := Basis(Vector3.RIGHT, -PI / 2.0).scaled(Vector3.ONE * unit)
 	var foot := Vector3(bounds.get_center().x, bounds.get_center().y if shape == 157 else 0.0, bounds.position.z)
@@ -180,11 +182,11 @@ func model(shape: int) -> Node3D:
 	else:
 		actor=CabinActor.new() if shape in [163,164] or shape in CabinActor.Crew.ROAD else Node3D.new()
 	actor.set_meta("tactical_shape",shape)
-	var unit := 0.02 if shape==157 else 3.5/bounds.size.x
+	var unit:float = 0.02 if shape==157 else WIDTH.get(shape,3.5)/bounds.size.x
 	# Detached debris extends beyond the right track. Centre the chassis
 	# on the former actor and keep its width independent of loose parts.
 	var wreck: bool = shape-1 in roster.WRECK_ART
-	if wreck: unit = 3.5/80.0
+	if wreck: unit = WIDTH.get(shape-1,3.5)/80.0
 	if shape in [163,164]:unit=AIRCRAFT_UNIT
 	var basis := Basis(Vector3.RIGHT,-PI/2.0).scaled(Vector3.ONE*unit)
 	var foot := Vector3(0.0 if wreck else bounds.get_center().x,bounds.get_center().y if shape==157 else 0.0,bounds.position.z)
