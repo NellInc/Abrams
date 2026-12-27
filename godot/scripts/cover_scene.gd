@@ -406,7 +406,9 @@ void sky(){
   float gap=pc_gaussian((wind.x-0.155)/0.254)*pc_gaussian((wind.y-0.222)/0.203);
   float soot=core*smoothstep(0.29,0.73,wind.x)*(1.0-smoothstep(0.25,0.5,wind.y));
   plume*=1.0-0.27*soot;
-  plume+=vec3(0.19,0.082,0.011)*gap*(0.46+0.81*lip-0.35*core);
+  // Behind the commander the light comes through in slow, soft billows. The lip's own edges cut hard dark flecks in it.
+  float billows=smoothstep(0.30,0.62,0.6*vapour+0.4*billow);
+  plume+=vec3(0.19,0.082,0.011)*gap*(0.34+0.62*billows);
   plume+=vec3(0.066,0.023,0.009)*lip*billow;
   c=mix(c,plume,smoothstep(-0.25,-0.055,wind.x)*0.969);
  }
