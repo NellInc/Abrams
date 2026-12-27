@@ -3408,8 +3408,7 @@ void fragment(){
  METALLIC=rubber ? 0.0 : 0.46*(1.0-mud);
  SPECULAR=rubber ? 0.20 : 0.42;
  if(has_finish){
-  // Keep the worn metal between the pads even: the raw scan flecked it like birch bark.
-  vec3 clay=mix(vec3(0.20,0.17,0.14),finish_sample(p*vec2(0.162,0.184),0.5),0.3);
+  vec3 clay=finish_sample(p*vec2(0.162,0.184),0.5);
   ALBEDO*=mix(vec3(0.78),clay*3.35+0.12,0.45+0.43*mud);
   float gloss=smoothstep(0.27,0.55,clay.r+0.12*grain);
   ALBEDO*=0.71+0.21*fine;
@@ -3421,7 +3420,7 @@ void fragment(){
   float occlusion=(1.0-smoothstep(0.17,0.39,height))*smoothstep(0.35,0.89,(INV_VIEW_MATRIX*vec4(NORMAL,0.0)).y);
   AO=1.0-0.76*occlusion-0.16*lip;
   // Scale the relief in surface space, so wet ridges move with the links.
-  float relief=(0.002*coarse+0.0009*fine)*(crown ? 0.05 : 0.35)-0.0014*lip;
+  float relief=0.002*coarse+0.0009*fine-0.0014*lip;
   vec3 tx=cross(dFdy(VERTEX),NORMAL),ty=cross(NORMAL,dFdx(VERTEX));
   float area=dot(dFdx(VERTEX),tx);
   vec3 slope=(tx*dFdx(relief)+ty*dFdy(relief))*sign(area)/max(abs(area),0.000001);
@@ -3438,11 +3437,6 @@ void fragment(){
   EMISSION=vec3(0.069,0.04,0.037)*gloss*(1.0-lip)*(1.0-occlusion);
   ALBEDO*=vec3(0.61,0.605,0.60);
   if(crown){
-   // Even rubber: the pale fibres made each pad look like bark or stitched leather.
-   coarse=mix(0.5,coarse,0.06);
-   fine=mix(0.5,fine,0.06);
-   mud=mix(0.42,mud,0.06);
-   grain=mix(0.5,grain,0.15);
    // The rearmost corner of each lug traps clay. The centre
    // ridge breaks into two short, slanting reflective facets.
    float diagonal=UV.y-abs(UV.x-0.5)*0.328+0.166*(coarse-0.5);
@@ -3472,15 +3466,21 @@ void fragment(){
    float wear=1.0-smoothstep(0.06,0.203,abs(diagonal-0.261));
    EMISSION+=vec3(0.102,0.053,0.024)*packed*(0.33+0.51*key+0.31*wear);
    EMISSION*=mix(vec3(1.0),vec3(0.787,0.726,0.677),smoothstep(0.441,0.831,height));
-   // A narrow sheen along the leading edge, carried with the animated blocks.
-   float gleam=0.29*(1.0-smoothstep(0.024,0.181,abs(UV.y-0.81)));
-   ALBEDO*=0.88+0.11*mud;
-   EMISSION+=vec3(0.097,0.081,0.069)*(0.37*gleam+0.18*body)*(1.0-occlusion);
+   // Narrow rim of wet clay and a few scuffs on the leading edge.
+   // UVs and breakup are carried with the animated blocks.
+   float wet=grit(vec2(9.5*UV.x+across,3.85*UV.y+fine+coarse));
+   float nick=smoothstep(0.61,0.88,wet+0.081*fine)*smoothstep(0.38,0.65,coarse);
+   float groove=abs(UV.x-0.47+0.226*(UV.y-0.5)+0.06*(fine-0.5)+0.21*(coarse-0.5));
+   float bite=(1.0-smoothstep(0.009,0.061,groove))*smoothstep(0.246,0.613,wet);
+   float gleam=smoothstep(0.31,0.85,wet)*(1.0-smoothstep(0.024,0.181,abs(UV.y-0.81)));
+   ALBEDO*=(0.88+0.11*mud)*(1.0-0.36*bite);
+   EMISSION*=1.0-0.29*bite;
+   EMISSION+=vec3(0.097,0.081,0.069)*(0.37*gleam+1.15*nick+0.18*body)*(1.0-occlusion);
    EMISSION+=vec3(0.051,0.026,0.012)*key*(0.46+fine)*(1.0-occlusion);
    // The lip above each moving run traps damp soil and screens
    // direct sky. The small flashes stay on the clumps as they roll.
    float shelter=smoothstep(0.901,0.974,height);
-   float earthlight=0.28;
+   float earthlight=smoothstep(0.51,0.782,wet+0.28*fine);
    EMISSION+=vec3(0.097,0.047,0.027)*shelter*(0.25+0.94*earthlight);
    // A muted flash of sky traces the roll into the foreground.
    float roll=smoothstep(0.376,0.585,height)*(1.0-smoothstep(0.59,0.69,height));
@@ -3494,13 +3494,10 @@ void fragment(){
    ALBEDO*=depth*(0.814+0.176*arch);
    EMISSION*=depth;
    float sill=smoothstep(0.818,0.974,height)*(0.57+0.43*lane.y);
-   EMISSION+=vec3(0.067,0.044,0.029)*sill*(0.10+0.98*earthlight);
+   EMISSION+=vec3(0.067,0.044,0.029)*sill*(0.10+0.98*earthlight+0.55*nick);
    ROUGHNESS=0.67+0.155*mud-0.18*catchlight;
    METALLIC=0.04;
   }
-  const vec3 tone=vec3(0.30,0.59,0.11);
-  ALBEDO=mix(vec3(dot(ALBEDO,tone)),ALBEDO,0.30);
-  EMISSION=mix(vec3(dot(EMISSION,tone)),EMISSION,0.30);
  }
 }"""
 static var _shared_tread_shader: Shader
@@ -3585,18 +3582,18 @@ func _track_edges() -> MeshInstance3D:
 				var u := rest.basis*Vector3(0,0.054*cos(a),0.149*sin(a))
 				var v := rest.basis*Vector3(0,0.054*cos(b),0.149*sin(b))
 				var inset := hub-out*0.009
-				st.set_color(Color("1c1c1c")*Color(tint,tint,tint))
+				st.set_color(Color("322b27")*Color(tint,tint,tint))
 				_tri(st,hub,hub+u*0.81,hub+v*0.81,out)
-				st.set_color(Color("2b2b2a")*Color(tint,tint,tint))
+				st.set_color(Color("514436")*Color(tint,tint,tint))
 				_quad(st,hub+u*0.81,hub+v*0.81,inset+v,inset+u,out)
-				st.set_color(Color("1a1a1a"))
+				st.set_color(Color("302a22"))
 				_quad(st,inset+u,inset+v,hub+v-depth,hub+u-depth,u+v)
 				var p := rest.basis*Vector3(0,0.032*cos(a),0.032*sin(a))
 				var q := rest.basis*Vector3(0,0.032*cos(b),0.032*sin(b))
 				var cap := hub+out*0.014
-				st.set_color(Color("181818"))
+				st.set_color(Color("2d2824"))
 				_quad(st,hub+p,hub+q,cap+q,cap+p,p+q)
-				st.set_color(Color("302f2e")*Color(tint,tint,tint))
+				st.set_color(Color("605346")*Color(tint,tint,tint))
 				_tri(st,cap,cap+p,cap+q,out)
 	st.generate_normals()
 	var edges := MeshInstance3D.new()
