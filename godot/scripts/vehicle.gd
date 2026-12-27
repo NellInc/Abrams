@@ -318,7 +318,7 @@ void fragment(){
   // several normals inside one pixel, amplifying the fine height slope.
   float flatness=1.0-smoothstep(0.022,0.14,spread);
   tooth=(pits-0.5)*(0.55+0.91*prow+(swept ? 0.56 : 0.0))*(1.0-0.62*crust);
-  tooth*=flatness*(1.0-smoothstep(0.012,0.035,pixel))*(swept ? 0.7 : 0.4);
+  tooth*=flatness*(1.0-smoothstep(0.012,0.035,pixel))*(charcoal ? 1.0 : (swept ? 0.7 : 0.4));
   float pigment=smoothstep(0.035,0.26,base_color.g);
   // Softer colour breaks beneath the rain streaks on the long panels.
   float faded=smoothstep(0.34,0.64,mott*0.49+wash*0.22+noise(lp.xz*1.84+lp.y*0.84)*0.29);
@@ -361,7 +361,7 @@ void fragment(){
  ALBEDO=colour*(1.0-occlusion)*mix(1.0,exposure,0.79);
  // Machined gun steel is smooth and small fittings nearly so; only armour is rough cast.
  float coarse_cast=blued ? 0.22 : (trim ? 0.5 : (roof_box ? 0.4 : (apron ? 0.32 : 1.0)));
- coarse_cast*=quiet*(has_finish ? (swept ? 0.7 : 0.4) : 1.0);
+ coarse_cast*=quiet*(!has_finish || charcoal ? 1.0 : (swept ? 0.7 : 0.4)); // the barrel keeps all its cast grain
  if(has_finish){
   float score=dot(colour,vec3(0.45,0.45,0.1));
   vec2 ridge=vec2(dFdx(score),dFdy(score));
