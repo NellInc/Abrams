@@ -123,6 +123,17 @@ the script: out while he faces forward, drawn in while he turns to his left, so 
 it stays behind his gun's post as the fitted one does. Neither man is shown on the
 Practice Range.
 
+On 27 December 2026 the commander's machine gun and hatch were modelled anew after
+the box art. `vehicle.gd` draws them, together with the bracket and the black bore at
+the main gun's muzzle, from `godot/assets/title_station_v1.json`, in a plain dark steel
+that the band under the side rack, the boxes at the commander's feet and the coaxial
+gun share. His hands and the bar he holds have not moved. The gun casts no shadow,
+because it would cross the loader's face. The older gun and grips stay on the Practice
+Range, and show on the title too if the file is missing or does not match its pinned
+hash. On the title the loader keeps 18% of his rise and 35% of his nod when he ducks,
+so that his face stays above the armour; the timing is unchanged. The hint line under
+the main menu's buttons is gone.
+
 The existing Camera Motion setting also freezes the cover's particle systems,
 sky clock and firelight variation. Entering the range hides the cover and stops
 its particles; returning restores the atmosphere. These are presentation-only

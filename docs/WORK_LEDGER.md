@@ -12042,6 +12042,123 @@ tracks are plainly muddy, as they are at `f8f2d0f`; no plate looks like wood, le
 tracks and no patch of dust over the far side of the turret; the Practice Range tank draws the same pixels as at
 `8b38c55`; and `test_simulation` passes.
 
+## 2026-12-27: Eight things put right on the title
+
+With the mud back, Nell asked "Thank you, what else to polish please?" She got a list of eight things and answered
+"Fix everything please." All eight are done, on the title only. Several of them were faults left by the work of 26
+December.
+
+### What changed
+
+* **The commander's gun and hatch** (`284e62e`, `401f49a`). They were two black planks with boxes on, and a flat disc.
+  Now there is a machine gun on its mount, with cooling holes in the jacket, an ammunition box and the arm that his
+  bar belongs to, and behind him a deep round hatch with a banded rim, a hinge and a post, as on the box. Our own
+  Blender scripts modelled them, measured against the box scan. They are ten meshes in one file of 0.9 MB, 62,136
+  triangles. The plain shapes that Nell was shown at 04:00, and `284e62e` with them, had a ring and eight seams
+  pressed into the inside of the hatch. The box shows neither, and she had named rings around the commander as a
+  fault, so `401f49a` made it plain. The project's M1A1 model showed how the parts go together; none of its geometry
+  is in the file. His hands and the bar between them are where they were.
+* **The muzzle** (`284e62e`, the same file): a small bracket and a black bore, where a plain cube and a pale patch
+  were.
+* **The barrel** (`cb42340`): its cast grain is back at full strength. `739fdbb` had cut the grain of the whole tank
+  to 28% on 26 December, and `0c8222c` brought it to 40% with the mud.
+* **Dark steel** (`9b3dc14`): the band that slopes out under the side rack, the boxes at the commander's feet, and the
+  coax, which had glowed rust-red. They and the gun share one new finish (`6cccd54`): near black, with a thin worn
+  edge and a fine, even grain. Light on it shows how strong the fire is and little of its colour.
+* **Headlamps** (`ea50231`): the ribbed glass and its three soft gleams are back, inside the lamp's own circle. The
+  streak is not.
+* **The loader** (`c23e2c8`): when he ducks he keeps 18% of his rise and 35% of his nod, so his whole face stays above
+  the armour. Timing and every other movement are as before.
+* **The sky** (`374cbe6`): the light behind the commander comes through in soft billows. One line in the smoke had cut
+  ragged dark flecks into it.
+* **The stones** (`e5396de`) that the tracks throw are torn, dark earth instead of smooth reddish pebbles. Number,
+  size and flight are the same.
+* **The menu hint** (`0b026e6`), "Choose mission, time and skill." and its companions, ran into the star above it. The
+  line is gone. The setting "Menu and mission hints" still works on the original's own menus. Another session had an
+  unsaved newer version of the line in the folder, which also followed the pointer and obeyed that setting. It went
+  too; its only copy is `artifacts/title-next-20261227/fix/replaced/godot/scripts/interface.gd`, from line 458.
+
+The mud, treads, faces, shirt and firelight were left alone.
+
+### Evidence
+
+"Before" is the title at `60e65f8`.
+
+* **Where it changed.** Both versions at the same moments (2, 8, 11 and 12 s) as they fill a screen of 3456 by 2234:
+  12 to 14% of the pixels differ by more than 3 levels of 255 and 3.5 to 4.6% by more than 12. They lie on the things
+  listed above. A map of the largest differences over 11.5 s of film, 30 frames a second, shows nothing on the
+  commander himself, the turret's mud, the mudguards or the loader's gun, and over the treads only the stones that fly
+  past in front of them.
+* **What the film found.** The new gun is taller than the old one, and its shadow darkened the loader's face for half
+  a second each time he came up. The stills had missed it. The gun casts no shadow now, and his face is as bright as
+  before.
+* **Shimmer.** Change from frame to frame with each part's own movement taken out, median over the film in levels of
+  255, before and now: gun 1.72 and 1.84, hatch 2.14 and 1.84, boxes 1.34 and 1.34, band 1.12 and 1.07, coax 1.75 and
+  1.73, lamps 0.97 and 0.98, loader 2.50 and 2.47, muzzle 0.94 and 1.03, barrel 1.04 and 1.04, sky 0.88 and 0.70,
+  stones 8.87 and 8.73. Nothing jumps that did not jump before.
+* **The loader's rise** is 17 cm, where it was 20, and has no kink in it.
+* **The barrel's grain** down the middle of the tube, as spread in levels of 255: 1.46 on Nell's tank at `f8f2d0f`,
+  1.78 now.
+* **The Practice Range** draws the same pixels as before: the tank alone from four sides and twice on the range, six
+  pictures with the same SHA-256.
+* **Weight.** The picture draws 702,711 triangles in 269 calls, all passes included, where it drew 546,605 in 282: 29%
+  more triangles. Meshes take 57.6 MB instead of 56.7. Opening the file took 64 ms on the test machine. What this does
+  to frame time was not measured.
+* **Tests.** On the rented machine `test_simulation` passes its 1,816 checks with no errors on the finished version,
+  after each of the first six commits, with each of the eight repairs taken back by itself, and with the model file
+  missing or one byte of it changed. Its first runs there had stopped part-way through one test and passed with 1,764,
+  because the machine had no cache folder for the scratch file it writes (`test_simulation.gd:693`); all were
+  repeated. On this Mac, on the folder with every session's work in it, at 06:38: front door 141 checks, play menu
+  550, wreck continuity 1,198, Blue Hour 2,046, Tactical world 253, Tactical scaling 80, field endurance 71 and
+  surface bounce 18, all without errors, and the range coach and geometry checks pass. `test_simulation` was stopped
+  there after 9 s by the Mac's memory guard, because all agents together held more than its 60 GB, and ran through at
+  07:12: 1,816 checks, no errors. `tests/test_menu_art_slices.py` has a new test for the model file, which fails, as
+  it should, with one point too few or a part of unknown kind; all four tests pass. Two tests of packing fail for
+  reasons that have nothing to do with the title: `test_private_runtime_asset_provenance` on
+  `local-art/pc-graphics-native-v1/expected.png`, and `test_local_publication_bytes_match_when_present` on 64 files
+  (portraits, tactical interior, Genesis damage and office) that were changed between 19 and 25 December, after the
+  web edition's list was last committed. The other 56 tests of the icon, the launchers and the Git boundary pass, and
+  so do the other 40 of packaging and the launcher's release page. So do ten more, which read the packing list or this
+  file.
+* **If the file is missing or altered**, the title shows the Practice Range's own gun, with its lit pane, and that
+  gun's block and pegs between his hands, and there is no hatch. Nothing fails, but it looks worse than before this
+  work.
+* **Where it ran.** Pictures and film come from Godot 4.8 for Linux on a Colab machine with an NVIDIA T4, on the
+  second Ultra account, from a copy of this folder as it was at 03:13, other sessions' uncommitted edits included,
+  with the final files put in. The countryside that went in at 05:40 is not in that copy. No paid service was called.
+  Pictures, film, scripts and the models' sources are in `artifacts/title-next-20261227/`.
+* **Taking one back.** `git show COMMIT | git apply -R` takes out any one of `9b3dc14`, `cb42340`, `ea50231`,
+  `c23e2c8`, `374cbe6`, `e5396de` and `0b026e6` from this folder as it is, other sessions' unsaved lines and all. The
+  ribbed inside of the hatch comes back by itself with `git show 401f49a | git apply -R`. The gun, hatch and muzzle
+  take two commands, first `git show 401f49a -- godot/scripts/vehicle.gd | git apply -R` and then `git show 284e62e --
+  godot/scripts/vehicle.gd tests | git apply -R`, because their line on the packing list has unsaved lines of another
+  session around it. All eight were tried, and with any one of them out `test_simulation` passes. Taking out `0b026e6`
+  brings back the committed line, which ignores the hints setting, and not the other session's version. `6cccd54`
+  stays as long as either the dark steel or the gun does.
+
+### Open
+
+* **The loader's near sleeve** still ends at the edge of the armour, with no hand in view, when he is at his lowest.
+* **The barrel is 26 cm shorter than a real M1A1's.** The session that checks the vehicles' measurements found it: it
+  reaches 1.65 m past the hull, and 1.91 m would be right. It follows the box. At the true length about two thirds of
+  the muzzle would leave a 3456 by 2234 screen on the right (3428 to 3520, now 3342 to 3433), so it stays unless Nell
+  wants it.
+* **His shirt under the raised arm** is plain grey, without folds, while he touches his headset. It was so before, and
+  the shirt was to stay as it is.
+* **Two lines are left over.** `main.gd:14` and `pc_bridge_viewer.gd:2075` still pass the hint setting to the title,
+  which no longer reads it. Both are in another session's uncommitted work, and `main.gd` was being changed when this
+  went in.
+* **Not checked:** a window on this Mac (the load was over 130) and its own graphics driver, the packaged apps, the
+  browser edition, and frame time, which is on hold. The app installed on 6 November and the live web edition still
+  have the old title. The new file is on the packing list; `website/asset-provenance.json` needs a line for it at the
+  next web build.
+
+Working if: at full-screen size the commander holds the arm of what reads as a real machine gun, with a deep round
+hatch behind him, plain inside; the band under the rack, the boxes at his feet and the coax are plain dark steel; both
+lamps show ribs and no streak; the loader's whole face is above the armour and lit at 1, 8, 11 and 12 s; the muzzle is
+a black hole with a small bracket; no line of text touches the star; the Practice Range tank draws the same pixels as
+at `60e65f8`; and `test_simulation` and `tests/test_menu_art_slices.py` pass.
+
 ## 2026-12-27: The M1A1's gun at its true length
 
 On 27 December Nell answered the question left open in the entry on the models (26 December): "Lengthen it please thank you! Then push when done please." The detailed M1A1 (shape 125 at High, Ultra and Maximum) now has a gun that reaches 191 cm past the front of its hull, as the real tank's does. It had reached 143 cm. It has been in the game on this Mac since 02:19 UTC. Like the rest of the set, the models are not in Git, and no app or web build carries them.
