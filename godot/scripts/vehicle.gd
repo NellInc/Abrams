@@ -162,14 +162,16 @@ void fragment(){
  float speck=(noise(lp.zy*70.0+3.0)*w.x+noise(lp.xy*70.0+9.0)*w.z+noise(lp.xz*70.0+5.0)*w.y)/wsum;
  // A glancing view smears fine grain into streaks. Let it settle to its mean there.
  float quiet=1.0;
+ float glance=1.0;
  if(has_finish){
   quiet=smoothstep(0.08,0.60,dot(normalize(local_view*ln),VIEW));
   grit=mix(0.5,grit,quiet);
   fleck=mix(0.5,fleck,quiet);
   speck=mix(0.5,speck,quiet);
   mott=mix((noise(lp.zy*1.8+3.0)*w.x+noise(lp.xy*1.8+7.0)*w.z+noise(lp.xz*1.8)*w.y)/wsum,mott,quiet);
-  // Soft clouds and stains are what turned the plates into hide and bark. Keep a trace.
-  mott=mix(0.5,mott,0.28);
+  // Almost edge-on, even a broad cloud is squeezed into planks. Leave those plates plain.
+  glance=smoothstep(0.05,0.22,dot(normalize(local_view*ln),VIEW));
+  mott=mix(0.5,mott,glance);
  }
  float pixel=length(fwidth(lp));
  // A small radius can turn through most of a highlight in one pixel.
@@ -222,7 +224,7 @@ void fragment(){
   if(axis.x>0.01) wash+=axis.x*cloud(lp.zy*vec2(4.0,8.0)+soft,quiet);
   if(axis.z>0.01) wash+=axis.z*cloud(lp.xy*vec2(11.0,8.0)+soft,quiet);
   if(axis.y>0.01) wash+=axis.y*cloud(lp.xz*9.0+soft,quiet);
-  wash=mix(0.5,wash,0.28);
+  wash=mix(0.5,wash,glance);
  }
  float stain=smoothstep(0.51,0.82,wash*0.65+drip*0.35)*(1.0-w.y);
  colour*=1.015-0.155*stain;
@@ -269,9 +271,7 @@ void fragment(){
   edge=0.7*max(roll,bevel);
   occlusion=0.34*(1.0-smoothstep(0.0,0.24,abs(lp.x)-throat));
  }
- // The box shows this plate bare and even, so the title leaves the mud and worn edge off.
- if(lower_plate) occlusion=0.54*smoothstep(1.02,1.20,lp.y)+0.42*smoothstep(0.96,1.1,abs(lp.x));
- if(lower_plate && !has_finish) {
+ if(lower_plate) {
   // A broken tide mark, damp at its base, with splash fans beside either track.
   float shoulder=smoothstep(0.45,1.08,abs(lp.x));
   float dirt=fbm(panel*9.0+vec2(0.0,lp.x*lp.x*3.0));
@@ -282,6 +282,7 @@ void fragment(){
   colour=mix(colour,mud*(0.42+0.9*grit),0.79*(1.0-smoothstep(-0.18,-0.025,level)));
   float border=min(1.10-abs(lp.x),abs(lp.y-0.62));
   edge=(1.0-smoothstep(0.002,0.017,border))*0.67;
+  occlusion=0.54*smoothstep(1.02,1.20,lp.y)+0.42*smoothstep(0.96,1.1,abs(lp.x));
   wet_splat=max(wet_splat,crust*smoothstep(0.45,0.79,grit)*0.64);
  }
  float scuff=edge*smoothstep(0.31,0.81,grit*0.68+wash*0.32);
@@ -297,7 +298,7 @@ void fragment(){
   vec3 q=lp*vec3(0.31,-0.62,0.31)+vec3(0.41,0.94,0.67);
   vec3 coat=finish_sample(q.zy,0.0)*axis.x+finish_sample(q.xy,0.0)*axis.z+
             finish_sample(q.xz*vec2(1.0,2.0),0.0)*axis.y;
-  coat=mix(vec3(0.103,0.087,0.024),coat,(0.25+0.75*quiet)*0.28);
+  coat=mix(vec3(0.103,0.087,0.024),coat,glance*(0.25+0.75*quiet)*(apron ? 1.0 : (swept ? 0.75 : 0.5)));
   // The roof fittings keep whole paint.
   if(roof_box) coat=mix(coat,vec3(0.103,0.089,0.034),0.7);
   float crust=1.0-smoothstep(0.36,0.99,height+0.57*(mott-0.5)+0.18*(speck-0.5)*resolve);
@@ -313,7 +314,7 @@ void fragment(){
   // several normals inside one pixel, amplifying the fine height slope.
   float flatness=1.0-smoothstep(0.022,0.14,spread);
   tooth=(pits-0.5)*(0.55+0.91*prow+(swept ? 0.56 : 0.0))*(1.0-0.62*crust);
-  tooth*=flatness*(1.0-smoothstep(0.012,0.035,pixel))*0.28;
+  tooth*=flatness*(1.0-smoothstep(0.012,0.035,pixel))*(swept ? 0.7 : 0.4);
   float pigment=smoothstep(0.035,0.26,base_color.g);
   // Softer colour breaks beneath the rain streaks on the long panels.
   float faded=smoothstep(0.34,0.64,mott*0.49+wash*0.22+noise(lp.xz*1.84+lp.y*0.84)*0.29);
@@ -356,7 +357,7 @@ void fragment(){
  ALBEDO=colour*(1.0-occlusion)*mix(1.0,exposure,0.79);
  // Machined gun steel is smooth and small fittings nearly so; only armour is rough cast.
  float coarse_cast=blued ? 0.22 : (trim ? 0.5 : (roof_box ? 0.4 : (apron ? 0.32 : 1.0)));
- coarse_cast*=quiet*(has_finish ? 0.28 : 1.0);
+ coarse_cast*=quiet*(has_finish ? (swept ? 0.7 : 0.4) : 1.0);
  if(has_finish){
   float score=dot(colour,vec3(0.45,0.45,0.1));
   vec2 ridge=vec2(dFdx(score),dFdy(score));
@@ -426,13 +427,20 @@ void fragment(){
    EMISSION*=1.0-0.59*flank;
    if(lower_plate){
     // The projecting brow screens this plane from the orange sky.
-    float splash=1.0-smoothstep(0.65,0.93,lp.y);
-    ALBEDO*=mix(vec3(0.39,0.40,0.47),vec3(0.63,0.53,0.45),splash)*0.895;
-    EMISSION=EMISSION*0.29+vec3(0.019,0.028,0.043);
-    // A low reflection on the lip beneath the overhang.
+    float splash=1.0-smoothstep(0.65,0.93,lp.y-0.18*(wash-0.5));
+    ALBEDO*=mix(vec3(0.39,0.40,0.47),vec3(0.63,0.53,0.45),splash);
+    float loam=fbm(panel*12.0+0.76*wash);
+    float earth=smoothstep(0.517,0.777,loam*0.715+0.125*grit+0.16*drip);
+    float outboard=smoothstep(0.57,0.99,abs(lp.x)+0.44*(loam-0.5))*splash;
+    ALBEDO*=0.64+0.51*loam;
+    EMISSION=EMISSION*0.29+vec3(0.023,0.034,0.051)*(0.61+0.45*loam);
+    // Clumps catch a little of the orange reflected sky. Retain the
+    // long dark band directly beneath the bright folded strip.
+    EMISSION+=vec3(0.218,0.108,0.045)*earth*(0.245+0.224*outboard+splash*0.417);
+    // A low broken reflection on the lip beneath the overhang.
     float deck=smoothstep(1.198,1.251,lp.y);
     ALBEDO*=mix(vec3(1.0),vec3(0.084,0.094,0.108),deck);
-    EMISSION=mix(EMISSION,vec3(0.045,0.032,0.029),deck);
+    EMISSION=mix(EMISSION,vec3(0.052,0.037,0.033)*(0.176+0.58*loam+0.812*wash),deck);
     METALLIC*=1.0-deck;
     ROUGHNESS=max(ROUGHNESS,0.78+0.19*deck);
    }
@@ -441,10 +449,9 @@ void fragment(){
     // the warm reflected band where the overhang blocks the sky.
     float gap=1.0-smoothstep(0.162,0.204,lp.y+0.044*(lp.z+1.9));
     float side=smoothstep(0.54,0.85,ln.x);
-    EMISSION=mix(EMISSION,neutral(EMISSION),0.85*side);
     ALBEDO*=mix(vec3(1.0),vec3(0.68,0.665,0.64),side)*(1.0-0.94*gap);
     EMISSION*=1.0-0.93*gap;
-    EMISSION+=vec3(0.037,0.034,0.038)*gap;
+    EMISSION+=vec3(0.038,0.035,0.032)*gap;
     // The brighter return between the face and the projecting rack.
     float fold=side*smoothstep(1.43,1.66,lp.x)*(1.0-0.45*smoothstep(-1.35,-0.53,lp.z));
     float scale=fbm(lp.zy*vec2(5.0,14.0)+1.72*mott);
@@ -452,7 +459,7 @@ void fragment(){
     EMISSION+=vec3(0.109,0.111,0.099)*fold*(0.49+wash)*(1.0-gap);
     ALBEDO+=vec3(0.051,0.047,0.045)*fold*(0.57+0.84*mott)*(1.0-gap);
     ALBEDO*=1.0-fold*(0.187+0.344*scale);
-    EMISSION+=vec3(0.042,0.040,0.033)*fold*scuff_edge*(1.0-gap)*(0.41+0.69*wash);
+    EMISSION+=vec3(0.084,0.079,0.065)*fold*scuff_edge*(1.0-gap)*(0.41+0.69*wash);
    }
    if(side_plate && lp.x>0.2 && lp.x<1.035 && lp.z< -1.827){
     // The face ends in a sharp diagonal above a deep, cold undercut.
@@ -462,12 +469,11 @@ void fragment(){
    }
    if(side_plate && lp.x< -0.2) EMISSION=mix(EMISSION,0.8*neutral(EMISSION),0.7*smoothstep(0.80,0.95,ln.y));
    if(side_plate && lp.x< -0.2 && lp.z< -0.94){
-    // A narrow, raking highlight on the far plane. Leave a cold
-    // wedge below the fold, visible through the moving dust.
+    // A narrow, raking highlight on the far plane, above a dark wedge below the fold.
     float reach=smoothstep(0.01,0.19,ln.y);
     float glaze=0.71+0.287*mott+0.179*wash;
     EMISSION+=vec3(0.080,0.073,0.065)*reach*glaze;
-    EMISSION+=vec3(0.018,0.022,0.034)*(1.0-reach)*glaze;
+    EMISSION+=vec3(0.026,0.022,0.018)*(1.0-reach)*glaze;
    }
    if(swept){
     // A dark lower return, a dusty upper edge and the warm reflected
@@ -481,19 +487,33 @@ void fragment(){
     }
     float dust_edge=smoothstep(0.693,0.722,lp.y);
     ALBEDO+=vec3(0.168,0.138,0.125)*dust_edge*grit;
-    float pock=mix(0.5,fbm(lp.xy*14.0+fbm(lp.xy*4.0)*2.0),0.28);
-    // Dried clay in the cast surface, turned off the vertical.
-    vec2 slant=mat2(vec2(0.85,0.52),vec2(-0.52,0.85))*lp.xy;
+    // The far cheek is seen at a slant. Its mud is spaced wider across than down, so
+    // that it looks the same size as the near cheek's instead of like upright fibres.
+    vec2 sheet=lp.x>0.0 ? lp.xy : lp.xy*vec2(0.31,0.93);
+    float seen=lp.x>0.0 ? resolve : 0.6*(1.0-smoothstep(0.004,0.018,0.35*pixel));
+    if(lp.x<0.0) grit=grains(sheet*55.0);
+    float pock=fbm(sheet*14.0+fbm(sheet*4.0)*2.0);
+    // Dried mud on the cast surface, turned off the vertical.
+    vec2 slant=mat2(vec2(0.85,0.52),vec2(-0.52,0.85))*sheet;
     slant+=vec2(0.044,0.027)*(vec2(pock,wash)-0.5);
-    float clay=mix(0.5,fbm(slant*vec2(17.0,23.0)+1.76*pock),0.28);
-    ALBEDO*=0.815+0.305*clay;
+    float clay=fbm(slant*vec2(11.0,38.0)+1.76*pock);
+    float broken=noise((slant*vec2(47.0,79.0))+2.34*clay);
+    float crumb=smoothstep(0.652,0.793,0.55*broken+0.45*clay);
+    ALBEDO*=0.752+0.305*clay+0.127*broken;
     float return_light=smoothstep(1.314,1.762,lp.x+0.088*clay);
     EMISSION+=vec3(0.099,0.081,0.059)*return_light*(0.52+0.65*clay);
+    EMISSION+=vec3(0.072,0.064,0.059)*crumb*seen;
     EMISSION+=vec3(0.059,0.039,0.015)*(0.57+0.455*pock);
     ALBEDO*=vec3(1.04,1.045,0.932);
     ALBEDO*=0.79+0.30*pock+0.096*grit;
-    ALBEDO*=0.99;
-    EMISSION+=vec3(0.016,0.015,0.012);
+    EMISSION+=vec3(0.124,0.106,0.088)*smoothstep(0.73,0.933,grit)*smoothstep(0.39,0.72,pock)*seen;
+    // Fine, crossing dragged marks are anchored to the sloping
+    // sheet. A film of dried clay gathers on the lee side of each.
+    float scrape=noise(vec2(slant.y-0.12*slant.x,slant.x)*vec2(18.0,115.0)+0.511*clay);
+    float stroke=smoothstep(0.702,0.871,scrape)*(1.0-smoothstep(0.36,0.65,broken));
+    float nick=1.0-smoothstep(0.025,0.097,abs(broken-0.67));
+    EMISSION+=vec3(0.069,0.064,0.051)*(stroke+nick*0.221)*seen;
+    ALBEDO*=0.94+0.099*scrape;
     EMISSION+=vec3(0.078,0.077,0.079)*dust_edge*clay;
     float skyline=smoothstep(0.684,0.728,lp.y)*smoothstep(0.41,0.61,lp.x);
     EMISSION+=vec3(0.137,0.113,0.106)*skyline*(0.41+0.98*pock);
@@ -501,13 +521,23 @@ void fragment(){
     float rub=smoothstep(1.21,1.62,lp.x)*(1.0-smoothstep(1.7,1.961,lp.x));
     ALBEDO+=vec3(0.035,0.04,0.046)*rub*clay;
     EMISSION+=vec3(0.021,0.027,0.031)*rub*grit;
+    // Pale, curling cracks where the mud has dried and shrunk.
+    vec2 drag=slant*vec2(14.0,18.0)+vec2(mott,clay)*0.77;
+    float mark=noise(drag*vec2(3.0,1.0));
+    float cross_mark=noise(vec2(drag.x-0.34*drag.y,3.41*drag.y+0.62*drag.x)+drip*0.73);
+    float cut=abs(mix(mark,cross_mark,smoothstep(0.41,0.58,pock))-0.561);
+    float exposed=smoothstep(0.306,0.723,0.69*grit+0.31*clay);
+    float dash=(1.0-smoothstep(0.013,0.102,cut))*seen*exposed;
     // A little cooler at the folded return, warmer low on the sloping face.
     float return_stain=smoothstep(1.41,1.714,lp.x+0.249*(pock-0.5));
     float lowlight=smoothstep(0.12,0.176,lp.y)*(1.0-smoothstep(0.281,0.69,lp.y));
     float body=lowlight*(1.0-return_stain)*smoothstep(0.227,0.471,lp.x);
+    EMISSION+=vec3(0.106,0.093,0.075)*dash;
     EMISSION+=vec3(0.042,0.023,0.009)*body*(0.57+clay);
     EMISSION*=vec3(1.022,0.996,0.982)*(1.0-0.16*return_stain);
-    ALBEDO*=vec3(0.925,0.904,0.857)*(1.0-0.12*return_stain);
+    ALBEDO*=vec3(0.925,0.904,0.857)*(1.0-0.149*dash-0.12*return_stain);
+    // No lamp reaches the far cheek, so the light and dark of its dirt are drawn in.
+    if(lp.x<0.0) EMISSION*=1.0+1.6*(0.45*clay+0.30*pock+0.25*broken-0.5);
    }
   }
  }
@@ -518,33 +548,37 @@ void fragment(){
  }
  if(has_finish && lower_plate){
   float under_lip=smoothstep(1.198,1.251,lp.y);
-  float bottom=1.0-smoothstep(0.647,0.702,lp.y);
+  float line=lp.y+0.017*(grit-0.5)+0.033*(wash-0.5);
+  float bottom=1.0-smoothstep(0.647,0.702,line);
   SPECULAR=0.11;
   ALBEDO=ALBEDO*vec3(0.813,0.91,1.06)+vec3(0.028,0.019,0.015);
   EMISSION+=mix(vec3(0.062,0.036,0.025),vec3(0.052,0.046,0.042),under_lip);
-  // Reflected earth catches the outside corners but fades
+  // Broken reflected earth catches the outside corners but fades
   // quickly under the centre of the overhang.
-  float outer=smoothstep(0.49,1.085,abs(lp.x))*(1.0-smoothstep(0.625,0.962,lp.y));
-  EMISSION+=vec3(0.094,0.054,0.033)*outer;
+  float outer=smoothstep(0.49,1.085,abs(lp.x)+0.167*(grit-0.5))*(1.0-smoothstep(0.625,0.962,lp.y));
+  EMISSION+=vec3(0.118,0.068,0.041)*outer*(0.29+0.735*wash+0.29*grit);
+  EMISSION+=vec3(0.039,0.021,0.014)*under_lip*max(ln.y,0.0)*(wash-0.512);
   // Below this crease the reflected light is cut off by the ground.
   ALBEDO*=1.0-0.62*bottom;
-  EMISSION=(EMISSION+vec3(0.008,0.007,0.003)*(1.0-under_lip))*(1.0-0.448*bottom);
+  EMISSION=(EMISSION+vec3(0.015,0.013,0.006)*(1.0-under_lip)*grit)*(1.0-0.448*bottom);
  }
  if(has_finish && apron){
   // The bent lip catches a long pale reflection. A second, much
   // narrower highlight glances off the returned metal at the fold.
   float centre=1.0-smoothstep(0.642,0.761,abs(lp.x));
-  float top=lp.y-0.003*(wash-0.5)-0.002*(grit-0.5);
+  float top=lp.y-0.014*(wash-0.5)-0.008*(grit-0.5);
   float slope=smoothstep(1.1,1.76,abs(lp.x));
   float rise=top+0.017*slope;
   float roll=smoothstep(1.191,1.321,rise)*(1.0-smoothstep(1.341,1.402,rise));
   float hem=1.0-smoothstep(1.118,1.144,top);
   float strip=smoothstep(1.278,1.327,rise)*(1.0-smoothstep(1.326,1.37,rise));
-  float flow=mix(0.5,fbm(panel*vec2(11.0,17.0)+0.48*wash),0.08);
-  float drift=0.375+0.174*grit+0.245*wash+0.174*mott+0.726*flow;
+  float flow=fbm(panel*vec2(11.0,17.0)+0.48*wash);
+  float drift=0.027+0.348*grit+0.49*wash+0.348*mott+0.726*flow;
   vec2 skew=mat2(vec2(0.82,0.572),vec2(-0.572,0.82))*panel;
-  float crust=mix(0.5,fbm(skew*vec2(28.0,39.0)+vec2(wash,wash)*1.41),0.12);
-  float spot=mix(0.5,noise(skew*vec2(66.0,83.0)+vec2(crust,wash)*2.051),0.12);
+  float crust=fbm(skew*vec2(28.0,39.0)+vec2(wash,wash)*1.41);
+  float spot=noise(skew*vec2(66.0,83.0)+vec2(crust,wash)*2.051);
+  float iron=smoothstep(0.662,0.843,0.52*crust+0.376*spot+0.104*grit)*resolve;
+  float runnel=smoothstep(0.63,0.89,runs)*smoothstep(0.37,0.61,wash);
   float bright=mix(roll*0.523+0.394*strip,0.543+0.27*roll,centre);
   // The shadow of the overhang thins towards the far lamp.
   float sky_wrap=1.0-smoothstep(-0.642,0.314,lp.x+0.096*(wash-0.5));
@@ -570,6 +604,9 @@ void fragment(){
   EMISSION*=1.0-0.51*lamp_tip*paint_light;
   float underside=smoothstep(0.43,0.77,flow)*(1.0-0.796*roll);
   EMISSION+=vec3(0.053,0.029,0.012)*underside*wrapped;
+  // Dried rivulets break the long, pale fold at the lamp ends.
+  float dirt_line=smoothstep(0.48,0.72,runs)*(1.0-smoothstep(0.28,0.68,crust));
+  EMISSION*=1.0-0.183*dirt_line*wrapped;
   EMISSION+=vec3(0.032,0.034,0.043)*centre*wrapped*shade*(0.41+flow);
   EMISSION+=vec3(0.098,0.075,0.053)*smoothstep(0.41,0.78,flow)*hem;
   EMISSION+=vec3(0.129,0.108,0.107)*drift*(0.49+0.71*hem)*wrapped;
@@ -583,13 +620,20 @@ void fragment(){
   EMISSION*=mix(vec3(1.0),vec3(0.79,0.783,0.704),cool);
   EMISSION+=vec3(0.064,0.052,0.058)*smoothstep(1.06,1.32,lp.x)*hem*(0.4+wash);
   EMISSION+=vec3(0.062,0.043,0.031)*centre*wrapped*smoothstep(0.1,0.54,lp.x);
+  float corner_rust=smoothstep(0.742,0.94,slope)*smoothstep(0.59,0.88,spot);
+  EMISSION*=1.0-0.41*corner_rust;
   EMISSION*=1.0-0.205*hem*smoothstep(0.39,0.66,flow);
   // A ragged line of damp earth clings to the bottom hem.
-  float wet=1.0-smoothstep(0.967,1.012,top+0.063*(flow-0.43)+0.042*(spot-0.46));
+  float lift=lp.x>0.0 ? 0.019*smoothstep(1.13,1.35,lp.x) : 0.0;
+  float wet=1.0-smoothstep(0.967,1.012,top-lift+0.063*(flow-0.43)+0.042*(spot-0.46));
   EMISSION=mix(EMISSION,vec3(0.143,0.077,0.061)*(0.37+0.63*crust),wet);
   ALBEDO*=1.0-0.37*wet;
-  float dark=0.176*smoothstep(0.56,0.79,mott);
+  float oxide=smoothstep(0.704,0.82,spot)*smoothstep(0.4,0.68,crust);
+  float dark=clamp(0.66*iron+0.168*runnel+0.176*smoothstep(0.56,0.79,mott)+0.446*oxide,0.0,1.0);
   dark*=1.0-0.246*centre;
+  float drag=1.0-smoothstep(0.014,0.068,min(abs(crust-0.486),abs(flow-0.632)));
+  float crack=drag*resolve*smoothstep(0.32,0.702,spot)*(0.493+0.51*centre);
+  EMISSION+=vec3(0.117,0.106,0.105)*crack*wrapped;
   float patina=1.0-centre*(0.052+0.093*skyline+0.084*(spot-0.56));
   EMISSION*=patina;
   ALBEDO*=shade*patina;
@@ -597,7 +641,7 @@ void fragment(){
   EMISSION*=mix(vec3(1.0),vec3(0.967,0.919,0.805),hem);
   EMISSION*=vec3(1.0)-vec3(0.347,0.284,0.124)*smoothstep(0.861,1.5,-lp.x)*(1.0-0.59*strip);
   ALBEDO=mix(ALBEDO,vec3(0.168,0.077,0.042),dark);
-  EMISSION*=1.0-0.78*dark;
+  EMISSION=EMISSION*(1.0-0.78*dark)+vec3(0.087,0.023,0.01)*max(iron,oxide);
   ROUGHNESS=clamp(0.67+0.32*dark-0.126*bright,0.4,0.9);
   float folded_edge=1.0-smoothstep(0.004,0.013,abs(top-1.202));
   EMISSION+=vec3(0.159,0.134,0.107)*centre*folded_edge*wrapped*(0.42+0.73*crust+0.33*spot);
@@ -623,7 +667,7 @@ void fragment(){
   // Seen at a slant the finest noise draws upright lines, like planks.
   grit=mix(0.5,grit,0.2);
   // Keep the recesses matte even when the backlight grazes the panel.
-  float patina=0.60+0.50*mott+0.22*wash+0.08*grit;
+  float patina=0.44+0.56*mott+0.38*wash+0.18*grit;
   float front=1.0-smoothstep(0.57,0.92,abs(lp.x));
   float shelf=smoothstep(0.49,0.54,lp.y);
   float bounce=front*(0.225+0.26*shelf);
@@ -680,6 +724,11 @@ void fragment(){
    float sill=0.46+0.054*smoothstep(0.147,0.194,lp.x);
    shadow*=1.0-0.33*(1.0-smoothstep(0.0,0.051,abs(lp.y-sill+0.016)));
   }
+  // Dabs of dried dirt along the outer fold, spaced to look round from where the title is seen.
+  vec2 dab=mat2(vec2(0.79,0.61),vec2(-0.61,0.79))*(lp.zy*vec2(11.0,31.0))+1.3*vec2(wash,mott);
+  float flake=fbm(dab+1.9*vec2(fbm(dab*0.7+4.1),fbm(dab*0.7-2.3)));
+  float dabs=smoothstep(0.50,0.68,flake)*rack;
+  EMISSION+=vec3(0.058,0.042,0.033)*dabs*resolve*(0.52+skirt);
   float flare=skirt*rack*smoothstep(1.73,2.67,lp.z);
   EMISSION+=vec3(0.197,0.109,0.059)*flare*(0.43+0.54*wash);
   // Worn edges of the projecting latch plates below the crew.
@@ -695,7 +744,7 @@ void fragment(){
   // Drier paint along the folded box edges, above the muted umber of the flat panel.
   float bar=smoothstep(0.369,0.707,lp.z)*rack;
   float lower_rim=exp(-abs(lp.y-0.187-0.015*lp.z)*93.0);
-  float rub=smoothstep(0.35,0.95,0.6*grit+0.4*wash);
+  float rub=smoothstep(0.42,0.74,fbm(dab*2.3+flake)+0.16*(wash-0.5));
   float body=smoothstep(0.222,0.293,lp.y);
   float low_gloss=bar*(1.0-skylight)*body;
   EMISSION+=vec3(0.08,0.06,0.043)*bar*patina*(0.35+0.38*rub+1.28*lower_rim);
@@ -725,7 +774,6 @@ void fragment(){
   ROUGHNESS=0.85;
   SPECULAR=0.12;
  }
- float marked=0.0;
  // Paint directly on the bin. Let the chipped silhouette soften as the
  // marks recede, with the same runs and shadows as the surrounding enamel.
  if(smoked_enamel && lp.x>1.80 && ln.x>0.97){
@@ -738,14 +786,13 @@ void fragment(){
   float stamp=(1.0-smoothstep(-aa,aa,ink))*(1.0-0.22*smoothstep(0.81,0.96,fleck)*resolve);
   ALBEDO=mix(ALBEDO,vec3(0.4,0.231,0.094)*(0.88+0.12*grit),stamp);
   EMISSION+=vec3(0.154,0.073,0.023)*stamp;
-  marked=stamp;
  }
  if(has_finish && rail_steel){
   // Satin edges worn clean on the sky side. The thin interruptions
   // are in metal space so the glints slide with a change of angle.
   float dusted=0.49*wash+0.31*mott+0.2*grit;
   float high=smoothstep(0.1,0.83,ln.y);
-  float rub=mix(0.5,noise(lp.zy*vec2(21.0,49.0)+1.7*runs),0.28);
+  float rub=noise(lp.zy*vec2(21.0,49.0)+1.7*runs);
   float glint=high*smoothstep(0.18,0.8,ln.x+0.34*ln.z)*(0.19+0.81*rub);
   float pit=smoothstep(0.48,0.79,rub)*grit;
   ALBEDO=vec3(0.074,0.054,0.045)*(0.69+0.6*dusted+0.55*high);
@@ -759,7 +806,7 @@ void fragment(){
   // Light grazes the bent top edge, fading into the dust shadow
   // below the hinge. Dried dust lies in even patches across the plate.
   float edge=smoothstep(0.25,0.78,ln.y);
-  float stain=mix(0.5,fbm(vec2(13.0*lp.z+3.0*lp.y,15.0*lp.y)+wash),0.28);
+  float stain=fbm(vec2(13.0*lp.z+3.0*lp.y,15.0*lp.y)+wash);
   float graze=smoothstep(-0.574,-0.027,lp.y+0.109*(wash-0.5));
   float outboard=smoothstep(0.05,0.57,lp.z);
   float scratch=smoothstep(0.24,0.88,stain)*(0.66+0.34*grit);
@@ -779,19 +826,15 @@ void fragment(){
   ALBEDO*=1.0+0.36*tooth;
   EMISSION*=1.0+0.23*tooth;
   ROUGHNESS=clamp(ROUGHNESS-0.24*tooth,0.23,1.0);
-  // The box's tank is neutral, nearly black steel. Keep the light and shade of every
-  // plate and take the brown out of it; only the painted marks stay gold.
+  // Fine, even grain on every plate, whichever way it is turned.
   float facing=dot(normalize(local_view*ln),VIEW);
-  float value=1.0;
-  if(swept) value=(lp.x>0.0 ? 1.5 : 1.8)*(1.0-0.6*smoothstep(0.684,0.728,lp.y));
-  if(lower_plate) value=w.x>0.9 && lp.y<1.17 ? 0.25 : 1.15; // its ends stand in the shade of the tracks
-  if(apron && abs(lp.x)>1.1) value=mix(0.85,0.95,smoothstep(1.11,1.24,lp.y))*(lp.x>0.0 ? 1.0 : 1.4);
-  if(apron && abs(lp.x)<1.1 && lp.y>1.29) value=0.5;
-  value*=1.0+(blued || rail_steel ? 0.0 : (trim || charcoal || lower_plate ? 0.18 : 0.36))*smoothstep(side_plate || smoked_enamel ? 0.02 : 0.30,side_plate || smoked_enamel ? 0.45 : 0.80,facing)*speckle(axis.x>0.5 ? lp.zy : (axis.y>0.5 ? lp.xz : lp.xy));
-  const vec3 tone=vec3(0.30,0.59,0.11);
-  const vec3 steel=vec3(1.0,1.0,0.99);
-  ALBEDO=mix(dot(ALBEDO,tone)*steel,ALBEDO,mix(0.1,0.75,marked))*value;
-  EMISSION=mix(vec3(dot(EMISSION,tone)),EMISSION,mix(0.12,0.75,marked))*value;
+  bool turret=side_plate || smoked_enamel;
+  float grain=blued || rail_steel ? 0.0 : (trim || charcoal || lower_plate ? 0.05 : 0.1);
+  grain*=smoothstep(turret ? 0.02 : 0.30,turret ? 0.45 : 0.80,facing);
+  float value=1.0+grain*speckle(axis.x>0.5 ? lp.zy : (axis.y>0.5 ? lp.xz : lp.xy));
+  if(lower_plate && w.x>0.9 && lp.y<1.17) value*=0.25; // its ends stand in the shade of the tracks
+  ALBEDO*=value;
+  EMISSION*=value;
  }
  RIM=lower_plate && has_finish ? 0.0 : 0.055;
  RIM_TINT=0.78;
