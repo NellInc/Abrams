@@ -84,6 +84,27 @@ const FLARE := 0.3
 # Box-cover finish: a single coat of worn olive drab under heavy field dust, grime and
 # rain streaks. Weathering lives in the hull (or turret) frame through to_local, so it rides
 # with the vehicle instead of swimming across it as the tank moves.
+const GRAIN := """
+// Fine grit in the anti-slip paint, as on the box. Each axis of the plate picks its own
+// scale from the picture, so the grains stay round and even on a plate seen at a slant,
+// where one shared scale smeared them into wood grain.
+float seed(vec2 p){vec3 q=fract(p.xyx*0.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+float grains(vec2 p){
+ vec2 i=floor(p),f=fract(p);
+ f*=f*(3.0-2.0*f);
+ return mix(mix(seed(i),seed(i+vec2(1,0)),f.x),mix(seed(i+vec2(0,1)),seed(i+vec2(1,1)),f.x),f.y);
+}
+float speckle(vec2 p){
+ vec2 level=-log2(1.5*max(fwidth(p),vec2(0.0002)));
+ vec2 low=floor(level),t=smoothstep(0.0,1.0,level-low);
+ vec2 a=p*exp2(low)+17.0*low, b=p*exp2(low+1.0)+17.0*(low+1.0);
+ float g=mix(mix(grains(a),grains(vec2(b.x,a.y)),t.x),mix(grains(vec2(a.x,b.y)),grains(b),t.x),t.y);
+ // Blending evens the grains out. Restore the contrast, so no band shows between scales.
+ vec2 k=t*t+(1.0-t)*(1.0-t);
+ return (g-0.5)/sqrt(k.x*k.y);
+}
+"""
+
 const PAINT_SHADER := """shader_type spatial;
 uniform sampler2D relief_tile : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform mat4 to_local;
@@ -119,24 +140,7 @@ float noise(vec2 p){vec2 i=floor(p);vec2 f=fract(p);vec2 u=f*f*f*(f*(f*6.0-15.0)
 // The same cloud, with its finer octaves faded by how squarely the plate is seen.
 float cloud(vec2 p,float fine){mat2 r=mat2(vec2(0.8,0.6),vec2(-0.6,0.8));return noise(p)*0.56+mix(0.22,noise(r*p*2.05+7.3)*0.29+noise(r*p*4.25-3.1)*0.15,fine);}
 float fbm(vec2 p){mat2 r=mat2(vec2(0.8,0.6),vec2(-0.6,0.8));return noise(p)*0.56+noise(r*p*2.05+7.3)*0.29+noise(r*p*4.25-3.1)*0.15;}
-// Fine grit in the anti-slip paint, as on the box. Each axis of the plate picks its own
-// scale from the picture, so the grains stay round and even on a plate seen at a slant,
-// where one shared scale smeared them into wood grain.
-float seed(vec2 p){vec3 q=fract(p.xyx*0.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
-float grains(vec2 p){
- vec2 i=floor(p),f=fract(p);
- f*=f*(3.0-2.0*f);
- return mix(mix(seed(i),seed(i+vec2(1,0)),f.x),mix(seed(i+vec2(0,1)),seed(i+vec2(1,1)),f.x),f.y);
-}
-float speckle(vec2 p){
- vec2 level=-log2(1.5*max(fwidth(p),vec2(0.0002)));
- vec2 low=floor(level),t=smoothstep(0.0,1.0,level-low);
- vec2 a=p*exp2(low)+17.0*low, b=p*exp2(low+1.0)+17.0*(low+1.0);
- float g=mix(mix(grains(a),grains(vec2(b.x,a.y)),t.x),mix(grains(vec2(a.x,b.y)),grains(b),t.x),t.y);
- // Blending evens the grains out. Restore the contrast, so no band shows between scales.
- vec2 k=t*t+(1.0-t)*(1.0-t);
- return (g-0.5)/sqrt(k.x*k.y);
-}
+""" + GRAIN + """
 void vertex(){
  local_view=rigid_local ? mat3(MODELVIEW_MATRIX) : mat3(VIEW_MATRIX)*transpose(mat3(to_local));
  lp=rigid_local ? VERTEX : (to_local*(MODEL_MATRIX*vec4(VERTEX,1.0))).xyz;
@@ -3778,6 +3782,62 @@ void fragment(){
  // The sphere's own outline is a coarse polygon. Cut a true circle just inside it.
  ALBEDO=mix(glass,vec3(0.016,0.011,0.008),smoothstep(0.86-aa,0.86+aa,r));
 }"""
+
+# Plain dark steel, as the box paints the roof fittings: near black, sky on what is turned up and to the left, a thin
+# worn edge and a fine, even grain. COLOR.r is how much open sky a point sees and 1-COLOR.g how bare its edge is worn.
+const STEEL_SHADER := """shader_type spatial;
+uniform vec3 tone : source_color = vec3(0.10,0.105,0.11);
+uniform float gloss = 1.0;
+uniform float warmth = 0.30;
+varying vec3 lp;
+varying vec3 ln;
+""" + GRAIN + """
+void vertex(){ lp=VERTEX; ln=NORMAL; }
+void fragment(){
+ vec3 n=normalize(ln);
+ vec3 w=abs(n);
+ vec2 at=w.x>w.y && w.x>w.z ? lp.zy : (w.y>w.z ? lp.xz : lp.xy);
+ float open=COLOR.r;
+ float bare=1.0-COLOR.g;
+ float grit=speckle(at);
+ float cloud=0.6*grains(at*9.0+3.0)+0.4*grains(at*23.0);
+ bare*=smoothstep(0.18,0.62,0.55*cloud+0.45*open);
+ float ndotv=clamp(dot(NORMAL,VIEW),0.0,1.0);
+ float fres=pow(1.0-ndotv,3.2);
+ float sky=0.28+0.72*smoothstep(-0.38,0.65,n.y);
+ float left=pow(max(dot(n,vec3(0.866,0.46,-0.196)),0.0),6.0);
+ float shut=mix(0.22,1.0,open);
+ ALBEDO=mix(tone*(0.78+0.44*cloud),vec3(0.34,0.335,0.33),0.75*bare)*(1.0+0.16*grit)*shut;
+ METALLIC=0.45+0.25*bare;
+ ROUGHNESS=clamp(0.56-0.14*bare+0.08*grit,0.3,0.8);
+ SPECULAR=0.5;
+ EMISSION=(vec3(0.024,0.024,0.026)*sky+vec3(0.088,0.088,0.092)*left+vec3(0.16,0.085,0.040)*fres*smoothstep(0.1,0.7,n.x-n.z*0.38))*gloss;
+ EMISSION+=vec3(0.165,0.161,0.156)*bare*(0.35+0.65*smoothstep(-0.2,0.7,n.y+0.4*n.x));
+ EMISSION*=(1.0+0.30*grit)*shut*(0.80+0.36*cloud);
+ RIM=0.0;
+}
+// Bare steel shows how strong a light is far more than its colour: under this fire it would turn to brown wood.
+void light(){
+ vec3 glow=mix(vec3(dot(LIGHT_COLOR,vec3(0.40,0.45,0.15))),LIGHT_COLOR,warmth)*ATTENUATION;
+ vec3 h=normalize(LIGHT+VIEW);
+ float a=ROUGHNESS*ROUGHNESS;
+ float nh=max(dot(NORMAL,h),0.0);
+ float d=nh*nh*(a*a-1.0)+1.0;
+ float nl=clamp(dot(NORMAL,LIGHT),0.0,1.0);
+ DIFFUSE_LIGHT+=glow*nl/PI*(1.0-METALLIC);
+ SPECULAR_LIGHT+=glow*nl*SPECULAR_AMOUNT*0.036*gloss*a*a/(PI*d*d);
+}"""
+var _steel_shader: Shader
+
+func _plain_steel(tone: Color, gloss := 1.0) -> ShaderMaterial:
+	if _steel_shader == null:
+		_steel_shader = Shader.new()
+		_steel_shader.code = STEEL_SHADER
+	var steel := ShaderMaterial.new()
+	steel.shader = _steel_shader
+	steel.set_shader_parameter("tone",tone)
+	steel.set_shader_parameter("gloss",gloss)
+	return steel
 
 # The dark painted steel the title's small fittings share.
 func _trim_steel(colour: Color) -> ShaderMaterial:
