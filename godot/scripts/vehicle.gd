@@ -2821,9 +2821,11 @@ func _pose_crew(time: float) -> void:
 	var drift := 0.14*sin(0.31*time)*_gesture(look,2.1,3.25,4.2,5.1)
 	mark += drift
 	var second_lift := _gesture(look,7.84,8.73,10.28,11.30)
-	var lift := _gesture(look,1.0,1.92,5.76,6.79)+second_lift
+	# Even at his lowest the loader keeps his whole face above the armour, and his eyes up. Time zero is still the rest pose.
+	var clear := smoothstep(0.0,0.5,time)
+	var lift := lerpf(0.18*clear,1.0,_gesture(look,1.0,1.92,5.76,6.79)+second_lift)
 	var first_chin := _gesture(look,0.98,1.75,5.54 if later else 5.85,6.60)
-	var chin := first_chin+_gesture(look,7.76,8.62,10.13,11.13)
+	var chin := lerpf(0.35*clear,1.0,first_chin+_gesture(look,7.76,8.62,10.13,11.13))
 	var plant := _gesture(look,0.68,0.97,1.02,1.40)+0.72*_gesture(look,7.51,7.81,7.88,8.24)
 	var reach := _gesture(look,0.76,1.22,1.31,1.93)-0.74*_gesture(look,7.54,8.04,8.16,8.68)
 	var fold := _gesture(look,5.41,5.92,6.12,6.82)+0.76*_gesture(look,9.98,10.46,10.69,11.33)
