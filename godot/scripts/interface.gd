@@ -406,12 +406,7 @@ func _menu() -> void:
 		text(Vector2(91,410),"B A T T L E   T A N K",32,cream,true)
 		text(Vector2(90,450),"F A N   R E M A S T E R",22,amber,true)
 
-	if main.screen == "menu" and main.embedded:
-		var hints := ["Choose mission, time and skill.", "Assigned missions. Results recorded.", "Four stationary targets. Separate save."]
-		for i in mini(3,buttons.size()):
-			if buttons[i].node.has_focus():
-				text(Vector2(90,496),hints[i],17,cream)
-	elif main.screen == "extras" and main.embedded:
+	if main.screen == "extras" and main.embedded:
 		text(Vector2(90,506),"EXTRAS",30,amber,true)
 	elif not main.embedded:
 		text(Vector2(90,492),"EXTRAS",26,amber,true)
