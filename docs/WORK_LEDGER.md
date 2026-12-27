@@ -11643,37 +11643,43 @@ tank in the first 40 seconds, and the practice range looks exactly as before.
 
 ## 2026-12-26: The title polished in place, with the tank and crew that were there
 
+**Corrected on 27 December 2026.** This work also took the mud off the tank, which Nell had not asked for, and it says
+below that the bare front plate is "as on the box". The tank on the box is dirty all over. The mud, the clay on the
+tracks and the thrown clods are back: see "The mud put back on the title's tank". Where this entry describes bare grey
+steel, plain rubber, or fewer and smaller clods, it no longer holds. Its commit numbers were brought up to date on the
+same day: the branch had been rebuilt, which gave every commit a new number.
+
 Nell was "pretty happy" with the title and asked for it to be polished: smoke launchers off, coax fixed, the crew
 looking their best, the M1A1 model for further detail, the box art for inspiration, and no slop. The replica of 24
-December had swapped the models for painted copies and lost the faces, the crew's movement and the treads; `aca7345` put
+December had swapped the models for painted copies and lost the faces, the crew's movement and the treads; `f8f2d0f` put
 the title back. This work started there, in two rounds on the same day, and swapped nothing for a picture. The hull and
 turret armour, both crew models and faces, their movement, the track shoes and how they turn, the pose and the sky are
 as they were. Fittings were taken out, hidden or built new; they are listed below.
 
 ### First round
 
-* **Smoke launchers** are off both sides (`bcb17bb`).
-* **Far side** (`cfe2a58`): the dark panel and the loop of rail beside the far cheek are out, and on the title the
+* **Smoke launchers** are off both sides (`6e825d2`).
+* **Far side** (`758f9f8`): the dark panel and the loop of rail beside the far cheek are out, and on the title the
   shared tank's far rails stop behind the turret. They were part of the title, but stuck out past the cheek once the
   launchers and the dust were gone. On the box the cheek makes the outline.
-* **Coax** (`f82e65c`): a steel tube with an open bore, left of the main gun as you look at it and parallel to it. The
+* **Coax** (`89e13ee`): a steel tube with an open bore, left of the main gun as you look at it and parallel to it. The
   loader's machine gun had been enlarged and laid on the mantlet to stand in for it; it is back on its own mount.
-* **Crew** (`2e1cb65`): light only. Skin, helmets, headsets, gloves and vest had been multiplied down to near black, and
+* **Crew** (`0704756`): light only. Skin, helmets, headsets, gloves and vest had been multiplied down to near black, and
   the commander's shirt was a dozen glowing patches.
-* **Paint** (`756fe99`, side skirts `9f41f52`, far cheek `42949e1`): the noise stays in the plane of each plate and
+* **Paint** (`a72c782`, side skirts `99e554f`, far cheek `708483e`): the noise stays in the plane of each plate and
   fades where a plate turns away, and the red-brown spatter on the mudguards is gone.
-* **Marks** (`9e6b8f2`): circle, square and triangle on the side bin, as on the box. They were two circles and a
+* **Marks** (`64d200a`): circle, square and triangle on the side bin, as on the box. They were two circles and a
   triangle.
-* **Dust** (`36ea982`): the patch over the far side of the turret is gone, and there are about half as many specks,
+* **Dust** (`ac1cbdb`): the patch over the far side of the turret is gone, and there are about half as many specks,
   smaller.
-* **Roof** (`23d5f90`): out went the rolled pack behind the commander, which read as a rucksack, the stand under his
+* **Roof** (`d182dfd`): out went the rolled pack behind the commander, which read as a rucksack, the stand under his
   handles, the ammunition belt and some loose fittings. In came an open hatch lid, a sensor mast and panes in the
   vision blocks. The lid behind the commander's shoulder and the mast to its left are both on the box, in those
   places, so they stay. The shared tank's own hatch disc is folded away on the title. The machine gun is narrower.
-* **One bar** (`83d2805`) runs from the commander's gloves to his gun, as on the box.
-* **Gunsight** (`8fb655c`): a plain dark pane. Its glass held a shape like a small helmeted head.
-* **Bag and roll** (`f3638c6`): gone from under the gunsight, where they read as a third person with a box for a head.
-* **Treads** (`caaa944`): colour only, without the purple.
+* **One bar** (`8a711b0`) runs from the commander's gloves to his gun, as on the box.
+* **Gunsight** (`32cff3e`): a plain dark pane. Its glass held a shape like a small helmeted head.
+* **Bag and roll** (`5e23418`): gone from under the gunsight, where they read as a third person with a box for a head.
+* **Treads** (`14750a4`): colour only, without the purple.
 
 ### Second round: eight faults, five of them reported as fixed when they were not
 
@@ -11682,7 +11688,7 @@ birch bark, loose pegs and rings round the commander, the box he holds, the furr
 and the bag under the sight box. The first report called the last five done. At 2560 by 1440 some of each was still
 there, so that report was wrong. What was left, and why:
 
-* **Steel** (`915dfc8`, `c591239`, `a01e271`, `a098636`). The grain used one scale for a whole plate, so a plate seen at
+* **Steel** (`739fdbb`, `2494ea5`, `c389e92`, `2e728fe`). The grain used one scale for a whole plate, so a plate seen at
   a slant smeared it into planks. It now picks its scale separately along and across the plate, and every side of the
   turret has the same grain, the rear bins and the far cheek included; the far cheek's own grain from the first round
   gave way to it. Pale clouds and a brown cast made the hide and the bark: the clouds are down to 28% and only the gold
@@ -11690,35 +11696,35 @@ there, so that report was wrong. What was left, and why:
   edge; it is bare now, as on the box. The strip between the lamps matches the mudguards. The tank has its own light
   layer with a paler, dimmer fire, because full orange turned grey steel to leather. The key light's shadow offset went
   from 0.71 to 1.6 to clear shadow specks.
-* **Tracks** (`5ab42d1`, `a5d3d11`): flecks in the rubber, then pale fibres and a slanted crease, read as birch bark and
+* **Tracks** (`c2a065a`, `0030548`): flecks in the rubber, then pale fibres and a slanted crease, read as birch bark and
   stitched leather under the mudguards. The rubber is plain and the ends of the links are darker. Colour only: the shoes
   and their movement are untouched.
-* **Headlamps** (`8146f24`, `7a43b06`): the stripes were drawn in the lamp's own shader and spilled past its edge. The
+* **Headlamps** (`e2a762f`, `d525bcb`): the stripes were drawn in the lamp's own shader and spilled past its edge. The
   streak was a separate glowing card across each lamp, which the first of these commits missed; the card is gone. Each
   lamp is one pale yellow disc, cut to a true circle.
-* **Mudguards** (`d5703c5`): both are rebuilt. The old sheets sagged along their length, and dirt was painted over the
+* **Mudguards** (`1f13926`): both are rebuilt. The old sheets sagged along their length, and dirt was painted over the
   lower edge. Each is now a rolled upper sheet and a flat lower one, with one straight gap and a row of rivets.
-* **The box he holds** (`c435b76`, `d6cc34f`) was two things. Between his raised hands the black vest read as a box, and
+* **The box he holds** (`6cba479`, `c0751e4`) was two things. Between his raised hands the black vest read as a box, and
   the ammunition box beside his gun was drawn as a lit pane of glass. The vest, its webbing and the shoulder caps are
   still built, because `test_simulation` counts them, but are hidden on the title, and he wears the plain white shirt of
   the box art. Shade baked under the old vest is lifted off the shirt, and the button front is drawn on. The box has a
   steel lid. The same commit took a wood-grain pattern out of the loader's overalls, which are smoother for it; his
   face, kit and pose are as they were.
-* **Pegs and rings** (`a6fe49e`, `3c765a6`): the ring groove and handle in the hatch lid, a second post, the pins in the
+* **Pegs and rings** (`f524567`, `0d475fd`): the ring groove and handle in the hatch lid, a second post, the pins in the
   gun's upright, a bracket left from the bag, two rods, and stubs that showed when he lifts his hand; then the ball at
   the foot of the lid, a lump and a strap behind his arm, the knob beside the marks and a jagged trim on the deck cover.
   All gone. The gun's posts stand on the roof and stop under the ammunition box, and the near lamp's bars end behind
   their posts instead of over the mudguard.
-* **Fur** (`7babf1c`, `99bd6a9`, `2ee36d3`) was three things: sharp dark veins in the smoke beside the far cheek; dirt
+* **Fur** (`80be71c`, `0ff8290`, `04056eb`) was three things: sharp dark veins in the smoke beside the far cheek; dirt
   sprites stretched sideways with thin lit edges, across the hull front and both tracks; and a glowing rim on every
   stone under the hull, which showed through the dust as thin arcs. The first two are soft; those stones are in shade.
-* **Shared coax port** (`86b7ea6`): moved from the left of the main gun to the right, the gunner's side, on the tank the
+* **Shared coax port** (`5db6168`): moved from the left of the main gun to the right, the gunner's side, on the tank the
   Practice Range and Blue Hour use. It moves after the lookup that matches each mesh to its authored part, so the match
   holds. The port is dark on dark and hard to see at normal brightness.
 
 ### Evidence
 
-* **Elsewhere only the port changed.** The tank alone from four sides, and on the Practice Range, against `aca7345` on
+* **Elsewhere only the port changed.** The tank alone from four sides, and on the Practice Range, against `f8f2d0f` on
   one machine: 27,653 triangles in both. The port fills one patch of one view (3,156 pixels). Elsewhere from 39 to about
   470 pixels a view differ by a level or two of 255, and about two dozen by more.
 * **Movement.** The crew clip has the old title above the new one for nine seconds, and at eight moments the poses
@@ -11748,24 +11754,25 @@ there, so that report was wrong. What was left, and why:
   folder's scripts, other sessions' uncommitted edits included. One of those gives the title's ground a finer grain than
   the commits alone would. Pictures and clips are in `artifacts/title-polish-20261226/`.
 * **Taking one back.** Each change is its own commit. Of the seventeen in the second round, fourteen merge back cleanly
-  on their own; `915dfc8`, `5ab42d1` and `a6fe49e` clash with later commits that finished their work, so take the later
+  on their own; `739fdbb`, `c2a065a` and `f524567` clash with later commits that finished their work, so take the later
   ones back first. The results were not rendered. Taken back newest first, the whole second round leaves both files as
-  at `83d2805`, and from there eleven of the first fourteen revert cleanly.
+  at `8a711b0`, and from there eleven of the first fourteen revert cleanly.
 
 ### Open
 
 * **The branch does not run from its commits alone.** Two commits of 20 December, not pushed, use code that is still
-  only in this folder: `main.gd:530` needs `alternate_brake` from `pc_keyboard.gd` (`2c5c696`), and
-  `pc_frontend_art.gd:503` needs `display_run()` from `pc_typography.gd` (`e0323693`). A clean export cannot open the
+  only in this folder: `main.gd:530` needs `alternate_brake` from `pc_keyboard.gd` (`28c06b3`), and
+  `pc_frontend_art.gd:503` needs `display_run()` from `pc_typography.gd` (`be13305`). A clean export cannot open the
   title. Neither is from this work; the two files belong to other sessions' unfinished changes and were left.
 * **Not checked:** a window on this Mac (Nell's limit is that processor and memory pressure subside first; the load was
   over 200), the packaged apps, the browser edition, and frame time, which is on hold. The second round adds two lights
   that reach only the tank. The app installed on 6 November and the live web edition still have the old title.
 
-Working if: at full-screen size every plate reads as grey steel and the track pads as plain rubber, the lamps are plain
-round discs with no bar of light across them, each mudguard is two flat sheets with one straight gap, the commander
-wears a white shirt with one bar from his gloves to his gun and nothing loose round him, and no smoke or dirt looks like
-hair; the shared tank's coax port is on the gunner's side; and `test_simulation` passes.
+Working if: at full-screen size every plate reads as muddy steel and not as wood, leather or bark, the track pads read
+as rubber with dried clay on them, the lamps are plain round discs with no bar of light across them, each mudguard is
+two flat sheets with one straight gap, the commander wears a white shirt with one bar from his gloves to his gun and
+nothing loose round him, and no smoke or dirt looks like hair; the shared tank's coax port is on the gunner's side; and
+`test_simulation` passes.
 
 ## 2026-12-26: The High, Ultra and Maximum models made again from their originals, and a new Hind
 
@@ -11961,3 +11968,70 @@ Working if: at full-screen size both men read as real men in real cloth througho
 low moments named under Open; both hands of the commander close round his bar; the near hand of each lies on his ear cup
 when he listens; no part of an arm shows beyond the gun's post; reverting `b234ae6` alone brings the old figures back;
 and `test_simulation` still counts two sculpted and twelve tailored crew parts.
+
+## 2026-12-27: The mud put back on the title's tank
+
+At 23:18 on 26 December Nell wrote: "Put the mud back on the tank please! Why did you take that off?!" She had never
+asked for it to go. The second round of "The title polished in place, with the tank and crew that were there" went after
+metal that looked like wood, leather and birch bark. Dirt was part of what looked like that, and it was taken off
+instead of being drawn better. That round also called the bare front plate "as on the box", which was wrong: the tank on
+the box is dirty all over.
+
+### What changed, on the title only
+
+* **Paint** (`0c8222c`). The mud is the one from the code before that work: dried mud on the turret, spatter, runs, rust
+  and a damp hem on the mudguards, earth on the lower front plate, dust on the skirts and rear bins, and the brown of
+  every plate. Its colour scan is at full strength on the mudguards, 75% on the turret's cheeks and 50% elsewhere; the
+  pits in the metal are at 70% on the cheeks and 40% elsewhere. Two places are drawn anew. The dabs on the rear bins had
+  looked like planks. The far cheek had been hidden by the patch of dust that Nell named, and it is seen at a slant, so
+  its mud is spaced wider across than down and looks the same size as the near cheek's.
+* **What stays out of the paint:** noise stretched along a plate, pebbled skin on plain plates, and a scalloped line
+  under the turret's upper edge that looked like stitching.
+* **Tracks** (`1fda020`). Pads, rims and link ends are drawn as before that work, dried clay and all. Only the purple
+  stays out.
+* **Thrown earth** (`ebcdd95`). The first round had halved the clods and crumbs, which nobody had asked for. Their
+  number, size and colour are back. The earth in front of the hull is torn into clumps again, without the thin lit edges
+  that looked like hair. The patch of dust over the far side of the turret stays out.
+* **Light** (`ebcdd95`, `9bbffd3`). The tank gets half of the crew's firelight, in a warmer colour than the grey tank
+  had, and seven tenths of the old blue in its side light. At full strength the plain boxes on the roof look wooden and
+  the roof itself navy.
+
+The crew, every shape, the coax, the lamps, the marks and all movement are as they were on 26 December.
+
+### Evidence
+
+"Nell's tank" is the one at `f8f2d0f`, before the polish of 26 December.
+
+* **Colour.** At 2 s, over fourteen patches of the tank, saturation is on average 2.0 points from Nell's tank and
+  lightness 5.4 levels of 255. The grey tank was 30.2 and 9.3 away. On the near cheek hue, saturation and lightness are
+  22, 46 and 45, against 21, 46 and 45. More than half of the gap in lightness is the far cheek, which was under dust.
+* **Shimmer.** Change over twelve frames in a row at 1280 by 720, dust hidden and the tank's own movement taken out, as
+  a share of brightness, Nell's tank and then this one: near cheek 3.26% and 2.79%, turret side 3.20% and 2.10%, rear
+  bins 5.06% and 3.80%, near mudguard 2.23% and 2.06%, front plate 3.00% and 2.68%, skirt 4.20% and 2.58%, near track
+  14.49% and 12.91%. Two of thirteen patches are busier: the far mudguard, 4.20% and 4.51%, and the far cheek, 2.02% and
+  2.65%.
+* **Elsewhere nothing changed.** The shared tank alone from four sides, and on the Practice Range from the commander's
+  hatch: 0 pixels differ from `8b38c55` in the five pictures.
+* **Looked at.** The committed files at 2560 by 1440 and at 1, 2, 3.5, 5, 8, 11, 12 and 15 s, and enlarged by the
+  camera: both mudguards and tracks, both turret cheeks and the front plate, beside Nell's tank at the same moments.
+  Eleven seconds of film of both, at 30 frames a second, show no flash or jump. The first commit was also drawn on its
+  own.
+* **Tests.** On this Mac, with the committed files in this folder, the eleven headless checks that load this tank pass
+  with no script error: simulation 1,816, play menu 550, front door 141, Blue Hour 2,046, Tactical world 176, Tactical
+  scaling 80, field endurance 71, wreck continuity 1,003, surface bounce 18, range coach and geometry.
+* **Where it ran.** Pictures and film come from Godot 4.8 for Linux on a Colab machine with an NVIDIA T4, on a copy of
+  this folder as it was at about 23:40 on 26 December, other sessions' uncommitted edits included, with the final files
+  put in. They are in `artifacts/title-mud-20261227/`, with the measurements and the scripts that made them.
+* **Taking it back.** `git revert 9bbffd3 ebcdd95 1fda020 0c8222c`. What the entries of 26 December say about reverting
+  single changes holds once these four are out.
+
+### Open
+
+* **This Mac's own graphics driver** has not compiled the new paint. The command that would have tried it was stopped by
+  a safety check in the session's tools and was not run again.
+* **Not checked:** a window on this Mac (the load was over 60), the packaged apps, the browser edition, and frame time,
+  which is on hold. The app installed on 6 November and the live web edition still have the old title.
+
+Working if: at full-screen size the turret, mudguards, front plate and tracks are plainly muddy, as they are at
+`f8f2d0f`; no plate looks like wood, leather or bark; there is no purple on the tracks and no patch of dust over the far
+side of the turret; the Practice Range tank draws the same pixels as at `8b38c55`; and `test_simulation` passes.
