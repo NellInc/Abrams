@@ -23,7 +23,7 @@ body:has(.not-found){overflow-x:clip}
 .hero::before{
   background:linear-gradient(90deg,#0c1513 0%,#0c1513fc 25%,#0c151363 62%,#0c151339),
     linear-gradient(0deg,#0c1513 1%,#0c1513aa 26%,#0c151311 77%,#0c15134d),
-    url("assets/images/trailer-poster.webp?v=9dfd467e5839") center 34% / 112% auto no-repeat;
+    url("assets/images/trailer-poster.webp?v=15dea7fb5158") center 34% / 112% auto no-repeat;
 }
 .hero::after{background:var(--chart) left center/880px auto;opacity:.3;mask-image:linear-gradient(90deg,#000,transparent 60%)}
 .hero-copy{padding-block:10px}
@@ -91,7 +91,7 @@ figcaption{padding-top:17px}
   .site-header nav a{font-size:clamp(.78rem,3.5vw,.9rem);padding-block:11px}
   .site-header nav .nav-action{position:absolute;inset:13px 20px auto auto;padding:9px 12px}
   .hero{grid-template-columns:1fr;padding-block:34px 48px;gap:42px}
-  .hero::before{background:linear-gradient(0deg,#0c1513 0%,#0c1513 55%,#0c1513cc 74%,#0c15133b),linear-gradient(90deg,#0c1513e0,#0c151349 79%,transparent),url("assets/images/trailer-poster.webp?v=9dfd467e5839") 54% 0 / auto 450px no-repeat}
+  .hero::before{background:linear-gradient(0deg,#0c1513 0%,#0c1513 55%,#0c1513cc 74%,#0c15133b),linear-gradient(90deg,#0c1513e0,#0c151349 79%,transparent),url("assets/images/trailer-poster.webp?v=15dea7fb5158") 54% 0 / auto 450px no-repeat}
   h1{font-size:clamp(3.25rem,16.8vw,5.3rem)}
   h1 span{font-size:.42em;letter-spacing:.1em}
   .hero-intro{margin-top:22px}

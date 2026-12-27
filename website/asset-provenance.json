@@ -179,18 +179,18 @@
     },
     {
       "file": "dist/assets/images/trailer-poster.webp",
-      "source": "artifacts/promo-20261219-v23/Abrams-v23.mp4",
-      "source_sha256": "a382ddf2c2af6bfef4d2c3eb86ec747e7bd2660ae98518f9d99bd5ef6617d01e",
-      "output_sha256": "9dfd467e5839e248d10d8ceefb26f801f2cffadc30384bf8dce4e08a94937dc3",
-      "origin": "V23 title shot at 2.70 seconds, between captions, with brass sight graduations and corner marks.",
+      "source": "artifacts/promo-20261227-v29/master/Abrams-v29.mp4",
+      "source_sha256": "3b74b992b162875af70105e84590d5d982036156a920dbc7bd8be1302bbf037c",
+      "output_sha256": "15dea7fb5158c3fd41003bbd6d39114a9b6c10d7b4b607a7196715c81f7934b1",
+      "origin": "V29 title shot at 2.70 seconds, between captions, with brass sight graduations and corner marks.",
       "conversion": "1920x1080, full frame. WebP quality 91 and JPEG 4:4:4."
     },
     {
       "file": "dist/assets/images/trailer-poster.jpg",
-      "source": "artifacts/promo-20261219-v23/Abrams-v23.mp4",
-      "source_sha256": "a382ddf2c2af6bfef4d2c3eb86ec747e7bd2660ae98518f9d99bd5ef6617d01e",
-      "output_sha256": "ff314da4bf19054c6d93ad954b921b667156a8c36ef0f89aa1b891a0dacdbf8c",
-      "origin": "V23 title shot at 2.70 seconds, between captions, with brass sight graduations and corner marks.",
+      "source": "artifacts/promo-20261227-v29/master/Abrams-v29.mp4",
+      "source_sha256": "3b74b992b162875af70105e84590d5d982036156a920dbc7bd8be1302bbf037c",
+      "output_sha256": "45ddea992ee54618c8ea5061240444d207794fa2ead78cd56bc85f71e8a62333",
+      "origin": "V29 title shot at 2.70 seconds, between captions, with brass sight graduations and corner marks.",
       "conversion": "1920x1080, full frame. WebP quality 91 and JPEG 4:4:4."
     },
     {
