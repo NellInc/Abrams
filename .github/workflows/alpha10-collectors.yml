@@ -1,0 +1,91 @@
+name: Alpha 10 collector reissue
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  reissue:
+    if: github.ref == 'refs/heads/main' && github.repository == 'NellInc/Abrams'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      TAG: v0.1.0-alpha.10
+      REVISION: 323ee6007db725fdfcf9eec2fc263770cf1be7fa
+    steps:
+      - name: Retrieve pinned publications and released packages without running their contents
+        run: |
+          mkdir base guides out
+          for name in collectors-edition.zip field-guide.pdf; do
+            curl -fsSL --retry 3 "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$REVISION/docs/player-reference/$name" -o "guides/$name"
+          done
+          for name in SHA256SUMS.txt Abrams-0.1.0-alpha.10-{Linux-x86_64,Windows-x86_64,macOS-arm64}.zip; do
+            curl -fsSL --retry 3 "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$name" -o "base/$name"
+          done
+      - name: Verify the pinned checksums, append both publications and compare original ZIP records
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile,ZipInfo,ZIP_STORED
+          import hashlib
+          d=Path.cwd()
+          base=d/'base'
+          out=d/'out'
+          def digest(p):
+           with p.open('rb') as f:return hashlib.file_digest(f,'sha256').hexdigest()
+          assert digest(base/'SHA256SUMS.txt')=='3c3a17357fcb9cb27903509f87d634fa13e26bd69269c9b7edd60ee021a55343'
+          guides=d/'guides'
+          guide=guides/'field-guide.pdf'
+          collection=guides/'collectors-edition.zip'
+          assert digest(guide)=='86dee048aebe22b81f21702e99e03cb726201591d862344ffbbce926431752fb'
+          assert digest(collection)=='9942cd226d8b2c8948f053419bbc48f058f9bce11a3c48ffe103839b6bec3e49'
+          with ZipFile(collection) as z:
+           assert not z.testzip() and z.read('Abrams Battle Tank/Player guides/Field guide.pdf')==guide.read_bytes()
+           for row in z.read('Abrams Battle Tank/SHA256SUMS').decode().splitlines():
+            h,f=row.split('  ',1)
+            assert hashlib.sha256(z.read('Abrams Battle Tank/'+f)).hexdigest()==h
+          sums=[]
+          for row in (base/'SHA256SUMS.txt').read_text().splitlines():
+           h,f=row.split()
+           if not f.endswith('.zip'):
+            sums.append(row);continue
+           p=base/f
+           assert digest(p)==h
+           dest=out/f.replace('.zip','-Collectors.zip')
+           with ZipFile(p) as z:
+            original=[(i.filename,i.CRC,i.file_size,i.external_attr,i.header_offset,i.compress_size) for i in z.infolist()]
+            roots={x[0].split('/')[0] for x in original if not x[0].startswith('__MACOSX/')}
+            print(p.name,len(original),sorted(roots)[:8],flush=True)
+            prefix=next(iter(roots))+'/' if len(roots)==1 and not next(iter(roots)).endswith('.app') else ''
+            prefix+='Collector Edition/'
+            assert not any(x[0].startswith(prefix) for x in original)
+            start=z.start_dir
+            before=hashlib.sha256()
+            with p.open('rb') as a:
+             for at in range(0,start,2**20):before.update(a.read(min(2**20,start-at)))
+            expected=before.digest();before=hashlib.sha256()
+           assert not dest.exists()
+           if p.is_file():
+            p.rename(dest)
+            with ZipFile(dest,'a') as z:
+             for name,source in [('Field Guide.pdf',guide),('Abrams Battle Tank - Collectors Edition.zip',collection)]:
+              i=ZipInfo(prefix+name,(2026,12,27,0,0,0));i.external_attr=0o100644<<16
+              z.writestr(i,source.read_bytes(),compress_type=ZIP_STORED)
+           with ZipFile(dest) as z:
+            assert [(i.filename,i.CRC,i.file_size,i.external_attr,i.header_offset,i.compress_size) for i in z.infolist()[:-2]]==original
+            assert z.read(prefix+'Field Guide.pdf')==guide.read_bytes()
+            assert z.read(prefix+'Abrams Battle Tank - Collectors Edition.zip')==collection.read_bytes()
+           with dest.open('rb') as b:
+            for at in range(0,start,2**20):
+             n=min(2**20,start-at)
+             before.update(b.read(n))
+           assert before.digest()==expected
+           sums.append(digest(dest)+'  '+dest.name)
+           print(sums[-1],dest.stat().st_size,flush=True)
+          assert len(sums)==6
+          (out/'SHA256SUMS-Collectors.txt').write_text('\n'.join(sums)+'\n')
+          PY
+      - name: Add new assets only, preserving the original packages and corresponding source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" out/*-Collectors.zip out/SHA256SUMS-Collectors.txt
