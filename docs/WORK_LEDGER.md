@@ -11985,6 +11985,10 @@ the box is dirty all over.
   pits in the metal are at 70% on the cheeks and 40% elsewhere. Two places are drawn anew. The dabs on the rear bins had
   looked like planks. The far cheek had been hidden by the patch of dust that Nell named, and it is seen at a slant, so
   its mud is spaced wider across than down and looks the same size as the near cheek's.
+* **Side** (`0754a64`). With the wood grain gone, the turret's side, the rear bins and the skirts were nearly bare, and
+  the mud stopped short at the corner of the cheek. The cheek's mud now runs on over them and over the far cheek's two
+  outer strips. They are seen at a slant, so it is spaced wider along them than down. The near side keeps the colour it
+  had on Nell's tank.
 * **What stays out of the paint:** noise stretched along a plate, pebbled skin on plain plates, and a scalloped line
   under the turret's upper edge that looked like stitching.
 * **Tracks** (`1fda020`). Pads, rims and link ends are drawn as before that work, dried clay and all. Only the purple
@@ -12003,17 +12007,18 @@ The crew, every shape, the coax, the lamps, the marks and all movement are as th
 "Nell's tank" is the one at `f8f2d0f`, before the polish of 26 December.
 
 * **Colour.** At 2 s, over fourteen patches of the tank, saturation is on average 2.0 points from Nell's tank and
-  lightness 5.4 levels of 255. The grey tank was 30.2 and 9.3 away. On the near cheek hue, saturation and lightness are
-  22, 46 and 45, against 21, 46 and 45. More than half of the gap in lightness is the far cheek, which was under dust.
+  lightness 5.9 levels of 255. The grey tank was 30.2 and 9.3 away. On the near cheek hue, saturation and lightness are
+  22, 46 and 45, against 21, 46 and 45; on the turret's side 22, 56 and 50, against 22, 54 and 52. More than half of
+  the gap in lightness is the far cheek, which was under dust.
 * **Shimmer.** Change over twelve frames in a row at 1280 by 720, dust hidden and the tank's own movement taken out, as
-  a share of brightness, Nell's tank and then this one: near cheek 3.26% and 2.79%, turret side 3.20% and 2.10%, rear
-  bins 5.06% and 3.80%, near mudguard 2.23% and 2.06%, front plate 3.00% and 2.68%, skirt 4.20% and 2.58%, near track
-  14.49% and 12.91%. Two of thirteen patches are busier: the far mudguard, 4.20% and 4.51%, and the far cheek, 2.02% and
-  2.65%.
+  a share of brightness, Nell's tank and then this one: near cheek 3.26% and 2.79%, turret side 3.20% and 2.76%, rear
+  bins 5.06% and 4.36%, near mudguard 2.23% and 2.22%, front plate 3.00% and 2.68%, skirt 4.20% and 3.03%, near track
+  14.49% and 12.91%. Three of thirteen patches are busier: the strip between the lamps, 2.49% and 2.78%, the far
+  mudguard, 4.20% and 4.51%, and the far cheek, 2.02% and 2.79%. Repeat runs of both gave the same figures.
 * **Elsewhere nothing changed.** The shared tank alone from four sides, and on the Practice Range from the commander's
   hatch: 0 pixels differ from `8b38c55` in the five pictures.
 * **Looked at.** The committed files at 2560 by 1440 and at 1, 2, 3.5, 5, 8, 11, 12 and 15 s, and enlarged by the
-  camera: both mudguards and tracks, both turret cheeks and the front plate, beside Nell's tank at the same moments.
+  camera: both mudguards and tracks, both turret cheeks and the turret's side; and beside Nell's tank at 2, 8 and 11 s.
   Eleven seconds of film of both, at 30 frames a second, show no flash or jump. The first commit was also drawn on its
   own.
 * **Tests.** On this Mac, with the committed files in this folder, the eleven headless checks that load this tank pass
@@ -12022,8 +12027,8 @@ The crew, every shape, the coax, the lamps, the marks and all movement are as th
 * **Where it ran.** Pictures and film come from Godot 4.8 for Linux on a Colab machine with an NVIDIA T4, on a copy of
   this folder as it was at about 23:40 on 26 December, other sessions' uncommitted edits included, with the final files
   put in. They are in `artifacts/title-mud-20261227/`, with the measurements and the scripts that made them.
-* **Taking it back.** `git revert 9bbffd3 ebcdd95 1fda020 0c8222c`. What the entries of 26 December say about reverting
-  single changes holds once these four are out.
+* **Taking it back.** `git revert 0754a64 9bbffd3 ebcdd95 1fda020 0c8222c`. What the entries of 26 December say about
+  reverting single changes holds once these five are out.
 
 ### Open
 
@@ -12032,6 +12037,7 @@ The crew, every shape, the coax, the lamps, the marks and all movement are as th
 * **Not checked:** a window on this Mac (the load was over 60), the packaged apps, the browser edition, and frame time,
   which is on hold. The app installed on 6 November and the live web edition still have the old title.
 
-Working if: at full-screen size the turret, mudguards, front plate and tracks are plainly muddy, as they are at
-`f8f2d0f`; no plate looks like wood, leather or bark; there is no purple on the tracks and no patch of dust over the far
-side of the turret; the Practice Range tank draws the same pixels as at `8b38c55`; and `test_simulation` passes.
+Working if: at full-screen size the turret from its cheeks to its rear bins, the mudguards, skirts, front plate and
+tracks are plainly muddy, as they are at `f8f2d0f`; no plate looks like wood, leather or bark; there is no purple on the
+tracks and no patch of dust over the far side of the turret; the Practice Range tank draws the same pixels as at
+`8b38c55`; and `test_simulation` passes.

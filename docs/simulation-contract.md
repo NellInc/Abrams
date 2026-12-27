@@ -103,10 +103,10 @@ with a drawn button front, and both gloves hold one bar that runs to his machine
 gun. The smoke launchers and the loose fittings round his hatch are gone; the
 open hatch lid and the sensor mast stand where the box has them. Each mudguard
 is a rolled upper sheet and a flat lower one. The armour keeps its mud: dried
-clay on both turret cheeks, spatter, runs and a damp hem on the mudguards, earth
-on the lower front plate, dust on the skirts and rear bins, and clay on the
-tracks. It has a fine, even grain and its own light layer. Crew joints, faces,
-movement, track shoes and the cover's composition are unchanged.
+clay on both turret cheeks and on along the turret's side, bins and skirts,
+spatter, runs and a damp hem on the mudguards, earth on the lower front plate,
+and clay on the tracks. It has a fine, even grain and its own light layer. Crew
+joints, faces, movement, track shoes and the cover's composition are unchanged.
 
 Later that day the title's two men were sculpted anew. `godot/scripts/title_crew.gd`
 draws them from `godot/assets/title_crew_v1.json`. They have no movement of their
