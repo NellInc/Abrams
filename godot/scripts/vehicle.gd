@@ -3781,14 +3781,15 @@ void vertex(){
  lens=(VERTEX.xy-vec2(x,1.255))/0.0544;
 }
 void fragment(){
- // As on the box: an even, pale yellow disc with a hot centre and a thin amber rim.
+ // Fluted glass over a hot bowl: upright ribs, with the box's three soft gleams, two high and one low.
  float r=length(lens);
  float aa=fwidth(r);
- float flute=0.5+0.5*sin(lens.x*22.0);
- vec3 glass=mix(vec3(1.06,0.77,0.34),vec3(0.98,0.38,0.05),smoothstep(0.54,0.86,r));
- glass*=mix(vec3(0.97,0.86,0.72),vec3(1.0),near_glass)*(0.95+0.08*flute);
- vec2 spot=lens-vec2(0.14,-0.12);
- glass+=vec3(0.34,0.40,0.50)*exp(-6.0*dot(spot,spot));
+ float beam=1.0-smoothstep(0.275,1.016,r);
+ float rib=0.54+0.46*sin(lens.x*22.0+1.8*lens.y);
+ vec2 high=vec2(abs(lens.x-0.02)-0.32,lens.y-0.25), low=lens-vec2(0.02,-0.36);
+ vec3 glass=vec3(0.91,0.257,0.031)+vec3(0.31,0.47,0.135)*beam+vec3(0.17,0.29,0.36)*exp(-11.0*dot(high,high));
+ glass+=vec3(0.16,0.30,0.42)*beam*rib+vec3(0.15,0.28,0.40)*exp(-9.0*dot(low,low));
+ glass*=mix(vec3(0.995,0.921,0.646),vec3(1.0,1.079,1.096),near_glass);
  // The sphere's own outline is a coarse polygon. Cut a true circle just inside it.
  ALBEDO=mix(glass,vec3(0.016,0.011,0.008),smoothstep(0.86-aa,0.86+aa,r));
 }"""
