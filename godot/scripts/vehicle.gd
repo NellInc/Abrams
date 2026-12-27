@@ -774,6 +774,30 @@ void fragment(){
   ROUGHNESS=0.85;
   SPECULAR=0.12;
  }
+ // The cheek's dried mud runs on along the turret's side, the bins and the skirts. They are seen at a slant, so
+ // it is spaced wider along a plate than down it, and looks the same size there as on the cheek.
+ vec3 dried=vec3(1.0);
+ if(has_finish && abs(ln.x)>0.3 && ((side_plate && !swept && lp.y<0.79) || (smoked_enamel && lp.x>1.73) || outer_skirt)){
+  bool foot=ln.y>0.25; // the plate below the bins slopes outwards
+  float fine=1.0-smoothstep(0.004,0.015,0.52*pixel);
+  vec2 sheet=vec2(0.52*lp.z,1.2*(lp.y-(foot ? 0.6*lp.x : 0.0)))+vec2(1.7,0.4);
+  float pock=fbm(sheet*14.0+fbm(sheet*4.0)*2.0);
+  vec2 slant=mat2(vec2(0.85,0.52),vec2(-0.52,0.85))*sheet+vec2(0.044,0.027)*(vec2(pock,wash)-0.5);
+  float clay=fbm(slant*vec2(11.0,38.0)+1.76*pock);
+  float broken=mix(0.5,noise(slant*vec2(47.0,79.0)+2.34*clay),fine);
+  vec2 drag=slant*vec2(14.0,18.0)+vec2(mott,clay)*0.77;
+  float cross_mark=noise(vec2(drag.x-0.34*drag.y,3.41*drag.y+0.62*drag.x)+drip*0.73);
+  float cut=abs(mix(noise(drag*vec2(3.0,1.0)),cross_mark,smoothstep(0.41,0.58,pock))-0.561);
+  float crack=(1.0-smoothstep(0.013,0.102,cut))*smoothstep(0.306,0.723,0.69*grains(sheet*55.0)+0.31*clay);
+  float crumb=smoothstep(0.652,0.793,0.55*broken+0.45*clay);
+  float cake=foot ? 0.6 : (smoked_enamel ? 0.7 : 1.0);
+  vec3 soil=outer_skirt ? vec3(1.16,1.13,1.10) : vec3(0.87,0.78,0.77);
+  dried=mix(vec3(1.0),soil*(0.5+0.45*clay+0.30*pock+0.25*broken),cake)*(1.0+cake*fine*(0.38*crack+0.16*crumb));
+ }
+ if(!outer_skirt){
+  ALBEDO*=dried;
+  EMISSION*=dried;
+ }
  // Paint directly on the bin. Let the chipped silhouette soften as the
  // marks recede, with the same runs and shadows as the surrounding enamel.
  if(smoked_enamel && lp.x>1.80 && ln.x>0.97){
@@ -821,6 +845,8 @@ void fragment(){
   EMISSION*=1.0-0.46*shade-0.21*edge;
   ALBEDO*=1.0-0.42*dirt;
   ROUGHNESS=0.81-0.23*edge;
+  ALBEDO*=dried;
+  EMISSION*=dried;
  }
  if(has_finish){
   ALBEDO*=1.0+0.36*tooth;
