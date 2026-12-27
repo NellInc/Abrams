@@ -11862,7 +11862,7 @@ Nell's word was "No testing", so **the game's own tests were not run on the inst
 What is left:
 
 * **The set as a whole has not been seen in the running game** (see above). If something looks wrong, the old set and the old scripts go back together, as `crisp/README.md` describes.
-* **The shapes themselves.** Nell asked on 26 December which is right for the Hind and the M1A1, the manual's drawings or our models. For the Hind it was the manual, and that is mended above. For the M1A1 it is mostly the model: the Army's drawing has the rack behind the turret that the manual leaves out. Against the same drawing, with the first and last road wheel laid over each other, the model's gun is about 45 cm too short, its rack about 40 cm too long, and the whole tank roughly a tenth too tall for its length. Nothing of this was changed here. A longer gun is a question for Nell, with pictures.
+* **The shapes themselves.** Nell asked on 26 December which is right for the Hind and the M1A1, the manual's drawings or our models. For the Hind it was the manual, and that is mended above. For the M1A1 it is mostly the model: the Army's drawing has the rack behind the turret that the manual leaves out. Against the same drawing, with the first and last road wheel laid over each other, the model's gun is about 45 cm too short, its rack about 40 cm too long, and the whole tank roughly a tenth too tall for its length. Nothing of this was changed here. The gun has had its true length since 27 December (entry of that day).
 * **Height on the battle screen** [Inference, from the code, the shapes and recorded cameras; not yet confirmed on a real frame]. The game's 320 by 200 picture is shown at 4:3, so everything in it is drawn 1.2 times as tall as it is wide. The original's camera does not allow for that: all eight matrices in the camera evidence of September are pure rotations. Its shapes do: the M1A1's hull and roof are 164 by 42 units, which the screen makes 164 by 50, the real tank's proportions. The Tactical models are fitted with one scale for all three directions (`align` in the pack's manifest) and do not, so in a battle they should come out a fifth too tall. A cure would be numbers only, but it changes the look of every vehicle, so it is a question for Nell, with pictures.
 * **Places that still differ from the original**, none of them worse than before unless it says so. ACRV-2 at High: a comb of hair-fine strokes under the rear plate's edge, a one-dot spur on the front sight, no collar at the muzzle. BRDM-2: white flecks at the window sill. Hangar: a dark stroke on a door post. T-80: the edge of the round lid a trace darker, the muzzle bulge one corner more angular. T-64 at High: one tick of 2 by 10 dots. M113 at High: the periscope strip a little ragged, one seam a trace darker. FST-1 at High: faint cross stripes on the lamp's handle. Truck at High: the wire mesh a trace flatter. M1A1: a seam a touch darker for about 20 dots, and at High a thin stroke in the gun shield and one toothed fold in the canvas roll. Two-storey building: a saw-toothed strip of about 60 dots under the gutter at Ultra, where the old file has a crooked smear. Roof tiles of that building and the cottage at High: joints a dot darker. US base at High: one line on a door pillar, and a patch of fine hatching beside another pillar. (A repair for this patch and for the building's strip, by giving the flat faces there their own light, is worked out in `new/shelved/`; the Mac had no computing time left to paint the two models again.) M2 at High: a few teeth on the dark line under the upper box. BMP-1 at High: the rim of the engine grille a trace lighter. BMP-2 at High: fine teeth along one grab rail on the turret. M60A3 at High: a few uneven holes in the basket's mesh, fewer than before.
 * The outline at Maximum is a trace further off than before on most bodies (at most .02 points, the tolerance set beforehand). At Maximum the buildings have a few more faces with one corner lit from behind (at most .013% of the surface).
@@ -12041,3 +12041,40 @@ Working if: at full-screen size the turret from its cheeks to its rear bins, the
 tracks are plainly muddy, as they are at `f8f2d0f`; no plate looks like wood, leather or bark; there is no purple on the
 tracks and no patch of dust over the far side of the turret; the Practice Range tank draws the same pixels as at
 `8b38c55`; and `test_simulation` passes.
+
+## 2026-12-27: The M1A1's gun at its true length
+
+On 27 December Nell answered the question left open in the entry on the models (26 December): "Lengthen it please thank you! Then push when done please." The detailed M1A1 (shape 125 at High, Ultra and Maximum) now has a gun that reaches 191 cm past the front of its hull, as the real tank's does. It had reached 143 cm. It has been in the game on this Mac since 02:19 UTC. Like the rest of the set, the models are not in Git, and no app or web build carries them.
+
+**How long it has to be.** The AFV Database (https://afvdatabase.com/usa/m1abrams.html) gives the M1A1 311.7 inches of hull and 75.2 inches of gun in front of it. The model's hull is 0.8311 of the file's units long, so a unit is 952.6 cm and the gun had to grow by 0.0501 units, or 48 cm. The Army's side drawing was not used for this, and it agrees: with the first and the last road wheel laid over each other, the muzzle is now 4 cm past the drawing's, where it was about 45 cm short, and the bulge on the barrel (the bore evacuator) lies over the drawing's.
+
+**The shape.** Four plain stretches of tube were drawn out along the bore, in the dense original and in the three finished bodies alike. They are now 1.17 to 1.45 times as long as they were. The gun shield, the rings, the collar, the clamp, the muzzle sight and the machine gun beside the barrel keep their shape. Every corner that is not on the gun has the same place, light direction and spot in the artwork as before, bit for bit, and no triangle was added or removed.
+
+**The pictures.** Relief, colour and gloss were made again from the original for the gun's patches only. Everywhere else the relief is the installed one, dot for dot. Colour and gloss there come from a repeat of the last bake, and at most 0.08% of their dots differ, by a trace: two runs on the graphics card differ by as much.
+
+**What else knew the old length.**
+
+* `pc_object_drill.gd` and `tools/build_pc_wrecks.py` each check a body's length before they use it. For the M1A1 they now expect 1.032 instead of 0.98.
+* `pc_firing_drill.gd`: the point the drill's shot leaves from moved with the muzzle. The old one also lay about 4 cm above the middle of the bore.
+* `blue_hour.gd`: the film's tank stood by the middle of its box, so a longer gun would have pushed the hull 21 cm back from its lamps. Along its length it now stands by its own origin.
+* The wreck kit and its line in `pc_wreck_sources.gd`, the approved set and its pin in `tools/assemble_pc_models.py`, and in the field guide the M1A1's picture, its two hashes in `visuals.json` and the PDF. The guide was rebuilt with nothing changed first and came out byte for byte as it was. The browser edition's and the website's own copies stay as published.
+
+**Checks.**
+
+* The search for flaws of 26 December finds the same counts as before at all three levels: no triangle without area, none doubled, no open edge, none wound the wrong way, no fold. At Maximum it counts six needle-thin triangles instead of five, because its limit goes with the length of the model.
+* The Khronos file checker finds no error in the three files. `tools/assemble_pc_models.py` accepts the set: 78 bodies, and 16 wreck kits that name exactly these bodies.
+* The game's own measure of how evenly a body's artwork is laid on (`_relief_density`, limit 0.97) is still 0.992.
+* Headless in Godot 4.8, the tests that cover the changed lines: `pc_object_viewer` 220 checks, `wreck_continuity` 1,003, `blue_hour` 2,046 and `pc_play_stream` 21, 0 errors. The last one had failed at first, on its limit of 30 seconds for loading an M113, while the Mac's load was near 300; repeated two minutes later it took 2 seconds of computing and passed.
+* `tests/test_player_reference.py`: 33 of 34 pass. The one that does not, `test_mossel_defense_uses_the_approved_restoration`, failed before as well (entries of 26 December).
+* The gun was looked at from both sides, from above and at all three levels in the tools' own renderer, and at Maximum in Godot 4.8 with the game's own loader and shaders (window hidden): from the side and close up in a battle's light, and in the object viewer's light at rest and with the turret turned 48 degrees and the gun raised 9. It moves as one piece, and there is no gap or streak.
+
+### Open
+
+* **Not seen in a mission**, and no frame time was measured.
+* **The title's tank** is another model, made after the box cover. Its gun reaches 163 cm past the hull, 28 cm less than the real one. It was left alone. The Standard model's gun was right already.
+* The rack behind the turret is still about 40 cm too long and the tank a tenth too tall for its length, as the entry of 26 December says.
+
+`crisp/wire/gun.py back` in `artifacts/tripo35-pilot-20261218/retopo/mesh-repair-20261222` puts the shorter gun back. The recipe, with pictures, is in `m1a1-gun-20261227/` beside it. Of this change Git holds this entry only: the six scripts have never been committed, and the guide's files hold changes by other sessions too.
+
+Working if: in the object viewer the M1A1's gun reaches a quarter of the hull's length past the hull (191 of 792 cm), its rings and
+sight are as crisp as before at High, Ultra and Maximum, and in the firing drill the shot leaves from the muzzle.
