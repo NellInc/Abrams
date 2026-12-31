@@ -12189,7 +12189,7 @@ On 27 December Nell answered the question left open in the entry on the models (
 
 * **Not seen in a mission**, and no frame time was measured.
 * **The title's tank** is another model, made after the box cover. Its gun reaches 163 cm past the hull, 28 cm less than the real one. It was left alone. The Standard model's gun was right already.
-* The rack behind the turret is still about 40 cm too long, as the entry of 26 December says. The tank's height was put right later the same day ("Every vehicle at its real size").
+* The rack behind the turret is still about 40 cm too long, as the entry of 26 December says. The tank's height was put right later the same day ("Every vehicle at its real size"). The rack was shortened on 31 December ("The last four errors in the shapes").
 
 `crisp/wire/gun.py back` in `artifacts/tripo35-pilot-20261218/retopo/mesh-repair-20261222` puts the shorter gun back. The recipe, with pictures, is in `m1a1-gun-20261227/` beside it. Of this change Git holds this entry only: the six scripts have never been committed, and the guide's files hold changes by other sessions too.
 
@@ -12253,10 +12253,53 @@ The T-72's bore evacuator also sat too far back. Left as they were: BMP-2 and BR
 * **Not seen in a running mission**, and no frame time was measured, because performance measuring is on hold.
 * **Not run:** parts 1 to 7 of `test_pc_tactical_vehicles.gd`, the windowed checks not named above, and the tier that drives the original game, apart from its two range tests. The Python tests ran module by module instead of in one `discover` run.
 * **An M1A1 is still about 1.6 times too small beside a T-62** in a mission, as the original draws them (above).
-* Small things left in the shapes: the T-72's gun sits about 6 cm and the M60A3's about 7 cm too high in the turret, the M60A3's cupola is about 12 cm too high, and the M1A1's second basket makes its rack 40 cm longer than on the Army's drawing.
+* Small things left in the shapes: the T-72's gun sits about 6 cm and the M60A3's about 7 cm too high in the turret, the M60A3's cupola is about 12 cm too high, and the M1A1's second basket makes its rack 40 cm longer than on the Army's drawing. All four were put right on 31 December, see the next entry.
 * The M1A1 on the title is another model. Its gun is still a good quarter of a metre short. At full length about two thirds of its muzzle would be off the screen, so the title's own session left it and has put it to Nell.
 * **Found on the way, not changed:** a burning wreck is meant to light the metal inside the tank (`crew_light` in `crew_glass.gdshaderinc`, 24 December). On this Mac it does not. `pc_tandem_frame.gdshader` declares nine textures, and the ninth, `crew_owners` (line 28), reads wrong in the Compatibility renderer. With one texture fewer the light appears. `test_pc_tactical_dynamics.gd:399` fails for this reason, in the windowed run only.
 
 `crisp/wire/truesize.py back` in `artifacts/tripo35-pilot-20261218/retopo/mesh-repair-20261222` puts the old shapes and scripts back. The old files of the field guide and the old list for the browser edition are in `crisp/before-truesize-20261227/`, by their place in the repository, and go back by hand. The rules, the measurements and the pictures are in `true-size-20261227/` beside `crisp/`. Of this change Git holds this entry and the range's widths. The other scripts either have never been committed or hold other sessions' uncommitted work too.
 
 Working if: in a mission a T-62's wheels are round and its gun ends about 2.7 m past the hull, a vehicle keeps its size when it comes closer and the detailed model takes over, a wreck lies where the vehicle stood and is as long and as wide, at every quality, and on the practice range the T-62 is 3.3 m wide and the T-72 3.6.
+
+## 2026-12-31: The last four errors in the shapes
+
+On 27 December Nell asked for the four small errors to be put right that the entry above had left: the T-72's and the M60A3's guns too high, the M60A3's cupola too high, the M1A1's rear basket too deep. All four are mended at High, Ultra and Maximum, and in the game on this Mac since 00:26 UTC on 31 December. Nothing was pushed or published. Like the rest of the set, the models are not in Git, and no app or web build carries them.
+
+| In metres | 27 December | now | real |
+|---|---|---|---|
+| T-72, axis of the gun above the ground | 1.76 | 1.65 | 1.65 |
+| M60A3, axis of the gun above the ground | 2.20 | 2.10 | 2.09 |
+| M60A3, top of the cupola's sight | 3.40 to 3.44 | 3.25 to 3.30 | 3.28 |
+| M1A1, end of the rack behind the front of the hull | 7.13 | 6.77 | 6.74 |
+
+Measured from the ground as the game sets it, both guns were 11 cm too high. The 6 and 7 cm of 27 December had been taken above the track.
+
+**T-72.** The tube came down as it is. Its canvas cover came with it, 13 percent slimmer and flatter below. The driver's hatch plate under it lies lower now, because the two would have touched.
+
+**M60A3.** Not only the cupola was too tall, the whole turret was. Everything above its lower edge is a tenth lower, which brings the roof from 2.86 to 2.75 m and the cupola to its real height. The round ends of the range finder stayed round. The gun came down another 5 cm by itself.
+
+**M1A1.** Tripo had hung a second, narrower basket behind the first. Now there is one, as on the Army's drawing, and the rear grille of the second is its rear side. The bags and the box stand closer together and the crate is thinner. Every cut is closed.
+
+**Where a turret leaves its hull.** The game cuts a turret off its hull so that it can turn. On these two it cut level, 8 cm (T-72) and 18 cm (M60A3) above the place where turret and hull really meet. The turret's lower edge stayed behind on the hull: a jagged lip and a pale strip on the T-72, grey crescents on the M60A3. The cut now follows the race all the way round (`_deck` in `pc_object_drill.gd`, and the same lines in `tools/build_pc_wrecks.py`). On the M60A3 it is a single clean loop. On the T-72 three to five tiny ones remain beside it, hidden under the gun. The T-72's cover now turns with its turret, and the M60A3's turret turns round the middle of its race, 10 cm further forward. The lid that closes the hull has the colour of the groove around it. In a wreck that has lost its turret, the torn opening sits in the middle of the race as well.
+
+**What else knew the old shapes.** The two muzzles in the firing drill, the wreck kits of the three tanks and their index, the approved set and its pin, and in the field guide the three side views, three pages of the PDF and their hashes.
+
+**Checks.**
+
+* **The files.** Nothing moved except the T-72's gun, cover and hatch plate, the M60A3's turret and gun, and the M1A1's rack. No edge came open, and Khronos' checker reports no error in the nine bodies. On the T-72 7, 11 and 31 small triangles (High, Ultra, Maximum) are turned over, 32 to 45 cm² together. They lie in the gap behind the gun's cover, which only opens to a few lines of sight from the side, and no picture shows them. On the M60A3 there are none. The game, the wreck builder and the check sort every corner into the same part.
+* **The installed set in the windowless engine**, 00:27 to 00:36 UTC. The thirteen checks of 27 December that draw, place, throw or animate vehicles passed once more without an error, `pc_draw_pass` (203 checks) at the third try: twice the Mac's memory guard had ended it.
+* **The field guide.** `tests.test_player_reference` passed (34 tests). `tests.test_git_boundary` has the same 64 failures as on 27 December: portraits and cockpits that are newer than the browser edition's list, none of them a vehicle.
+* **The practice range in the running game**, hidden and without sound: `test_range_model_stream.gd`, 42 checks, and `test_range_convergence.gd`, 101 checks, no error. The second ran into its own time limit at the first try, while the Mac's privacy service did not answer and no file in Documents could be read (about 00:38 to 04:30 UTC).
+* **Pictures from the engine** at all three levels, with the turrets straight and turned as far as the museum turns them (9 degrees), and of the three wrecks with their turret on and off, before and now.
+
+### Open
+
+* **Not seen in a running mission.** No frame time was measured, because performance measuring is on hold.
+* **Fifteen checks that need a window** were still waiting for their turn on this Mac when this was written.
+* `test_pc_tripo_quality.gd`, which loads every quality, was not repeated. The safety check of Claude Code refused the line that would have started it, because it could not read it for certain. The three tanks did load at all three levels for the pictures.
+* Turned to the rear with a level gun, the T-72's barrel would now go through the louvres of the engine deck (8 cm) and further into the fuel drums than before (31 cm, was 20). The game never turns it more than 12 degrees.
+* The T-62's gun, at 1.81 m, was left. The sources give 1.76 and 1.82.
+
+`crisp/wire/fourfixes.py back` in `artifacts/tripo35-pilot-20261218/retopo/mesh-repair-20261222` puts everything back as it was on 27 December, the field guide included. The rules, the measurements and the pictures are in `four-fixes-20261230/` beside `crisp/`. Of this change Git holds only this entry. The scripts either have never been committed or hold other sessions' uncommitted work too.
+
+Working if: in the vehicle viewer the T-72's and the M60A3's turret turn without leaving a lip, a pale strip or a grey crescent on the hull, the T-72's canvas cover goes along with the gun and clears the hatch below it, and the M1A1 has one rack behind its turret.
