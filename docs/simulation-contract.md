@@ -166,6 +166,20 @@ forearms. That is how the title's camera sees it: his wrists stay 8 to 20 cm abo
 steel right below them, because any lower they would be hidden behind the turret's
 front edge.
 
+In the afternoon of 31 December 2026 the title's headlamps got the brackets the box
+paints. `_lamp_bracket()` in `vehicle.gd` builds them: a sloping hood over a dark gap,
+a bright rail under its edge and a small second lamp that is not lit; at the near one
+also a post, a round stay, and a cap and a knob on top of the hood. `_clear_lamps()`
+folds the shared cage, hood and housing away behind them, in the cover's own copies of
+those meshes. The lenses, their glow and the covers are the same. The Practice Range
+and the tank of Blue Hour keep the old housings.
+
+The commander's shirt takes the sky's red on its shoulders, sleeves and edges
+(`sky_hue` and `edge_tint` in his entry of `LIGHT`), and its middle stays white
+(`cloth`, `sky_air`). The flat light that hid the creases in his sculpt is weaker
+(`cloth_air`, `fold_shade`). Four folds are drawn over the point of his raised elbow
+(`FOLD` and `FOLD_AT`), which was smooth. The loader is drawn as before.
+
 The existing Camera Motion setting also freezes the cover's particle systems,
 sky clock and firelight variation. Entering the range hides the cover and stops
 its particles; returning restores the atmosphere. These are presentation-only

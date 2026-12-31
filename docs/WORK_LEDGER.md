@@ -12793,3 +12793,84 @@ within 4 dB of the middle one. Thirteen lay 4 to 8 dB under it: "we are out of f
 `git revert` takes it back by itself, as long as no other entry stands below this one.
 
 Working if: `python3 -m unittest tests.test_pc_crew_voice.LevelTests` passes, and `test_pc_vance_portraits.gd` reports 0 errors.
+
+## 2026-12-31: The box's headlamp brackets on the title's tank, and the red sky on the commander's shirt
+
+Nell answered "Both" to an offer of two more pieces of polish: the headlamps' housings and the commander's shirt. Both
+are on the title only.
+
+### What changed
+
+* **Headlamp brackets** (`50f1087`). The lamps sat in the tank's shared housings, plain dark frames. On the title each
+  now has the bracket that the box paints: a sloping hood over a dark gap, a thin bright rail under its edge and a
+  small second lamp that is not lit. The near one also has a post, a round stay, and a bent cap and a dark knob on top
+  of its hood; the far one has a waisted post and a curved cheek. The code of the lenses, their glow and the four-tab
+  covers was not touched.
+* **The commander's shirt** (`9a38dca`). The burning sky colours his shoulders, his sleeves and the edges of his arms
+  now. On average the middle of the shirt is no redder than it was, only less yellow. The creases of his sleeves were
+  in his sculpt already, but a flat light washed them out, so that light is weaker. Only the point of his raised elbow
+  was smooth, and four folds are drawn over it.
+
+### Evidence
+
+"Before" is the title at `75f0d44`. Pictures are 3456 by 2234 pixels, what a full screen on this Mac shows.
+
+* **Lamps against the box scan.** How alike the surroundings of each lens are (correlation of greys after a blur of 4
+  pixels): near lamp 0.55 before and 0.60 now, far lamp 0.49 and 0.64. Read by eye from the two pictures laid over
+  each other, most parts lie within 5 pixels of the box's and the far lamp's post within 10.
+* **Lenses and covers** moved by 0.11 pixel at most at eight moments. The cover rings are 5 to 8 levels of 255 darker,
+  probably because the new hoods shade them.
+* **The shirt in numbers**, at 8.0, 11.0 and 14.7 s. In the middle red lies 27, 16 and 22 % over green and blue
+  (before 25, 20 and 24 %). About a quarter of the shirt is plainly red now, by 60 levels over the other two colours
+  (20 to 26 %, before 8 to 10 %). The box itself paints a neutral white shirt with no red on it, so this follows the
+  title's sky and not the box.
+* **The men.** Drawn on one machine with the old and the new files at seven moments, the loader's pictures are the
+  same (one pixel in all differs, by one level), and on the commander nothing but the shirt differs. Two flying sparks
+  and a little cloud behind him differ at 0.1 s, probably because one of the two titles had only just been loaded.
+* **The whole loop as film**, 684 pictures, drawn with the first version of both changes. The commander's part changes
+  from one picture to the next as it did (correlation 0.999), also where his second body takes over. Held still on its
+  lens, neither lamp's bracket jumps. The corrected shirt was filmed again from 9.4 to 13.4 s, and the corrected lamps
+  draw the same pixels as the first ones at 8.0 and 11.0 s.
+* **The Practice Range and the tank by itself** draw the same pictures as before, by their SHA-256: four views of the
+  tank by itself, the Range as the commander sees it from the roof, and two views of the Range's tank from outside at
+  its bow. The title folds the 676 points of the housings away, the Range has them all again after it, and back on the
+  title they are gone again.
+
+### Two faults of my own, found on the way
+
+* **Bare lamps in Blue Hour.** The first version folded the shared housings away on every detailed tank, so the one in
+  the Blue Hour scene had none. No test noticed, only the pictures did. The folding now happens where the title's
+  finish is switched on (`_clear_lamps()`), and `test_simulation.gd` checks both sides of it. The faulty version fails
+  there.
+* **A pink shirt.** In the first version the middle was redder too, by 31 to 47 % over green and blue. Its commit was
+  replaced before anything was pushed.
+
+### Tests
+
+* **On this Mac, with the committed files of both changes:** `test_simulation` (1,819 passed), front door (190),
+  Tactical world (369), play menu (550), river viewer (21), Vance portraits (1,993), thunder (4,943) and audio polish
+  (75), each with 0 errors.
+* **On this Mac, with the committed tank and the first shirt**, whose script differs in two lines about its light: 26
+  more of the gate's headless checks, each with 0 errors. They are wreck continuity, surface bounce, field endurance,
+  terrain distance, Blue Hour, geometry, range coach, tactical scaling, landscape settings, crew texture sharing,
+  motor pool, motor pool ground, audio mix, sound environment, optional Genesis, presentation reuse, iron, fieldkit,
+  frame pacing, interior viewer, live scheduling, object viewer, player experience, render quality, station change and
+  tactical dynamics.
+* **Python:** `tests.test_menu_art_slices` and `tests.test_player_reference`, the only modules that name the changed
+  files: 38 passed, 5 skipped.
+* **Not run:** the windowed and the live tier and the full Python suite.
+
+### Limits
+
+* A rented machine drew the pictures with its processor, under Linux. No Mac has drawn the new title yet, and frame
+  time was not measured.
+* The checks ran on this checkout, which also holds other sessions' unsaved lines, not on a clean copy of the commits.
+* No app and no Web bundle contains any of this.
+
+`git revert` takes either commit back by itself. Both together give back the files of `75f0d44`. Pictures, film,
+measurements and scripts are in `artifacts/title-hero-20261231/` (`lamp/`, `men/`, `look/`).
+
+Working if: on the title each headlamp sits under a sloping hood with a thin bright rail, and the near one has a cap
+and a knob on top; the lenses and their four-tab covers look as they did; the commander's shirt is white in the middle
+and red towards the sky, with creases at his raised elbow; the tank of the Practice Range and of Blue Hour keeps its
+old housings; and `test_simulation` passes.
