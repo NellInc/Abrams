@@ -119,7 +119,7 @@ func _load_finish() -> Dictionary:
 const PRINT_SHADER := """shader_type canvas_item;
 render_mode unshaded;
 uniform sampler2D scene : hint_screen_texture, filter_linear, repeat_disable;
-uniform vec4 men[2]; // where each man is on the sheet, middle and reach; no reach, no man
+uniform vec4 men[4]; // where each man is on the sheet, then each face: middle and reach; no reach, no man
 float hash(vec2 p){
  vec3 t=fract(p.xyx*vec3(0.1031,0.1030,0.0973));
  t+=dot(t,t.yzx+33.33);
@@ -140,9 +140,12 @@ void fragment(){
  vec2 paper=mat2(vec2(0.819,0.574),vec2(-0.574,0.819))*sheet;
  // The brush is wide enough to paint out an eye or a seam, so it leaves the two men alone.
  float fine=0.0;
+ float face=0.0;
  for(int i=0;i<2;i++){
   vec2 away=(p-men[i].xy)/max(men[i].zw,vec2(0.000001));
   fine=max(fine,1.0-smoothstep(0.62,1.0,dot(away,away)));
+  away=(p-men[i+2].xy)/max(men[i+2].zw,vec2(0.000001));
+  face=max(face,1.0-smoothstep(0.5,1.0,dot(away,away)));
  }
  float broad=1.0-fine;
  float brush=noise(paper*vec2(0.137,0.257));
@@ -202,9 +205,10 @@ void fragment(){
  vec3 ring=(texture(scene,at+u).rgb+texture(scene,at-u).rgb+
             texture(scene,at+v).rgb+texture(scene,at-v).rgb)*0.25;
  float glint=smoothstep(0.032,0.145,max(span,abs(lum-dot(ring,luma))));
- // On the men only edges are smoothed, where a point's neighbours are far apart in colour: not eyes or cloth.
+ // On the men only edges are smoothed, where a point's neighbours are far apart in colour: not cloth, and
+ // nothing on a face, or the eyes would lose their light.
  vec3 spread=max(max(left,right),max(up,down))-min(min(left,right),min(up,down));
- float outline=smoothstep(0.20,0.42,max(spread.r,max(spread.g,spread.b)));
+ float outline=(1.0-face)*smoothstep(0.20,0.42,max(spread.r,max(spread.g,spread.b)));
  wash=mix(wash,mix(tent,ring,0.46),glint*mix(1.0,mix(0.25,1.0,outline),fine));
  wash+=vec3(0.129,0.081,0.057)*max(lit-wash,vec3(0.0));
  // The printed blacks carry a warm, faintly mottled base. Round off
@@ -756,18 +760,19 @@ func _print_finish() -> void:
 	_print.add_child(paper)
 	paper.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
-# Tell the printed brush where the two men are, from their collars to a little past their elbows.
+# Tell the printed brush where the two men are, from their collars to a little past their elbows, and their faces.
 func _spare_men(vehicle: Node3D, camera: Camera3D, size: Vector2) -> void:
 	if _brush == null: return
-	var spots := PackedVector4Array([Vector4.ZERO,Vector4.ZERO])
-	var collars: Array[Vector3] = vehicle.title_collars()
-	for i in mini(collars.size(),spots.size()):
-		var at := camera.global_transform.affine_inverse()*collars[i]-Vector3(0.0,0.02,0.0)
+	var spots := PackedVector4Array([Vector4.ZERO,Vector4.ZERO,Vector4.ZERO,Vector4.ZERO])
+	var marks: Array[Vector3] = vehicle.title_marks()
+	for i in mini(marks.size(),spots.size()):
+		var reach := Vector2(0.62,0.50) if i<2 else Vector2(0.075,0.085)
+		var at := camera.global_transform.affine_inverse()*marks[i]-Vector3(0.0,0.02 if i<2 else 0.0,0.0)
 		var depth := -at.z/camera.near
 		if depth<=1.0: continue
 		var sheet := Vector2(size.x/size.y,1.0)*camera.size*depth
 		var middle := (Vector2(at.x,at.y)-camera.frustum_offset*depth)/sheet
-		spots[i] = Vector4(0.5+middle.x,0.5-middle.y,0.62/sheet.x,0.50/sheet.y)
+		spots[i] = Vector4(0.5+middle.x,0.5-middle.y,reach.x/sheet.x,reach.y/sheet.y)
 	_brush.set_shader_parameter("men",spots)
 
 func set_active(active: bool) -> void:

@@ -299,6 +299,7 @@ void light(){
 var materials: Array[ShaderMaterial] = []
 var nodes: Array[MeshInstance3D] = []
 var collars := PackedVector3Array([Vector3.ZERO,Vector3.ZERO])
+var faces := PackedVector3Array([Vector3.ZERO,Vector3.ZERO])
 var _men: Array[Dictionary] = []
 var _rows: Image
 var _texture: ImageTexture
@@ -330,7 +331,7 @@ func load_men(parent: Node3D) -> bool:
 	_texture = ImageTexture.create_from_image(_rows)
 	for info: Dictionary in men:
 		var man := {"name":info.name,"torso":_transform(info.torso),"head":_transform(info.head),"neck":_point(info.neck),
-			"pin":_transform(info.pin),"cuff":_point(info.cuff),"front":_point(info.front),"arms":[]}
+			"pin":_transform(info.pin),"face":_transform(info.face).affine_inverse()*Vector3(0.0,-0.035,0.05),"cuff":_point(info.cuff),"front":_point(info.front),"arms":[]}
 		if info.has("open"): man.open = _transform(info.open)
 		for side in ["near","far"]: man.arms.append(_arm_constants(info.arms[side]))
 		var mat := ShaderMaterial.new()
@@ -422,6 +423,7 @@ func pose(time: float, joints: Array, flex: Vector2, support: Vector2, spread: V
 		_set_row(i,0,torso)
 		var collar: Vector3 = torso*man.neck
 		collars[i] = collar
+		faces[i] = head*man.face
 		for k in NECK_STEPS.size():
 			_set_row(i,1+k,_about(_between(torso.basis,head.basis,NECK_STEPS[k]),man.neck,collar))
 		_set_row(i,HEAD,head)
