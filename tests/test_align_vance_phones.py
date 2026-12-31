@@ -7,6 +7,7 @@ import tempfile
 import unittest
 import wave
 from pathlib import Path
+from unittest import mock
 
 from tests._inputs import requires
 from tools import align_vance_phones as tool
@@ -38,6 +39,12 @@ class WordTests(unittest.TestCase):
         self.assertIn('UW1', you)
         self.assertIn('JH AH1 S', tool.slots_for(['just', 'the'], CMU)[0])
         self.assertEqual(tool.slots_for(['just'], CMU), [['JH AH1 S T']])
+
+    def test_a_laugh_is_heard_between_the_words(self):
+        with mock.patch.dict(tool.LAUGHS, {'a': [0, 2, 2, 3]}):
+            self.assertEqual(tool.said_words('a', 'Well...good work!'), [
+                ['ha', -1], ['Well', 0], ['good', 0], ['ha', -1], ['ha', -1], ['work', 1], ['ha', -1]])
+        self.assertEqual(tool.said_words('b', 'Well...good work!'), [['Well', 0], ['good', 0], ['work', 1]])
 
     def test_a_word_nobody_can_say_stops_the_run(self):
         with self.assertRaisesRegex(SystemExit, 'zzyzx'):
@@ -141,13 +148,30 @@ class TableTests(unittest.TestCase):
         self.assertGreater(len(late), 200)
         self.assertLessEqual(sum(frames > 3 for frames, _ in late), 0.02 * len(late), sorted(late)[-5:])
 
+    @unittest.skipUnless(np, 'needs numpy')
+    @requires('local-audio/pc-wilson-voices-v1')
+    def test_nobody_laughs_with_his_mouth_shut(self):
+        """A laugh between two sentences stands in no text, so it was timed as silence. The quietest of them is a quarter as loud as speech, a breath
+        less than a fifth. Only one other sound is as loud: the B of "butt", which White Wilson holds behind shut lips."""
+        unseen = []
+        for cue, entry in self.cues.items():
+            pcm, at = tool.read_pcm(tool.wav_for(cue)), 0
+            level = tool.loudness(pcm, len(pcm) // tool.HOP)
+            for part in entry['phones'].split():
+                phone, length = part.split('|')[-1].split(':')
+                inside = level[at:at + int(length)][4:-3]       # a sound rings on after its end, and the next one leads in
+                if phone == '-' and any(min(inside[i:i + 5]) > 0.21 for i in range(len(inside) - 4)):
+                    unseen.append((cue, at / 100))
+                at += int(length)
+        self.assertEqual([cue for cue, _ in unseen], ['wilson_classic_084'], unseen)
+
     @requires(LINES)
     def test_every_line_is_timed_word_for_word(self):
         lines = json.loads((ROOT / LINES).read_text(encoding='utf-8'))['cues']
         self.assertEqual(set(lines), set(self.cues))
         for cue, line in lines.items():
             with self.subTest(cue=cue):
-                places = [at for _, at in tool.SPOKEN.get(cue) or tool.tokens(line['text'])]
+                places = [at for _, at in tool.said_words(cue, line['text'])]
                 printed = [at for i, at in enumerate(places) if not i or at != places[i - 1]]
                 timed = [int(part.split('|')[0]) for part in self.cues[cue]['phones'].split() if '|' in part]
                 self.assertEqual(timed, printed)

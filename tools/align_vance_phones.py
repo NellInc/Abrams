@@ -35,6 +35,7 @@ WORDS = ROOT / "godot/data/pc_vance_words.json"
 CMUDICT = Path.home() / "nltk_data/corpora/cmudict/cmudict"
 MODEL = "charsiu/en_w2v2_fc_10ms"
 REVISION = "e9bf8dd314313fc57f6e4d0b5425bde4bbeac80f"
+VOCABULARY = ("charsiu/tokenizer_en_cmu", "10507401aedf5e0aba164128535b49225ff95260")      # the phones it knows, in a place of their own
 RATE, HOP = 16000, 160
 LEAD = 120                      # half a window early, so boundaries fall on whole frames
 
@@ -46,7 +47,11 @@ PHONES = SOUNDING | frozenset("B CH D DH F G HH JH K P S SH T TH V Z ZH".split()
 SPOKEN = {
     "pc_destroyed_s": [["A", 0], ["ten", 1], ["destroyed", 3]],
     "pc_destroyed_h": [["M", 0], ["one", 1], ["thirteen", 2], ["destroyed", 4]],
-    "wilson_ega_062": [["ha", -1], ["ha", -1], ["ha", -1], ["A", 0], ["damn", 1], ["good", 2], ["piece", 3], ["of", 4], ["work", 5], ["Soldier", 6]],
+}
+# Where Wilson laughs, which no text says: a number for every "ha", the spoken words said before it.
+LAUGHS = {
+    "wilson_classic_072": [16], "wilson_classic_176": [0], "wilson_ega_062": [0, 0, 0], "wilson_ega_068": [13], "wilson_ega_072": [0, 0, 16],
+    "wilson_ega_129": [9], "wilson_ega_179": [13, 13], "wilson_ega_181": [3, 18],
 }
 # Words the dictionary lacks, or gives only in another sense.
 EXTRA = {
@@ -63,7 +68,7 @@ WEAK = {
     "has": ["AH0 Z"], "had": ["AH0 D"], "and": ["AH0 N", "EH0 N"], "to": ["T IH0"], "for": ["F ER0"], "or": ["ER0"],
     "your": ["Y ER0"], "you": ["Y AH0"], "you're": ["Y ER0"], "can": ["K AH0 N"], "at": ["AH0 T"], "an": ["AH0 N"],
     "that": ["DH AH0 T"], "was": ["W AH0 Z"], "were": ["W ER0"], "are": ["ER0"], "our": ["AA1 R"], "from": ["F R AH0 M"],
-    "but": ["B AH0 T"], "as": ["AH0 Z"], "than": ["DH AH0 N"], "because": ["B IH0 K AH0 Z"], "zero": ["OW1"],
+    "but": ["B AH0 T"], "as": ["AH0 Z"], "than": ["DH AH0 N"], "because": ["B IH0 K AH0 Z"], "zero": ["OW1"], "ha": ["HH AH1"],
 }
 # Words nobody leans on.
 LIGHT = ("a an the of to in on at by for from with as and or is are was were be been it its this that we our you your he him his "
@@ -105,6 +110,14 @@ def tokens(text: str) -> list[list]:
                 out += [[n, at] for n in number(part)]
             elif part.strip("'"):
                 out.append([part.strip("'"), at])
+    return out
+
+
+def said_words(cue: str, text: str) -> list[list]:
+    """What is heard in a line, its laughs with it, each with its position in the text."""
+    out = list(SPOKEN.get(cue) or tokens(text))
+    for before in reversed(LAUGHS.get(cue, ())):
+        out.insert(before, ["ha", -1])
     return out
 
 
@@ -161,7 +174,7 @@ def jobs(args: argparse.Namespace) -> int:
     cmu = load_cmudict(args.cmudict)
     out = []
     for cue, row in sorted(json.loads(args.timings.read_text(encoding="utf-8"))["cues"].items()):
-        words = SPOKEN.get(cue) or tokens(row["text"])
+        words = said_words(cue, row["text"])
         out.append({"id": cue, "wav": wav_for(cue).relative_to(ROOT).as_posix(), "words": words, "slots": slots_for([w for w, _ in words], cmu)})
     args.out.write_text(json.dumps(out, separators=(",", ":")), encoding="utf-8")
     print(f"{len(out)} clips -> {args.out}")
@@ -270,7 +283,8 @@ def load_model(folder: Path | None, device: str):
         files = {n: folder / n for n in names}
     else:
         from huggingface_hub import hf_hub_download
-        files = {n: Path(hf_hub_download(MODEL, n, revision=REVISION)) for n in names}
+        files = {n: Path(hf_hub_download(repo, n, revision=revision)) for n in names
+                 for repo, revision in [VOCABULARY if n == "vocab.json" else (MODEL, REVISION)]}
     vocab = json.loads(files["vocab.json"].read_text())
     config = Wav2Vec2Config(**{k: v for k, v in json.loads(files["config.json"].read_text()).items()
                                if k not in ("architectures", "transformers_version", "model_type", "gradient_checkpointing") and not k.startswith("_")})
@@ -463,7 +477,7 @@ def heard(lines: dict[str, dict], cues: dict[str, dict]) -> Counter:
                 at = int(part.split("|")[0])
             if not part.startswith("-"):
                 said.setdefault(at, []).append(part.split("|")[-1].split(":")[0])
-        printed = SPOKEN.get(cue) or tokens(row["text"])
+        printed = said_words(cue, row["text"])
         for word, at in printed:
             if [a for _, a in printed].count(at) == 1:
                 out[word.lower(), " ".join(said.get(at, []))] += 1

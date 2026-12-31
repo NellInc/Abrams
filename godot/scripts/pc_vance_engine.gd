@@ -792,8 +792,8 @@ func apply_to_material(mat: ShaderMaterial, key: String, dt: float, speech: Dict
 	if bool(state.grin) and plate == "proud":
 		var last := int(state.result.get("vis_a", SheetScript.REST))
 		if smiling: mouth = SheetScript.GRIN if minf(float(state.finished), float(state.smile)) > float(PASS) * ANIM_DT - 0.001 else SheetScript.SPREAD
-		elif speaking and mouth == SheetScript.REST and last in [SheetScript.EASY, SheetScript.SPREAD] and float(state.finished) > -0.2:
-			mouth = last                                     # it grows out of his last sound: lips that shut and part again would snap
+		elif speaking and mouth == SheetScript.REST and last >= SheetScript.EASY and last < SheetScript.HALF_ROUND and float(state.finished) > -0.2:
+			mouth = SheetScript.EASY if last < SheetScript.SPREAD else SheetScript.SPREAD   # it grows out of his last sound: lips that shut and part again would snap
 
 	# Brows and eyes. A strong look is reached and left through a lighter one, and the lids are drawn for each look.
 	var want := ""

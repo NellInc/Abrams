@@ -538,7 +538,7 @@ func _check_recordings(root_path: String, subdir: String, every: int) -> void:
 	var mat := ShaderMaterial.new()
 	var cues: Array = engine.speech_timings.keys()
 	cues.sort()
-	var count := {"lines": 0, "seal": 0, "seals": 0, "brief": 0, "bite": 0, "bites": 0, "rounded": 0, "rounds": 0, "smiles": 0, "smiled": 0, "flashed": 0, "hurried": 0}
+	var count := {"lines": 0, "seal": 0, "seals": 0, "brief": 0, "bite": 0, "bites": 0, "rounded": 0, "rounds": 0, "smiles": 0, "smiled": 0, "laughs": 0, "laughed": 0, "flashed": 0, "hurried": 0}
 	var fastest := 0.0
 	var faults := {"no phones": [], "no director's note": [], "flashed a mouth": [], "left out a W": [], "used a drawing that his plate has not got": [],
 		"kept its mouth open in a pause": [], "moved its lips after the voice": [], "blinked behind dark glasses": [], "moved too far or too fast": [],
@@ -561,6 +561,7 @@ func _check_recordings(root_path: String, subdir: String, every: int) -> void:
 			"emotion": emotion, "expr_slot": VanceEngine.emotion_to_expr_slot(emotion, actor), "edge_lock": actor != "wilson", "snap_emotion": true}
 		engine.reset_state(key)
 		var shown := PackedInt32Array()
+		var worn := PackedStringArray()                      # the look on his face
 		var parted := PackedFloat64Array()                   # how far his lips really are apart, frame by frame
 		var before := Vector3.ZERO
 		var last_look := ""
@@ -570,6 +571,7 @@ func _check_recordings(root_path: String, subdir: String, every: int) -> void:
 			var seen: Dictionary = engine.apply_to_material(mat, key, 1.0 / 24.0, speech, true)
 			speech.snap_emotion = false
 			shown.append(int(seen.vis_a))
+			worn.append(str(seen.look))
 			parted.append(_parted(engine.faces["%s|%s" % [engine._face_key(key), seen.expr_slot]], int(seen.vis_a)))
 			if int(seen.vis_a) < 0 or int(seen.vis_a) >= VanceSheet.COUNT or (int(seen.vis_a) == VanceSheet.GRIN and seen.expr_slot != "proud"):
 				if not cue in faults["used a drawing that his plate has not got"]: faults["used a drawing that his plate has not got"].append(cue)
@@ -608,6 +610,10 @@ func _check_recordings(root_path: String, subdir: String, every: int) -> void:
 			var sound := str(phone[0]).rstrip("012")
 			var a := float(phone[1])
 			var b := float(phone[2])
+			if int(phone[3]) < 0 and sound != str(phone[0]):  # the vowel of a laugh, which is in no word
+				var f: int = VanceSheet.frame_at((a + b) * 0.5 - VanceSheet.LEAD)
+				count.laughs += 1
+				count.laughed += int(shown[f] < VanceSheet.GRIN and VanceSheet.openness(shown[f]) >= 0.2 and worn[f] in ["beam", "squint"])
 			if sound in ["M", "B", "P", "F", "V"]:
 				var lips := sound in ["M", "B", "P"]
 				var met := -1
@@ -656,6 +662,7 @@ func _check_recordings(root_path: String, subdir: String, every: int) -> void:
 	check(count.flashed <= 0.05 * count.lines, "%s: his lips do not spring open for a single frame (they do in %d lines)" % [name, count.flashed])
 	check(count.hurried <= 0.08 * count.lines, "%s: a vowel at its widest stays for two frames (%d of them do not)" % [name, count.hurried])
 	check(count.smiles > 20 / every and count.smiled == count.smiles, "%s: whoever is pleased at the end smiles with his eyes as well (%d of %d)" % [name, count.smiled, count.smiles])
+	check((count.laughs > 0 or every > 1) and count.laughed == count.laughs, "%s: he laughs with his mouth and his eyes (%d of %d)" % [name, count.laughed, count.laughs])
 	check(best >= 0 and best <= 2, "%s: his mouth is with his voice, at most two frames ahead of it (it fits best %d frames ahead)" % [name, best])
 	check(fit.max() >= 0.5, "%s: he opens wide where he is loud (%.2f)" % [name, fit.max()])        # not more: a short vowel keeps the jaw up, loud or not
 	print("PC_VANCE_RECORDINGS: %s; lips meet %.1f%%, teeth on lip %.1f%%, mouth fits the voice best %d frames ahead (%.2f), Wilson's fastest move %.5f" % [name, seal * 100.0, bite * 100.0, best, fit.max(), fastest])

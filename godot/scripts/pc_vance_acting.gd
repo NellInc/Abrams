@@ -44,10 +44,12 @@ static func score(phones: Array, energy: Array, words: PackedStringArray, note: 
 		for part in ["key", "blink_after", "turns", "brow_word"]: note.erase(part)
 	var spans := {}                                          # word -> [start, end, stressed vowel start, loudness]
 	var phrases: Array = []                                  # [start, end]
+	var quiet := 0.0                                         # the end of his last sound, be it a word or a laugh
 	for p in phones:
 		var w := int(p[3])
 		var a := float(p[1])
 		var b := float(p[2])
+		if str(p[0]) != "-": quiet = b
 		if w < 0: continue
 		if phrases.is_empty() or a - float(phrases[-1][1]) >= PHRASE_GAP: phrases.append([a, b])
 		else: phrases[-1][1] = b
@@ -107,9 +109,11 @@ static func score(phones: Array, energy: Array, words: PackedStringArray, note: 
 		looks.append([on, off, "beam" if kind == "smile" else kind])
 	var finish := 1.0e9                                      # when a man who is pleased stops talking and just smiles
 	if closing in SMILES and not phrases.is_empty():
-		finish = float(phrases[-1][1]) + (0.45 if energy.is_empty() else 0.10)   # a caption may still be typing
+		finish = quiet + (0.45 if energy.is_empty() else 0.10)   # a caption may still be typing
 		if not looks.is_empty() and float(looks[0][1]) > finish - LOOK_SPACING: looks[0][1] = 1.0e9
 		else: looks.append([finish, 1.0e9, "beam"])
+	for p in phones:                                         # a laugh belongs to no word: it is in his eyes before it is heard, and a while after
+		if str(p[0]) != "-" and int(p[3]) < 0: _beam(looks, float(p[1]) - 0.10, float(p[2]) + 0.35)
 	for beat in beats: _answer(looks, float(beat[0]) - 0.13, 0.36, "press" if _mood_at(turns, note, float(beat[0])) in FROWNS else "lift")
 	for p in phones:
 		var sound := str(p[0])
@@ -122,6 +126,17 @@ static func score(phones: Array, energy: Array, words: PackedStringArray, note: 
 			_answer(looks, a - 0.08, d + 0.20, "knit" if _mood_at(turns, note, a) == "angry" else "wide")
 	var grin := finish < 1.0e8 and (closing in ["happy", "excited"] or words[-1].ends_with("!"))
 	return {"beats": beats, "blinks": blinks, "looks": looks, "finish": finish, "grin": grin, "turns": turns, "attitude": attitude, "keys": strength, "phrases": phrases}
+
+
+## A smile, as one with the smiles just before and after it.
+static func _beam(looks: Array, on: float, off: float) -> void:
+	for i in range(looks.size() - 1, -1, -1):
+		var l: Array = looks[i]
+		if str(l[2]) != "beam" or on > float(l[1]) + LOOK_SPACING or off < float(l[0]) - LOOK_SPACING: continue
+		on = minf(on, float(l[0]))
+		off = maxf(off, float(l[1]))
+		looks.remove_at(i)
+	looks.append([on, off, "beam"])
 
 
 ## One more look, if nothing else is on the face around that time.

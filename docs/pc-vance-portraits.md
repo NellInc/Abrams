@@ -45,6 +45,8 @@ rounded. The frames in between ease from one pose to the next (`plan()`):
 - the teeth stay on the lip through a V that runs into an S or a Z ("yourselves");
 - he opens his mouth a moment before he speaks, and shuts it in a pause of a third of a second and at the end. Only a grin grows straight out
   of his last sound: lips that shut for a frame and part again would snap;
+- a laugh opens it as well, though no text says it. Wilson laughs in eight lines, before, between or after his sentences. `LAUGHS` in
+  `tools/align_vance_phones.py` says after how many words, and the sound says when and which vowel;
 - the whole line is settled at once (`_choose()`). Of all the ways to go through the poses in order, it takes the one that costs least.
   A pose shown away from its time costs something, one left out more, and lips that never meet or a mouth that springs open for a single
   frame the most. So where sounds come faster than film frames each still gets its own, a little early or late. The first four sounds of
@@ -82,7 +84,7 @@ moving a few key points of that face, so the parts move together as they do on a
 - **Cheeks.** They draw in on a round mouth and lift in a smile.
 - **A smile reaches the eyes.** `beam` raises the cheeks and narrows the eyes; `squint` is the lighter one that a loud "ee" brings
   and that leads into and out of a smile. A man who is pleased goes on smiling, eyes and all, when he has said it; a delighted one
-  shows his teeth.
+  shows his teeth. A laugh is in his eyes a tenth of a second before it is heard, and where it follows his last word the grin waits for it.
 - **Every look has its own blink**: lids are drawn half shut and shut for each, so a raised brow stays raised through one.
 
 White and Black Wilson are drawn from the same starting drawings, moved the same way, and open by the same steps, with teeth and
@@ -309,7 +311,8 @@ Limits:
   recordings' texts, and by playing one briefing.
 - The whole browser edition has been seen starting to its cover with all of this in it. His briefing and a battle have not been seen there yet: what is
   measured above comes from the real engine, his voice and the packs in a small page.
-- The recording of `wilson_ega_104` and the word "moving" in the crew's lines match their sounds only roughly, so the mouth may be a frame or two off there.
+- Breaths between his sentences leave his mouth shut. The loudest is less than a fifth as loud as his speech.
+- In the crew's call "moving" the mouth shuts 40 ms early, while the word dies away.
 - The driver rests with his lips a little apart when he is alarmed, because that is how his plate is painted.
 - The landmark model cannot read lips on the filtered painting of Black Wilson's stern face, so those mouths open by the measurements of his neutral one.
 - The crew's other takes were timed elsewhere, and their W ends as Charsiu hears it: 10 ms late in the middle case, a film frame at the most in 95 of 100.

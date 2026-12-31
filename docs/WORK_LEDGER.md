@@ -12727,3 +12727,27 @@ they were first needed, which held the page for up to 0.3 s each time. Both are 
 
 Working if: `python3 -m unittest tests.test_build_wilson_web_voices` passes with nothing skipped, `test_pc_vance_portraits.gd` reports 0 errors, and in a browser
 build Wilson is heard in his first briefing while the picture keeps moving.
+
+## 2026-12-31: Colonel Wilson laughs with his mouth and his eyes
+
+He laughs in eight of his 406 recordings, before, between or after his sentences. No text says so. In one line the laughs had been timed by hand; in the other
+seven the track said silence, so he laughed eleven times with his mouth shut. Found by measuring all 864 recordings for a sound as loud as speech where the
+track says there is none.
+
+* **The timing.** `LAUGHS` in `tools/align_vance_phones.py` says after how many spoken words a laugh comes, and the pinned model finds when and which vowel. The
+  line that had its laughs came out the same to the frame. In the seven others every laugh lies where it was measured, and no word moved by more than 20 ms.
+* **The face.** A laugh is in his eyes (`beam`) a tenth of a second before it is heard and a third of a second after. Smiles that nearly touch are joined, so the
+  eyes do not let go in between. Where the laugh follows his last word ("... the Allied forces!") his grin had covered it; it waits now.
+* **One frame of shut lips** before that grin is gone as well: it grows out of any relaxed mouth, not only out of the two smallest.
+* **The tool runs from a fresh checkout again.** The model's word list had moved to its tokenizer's own repository. It is fetched from there, pinned like the model.
+* **Left as they are:** his breaths, the loudest less than a fifth as loud as speech, and the B of "butt", which White Wilson hums behind shut lips. The limit that
+  called `wilson_ega_104` and the crew's "moving" rough was out of date: the first is right to a frame, the second shuts 40 ms early.
+* **Seen** in films of four of the lines, painted and inked, both Wilsons, frame by frame. The web's approval list does not change: the timings are part of the program.
+* **Tests**, on the committed files and nothing else: the parts of `test_pc_vance_portraits.gd` listed above, 0 errors, and `tests.test_align_vance_phones`, 19 tests
+  with nothing skipped. The new one that looks for unseen sounds fails on the timings as they were, in all seven lines.
+* Two documents still said that he is silent behind his hands (`docs/wilson-completion.md`, `docs/voice-workflow.md`). They are corrected in a commit of their own.
+
+`git revert` takes it back after the entries below it, newest first. By itself Git stops at this file, which they share.
+
+Working if: `python3 -m unittest tests.test_align_vance_phones` passes with nothing skipped, and `test_pc_vance_portraits.gd` reports "he laughs with his mouth and his
+eyes" without an error.
