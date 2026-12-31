@@ -804,7 +804,7 @@ void fragment(){
  // The cheek's dried mud runs on along the turret's side, the bins and the skirts. They are seen at a slant, so
  // it is spaced wider along a plate than down it, and looks the same size there as on the cheek.
  vec3 dried=vec3(1.0);
- bool fitting=lp.y>1.1 && ((lp.z< -3.2 && abs(lp.x)>1.12) || lp.x>2.4); // the small parts of the near front corner
+ bool fitting=lp.y>1.1 && ((lp.z< -3.2 && (abs(lp.x)>1.12 || lp.y>1.33)) || lp.x>2.4); // the small parts of the near front corner, and the lamps' hoods
  if(has_finish && abs(ln.x)>0.3 && ((side_plate && !swept && lp.y<0.79) || (smoked_enamel && lp.x>1.73) || (outer_skirt && !fitting))){
   bool foot=ln.y>0.25; // the plate below the bins slopes outwards
   float fine=1.0-smoothstep(0.004,0.015,0.52*pixel);
@@ -2054,8 +2054,6 @@ uniform float exposed;
 uniform bool brushed;
 void vertex(){
  menu_pose(VERTEX,NORMAL,BONE_INDICES,BONE_WEIGHTS);
- // The title's lamp hoods are narrower than the shared cage. End its bars behind their posts.
- if(VERTEX.y>1.14 && VERTEX.z< -3.8) VERTEX.x=clamp(VERTEX.x,-1.045,1.115);
 }
 void fragment(){
  ALBEDO=pigment*(brushed ? COLOR.rgb : vec3(1.0));
@@ -4063,6 +4061,24 @@ func _prepare_trim(node: MeshInstance3D, surface: StandardMaterial3D) -> void:
 	oxide.set_shader_parameter("blued",surface.has_meta("blued"))
 	_cover_trim.append({"node":node,"original":surface,"oxide":oxide})
 
+# The title's headlamps have the box's own brackets. Fold the shared cage, hood and housing away behind them.
+func _clear_lamps(node: MeshInstance3D) -> void:
+	var at := _cover_panels.find_custom(func(panel): return panel.node==node)
+	var arrays: Array = (node.mesh if at<0 else _cover_panels[at].rounded).surface_get_arrays(0)
+	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var changed := false
+	for i in points.size():
+		var p := points[i]
+		if p.y>1.12 and p.z< -3.5 and absf(p.x)>0.6 and absf(p.x)<1.2:
+			points[i] = Vector3(signf(p.x)*0.9,1.24,-3.6)
+			changed = true
+	if not changed: return
+	arrays[Mesh.ARRAY_VERTEX] = points
+	var cleared := ArrayMesh.new()
+	cleared.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	if at<0: _cover_panels.append({"node":node,"original":node.mesh,"rounded":cleared})
+	else: _cover_panels[at].rounded = cleared
+
 # Refit the two front volumes of the rounded cover mesh. The front ridge
 # projects furthest near the centre, then sweeps back to the side rails.
 # Work on the dressed arrays only, preserving the indexed bevels and AO.
@@ -4220,6 +4236,7 @@ func set_cover_finish(art: Dictionary) -> void:
 	barrel.scale = Vector3.ONE if art.is_empty() else Vector3(0.934,0.955,1.0)
 	if not art.is_empty() and _coats.is_empty():
 		for node in find_children("*","MeshInstance3D",true,false):
+			if node.skin != null and (node.material_override==dark or node.material_override==metal): _clear_lamps(node)
 			if node.material_override is StandardMaterial3D:
 				if node.material_override.has_meta("cover_pane"):
 					_dress_glass(node,art.sky)
@@ -4677,13 +4694,6 @@ func _rolled_aprons() -> void:
 	extrude_x(_cover_aprons,[Vector2(-3.73,1.343),Vector2(-3.07,1.395),
 		Vector2(-2.01,1.412),Vector2(-0.69,1.388),Vector2(-0.75,1.234),
 		Vector2(-3.51,1.227)],-1.425,1.425,shadow)
-	# The offset low hood and its folded lower rail are silhouetted
-	# against the top of the brighter brow in the painting.
-	extrude_x(_cover_aprons,[Vector2(-3.877,1.303),Vector2(-3.846,1.412),
-		Vector2(-3.735,1.448),Vector2(-3.47,1.368),Vector2(-3.476,1.324)],
-		0.755,1.023,shadow)
-	_add(_cover_aprons,_chamfer_box(Vector3(0.141,0.023,0.146),0.01),
-		Transform3D(Basis(Vector3.UP,0.261)*Basis(Vector3.RIGHT,-0.109),Vector3(0.925,1.453,-3.792)),cast)
 	_add(_cover_aprons,_chamfer_box(Vector3(0.142,0.083,0.208),0.012),
 		Transform3D(Basis(),Vector3(0.057,1.394,-3.042)),shadow)
 	# A single broad, shallow brow. The flat catchlight between the lamps
@@ -4715,8 +4725,10 @@ func _rolled_aprons() -> void:
 		var well := SurfaceTool.new()
 		well.begin(Mesh.PRIMITIVE_TRIANGLES)
 		well.set_smooth_group(-1)
-		var rim := [Vector2(0.185,0.064),Vector2(-0.185,0.064),
-			Vector2(-0.185,-0.087),Vector2(0.185,-0.087)]
+		# Beyond the near one's small lamp the bright nose shows.
+		var inner := -0.10 if side>0.0 else -0.24
+		var rim := [Vector2(0.185,0.075),Vector2(inner,0.075),
+			Vector2(inner,-0.087),Vector2(0.185,-0.087)]
 		for edge in rim.size():
 			var a: Vector2 = rim[edge]
 			var b: Vector2 = rim[(edge+1)%rim.size()]
@@ -4729,7 +4741,6 @@ func _rolled_aprons() -> void:
 				_quad(well,near,far,far.normalized()*0.055,near.normalized()*0.055,Vector3.FORWARD)
 		well.generate_normals()
 		_add(_cover_aprons,well.commit(),Transform3D(Basis(),eye),seam,"well")
-		_limb(_cover_aprons,eye+Vector3(-0.185,0.074,-0.019),eye+Vector3(0.18,0.074,-0.019),0.008,worn)
 		# The cover over each lamp is a plain dark rim with four short tabs pointing in, like a reticle.
 		var lamp := Transform3D(Basis(),Vector3(eye.x,eye.y,NOSE-0.016))
 		_turned(_cover_aprons,[Vector2(0.0605,0),Vector2(0.0605,0.02),Vector2(0.0575,0.0245),
@@ -4737,26 +4748,7 @@ func _rolled_aprons() -> void:
 		for j in 4:
 			_add(_cover_aprons,_chamfer_box(Vector3(0.0095,0.0155,0.005),0.0015),
 				lamp*Transform3D(Basis(Vector3.BACK,j*PI/2),Vector3.ZERO).translated_local(Vector3(0,0.0412,-0.0215)),cover)
-		# The shallow lip and the smaller dark return sit just inside
-		# the well, catching two broken amber highlights at oblique angles.
-		var seat := eye+Vector3(-0.121,-0.007,-0.01)
-		cylinder(_cover_aprons,0.031,0.029,seat,cast,Vector3(PI/2,0,0),16)
-		cylinder(_cover_aprons,0.028,0.022,seat+Vector3.FORWARD*0.018,seam,Vector3(PI/2,0,0),16)
-		_limb(_cover_aprons,eye+Vector3(-0.16,-0.073,-0.018),eye+Vector3(0.172,-0.073,-0.018),0.007,cast)
-		for s in [-1.0,1.0]:
-			cylinder(_cover_aprons,0.014,0.025,eye+Vector3(0.165*s,0.057,-0.016),cast,Vector3(PI/2,0,0),20)
-		# A short folded hood bridges the recess. The top edge is
-		# level with the rounded fender; its underside stays dark.
-		var hood := [Vector2(NOSE-0.061,1.331),Vector2(NOSE-0.039,1.356),
-			Vector2(NOSE+0.132,1.381),Vector2(NOSE+0.186,1.349),
-			Vector2(NOSE+0.133,1.314),Vector2(NOSE-0.052,1.319)]
-		extrude_x(_cover_aprons,hood,eye.x-0.196,eye.x+0.186,skin)
-		var brow_edge := eye+Vector3(0.016,0.101,-0.011)
-		_limb(_cover_aprons,brow_edge-Vector3.RIGHT*0.189,brow_edge+Vector3.RIGHT*0.18,0.009,worn)
-		for s in [-1.0,1.0]:
-			var stop := eye+Vector3(s*0.181,0.09,-0.028)
-			_limb(_cover_aprons,stop,stop+Vector3(s*0.018,-0.159,-0.01),0.011,cast)
-			cylinder(_cover_aprons,0.012,0.03,stop,worn,Vector3(PI/2,0,0),20)
+		_lamp_bracket(Vector3(eye.x,eye.y,0),skin,seam,cast,shadow)
 		_rolled_guard(side,skin,seam,worn,cast)
 		if side>0.0: continue
 		# Rolled outer return down to the far skirt. The near side has the box's own corner.
@@ -4767,6 +4759,96 @@ func _rolled_aprons() -> void:
 		cylinder(_cover_aprons,0.025,0.27,Vector3(lip,1.155,NOSE+0.007),seam)
 		for height in [1.06,1.24]:
 			cylinder(_cover_aprons,0.033,0.056,Vector3(lip,height,NOSE+0.007),worn)
+
+# A headlamp's bracket as the box paints it: a sloping hood over a dark gap, a thin bright rail under its edge and
+# a small second lamp. The near one also has a post, a round stay, and a cap and a knob that stand on the hood.
+# x and y run from the lamp's centre. Its glow hangs near z -3.93, so nothing right beside it may stand in that plane.
+func _lamp_bracket(lamp: Vector3, skin: Material, seam: Material, cast: Material, shadow: Material) -> void:
+	var near := lamp.x>0.0
+	var bent := func(points: Array, z: float, radius: float, mat: Material) -> void:
+		for j in range(1,points.size()):
+			_limb(_cover_aprons,lamp+Vector3(points[j-1].x,points[j-1].y,z),lamp+Vector3(points[j].x,points[j].y,z),radius,mat)
+	# A sheet from its corners, the front edge first. That edge is cut back underneath.
+	var sheet := func(corners: Array, thick: float, mat: Material) -> void:
+		var under := corners.map(func(p): return lamp+p-Vector3(0,thick,0))
+		for j in 2: under[j].z += thick*1.6
+		loft(_cover_aprons,under,corners.map(func(p): return lamp+p),mat)
+	# A plate that faces the camera, cut to an outline.
+	var cut := func(points: Array, z: float, thick: float, mat: Material) -> void:
+		var outline := PackedVector2Array(points)
+		var turn := Vector3.FORWARD if Geometry2D.is_polygon_clockwise(outline) else Vector3.BACK
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		st.set_smooth_group(-1)
+		st.set_uv(Vector2.ZERO)
+		for i in outline.size():
+			var a := lamp+Vector3(outline[i].x,outline[i].y,z)
+			var b := lamp+Vector3(outline[(i+1)%outline.size()].x,outline[(i+1)%outline.size()].y,z)
+			_quad(st,a,b,b+Vector3.BACK*thick,a+Vector3.BACK*thick,(b-a).cross(turn))
+		var corners := Geometry2D.triangulate_polygon(outline)
+		for i in range(0,corners.size(),3):
+			var p := [0,1,2].map(func(k): return lamp+Vector3(outline[corners[i+k]].x,outline[corners[i+k]].y,z))
+			_tri(st,p[0],p[1],p[2],Vector3.FORWARD)
+		st.generate_normals()
+		_add(_cover_aprons,st.commit(),Transform3D(),mat,"facet")
+	var hood := [Vector2(0.192,0.082),Vector2(-0.242,0.082),Vector2(-0.284,0.121),Vector2(0.166,0.119)] if near else [
+		Vector2(0.146,0.081),Vector2(-0.236,0.082),Vector2(-0.214,0.112),Vector2(-0.150,0.122),Vector2(0.118,0.095)]
+	sheet.call(hood.map(func(p): return Vector3(p.x,p.y,-3.966+(p.y-0.082)*1.6)),0.007,cast)
+	_add(_cover_aprons,_chamfer_box(Vector3(hood[0].x-hood[1].x-0.02,0.012,0.004),0.001),
+		Transform3D(Basis(),lamp+Vector3((hood[0].x+hood[1].x)*0.5,0.0755,-3.905)),seam)
+	# The second lamp is a dark drum with a narrow lip.
+	var drum := lamp+Vector3(-0.121,-0.001,-3.88)
+	cylinder(_cover_aprons,0.0365,0.044,drum,shadow,Vector3(PI/2,0,0),24)
+	cylinder(_cover_aprons,0.0315,0.002,drum+Vector3.FORWARD*0.0225,cast,Vector3(PI/2,0,0),24)
+	cylinder(_cover_aprons,0.0285,0.002,drum+Vector3.FORWARD*0.0235,seam,Vector3(PI/2,0,0),24)
+	if not near:
+		bent.call([Vector2(0.130,0.0595),Vector2(0.113,0.0665),Vector2(-0.192,0.0665),Vector2(-0.207,0.060),Vector2(-0.214,0.046)],-3.966,0.0045,skin)
+		bent.call([Vector2(0.080,-0.084),Vector2(-0.228,-0.084)],-3.966,0.0034,skin)
+		sphere(_cover_aprons,0.0045,Vector3.ONE,lamp+Vector3(-0.112,-0.046,-3.902),skin)
+		# A waisted post on one side, a curved cheek on the other.
+		cut.call([Vector2(0.148,0.054),Vector2(0.140,0.060),Vector2(0.120,0.060),Vector2(0.112,0.052),Vector2(0.109,0.0),Vector2(0.107,-0.028),
+			Vector2(0.086,-0.066),Vector2(0.120,-0.058),Vector2(0.166,-0.036),Vector2(0.150,-0.026),Vector2(0.146,0.0),Vector2(0.147,0.030)],-3.984,0.018,cast)
+		bent.call([Vector2(0.113,0.044),Vector2(0.1105,0.0),Vector2(0.1085,-0.026)],-3.982,0.0036,cast)
+		sphere(_cover_aprons,0.0050,Vector3(1,1,0.6),lamp+Vector3(0.130,0.044,-3.985),cast)
+		var curve := [Vector2(-0.186,0.046),Vector2(-0.205,0.041),Vector2(-0.217,0.018),Vector2(-0.225,-0.015),Vector2(-0.229,-0.079)]
+		cut.call([Vector2(-0.160,0.034)]+curve+[Vector2(-0.158,-0.073)],-3.968,0.016,shadow)
+		bent.call(curve,-3.966,0.0030,cast)
+		_add(_cover_aprons,_chamfer_box(Vector3(0.030,0.011,0.012),0.003),Transform3D(Basis(Vector3.BACK,0.2),lamp+Vector3(-0.183,0.026,-3.972)),cast)
+		return
+	# The near rail turns down into the post.
+	bent.call([Vector2(0.094,0.0675),Vector2(-0.186,0.0675),Vector2(-0.201,0.062),Vector2(-0.207,0.049)],-3.966,0.0058,skin)
+	bent.call([Vector2(0.146,0.050),Vector2(0.132,0.060),Vector2(0.115,0.066),Vector2(0.094,0.0675)],-3.962,0.0046,cast)
+	bent.call([Vector2(0.146,-0.0785),Vector2(-0.19,-0.069)],-3.974,0.0034,skin)
+	cut.call([Vector2(-0.1905,0.046),Vector2(-0.2205,0.046),Vector2(-0.2235,-0.062),Vector2(-0.230,-0.069),Vector2(-0.184,-0.069),
+		Vector2(-0.1935,-0.062)],-3.976,0.014,cast)
+	sphere(_cover_aprons,0.0045,Vector3.ONE,lamp+Vector3(-0.168,0.042,-3.972),skin)
+	# The nose runs on behind the small lamp, under a dark gap.
+	cut.call([Vector2(-0.235,0.036),Vector2(-0.130,0.036),Vector2(-0.122,0.0),Vector2(-0.126,-0.030),Vector2(-0.092,-0.053),
+		Vector2(-0.087,-0.067),Vector2(-0.235,-0.067)],-3.894,0.012,skin)
+	_add(_cover_aprons,_chamfer_box(Vector3(0.105,0.044,0.004),0.001),Transform3D(Basis(),lamp+Vector3(-0.146,0.056,-3.896)),seam)
+	# The outer stay is a short upright drum with a worn top.
+	var stay := lamp+Vector3(0.110,0,-3.96)
+	cylinder(_cover_aprons,0.034,0.088,stay+Vector3(0,-0.033,0),shadow,Vector3.ZERO,24)
+	cylinder(_cover_aprons,0.034,0.014,stay+Vector3(0,0.018,0),cast,Vector3.ZERO,24,0.029)
+	cylinder(_cover_aprons,0.029,0.007,stay+Vector3(0,0.0285,0),cast,Vector3.ZERO,24,0.019)
+	sphere(_cover_aprons,0.0065,Vector3(1,1,0.7),lamp+Vector3(0.092,0.046,-3.966),cast)
+	# On the hood: a dark block under a bent cap with its side stay, two gussets, and a round knob that catches the sky.
+	var iron := material(Color("0b0a0a"),0.75,0.1)
+	var glint := material(Color("dcd8d0"),0.6)
+	_add(_cover_aprons,_chamfer_box(Vector3(0.193,0.095,0.16),0.008),Transform3D(Basis(),lamp+Vector3(-0.0235,0.146,-3.75)),iron)
+	sheet.call([Vector3(0.078,0.2075,-3.860),Vector3(-0.063,0.181,-3.860),Vector3(-0.070,0.216,-3.810),Vector3(0.034,0.231,-3.810)],0.006,skin)
+	sheet.call([Vector3(0.095,0.2105,-3.852),Vector3(0.066,0.2065,-3.861),Vector3(0.045,0.2125,-3.840),Vector3(0.090,0.2145,-3.840)],0.004,skin)
+	bent.call([Vector2(0.095,0.2105),Vector2(0.072,0.2055),Vector2(-0.063,0.1795)],-3.862,0.0026,skin)
+	bent.call([Vector2(-0.066,0.2135),Vector2(-0.127,0.193)],-3.80,0.0036,skin)
+	bent.call([Vector2(-0.127,0.193),Vector2(-0.199,0.138)],-3.80,0.0024,skin)
+	cut.call([Vector2(-0.115,0.195),Vector2(-0.199,0.134),Vector2(-0.115,0.110)],-3.79,0.09,shadow)
+	bent.call([Vector2(0.077,0.141),Vector2(0.101,0.122)],-3.842,0.0020,cast)
+	bent.call([Vector2(-0.082,0.130),Vector2(-0.112,0.108)],-3.842,0.0020,cast)
+	bent.call([Vector2(0.158,0.1195),Vector2(0.126,0.1225)],-3.915,0.0042,skin)
+	var knob := [Vector2(0.0400,0.046),Vector2(0.0405,0.096),Vector2(0.0385,0.112),Vector2(0.0335,0.125),Vector2(0.0250,0.134),Vector2(0.0120,0.139)]
+	for j in range(1,knob.size()):
+		cylinder(_cover_aprons,knob[j-1].x,knob[j].y-knob[j-1].y,lamp+Vector3(-0.279,(knob[j].y+knob[j-1].y)*0.5,-3.935),iron,Vector3.ZERO,24,knob[j].x)
+	sphere(_cover_aprons,0.0105,Vector3(1.15,0.62,0.5),lamp+Vector3(-0.292,0.1275,-3.9615),glint)
 
 # The front right corner as the box paints it: a broad splayed plate with a worn upper edge, a
 # second plate behind it past a dark six-sided drum, and between the plate and the mudguard a

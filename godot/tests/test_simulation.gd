@@ -71,9 +71,19 @@ func _test_cover_motion() -> void:
 		for hand in hero.CREW_HANDS[person]:
 			for offset in [Vector3.ZERO,Vector3.RIGHT*0.04,Vector3.UP*0.04]:
 				check(hero.crew_weights(hand+offset,person).x==0.0,"crew grip remains fixed in turret space")
+	# The title has its own headlamp brackets and folds the shared housings away. A tank anywhere else needs them.
+	var housings := func() -> int:
+		var found := 0
+		for part in hero.get_children():
+			if not part is MeshInstance3D or part.skin==null: continue
+			for p: Vector3 in part.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+				if p.y>1.3 and p.z< -3.6 and absf(p.x)>0.6 and absf(p.x)<1.2: found += 1
+		return found
+	check(housings.call()>0,"a tank that is not on the title keeps its headlamp housings")
 	cover.set_active(true)
 	cover.pose(hero,camera,Vector2(1152,648))
 	if FileAccess.file_exists(cover.FINISH) and FileAccess.file_exists(hero.COVER_BLENDER_ASSET):
+		check(housings.call()==0,"the title's brackets take the place of the headlamp housings")
 		check(cover._sky_material.get_shader_parameter("smoke_plate") is ImageTexture,"menu sky binds the clean smoke plate")
 		check(hero.baked_coats==14,"visibility matches all 14 rigid paint batches")
 		var changed := 0
