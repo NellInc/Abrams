@@ -142,6 +142,40 @@ float noise(vec2 p){vec2 i=floor(p);vec2 f=fract(p);vec2 u=f*f*f*(f*(f*6.0-15.0)
 float cloud(vec2 p,float fine){mat2 r=mat2(vec2(0.8,0.6),vec2(-0.6,0.8));return noise(p)*0.56+mix(0.22,noise(r*p*2.05+7.3)*0.29+noise(r*p*4.25-3.1)*0.15,fine);}
 float fbm(vec2 p){mat2 r=mat2(vec2(0.8,0.6),vec2(-0.6,0.8));return noise(p)*0.56+noise(r*p*2.05+7.3)*0.29+noise(r*p*4.25-3.1)*0.15;}
 """ + GRAIN + """
+
+// Mud thrown up by the tracks. Each cell of a grid holds at most one drop, its size drawn so that most are small. A drop
+// lands round, or runs out into a tail along its flight. x: how much of this point it covers, y: light on its raised
+// edge, z: how wet it still is, 0 to 1.
+vec3 splat(vec2 p,float share,vec2 flight,float px){
+ vec2 cell=floor(p);
+ float a=hash(cell+3.7);
+ if(a>=share) return vec3(0.0);
+ vec3 h=vec3(hash(cell+17.3),hash(cell+41.9),hash(cell+71.1));
+ float size=0.050+0.19*h.x*h.x*h.x*h.x;
+ vec2 d=p-cell-0.5-(h.yz-0.5)*(0.96-3.0*size);
+ float turn=(fract(h.x*7.31+h.y)-0.5)*1.7;
+ vec2 way=vec2(flight.x*cos(turn)-flight.y*sin(turn),flight.x*sin(turn)+flight.y*cos(turn));
+ vec2 q=vec2(dot(d,way),dot(d,vec2(-way.y,way.x)))/size;
+ float long_=h.z*h.z;
+ float tail=max(q.x,0.0);
+ float r=length(vec2(q.x*(q.x>0.0 ? mix(0.95,0.48,long_) : 1.05),q.y*(1.0+0.6*long_*tail)));
+ float turned=atan(q.y,q.x);
+ r+=0.13*sin(3.0*turned+6.3*h.x)+0.10*sin(5.0*turned+6.3*h.y)+0.5*(noise(q*1.9+37.0*h.yz)-0.5);
+ float aa=clamp(0.8*px/size,0.05,1.6);
+ float cover=(1.0-smoothstep(1.0-aa,1.0+aa,r))*clamp(1.4*size/px,0.0,1.0);
+ float lift=clamp((-0.35*d.x+0.94*d.y)/size,-1.0,1.0)*smoothstep(0.20,0.95,r);
+ return vec3(cover,lift,fract(h.y*13.7+h.z));
+}
+
+// The mudguards' own flecks for any other plate. x: how much of this point they cover, y: how red.
+vec2 flecks(vec2 at,float wash,float grit,float more){
+ vec2 skew=mat2(vec2(0.82,0.572),vec2(-0.572,0.82))*at;
+ float crust=fbm(skew*vec2(28.0,39.0)+vec2(wash)*1.41);
+ float spot=noise(skew*vec2(66.0,83.0)+vec2(crust,wash)*2.051);
+ float iron=smoothstep(0.605,0.745,0.52*crust+0.376*spot+0.104*grit+more);
+ float oxide=smoothstep(0.640,0.735,spot+more)*smoothstep(0.36,0.58,crust+more);
+ return vec2(clamp(0.82*iron+0.56*oxide,0.0,1.0),max(iron,oxide));
+}
 void vertex(){
  local_view=rigid_local ? mat3(MODELVIEW_MATRIX) : mat3(VIEW_MATRIX)*transpose(mat3(to_local));
  lp=rigid_local ? VERTEX : (to_local*(MODEL_MATRIX*vec4(VERTEX,1.0))).xyz;
@@ -524,7 +558,7 @@ void fragment(){
     float body=lowlight*(1.0-return_stain)*smoothstep(0.227,0.471,lp.x);
     EMISSION+=vec3(0.106,0.093,0.075)*dash;
     float curls=seen*max(crumb,max(stroke,smoothstep(0.73,0.933,grit)*smoothstep(0.39,0.72,pock)));
-    mudded=max(0.25*smoothstep(0.50,0.64,0.55*pock+0.45*clay),0.8*max(dash,curls));
+    mudded=max(0.42*smoothstep(0.50,0.64,0.55*pock+0.45*clay),0.95*max(dash,curls));
     EMISSION+=vec3(0.042,0.023,0.009)*body*(0.57+clay);
     EMISSION*=vec3(1.022,0.996,0.982)*(1.0-0.16*return_stain);
     ALBEDO*=vec3(0.925,0.904,0.857)*(1.0-0.149*dash-0.12*return_stain);
@@ -569,7 +603,7 @@ void fragment(){
   vec2 skew=mat2(vec2(0.82,0.572),vec2(-0.572,0.82))*panel;
   float crust=fbm(skew*vec2(28.0,39.0)+vec2(wash,wash)*1.41);
   float spot=noise(skew*vec2(66.0,83.0)+vec2(crust,wash)*2.051);
-  float iron=smoothstep(0.662,0.843,0.52*crust+0.376*spot+0.104*grit)*resolve;
+  float iron=smoothstep(0.605,0.745,0.52*crust+0.376*spot+0.104*grit)*resolve;
   float runnel=smoothstep(0.63,0.89,runs)*smoothstep(0.37,0.61,wash);
   float bright=mix(roll*0.523+0.394*strip,0.543+0.27*roll,centre);
   // The shadow of the overhang thins towards the far lamp.
@@ -620,7 +654,7 @@ void fragment(){
   float wet=1.0-smoothstep(0.967,1.012,top-lift+0.063*(flow-0.43)+0.042*(spot-0.46));
   EMISSION=mix(EMISSION,vec3(0.143,0.077,0.061)*(0.37+0.63*crust),wet);
   ALBEDO*=1.0-0.37*wet;
-  float oxide=smoothstep(0.704,0.82,spot)*smoothstep(0.4,0.68,crust);
+  float oxide=smoothstep(0.640,0.735,spot)*smoothstep(0.36,0.58,crust);
   float dark=clamp(0.66*iron+0.168*runnel+0.176*smoothstep(0.56,0.79,mott)+0.446*oxide,0.0,1.0);
   dark*=1.0-0.246*centre;
   float drag=1.0-smoothstep(0.014,0.068,min(abs(crust-0.486),abs(flow-0.632)));
@@ -785,7 +819,7 @@ void fragment(){
   float crack=(1.0-smoothstep(0.013,0.102,cut))*smoothstep(0.306,0.723,0.69*grains(sheet*55.0)+0.31*clay);
   float crumb=smoothstep(0.652,0.793,0.55*broken+0.45*clay);
   float cake=foot ? 0.6 : (smoked_enamel ? 0.7 : 1.0);
-  mudded=max(0.25*smoothstep(0.50,0.64,0.55*pock+0.45*clay),0.8*fine*max(crack,crumb));
+  mudded=max(0.42*smoothstep(0.50,0.64,0.55*pock+0.45*clay),0.95*fine*max(crack,crumb));
   vec3 soil=outer_skirt ? vec3(1.16,1.13,1.10) : vec3(0.87,0.78,0.77);
   dried=mix(vec3(1.0),soil*(0.5+0.45*clay+0.30*pock+0.25*broken),cake)*(1.0+cake*fine*(0.38*crack+0.16*crumb));
  }
@@ -879,6 +913,55 @@ void fragment(){
    METALLIC=mix(0.2,METALLIC,mudded);
    SPECULAR=mix(0.2,SPECULAR,mudded);
   }
+ }
+
+ if(has_finish && !blued && !rail_steel){
+  vec2 plate=axis.x>0.5 ? lp.zy : (axis.y>0.5 ? lp.xz : lp.xy);
+  float glow=dot(EMISSION,vec3(0.30,0.59,0.11));
+  // Thickest low down and in bursts, with cleaner paint between them.
+  float turret=side_plate || smoked_enamel || charcoal ? 1.0 : 0.0;
+  float burst=smoothstep(0.42,0.66,fbm(plate*2.2+vec2(7.1*turret,3.3)));
+  float thrown=turret>0.5 ? mix(1.0,0.75,smoothstep(0.10,0.72,lp.y)) : 1.0;
+  if(charcoal) thrown*=0.4;
+  if(trim) thrown*=0.35;
+  if(lower_plate) thrown*=1.0-0.8*smoothstep(1.19,1.23,lp.y);
+  if(!side_plate && lp.y>2.0) thrown*=0.12; // the commander's hatch ring: on so thin a strip drops string together like beads
+  thrown*=mix(turret>0.5 || lower_plate ? 0.50 : 0.32,1.0,burst);
+  vec2 flight=axis.x>0.5 ? vec2(0.80,0.60) : (axis.y>0.5 ? vec2(0.0,1.0) : normalize(vec2(sign(lp.x)*-0.35,0.94)));
+  // Plates seen at a slant get theirs spaced wider along than down, so that they look the same size there.
+  vec2 even=plate;
+  if(swept && lp.x<0.0) even=lp.xy*vec2(0.31,0.93);
+  else if(axis.x>0.5) even=vec2(0.52*lp.z,1.2*lp.y);
+  else if(axis.y>0.5) even=vec2(lp.x,0.45*lp.z);
+  float veiled=smoothstep(0.10,0.34,dot(normalize(local_view*ln),VIEW));
+  const mat2 turn_b=mat2(vec2(0.84,0.54),vec2(-0.54,0.84));
+  const mat2 turn_c=mat2(vec2(0.42,-0.91),vec2(0.91,0.42));
+  vec3 m=splat(plate*12.5,thrown*0.88,flight,pixel*12.5);
+  vec3 s=splat(turn_b*plate*26.0+31.7,thrown*0.95,turn_b*flight,pixel*26.0);
+  if(s.x>m.x) m=s;
+  s=splat(turn_c*plate*56.0+77.1,thrown*0.95,turn_c*flight,pixel*56.0);
+  if(s.x>m.x) m=s;
+  float cover=m.x*veiled*0.95;
+  // From wet umber through the red-brown of the flecks on the mudguards to dry earth.
+  vec3 soil=mix(vec3(0.080,0.051,0.038),vec3(0.158,0.090,0.060),smoothstep(0.10,0.45,m.z));
+  soil=mix(soil,vec3(0.215,0.163,0.126),1.0*smoothstep(0.55,0.95,m.z));
+  soil*=(0.78+0.44*grit)*(1.0+0.38*m.y);
+  float light=(0.26+2.4*glow)*exposure;
+  if(!apron){
+   vec2 own=flecks(even*mix(1.0,0.80,turret)+vec2(3.1*turret,1.7),wash,grit,0.040+0.034*turret-0.11*(1.0-burst))*resolve*veiled*thrown*0.95;
+   // Brown earth, redder in some clots than in others, lit as the plate under it is.
+   vec3 loam=mix(vec3(0.200,0.134,0.095),vec3(0.176,0.089,0.056),smoothstep(0.38,0.62,noise(even*9.0+5.0)))*(0.80+0.40*grit);
+   ALBEDO=mix(ALBEDO,loam,own.x);
+   EMISSION=mix(EMISSION,loam*(0.28+2.6*glow)*exposure,own.x);
+   ROUGHNESS=mix(ROUGHNESS,0.95,own.x);
+   METALLIC*=1.0-own.x;
+   mudded=max(mudded,own.x);
+  }
+  ALBEDO=mix(ALBEDO,soil,cover);
+  EMISSION=mix(EMISSION,soil*light,cover);
+  ROUGHNESS=mix(ROUGHNESS,mix(0.60,0.95,m.z),cover);
+  METALLIC*=1.0-cover;
+  mudded=max(mudded,cover);
  }
  if(has_finish){
   ALBEDO*=1.0+0.36*tooth;
