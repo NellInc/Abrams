@@ -12874,3 +12874,85 @@ Working if: on the title each headlamp sits under a sloping hood with a thin bri
 and a knob on top; the lenses and their four-tab covers look as they did; the commander's shirt is white in the middle
 and red towards the sky, with creases at his raised elbow; the tank of the Practice Range and of Blue Hour keeps its
 old housings; and `test_simulation` passes.
+
+## 2026-12-31: The opening a blown-off turret leaves
+
+Nell on 31 December: "Those turret blown off holes are shockingly bad." They were one ribbed brown funnel for every
+tank, and a flat black disc under the thrown turret. Since 17:12 UTC each of the seven tanks has an opening of its own
+in the game on this Mac. Nothing was pushed or published. The seven detailed files are not in Git, like the rest of
+the set.
+
+**What is there now.** A toothed steel ring with its bolts, one stretch of it torn away, the roof plate buckled round
+it, and below it the burnt-out crew bay of that tank. The thrown turret has the other half of the ring, a hollow and
+the breech of its gun. The flame stands in the opening, lights it from inside and dies down with it. Nell found the
+first ring too clean. It is now fire-scaled and sooty, with rust from its bolts and bare metal only on worn edges.
+
+**Each ring is that tank's own.** Nell asked whether it should be. The T-62, T-64, T-72, T-80 and M60A3 follow section
+drawings and descriptions; for the M1A1 and the F-ST nothing was found, so theirs are our own design. No source gives
+the number of teeth or bolts, so those are our choice on all seven. The sources and what was built from each are in
+the `README.md` of the work folder,
+`artifacts/tripo35-pilot-20261218/retopo/mesh-repair-20261222/turret-rings-20261231/`. Where a piece of a ring is
+gone, its ends are broken, not cut square.
+
+**The sizes** are the real ones where they are published. The table is in `docs/destruction-continuity.md`, with what
+is an estimate. The inside of the F-ST is our own design, because the sources contradict each other. That only the
+steel base stubs of the T-64's and T-80's burnt charges remain is general knowledge and was not looked up. Three
+generated pictures served as the target for the look (`concept/` in the work folder); they were made from text alone.
+
+**The simple wrecks** (no detailed files, and the web edition once it is built again) share one crushed chassis, so
+they share one simpler ring, `godot/assets/tactical_world_v1/turret_ring.tres`. The deck beside it was drawn pitch
+black, because the old turret's shade was baked into it. That shade now goes with the turret. The ring's own plate
+first came out black in places too: the bake had let the T-62's deck lie on it, and the other six tanks have other
+decks. Now no deck shades it.
+
+**What changed in the game**
+
+* `pc_wreck_kit.gd`, `wreck_skin.gdshader`, `wreck_toss.gd`: read, cut and draw the opening. A tank's file without one
+  is refused, and the simple wreck stands in.
+* `range_vehicle.gdshader`, `tactical_surface.gdshaderinc`: the cut in the simple turret and chassis, and the deck's
+  shade.
+* `tools/build_pc_wrecks.py`: keeps an opening while hull, ring and casting stay the same. Otherwise it says that the
+  opening must be fitted again.
+* The seven tanks' wreck files, their index, the approved set and its pin, and the packaging list.
+* `test_wreck_continuity.gd`: 1,505 checks, 1,262 before. It now also looks straight down all round every ring and
+  measures how much of the simple ring's plate is black. The first versions had see-through corners beside the ring on
+  six of the seven tanks, and 15% of that plate was black (2% now, 6% allowed). No test had noticed either.
+
+**Checks**
+
+* **Seen:** all seven tanks close up, from battlefield distance and from below while the turret flies, and the simple
+  version on all seven chassis. Pictures drawn from the installed game are the same, dot for dot, as the ones that
+  were judged. On the Practice Range itself, blown up by its own code, the T-62 and the T-64 were seen with their
+  detailed files from 9 and 40 metres, and the T-62, T-64, T-72 and T-80 in the simple version.
+* **Headless, on the installed files, 0 errors:** wreck continuity 1,505, Tactical effects 134, polish 39, world 369
+  and scaling 80, play stream 21, surface bounce 18, object viewer 227, exhibits 879, vehicle art 111,949, motor pool
+  568, terrain distance 227, landscape settings 266, draw pass 203, Blue Hour 2,046, field endurance 71, effect art
+  83,755.
+* **Drawn in a hidden, silent window, 0 errors:** play stream 24, object viewer 228, exhibit program 941, Tactical
+  lighting 19 (it compiles the shared surface), vehicle art 19,783,292 checks.
+* **Vehicles that keep their turret:** 46 of them, drawn from 106 views with the old and the new shared shaders before
+  the installation, are identical apart from their moving parts.
+* **Going back** was rehearsed on copies: all 21 files return to their old bytes, and another session's line in the
+  shared shader survives.
+* **Python:** thirteen modules (packaging, launchers, standalone builds, output guards) pass. Two do not, for reasons
+  outside this change. `test_packaging` misses `pc_exhibit_brush.gdshader` and `pc_tactical_outdoors.gdshaderinc`, new
+  files of other sessions, in the packaging list, and `local-art/pc-graphics-native-v1/expected.png` is not the pinned
+  one. `test_git_boundary` finds 553 local pictures and voices that differ from the published web list; none of them
+  belongs to a wreck. The boundary itself passes.
+
+### Open
+
+* The two Practice Range tests that drive the original PC game (`test_range_model_stream.gd`,
+  `test_range_convergence.gd`) were still waiting for a slot in the Mac's queue when this was written.
+* The web edition shows the old funnel until it is built again.
+* Seen and left: a narrow slit in the T-72's front deck and a short one in the F-ST's, both older than this and like
+  cracks to the eye; a few thin dark edges far back in the bay corners of the T-80, F-ST, M1A1 and M60A3; a scrap of
+  old skin on the T-62's right wall.
+* Each detailed opening adds 24,000 to 31,000 triangles and about 0.65 MB to its tank's wreck file. What that costs to
+  draw was not measured, because performance work is on hold.
+
+`crisp/wire/rings.py back`, in `crisp/` beside the work folder, takes all of it out again.
+
+Working if: after a throw the hull shows a toothed, sooty steel ring and a burnt-out bay with no black or see-through
+patch round it, near and far; the turret shows a ring and a hollow from below; vehicles that keep their turret look as
+before; and `wreck_continuity` passes.
