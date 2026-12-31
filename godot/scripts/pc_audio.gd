@@ -33,6 +33,8 @@ var active_wilson_cue := ""
 var active_wilson_style := ""
 var active_wilson_text := ""
 var last_wilson_spoken_key := ""
+var _wilson_due := false     # a recording of the line on screen is coming, but not yet known which
+var _heard: Dictionary = {}  # player -> the recording last asked about, and how far the listener has got
 var _wilson_fade_tween: Tween = null
 var turret: AudioStreamPlayer
 var loop_transitions: Array[Dictionary] = []
@@ -88,6 +90,7 @@ var continuing_timeline := false
 var source_attached := false
 const LIMITER_CEILING_DB := -1.0
 var presentation_bus := ""
+var hands_bus := ""   # Wilson with his hands over his face
 # Optional private recordings never enter tracked assets or web bundles.
 const RECORDED_EFFECT_FRAMES := {"cannon":115200,"machinegun":10560,"impact":134400,"smoke":62400,"engine":96000,"turret":96000}
 var recorded_effect_directory := PrivateAudio.bank_directory(private_audio_root,"pc-recorded-effects-v1")
@@ -161,10 +164,26 @@ func _create_presentation_bus() -> void:
 		if is_instance_valid(player):
 			player.bus=presentation_bus
 
+## Behind his hands Wilson is muffled, by a low-pass made the first time he hides his face.
+func _wilson_bus(pose: int) -> StringName:
+	if pose != 2 or presentation_bus.is_empty(): return presentation_bus
+	if hands_bus.is_empty():
+		hands_bus=presentation_bus+"_hands"
+		AudioServer.add_bus()
+		var index:=AudioServer.bus_count-1
+		AudioServer.set_bus_name(index,hands_bus)
+		AudioServer.set_bus_send(index,presentation_bus)
+		var palms:=AudioEffectLowPassFilter.new()
+		palms.cutoff_hz=1800.0
+		AudioServer.add_bus_effect(index,palms)
+	return hands_bus
+
 func _exit_tree() -> void:
 	super._exit_tree()
-	var index:=AudioServer.get_bus_index(presentation_bus)
-	if index>0: AudioServer.remove_bus(index)
+	for bus in [hands_bus,presentation_bus]:
+		var index:=AudioServer.get_bus_index(bus)
+		if index>0: AudioServer.remove_bus(index)
+	hands_bus=""
 	presentation_bus=""
 
 func set_mix(settings: Dictionary) -> bool:
@@ -240,13 +259,14 @@ func _ready() -> void:
 	if OS.has_feature("web") and music_bank.independent and music_bank.failure.is_empty() and music_bank.failures.is_empty():
 		print("PC_SCORE_READY: %d verified PCM streams"%music_bank.streams.size())
 
+## The original's own sounds. Colonel Wilson's voice is not one of them: he speaks between battles, when every frame of the
+## original reports its sound off, and he ends with his page.
 func _stop_source_audio() -> void:
 	world_audio.stop()
 	supplemental.stop()
 	active_voice_cue=""
 	active_voice_speaker=-1
 	active_voice_text=""
-	stop_wilson()
 	super.stop_all()
 	if is_instance_valid(turret):
 		_remember_playback(turret)
@@ -254,6 +274,7 @@ func _stop_source_audio() -> void:
 
 func stop_all() -> void:
 	_stop_source_audio()
+	stop_wilson()
 	music_allowed=false
 	music_context_enabled=false
 	music_started=false
@@ -407,6 +428,7 @@ func set_focus_muted(value: bool) -> void:
 	focus_muted=value
 	if value:
 		_stop_source_audio()
+		stop_wilson()
 	_sync_loops(current_loops)
 	_sync_music()
 
@@ -415,6 +437,7 @@ func set_transport_muted(value: bool) -> void:
 	transport_muted=value
 	if value:
 		_stop_source_audio()
+		stop_wilson()
 	_sync_loops(current_loops)
 	_sync_music()
 
@@ -423,6 +446,7 @@ func set_source_paused(value: bool) -> void:
 	source_paused=value
 	if value:
 		_stop_source_audio()
+		stop_wilson()
 	_sync_loops(current_loops)
 
 func reset_timeline() -> void:
@@ -438,7 +462,6 @@ func reset_timeline() -> void:
 	active_voice_cue=""
 	active_voice_speaker=-1
 	active_voice_text=""
-	stop_wilson()
 	last_wilson_spoken_key=""
 	delivered=0
 	suppressed=0
@@ -549,6 +572,19 @@ func active_engine_motion() -> Dictionary:
 	var lvl := clampf(float(eng.get("amplitude", 0.0)) / amp_ref, 0.0, 1.0) if active_e else 0.0
 	return {"engine_active": active_e, "engine_level": lvl}
 
+## How far into a recording the listener will be when a picture drawn now is on the screen, one refresh later. The mixer works
+## ahead of the loudspeaker and reports in steps, so a mouth that follows get_playback_position() alone moves early and unevenly.
+func _heard_position(player: AudioStreamPlayer, cue: String) -> float:
+	var raw := player.get_playback_position()
+	var last: Dictionary = _heard.get(player.name, {})
+	if last.get("cue", "") != cue or raw < float(last.raw) - 0.05:
+		var refresh := DisplayServer.screen_get_refresh_rate()       # 0 or less where there is no screen
+		last = {"cue": cue, "at": 0.0, "ahead": (1.0 / refresh if refresh > 0.0 else 0.0) - AudioServer.get_output_latency()}
+		_heard[player.name] = last
+	last.raw = raw
+	last.at = clampf(raw + AudioServer.get_time_since_last_mix() + float(last.ahead), float(last.at), player.stream.get_length())
+	return last.at
+
 func active_voice_state() -> Dictionary:
 	var c_imp := active_combat_impulse()
 	var eng_m := active_engine_motion()
@@ -559,7 +595,7 @@ func active_voice_state() -> Dictionary:
 	return {
 		"playing": true,
 		"cue": active_voice_cue if not active_voice_cue.is_empty() else last_voice,
-		"position": voice.get_playback_position(),
+		"position": _heard_position(voice, active_voice_cue),
 		"duration": dur,
 		"speaker": active_voice_speaker,
 		"text": active_voice_text,
@@ -581,6 +617,8 @@ static func _canonical_wilson_text(text: String) -> String:
 	s = s.replace("in tact", "intact")
 	s = s.replace("there's on thing", "there's one thing")
 	s = s.replace("what are you..an idiot", "what are you... an idiot")
+	# Two lines of one page run to the edge of the screen, past the last column that is read.
+	s = s.replace("good guys hel other", "good guys help other").replace("don't blast the into", "don't blast them into")
 	return s
 
 func _load_wilson_bank() -> void:
@@ -655,8 +693,7 @@ func _cancel_wilson_fade() -> void:
 
 func speak_wilson(cue_id: String, style: String) -> bool:
 	if cue_id.is_empty() or not is_instance_valid(wilson_player): return false
-	if transport_muted or focus_muted or source_paused or not voice_enabled or volume * voice_volume <= 0.0:
-		return false
+	if not _wilson_may_speak(): return false
 	var bank_name := "ega" if style == "ega" else "classic"
 	var stream := _get_wilson_stream(cue_id, bank_name)
 	if stream == null: return false
@@ -693,28 +730,37 @@ func stop_wilson(soft := false) -> void:
 	active_wilson_style = ""
 	active_wilson_text = ""
 
+func _wilson_may_speak() -> bool:
+	return voice_enabled and not transport_muted and not focus_muted and not source_paused and volume * voice_volume > 0.0
+
 func sync_wilson_dialogue(dialogue: String, style: String, pose: int) -> void:
-	if pose == 2:
-		stop_wilson(true)
-		return
+	if is_instance_valid(wilson_player) and not presentation_bus.is_empty(): wilson_player.bus = _wilson_bus(pose)
 	var cue_id := wilson_cue_for_dialogue(dialogue)
+	_wilson_due = cue_id.is_empty() and _wilson_line_begins(dialogue)
 	if cue_id.is_empty():
 		return
 	var bank_name := "ega" if style == "ega" else "classic"
 	var trigger_key := bank_name + ":" + cue_id
-	if trigger_key == last_wilson_spoken_key:
+	if trigger_key == last_wilson_spoken_key or not _wilson_may_speak():   # a page that comes up while he is muted is spoken later
 		return
 	last_wilson_spoken_key = trigger_key
 	speak_wilson(cue_id, bank_name)
 
+## True while the typed words could still be several recorded lines: his lips wait for the voice.
+func _wilson_line_begins(dialogue: String) -> bool:
+	if not _wilson_may_speak(): return false
+	var canon := _canonical_wilson_text(dialogue)
+	return not canon.is_empty() and wilson_prefixes.any(func(row): return str(row.canon).begins_with(canon))
+
 func clear_wilson_dialogue() -> void:
+	_wilson_due = false
 	stop_wilson(true)
 	last_wilson_spoken_key = ""
 
 func active_wilson_voice_state() -> Dictionary:
-	var playing := voice_enabled and not transport_muted and not focus_muted and not source_paused and volume * voice_volume > 0.0 and is_instance_valid(wilson_player) and wilson_player.playing
+	var playing := _wilson_may_speak() and is_instance_valid(wilson_player) and wilson_player.playing
 	if not playing or active_wilson_cue.is_empty():
-		return {"playing": false, "cue": "", "position": 0.0, "duration": 0.0, "speaker": -1, "text": ""}
+		return {"playing": false, "due": _wilson_due, "cue": "", "position": 0.0, "duration": 0.0, "speaker": -1, "text": ""}
 	var dur := wilson_player.stream.get_length() if wilson_player.stream != null else 0.0
 	var timing_key := "wilson_%s_%s" % [active_wilson_style, active_wilson_cue.trim_prefix("wilson_")]
 	return {
@@ -722,7 +768,7 @@ func active_wilson_voice_state() -> Dictionary:
 		"cue": timing_key,
 		"cue_id": active_wilson_cue,
 		"style": active_wilson_style,
-		"position": wilson_player.get_playback_position(),
+		"position": _heard_position(wilson_player, timing_key),
 		"duration": dur,
 		"speaker": 99,
 		"text": active_wilson_text,

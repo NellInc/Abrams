@@ -233,7 +233,12 @@ static func _texture_updates() -> bool:
 func load_pc_presentation(root: String) -> bool:
 	# These authored restorations are selected by the imported PC sources.
 	# They require neither the optional ROM nor its original-resolution donors.
-	portrait_art.load_sources(root)
+	# Share only this load's verified, mipmapped crew images. Both consumers
+	# still check their own catalogues and files before using a texture.
+	var crew: Dictionary = {}
+	portrait_art.load_sources(root, crew)
+	if frontend_art is FrontendArt:
+		return frontend_art.load_with_crew(root, crew)
 	return frontend_art.load_sources(root)
 
 func load_genesis_art(root: String) -> bool:
@@ -401,9 +406,11 @@ func _disable_art(reason: String, keep_instruments: bool = false) -> void:
 	cockpit_edges.clear()
 	commander_trim.clear()
 	gunner_trim.clear()
+	# These are set again, or cleared, later in the same frame. Clearing the
+	# portrait here as well would restart its animation on every composed frame.
 	if not keep_instruments:
 		instrument_art.clear()
-	portrait_art.clear()
+		portrait_art.clear()
 	status_diagram_verified = false
 	_upscaled_material.set_shader_parameter("status_art_enabled",false)
 	_upscaled_material.set_shader_parameter("status_diagram_verified",false)
@@ -597,6 +604,7 @@ func set_graphics_mode(mode: String) -> bool:
 	if mode in ["modern","tactical"] and not modern_available: return false
 	graphics_mode=mode
 	frontend_art.set_modern_art(graphics_mode in ["modern", "tactical"])
+	portrait_art.set_modern_art(graphics_mode in ["modern", "tactical"])
 	set_tactical_dynamics(Vector2.ZERO)
 	if _cached_source!=null:
 		set_frame(_cached_source,_cached_presentation,_cached_world,_cached_program)
@@ -626,6 +634,7 @@ func set_frame(source: Image, presentation: Dictionary, world: Texture2D, progra
 	material.set_shader_parameter("ega_upscaled",false)
 	instrument_art.pc_rounds_enabled=typography.hud_style!="tactical"
 	material.set_shader_parameter("modern_armour_palette",graphics_mode in ["modern","tactical"])
+	portrait_art.set_modern_art(graphics_mode in ["modern", "tactical"])
 	material.set_shader_parameter("tactical_armour",graphics_mode=="tactical")
 	var tactical_interior := graphics_mode=="tactical" and not tactical_art_textures.is_empty()
 	material.set_shader_parameter("tactical_interior",tactical_interior)

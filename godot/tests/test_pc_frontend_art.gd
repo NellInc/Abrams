@@ -11,6 +11,27 @@ var native := false
 var output: String
 var outlines = preload("res://tests/pc_outline_oracle.gd").new()
 
+class PortraitProbe extends RefCounted:
+	var requests: Array = []
+	func prepare(ids: Array) -> void:
+		requests.append(ids)
+
+func check_office_preparation() -> void:
+	var panel := Frontend.new()
+	var probe := PortraitProbe.new()
+	panel.vance = probe
+	panel.motion_enabled = true
+	var image := Image.create_empty(320,200,false,Image.FORMAT_RGB8)
+	panel.set_frame(image,{"name":"SIM"})
+	check(probe.requests.is_empty(),"direct SIM entry skips office texture preparation")
+	for program in ["START","BRIEF","END"]:
+		var before := probe.requests.size()
+		panel.set_frame(image,{"name":program})
+		check(probe.requests.size()==before+1 and "wilson:classic:0" in probe.requests.back(),"prepare office portraits in "+program)
+		panel.set_frame(image,{"name":"SIM"})
+		check(probe.requests.size()==before+1,"SIM does not advance background office uploads after "+program)
+	panel.free()
+
 func check(ok: bool, reason: String) -> void:
 	checks+=1
 	if not ok and errors.size()<20: errors.append(reason)
@@ -85,6 +106,7 @@ func render(source: Image, label: String) -> void:
 		"text":art.typography.runs.map(func(r):return r.text)})
 
 func run() -> void:
+	check_office_preparation()
 	var root_path := ProjectSettings.globalize_path("res://").trim_suffix("/").get_base_dir()
 	outlines.load_sources(root_path)
 	var args := OS.get_cmdline_user_args()
@@ -162,6 +184,7 @@ func run() -> void:
 			check(art.typography.runs.size()==3,"three fully displayed source dialogue lines decode")
 			var words: Array = art.typography.runs.map(func(r):return r.text.strip_edges())
 			check('"If we\'re gonna go down, lets do it' in words,"original dialogue words preserved exactly")
+			check(art._wilson_visible_dialogue()=='"If we\'re gonna go down, lets do it right!  Go out there and kick some major butt!"',"his words are read from the top line down")
 			var changed := source.duplicate()
 			changed.set_pixel(8,169,Color.MAGENTA)
 			art.typography.set_office_dialogue(changed,167)

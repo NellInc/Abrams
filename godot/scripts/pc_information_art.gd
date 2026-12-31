@@ -31,7 +31,17 @@ func clear() -> void:
 	visible = false
 	queue_redraw()
 
-func load_sources(root_path: String) -> bool:
+static func _illustration(path: String, digest: String, size: Vector2i, crew: Dictionary) -> Texture2D:
+	if not FileAccess.file_exists(path) or FileAccess.get_sha256(path) != digest: return null
+	var shared: Array = crew.get(path, [])
+	if not shared.is_empty() and shared[0] == digest and shared[1].get_size() == Vector2(size):
+		return shared[1]
+	var image := Image.load_from_file(path)
+	if image == null or image.get_size() != size: return null
+	image.generate_mipmaps()
+	return ImageTexture.create_from_image(image)
+
+func load_sources(root_path: String, crew: Dictionary = {}) -> bool:
 	clear(); catalog.clear(); textures.clear(); modern_textures.clear(); overlays.clear(); caption_fonts.clear()
 	_last_bytes.clear(); _last_fingerprint = ""; _last_full_sha = ""; _last_footer_sha = ""
 	var path := root_path.path_join("local-art/pc-information-v3/information.json")
@@ -44,11 +54,9 @@ func load_sources(root_path: String) -> bool:
 	for entry in data.entries:
 		for item in entry.get("layers",[entry]):
 			path = root_path.path_join("local-art/genesis/remastered/"+item.art)
-			if not FileAccess.file_exists(path) or FileAccess.get_sha256(path)!=item.art_sha256: return false
-			var image := Image.load_from_file(path)
-			if image==null or image.get_size()!=Vector2i(item.size[0],item.size[1]): return false
-			image.generate_mipmaps()
-			loaded[item.name] = ImageTexture.create_from_image(image)
+			var texture := _illustration(path,item.art_sha256,Vector2i(item.size[0],item.size[1]),crew)
+			if texture == null: return false
+			loaded[item.name] = texture
 		var items := []
 		for overlay in entry.get("overlays",[]):
 			items.append({"mesh":span_mesh(overlay.rects),"colour":Color8(overlay.rgb[0],overlay.rgb[1],overlay.rgb[2])})
@@ -58,10 +66,10 @@ func load_sources(root_path: String) -> bool:
 		caption_fonts.clear()
 		return false
 	catalog = data; textures = loaded
-	_load_modern_art(root_path)
+	_load_modern_art(root_path, crew)
 	return true
 
-func _load_modern_art(root_path: String) -> void:
+func _load_modern_art(root_path: String, crew: Dictionary) -> void:
 	modern_textures.clear()
 	var dir := root_path.path_join("local-art/pc-tactical-art-v1")
 	var manifest_path := dir.path_join("manifest.json")
@@ -78,17 +86,18 @@ func _load_modern_art(root_path: String) -> void:
 		"coax-topdown": "topdown_coax",
 		"cannon-topdown": "topdown_cannon",
 		"smoke-topdown": "topdown_smoke",
+		"crew-commander": "crew_commander",
+		"crew-gunner": "crew_gunner",
+		"crew-driver": "crew_driver",
+		"crew-loader": "crew_loader",
 	}
 	for key in mapping:
 		if not textures.has(key): continue
 		var entry = manifest.assets.get(mapping[key])
 		if not entry is Dictionary: continue
 		var path := dir.path_join(str(entry.get("file", "")))
-		if not FileAccess.file_exists(path) or FileAccess.get_sha256(path) != str(entry.get("sha256", "")): continue
-		var img := Image.load_from_file(path)
-		if img == null or Vector2(img.get_size()) != textures[key].get_size(): continue
-		img.generate_mipmaps()
-		modern_textures[key] = ImageTexture.create_from_image(img)
+		var texture := _illustration(path,str(entry.get("sha256", "")),Vector2i(textures[key].get_size()),crew)
+		if texture != null: modern_textures[key] = texture
 
 func set_modern_art(enabled: bool) -> void:
 	if modern_art_enabled != enabled:

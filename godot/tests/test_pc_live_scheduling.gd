@@ -55,6 +55,7 @@ class TestDraw extends Node3D:
 
 class TestFrame extends TextureRect:
 	var events: Array
+	var frontend_art = null
 	var world_enabled := true
 	var supplied_world := false
 	var graphics_mode := "ega"
@@ -106,6 +107,29 @@ class TestCoverAudio extends Node:
 class TestCover extends Control:
 	var active := false
 	func set_active(value: bool) -> void: active=value
+
+class TestPortrait extends Control:
+	var steps := 0
+	func advance(_delta: float, _voice: Dictionary, _caption: String, _motion: Dictionary) -> bool:
+		steps+=1
+		return false
+
+class PortraitFrame extends TextureRect:
+	var portrait_art := TestPortrait.new()
+	var frontend_art = null
+	var typography = null
+
+class TestColonel extends Node:
+	var voice := {}
+	func active_wilson_voice_state() -> Dictionary: return voice
+
+class TestNotes extends RefCounted:
+	func note_for(cue: String) -> Dictionary: return {"page":1} if cue=="wilson_classic_001" else {}
+
+class TestOffice extends RefCounted:
+	var vance := TestNotes.new()
+	var active := {"scene":"office"}
+	var page_seq := 1
 
 class SoakProbe extends "res://tests/test_pc_soak.gd":
 	# The actual presentation path is exercised separately in this suite.
@@ -360,9 +384,11 @@ func run() -> void:
 	audio_menu.queue_free();audio_menu=null
 	_choose_speed(1);set_keys([])
 	check_intro_controls(period)
+	check_page_waits(period)
 	check_cover_speed_reset()
 	check_timeline_reset_route()
 	check_graphics_switch_order()
+	check_portraits_behind_a_menu()
 	check_original_exit(period)
 
 	# Capture routes retain explicit batches and dispatch only after presentation.
@@ -611,6 +637,21 @@ func check_graphics_switch_order() -> void:
 	if not had_menu:
 		audio_menu.free();audio_menu=null
 
+func check_portraits_behind_a_menu() -> void:
+	# The original and its voices go on behind a menu and in an unfocused window, so the speaking men have to as well.
+	var saved_frame=tandem_frame;var saved_display=play_display;var saved_menu=audio_menu;var saved_play:=play_mode
+	var frame:=PortraitFrame.new()
+	audio_menu=preload("res://scripts/pc_play_menu.gd").new()
+	audio_menu.config_path="";audio_menu.quality_config_path=""
+	tandem_frame=frame;play_display=Control.new();play_mode=true
+	for state in [[true,{}],[true,{"open":true}],[false,{}]]:
+		audio_menu.window_focused=state[0];audio_menu.open_menus=state[1]
+		var before: int=frame.portrait_art.steps
+		_animate_portraits(0.02)
+		check(frame.portrait_art.steps==before+1,"portraits go on (window in front: %s, open menus: %s)"%state)
+	audio_menu.free();play_display.free();frame.portrait_art.free();frame.free()
+	tandem_frame=saved_frame;play_display=saved_display;audio_menu=saved_menu;play_mode=saved_play
+
 func check_timeline_reset_route() -> void:
 	# A load's restored sample restarts the cover route's root observation, and
 	# the idle cover never sends the guest a frame (Extras stays frozen).
@@ -724,6 +765,49 @@ func check_original_exit(period: float) -> void:
 	exited.sequence=900;check(not _original_exited(exited) and not closing,"comparison view never auto-closes on exit")
 	original_exit_since=-1
 	events.clear()
+
+func check_page_waits(period: float) -> void:
+	# The original may turn this page of Colonel Wilson's after one second; he needs longer.
+	var ask:=func() -> bool:
+		bridge.pending=false;elapsed=period
+		return _advance_live_frame()
+	var before=pc_audio
+	var colonel:=TestColonel.new()
+	pc_audio=colonel
+	tandem_frame.frontend_art=TestOffice.new()
+	colonel.voice={"cue":"wilson_classic_001","duration":60.0}
+	var asked:=0
+	while asked<120 and ask.call(): asked+=1
+	check(asked>=50 and asked<60,"the original runs on until just before it would turn his page: %d frames"%asked)
+	check(not ask.call(),"then his page waits")
+	set_keys([KEY_SPACE])
+	check(ask.call() and bridge.requests[-1].keys==["space"],"a key turns his page at once")
+	set_keys([])
+	check(not ask.call(),"and without one it still waits")
+	fast_forward=8
+	check(ask.call() and bridge.requests[-1].frames==8,"fast forward never waits")
+	fast_forward=1
+	colonel.voice={"cue":""}
+	check(ask.call(),"the original goes on when he has finished")
+	# A voice that comes in late still has only what is left of the page.
+	tandem_frame.frontend_art.page_seq+=1
+	for i in 20: ask.call()
+	colonel.voice={"cue":"wilson_classic_001","duration":60.0}
+	asked=20
+	while asked<120 and ask.call(): asked+=1
+	check(asked>=50 and asked<60,"a page is timed from when it comes up, not from his first word: %d frames"%asked)
+	for line in [["wilson_classic_001",-0.2,"a recording that is over holds nothing"],["wilson_classic_999",60.0,"a page without a known time never waits"]]:
+		tandem_frame.frontend_art.page_seq+=1
+		colonel.voice={"cue":""};ask.call()
+		colonel.voice={"cue":line[0],"duration":line[1]}
+		asked=0
+		while asked<120 and ask.call(): asked+=1
+		check(asked==120,line[2])
+	pc_audio=before
+	tandem_frame.frontend_art=null
+	colonel.free()
+	page_cue="";page_turns=INF
+	bridge.pending=false
 
 func check_intro_controls(period: float) -> void:
 	var directory:=ProjectSettings.globalize_path("res://").trim_suffix("/").get_base_dir()

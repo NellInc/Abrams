@@ -14,6 +14,10 @@ Third-party software and fonts retain their own licences. The application includ
 
 Optional free-pack sound design: Designed by [Bluezone Corporation](https://www.bluezone-corporation.com/). Its sound files retain the producer's licence and are not supplied as standalone recordings.
 
+The moving mouths, brows and eyelids of the portraits were drawn from this project's own paintings with [LivePortrait](https://github.com/KlingAIResearch/LivePortrait) (© 2024 Kuaishou Visual Generation and Interaction Center, MIT Licence), through the code of [Ditto](https://github.com/antgroup/ditto-talkinghead) (Apache Licence 2.0). Neither is included.
+
+How the words of their captions are said is taken from the CMU Pronouncing Dictionary, © 1993-2015 Carnegie Mellon University, under the licence in `LICENSES/CMUdict.txt`.
+
 The software is supplied as is, without warranty. Save states depend on the supported game and core versions. Back up your profile before upgrading.
 
 Dedicated to the memory of **David “Ming” Kenny**.

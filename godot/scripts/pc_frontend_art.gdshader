@@ -8,12 +8,9 @@ uniform sampler2D motor_pool : filter_linear, repeat_disable;
 uniform sampler2D aux_mask : filter_nearest, repeat_disable; // motor_mask during SIM, scene_mask during START/ANIM
 uniform bool motor_enabled = false;
 uniform bool scene_enabled = false;
-uniform sampler2D vance_arm_atlas : filter_linear_mipmap, repeat_disable; // 10x4 premultiplied RGBA Wilson right(1..36)+left(37..40) arm cels
+uniform sampler2D vance_arm_atlas : filter_linear_mipmap, repeat_disable; // premultiplied drawings of Wilson's right arm
 uniform vec4 u_v_arm_rect = vec4(74.0, 30.0, 78.0, 138.0);
-uniform vec4 u_v_arm_meta = vec4(0.0, 10.0, 4.0, 0.0); // x=tile_a (0=off), y=cols, z=rows, w=enabled
-uniform vec4 u_v_arm_blend = vec4(0.0, 0.0, 0.0, 0.0); // x=tile_b, y=blend_t [0..1]
-uniform vec4 u_v_larm_rect = vec4(168.0, 118.0, 62.0, 50.0);
-uniform vec4 u_v_larm_meta = vec4(0.0, 10.0, 4.0, 0.0); // x=tile_1based (37..40, 0=off), y=cols, z=rows, w=enabled
+uniform vec4 u_v_arm_meta = vec4(0.0, 8.0, 9.0, 0.0); // x=drawing (0=off), y=cols, z=rows, w=enabled
 #include "res://scripts/pc_vance_portrait.gdshaderinc"
 vec4 _sample_wilson_arm_tile(sampler2D tex, vec2 local_uv, float tile_1b, vec2 grid) {
 	float k = clamp(floor(tile_1b + 0.5) - 1.0, 0.0, max(grid.x * grid.y - 1.0, 0.0));
@@ -35,7 +32,7 @@ void fragment() {
 	float arm_desk_pin = smoothstep(0.95, 0.74, clamp(q.y, 0.0, 1.0));
 	vec2 rig_piv_a = vec2(0.50, u_comic_rig.w);
 	float roll_a = u_comic_rig.z * arm_desk_pin;
-	float scale_a = mix(1.0, max(u_comic_act.y, 0.96), arm_desk_pin);
+	float scale_a = mix(1.0, max(u_comic_lean, 0.96), arm_desk_pin);
 	float cr_a = cos(roll_a);
 	float sr_a = sin(roll_a);
 	vec2 dp_a = (q - rig_piv_a) / scale_a;
@@ -43,12 +40,7 @@ void fragment() {
 	vec2 p_rig = portrait_rect.xy + q_rig * portrait_rect.zw;
 	vec2 aq = (p_rig - u_v_arm_rect.xy) / max(u_v_arm_rect.zw, vec2(1e-6));
 	float in_arm = step(0.0, aq.x) * step(aq.x, 1.0) * step(0.0, aq.y) * step(aq.y, 1.0);
-	vec4 arm_cel_a = _sample_wilson_arm_tile(vance_arm_atlas, aq, max(u_v_arm_meta.x, 1.0), u_v_arm_meta.yz);
-	vec4 arm_cel_b = _sample_wilson_arm_tile(vance_arm_atlas, aq, max(u_v_arm_blend.x, 1.0), u_v_arm_meta.yz);
-	vec4 arm_cel = mix(arm_cel_a, arm_cel_b, clamp(u_v_arm_blend.y, 0.0, 1.0) * step(0.5, u_v_arm_blend.x));
-	vec2 laq = (p_rig - u_v_larm_rect.xy) / max(u_v_larm_rect.zw, vec2(1e-6));
-	float in_larm = step(0.0, laq.x) * step(laq.x, 1.0) * step(0.0, laq.y) * step(laq.y, 1.0);
-	vec4 larm_cel = _sample_wilson_arm_tile(vance_arm_atlas, laq, max(u_v_larm_meta.x, 37.0), u_v_arm_meta.yz);
+	vec4 arm_cel = _sample_wilson_arm_tile(vance_arm_atlas, aq, max(u_v_arm_meta.x, 1.0), u_v_arm_meta.yz);
 	if (scene_enabled && texture(aux_mask,UV).r < 0.5) result.a = 0.0;
 	if (motor_enabled) {
 		result=int(round(texture(aux_mask,UV).r*255.0))==8 ? texture(motor_pool,UV) : vec4(0.0);
@@ -68,14 +60,6 @@ void fragment() {
 			float arm_w = (1.0 - smoothstep(sx_lo, sx_hi, p_rig.x)) * in_arm;
 			body = mix(body, arm_cel, arm_w);
 			body_active = max(body_active, step(0.002, arm_w));
-		}
-		if (vance_enabled && u_v_larm_meta.w > 0.5 && u_v_larm_meta.x > 0.5) {
-			// Subtle left-arm desk-life overlay strictly below ribbons & left chest pocket (y>=122, x>=170)
-			float l_x_w = smoothstep(169.0, 175.0, p_rig.x);
-			float l_y_w = smoothstep(121.0, 127.0, p_rig.y);
-			float larm_w = l_x_w * l_y_w * in_larm;
-			body = mix(body, larm_cel, larm_w);
-			body_active = max(body_active, step(0.002, larm_w));
 		}
 		if (body_active > 0.5) {
 			result.rgb = body.rgb + result.rgb * (1.0 - body.a);

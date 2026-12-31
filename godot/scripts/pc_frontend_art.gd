@@ -71,6 +71,10 @@ var default_office: Texture2D
 var default_portraits: Array[Texture2D] = []
 var black_office: Texture2D
 var black_portraits: Array[Texture2D] = []
+var modern_classic_office: Texture2D
+var modern_classic_portraits: Array[Texture2D] = []
+var modern_black_office: Texture2D
+var modern_black_portraits: Array[Texture2D] = []
 var wilson_style := "classic"
 var black_wilson_available := false
 var active: Dictionary = {}
@@ -87,7 +91,9 @@ var typography = Typography.new()
 var flow_typography = Typography.new()
 var _print_type: Typography
 var original_cursor = OriginalCursor.new()
-var vance = VanceEngine.new()
+var default_vance = VanceEngine.new()
+var modern_vance = VanceEngine.new()
+var vance = default_vance
 var motion_enabled := false
 var vance_state: Dictionary = {}
 var _wilson_dialogue := ""
@@ -96,7 +102,7 @@ var _wilson_prev_pose := -1
 var _wilson_style_seen := ""
 var _wilson_clock := 0.0
 var _wilson_duration := 0.0
-var _wilson_seq := 0
+var page_seq := 0
 var _wilson_typing_age := 99.0
 var _wilson_fp_frames: Array = []
 var _wilson_fp_idx := -1
@@ -104,6 +110,7 @@ var _wilson_fp_dir := 0
 var _wilson_fp_step_t := 0.0
 var _wilson_fp_active := false
 var _wilson_voiced_this_line := false
+var _wilson_held := ""   # the feeling the recording closed on
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -155,13 +162,11 @@ func clear() -> void:
 	material.set_shader_parameter("scene_enabled",false)
 	material.set_shader_parameter("vance_enabled",false)
 	material.set_shader_parameter("u_v_arm_meta",Vector4.ZERO)
-	material.set_shader_parameter("u_v_arm_blend",Vector4.ZERO)
-	material.set_shader_parameter("u_v_larm_meta",Vector4.ZERO)
-	vance_state.clear()
+	vance_state = {}
 
 func reset_motion() -> void:
 	vance.reset_state()
-	vance_state.clear()
+	vance_state = {}
 	_wilson_dialogue = ""
 	_wilson_pose = -1
 	_wilson_prev_pose = -1
@@ -179,8 +184,6 @@ func reset_motion() -> void:
 		material.set_shader_parameter("vance_enabled", false)
 		material.set_shader_parameter("u_v_expr_mix", 0.0)
 		material.set_shader_parameter("u_v_arm_meta", Vector4.ZERO)
-		material.set_shader_parameter("u_v_arm_blend", Vector4.ZERO)
-		material.set_shader_parameter("u_v_larm_meta", Vector4.ZERO)
 	queue_redraw()
 
 func set_hud_style(style: String) -> void:
@@ -188,6 +191,9 @@ func set_hud_style(style: String) -> void:
 	flow_typography.set_hud_style(style)
 
 func load_sources(root_path: String) -> bool:
+	return load_with_crew(root_path, {})
+
+func load_with_crew(root_path: String, crew: Dictionary) -> bool:
 	clear()
 	catalog.clear()
 	portraits.clear()
@@ -195,6 +201,10 @@ func load_sources(root_path: String) -> bool:
 	default_portraits.clear()
 	black_office = null
 	black_portraits.clear()
+	modern_classic_office = null
+	modern_classic_portraits.clear()
+	modern_black_office = null
+	modern_black_portraits.clear()
 	black_wilson_available = false
 	material.set_shader_parameter("office", null)
 	_decoded.clear()
@@ -210,7 +220,7 @@ func load_sources(root_path: String) -> bool:
 	newspaper_art.load_sources(root_path)
 	map_art.load_sources(root_path)
 	splash_aftermath_art.load_sources(root_path)
-	information_art.load_sources(root_path)
+	information_art.load_sources(root_path, crew)
 	arming_panel.load_sources(root_path)
 	var path := root_path.path_join("local-art/pc-frontend-v1/office.json")
 	if not FileAccess.file_exists(path) or FileAccess.get_sha256(path)!=CATALOG_SHA: return false
@@ -234,13 +244,56 @@ func load_sources(root_path: String) -> bool:
 	default_office = textures[0]
 	default_portraits = portraits.duplicate()
 	black_wilson_available = _load_black_wilson(root_path)
-	vance.load_sources(root_path, [
+	_load_modern_wilson(root_path)
+	var wilson_keys := [
 		"wilson:classic:0", "wilson:classic:1", "wilson:classic:2", "wilson:classic:3", "wilson:classic:4", "wilson:classic:5",
 		"wilson:ega:0", "wilson:ega:1", "wilson:ega:2", "wilson:ega:3", "wilson:ega:4", "wilson:ega:5",
-	], true)
+	]
+	default_vance.load_sources(root_path, wilson_keys, true, "local-art/pc-vance-v1")
+	modern_vance.load_sources(root_path, wilson_keys, true, "local-art/pc-vance-modern-v1")
+	if not modern_classic_portraits.is_empty(): modern_vance.neutral_faces["wilson:classic:0"] = modern_classic_portraits[0]
+	if not modern_black_portraits.is_empty(): modern_vance.neutral_faces["wilson:ega:0"] = modern_black_portraits[0]
+	vance = modern_vance if (modern_art_enabled and modern_vance.loaded) else default_vance
 	_apply_wilson_style()
 	catalog = data
 	return true
+
+func _load_modern_wilson(root_path: String) -> void:
+	var tac_dir := root_path.path_join("local-art/pc-tactical-art-v1")
+	var mpath := tac_dir.path_join("manifest.json")
+	if not FileAccess.file_exists(mpath): return
+	var mdata = JSON.parse_string(FileAccess.get_file_as_string(mpath))
+	if not mdata is Dictionary or not mdata.get("assets") is Dictionary: return
+	var assets: Dictionary = mdata.assets
+	for style in ["classic", "ega"]:
+		var off_spec = assets.get("wilson_" + style + "_office")
+		if not off_spec is Dictionary: continue
+		var off_path := tac_dir.path_join(str(off_spec.get("file", "")))
+		if not FileAccess.file_exists(off_path) or FileAccess.get_sha256(off_path) != str(off_spec.get("sha256", "")): continue
+		var off_img := Image.load_from_file(off_path)
+		if off_img == null or off_img.get_size() != Vector2i(1586, 992): continue
+		var loaded: Array[Texture2D] = []
+		var ok := true
+		for p in 6:
+			var pspec = assets.get("wilson_" + style + "_" + str(p))
+			if not pspec is Dictionary: ok = false; break
+			var ppath := tac_dir.path_join(str(pspec.get("file", "")))
+			if not FileAccess.file_exists(ppath): ok = false; break
+			if FileAccess.get_sha256(ppath) != str(pspec.get("sha256", "")):
+				push_warning("Painted Wilson isn't used: %s no longer matches its manifest" % ppath.get_file())
+				ok = false
+				break
+			var pimg := Image.load_from_file(ppath)
+			if pimg == null or pimg.get_size() != Vector2i(int(pspec.size[0]), int(pspec.size[1])): ok = false; break
+			prepare_portrait(pimg)
+			loaded.append(ImageTexture.create_from_image(pimg))
+		if ok and loaded.size() == 6:
+			if style == "classic":
+				modern_classic_office = ImageTexture.create_from_image(off_img)
+				modern_classic_portraits = loaded
+			else:
+				modern_black_office = ImageTexture.create_from_image(off_img)
+				modern_black_portraits = loaded
 
 func _load_black_wilson(root_path: String) -> bool:
 	var office_path := root_path.path_join("local-art/genesis/remastered/" + BLACK_WILSON_OFFICE[0])
@@ -276,8 +329,17 @@ func set_wilson_style(style: String) -> bool:
 
 func _apply_wilson_style() -> void:
 	var use_black := wilson_style == "ega" and black_wilson_available and black_office != null and black_portraits.size() == default_portraits.size()
-	portraits = black_portraits.duplicate() if use_black else default_portraits.duplicate()
-	material.set_shader_parameter("office", black_office if use_black else default_office)
+	var use_mod_black := use_black and modern_art_enabled and modern_black_office != null and modern_black_portraits.size() == default_portraits.size()
+	var use_mod_classic := (not use_black) and modern_art_enabled and modern_classic_office != null and modern_classic_portraits.size() == default_portraits.size()
+	if use_mod_black:
+		portraits = modern_black_portraits.duplicate()
+		material.set_shader_parameter("office", modern_black_office)
+	elif use_mod_classic:
+		portraits = modern_classic_portraits.duplicate()
+		material.set_shader_parameter("office", modern_classic_office)
+	else:
+		portraits = black_portraits.duplicate() if use_black else default_portraits.duplicate()
+		material.set_shader_parameter("office", black_office if use_black else default_office)
 	if active.get("scene") == "office":
 		var pose := int(active.get("pose", -1))
 		if pose >= 0 and pose < portraits.size():
@@ -366,9 +428,18 @@ func _load_motor_pool(root_path: String) -> void:
 	motor_catalog=data
 
 func set_modern_art(enabled: bool) -> void:
+	var changed := modern_art_enabled != enabled
 	modern_art_enabled = enabled
 	if material is ShaderMaterial and default_motor_texture != null:
 		material.set_shader_parameter("motor_pool", modern_motor_texture if (enabled and modern_motor_texture != null) else default_motor_texture)
+	if changed:
+		vance = modern_vance if (enabled and modern_vance.loaded) else default_vance
+		_wilson_fp_frames = []
+		_wilson_fp_active = false
+		if material is ShaderMaterial:
+			material.set_shader_parameter("vance_enabled", false)
+			material.set_shader_parameter("u_v_arm_meta", Vector4.ZERO)
+		_apply_wilson_style()
 	information_art.set_modern_art(enabled)
 	intro_art.set_modern_art(enabled)
 	splash_aftermath_art.set_modern_art(enabled)
@@ -512,6 +583,13 @@ func print_place_names(target: Image, source: Image, presentation: Dictionary, p
 			at.x+=run.cell_size.x
 
 func set_frame(source: Image, program: Dictionary, presentation: Dictionary={}, paired_world: bool=false) -> bool:
+	# SIM can show the motor pool, but never Wilson's office. Even prepare([])
+	# can upload a finished texture. Resume that work on the next frontend frame.
+	if motion_enabled and program.get("name") != "SIM":
+		var wilson := "wilson:"+wilson_style
+		# The painted Wilson speaks with his first pose's face in all of them, so the other poses have no drawings of their own there.
+		vance.prepare([wilson+":0",wilson+":0|","arm:"+wilson_style,wilson+":0|stern",wilson+":1",wilson+":1|",wilson+":0|proud",wilson+":3",wilson+":3|",
+			wilson+":4",wilson+":4|stern",wilson+":5",wilson+":5|proud",wilson+":2","facepalm:"+wilson_style])
 	var restored := _set_art_frame(source,program,presentation)
 	if source==null or source.get_size()!=Vector2i(320,200) or source.get_format()!=Image.FORMAT_RGB8: return restored
 	if active.get("scene")=="intro": return restored # Its fitted credit lettering already owns these cells.
@@ -566,7 +644,8 @@ func _set_art_frame(source: Image, program: Dictionary, presentation: Dictionary
 	var prev_office: bool = active.get("scene") == "office"
 	var prev_pose := int(active.get("pose", -1))
 	var keep_vance: bool = prev_office and motion_enabled and vance.loaded and material is ShaderMaterial and bool(material.get_shader_parameter("vance_enabled"))
-	var prev_vance_state := vance_state.duplicate() if keep_vance else {}
+	var prev_vance_state := vance_state if keep_vance else {}
+	var prev_arm: Variant = material.get_shader_parameter("u_v_arm_meta") if keep_vance else null
 	clear()
 	if source==null or source.get_size()!=Vector2i(320,200):
 		intro_art.reset_shot()
@@ -644,7 +723,9 @@ func _set_art_frame(source: Image, program: Dictionary, presentation: Dictionary
 		material.set_shader_parameter("portrait_rect", WILSON_LOCKED_RECTS.get(pose_id, base_rect) if (keep_vance and pose_id == prev_pose) else base_rect)
 		material.set_shader_parameter("restored_height",float(h))
 		if keep_vance and pose_id == prev_pose:
+			# The original draws his page sixty times a second and his drawings change twenty-four times, so they stay on show.
 			material.set_shader_parameter("vance_enabled",true)
+			material.set_shader_parameter("u_v_arm_meta",prev_arm)
 			vance_state = prev_vance_state
 		if text_enabled: typography.set_office_dialogue(source,h)
 		visible = true
@@ -652,8 +733,11 @@ func _set_art_frame(source: Image, program: Dictionary, presentation: Dictionary
 	return false
 
 func _wilson_visible_dialogue() -> String:
+	# The runs come in the order in which overlaps are settled, newest first. He reads from the top line down.
+	var written: Array = typography.runs.duplicate()
+	written.sort_custom(func(a, b): return a.rect.position.y < b.rect.position.y)
 	var lines: PackedStringArray = []
-	for run in typography.runs:
+	for run in written:
 		var t := str(run.get("text", "")).strip_edges()
 		if not t.is_empty():
 			lines.append(t)
@@ -674,10 +758,8 @@ func advance(delta: float, voice_state: Dictionary = {}, dialogue_override: Stri
 		if material is ShaderMaterial and bool(material.get_shader_parameter("vance_enabled")):
 			material.set_shader_parameter("vance_enabled", false)
 			material.set_shader_parameter("u_v_arm_meta", Vector4.ZERO)
-			material.set_shader_parameter("u_v_arm_blend", Vector4.ZERO)
-			material.set_shader_parameter("u_v_larm_meta", Vector4.ZERO)
 			_restore_static_wilson_rect()
-			vance_state.clear()
+			vance_state = {}
 			queue_redraw()
 			return true
 		return false
@@ -687,7 +769,7 @@ func advance(delta: float, voice_state: Dictionary = {}, dialogue_override: Stri
 		if material is ShaderMaterial and bool(material.get_shader_parameter("vance_enabled")):
 			material.set_shader_parameter("vance_enabled", false)
 			_restore_static_wilson_rect()
-			vance_state.clear()
+			vance_state = {}
 			queue_redraw()
 			return true
 		return false
@@ -707,7 +789,7 @@ func advance(delta: float, voice_state: Dictionary = {}, dialogue_override: Stri
 		_wilson_style_seen = wilson_style
 		_wilson_clock = 0.0
 		_wilson_duration = VanceEngine.estimate_text_duration(dialogue)
-		_wilson_seq += 1
+		page_seq += 1
 		_wilson_typing_age = 0.0 if not dialogue.is_empty() else 99.0
 		_wilson_voiced_this_line = false
 		if style_changed:
@@ -752,17 +834,18 @@ func advance(delta: float, voice_state: Dictionary = {}, dialogue_override: Stri
 			_wilson_dialogue = dialogue
 			_wilson_clock = 0.0
 			_wilson_duration = VanceEngine.estimate_text_duration(dialogue)
-			_wilson_seq += 1
+			page_seq += 1
 			_wilson_typing_age = 0.0 if not dialogue.is_empty() else 99.0
 			_wilson_voiced_this_line = false
 	elif not dialogue.is_empty():
 		_wilson_clock += step_dt
 		_wilson_typing_age += step_dt
 
-	# Advance persistent reversible 7-cel facepalm cursor on exact anime twos (583ms total at any refresh rate!)
+	# Seven drawings take his hands to his face on twos (0.58 s at any refresh rate) and away again on ones:
+	# on some pages he speaks at once, and his mouth must be free by then.
 	var fp_transition_now := false
 	if _wilson_fp_active and not _wilson_fp_frames.is_empty() and material is ShaderMaterial:
-		var fp_dur := VanceEngine.ANIM_DT * 2.0
+		var fp_dur := VanceEngine.ANIM_DT * (2.0 if _wilson_fp_dir > 0 else 1.0)
 		if not pose_changed:
 			_wilson_fp_step_t += step_dt
 			while _wilson_fp_step_t >= fp_dur - 0.0005 and _wilson_fp_active:
@@ -795,41 +878,35 @@ func advance(delta: float, voice_state: Dictionary = {}, dialogue_override: Stri
 	var emo := VanceEngine.classify_text_emotion(dialogue, base_emotion, pose)
 	var expr_slot := VanceEngine.emotion_to_expr_slot(emo, "wilson")
 	var speech: Dictionary = {}
-	if pose == 2 or fp_transition_now:
-		# Facepalm pose or active 0<->2 raise/lower cel: suppress expression/mouth/eye/arm overlays atomically!
-		speech = {"active": false, "emotion": "frustrated", "mood": "office_stern", "edge_lock": false, "pose_changed": pose_changed, "prev_pose": _wilson_prev_pose, "fp_transition": fp_transition_now, "fp_sigh": fp_sigh_now}
-	elif bool(voice_state.get("playing", false)) and str(voice_state.get("cue", "")).begins_with("wilson"):
+	if bool(voice_state.get("playing", false)) and str(voice_state.get("cue", "")).begins_with("wilson"):   # from behind his hands as well
 		_wilson_voiced_this_line = true
 		var cue := str(voice_state.get("cue", ""))
 		var info := vance.cue_info(cue)
 		var spoken := str(info.get("text", voice_state.get("text", dialogue)))
 		var v_emo := str(info.get("emotion", emo))
+		_wilson_held = str(info.get("closing_emotion", v_emo))
 		speech = {
 			"active": true,
 			"line_id": "cue:" + cue,
 			"text": spoken,
 			"duration": maxf(float(info.get("duration", 0.0)), float(voice_state.get("duration", 0.0))),
 			"position": float(voice_state.get("position", 0.0)),
-			"cues": info.get("cues", []),
-			"words": info.get("words", []),
 			"energy": info.get("energy", []),
-			"sib": info.get("sib", []),
-			"tilt": info.get("tilt", []),
-			"pitch": info.get("pitch", []),
 			"emotion": v_emo,
 			"expr_slot": VanceEngine.emotion_to_expr_slot(v_emo, "wilson"),
 			"edge_lock": false,
 			"pose_changed": pose_changed,
 			"prev_pose": _wilson_prev_pose,
 		}
-	elif (not _wilson_voiced_this_line) and not dialogue.is_empty() and (_wilson_clock < _wilson_duration or _wilson_typing_age < 0.35):
+	elif pose == 2 or fp_transition_now:
+		speech = {"active": false, "emotion": "frustrated", "edge_lock": false, "pose_changed": pose_changed, "prev_pose": _wilson_prev_pose}
+	elif (not _wilson_voiced_this_line) and not bool(voice_state.get("due", false)) and not dialogue.is_empty() and (_wilson_clock < _wilson_duration or _wilson_typing_age < 0.35):
 		speech = {
 			"active": true,
-			"line_id": "wilson:%s:%d:%d" % [wilson_style, pose, _wilson_seq],
+			"line_id": "wilson:%s:%d:%d" % [wilson_style, pose, page_seq],
 			"text": dialogue,
 			"duration": maxf(_wilson_duration, _wilson_clock + 0.45),
 			"position": _wilson_clock,
-			"cues": [],
 			"emotion": emo,
 			"expr_slot": expr_slot,
 			"edge_lock": false,
@@ -837,8 +914,13 @@ func advance(delta: float, voice_state: Dictionary = {}, dialogue_override: Stri
 			"prev_pose": _wilson_prev_pose,
 		}
 	else:
+		if _wilson_voiced_this_line:
+			emo = _wilson_held
+			expr_slot = VanceEngine.emotion_to_expr_slot(emo, "wilson")
 		speech = {"active": false, "emotion": emo, "expr_slot": expr_slot, "edge_lock": false, "pose_changed": pose_changed, "prev_pose": _wilson_prev_pose}
 
+	speech["fp_transition"] = fp_transition_now   # his hands are over his face, or on their way
+	speech["fp_sigh"] = fp_sigh_now
 	vance_state = vance.apply_to_material(material as ShaderMaterial, key, delta, speech, true)
 	queue_redraw()
 	return true

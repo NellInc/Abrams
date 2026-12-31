@@ -1012,6 +1012,29 @@ func _reset_live_clock() -> void:
 	elapsed=-_live_callback_elapsed_seconds()
 	_live_process_credit_enabled=false
 
+## The original turns Colonel Wilson's page by itself, on 78 of his 199 speaking pages before his last word. The page now waits
+## for him (Nell, 26 December 2026): just before its time is up, no further frame is asked for until he has finished. A key turns
+## it at once, as ever, and where his voice is off the original's own time stands.
+var page_shown := -1        # his page on show, as the portrait counts them
+var page_frames := 0        # original frames asked for since it came up
+var page_cue := ""
+var page_turns := INF       # the original may turn it after this many
+var page_ends_msec := 0     # no recording holds the game longer than it lasts
+
+func _page_waits() -> bool:
+	var office=tandem_frame.frontend_art if tandem_frame else null
+	if office==null or office.active.get("scene")!="office" or not pc_audio or not pc_audio.has_method("active_wilson_voice_state"): return false
+	if office.page_seq!=page_shown:
+		page_shown=office.page_seq
+		page_frames=0
+	var voice: Dictionary=pc_audio.active_wilson_voice_state()
+	var cue:=str(voice.get("cue",""))
+	if cue!=page_cue:
+		page_cue=cue
+		page_turns=INF if cue.is_empty() else float(office.vance.note_for(cue).get("page",INF))*fps-6
+		page_ends_msec=Time.get_ticks_msec()+int(1000.0*float(voice.get("duration",0.0)))+200
+	return page_frames>=page_turns and Time.get_ticks_msec()<page_ends_msec
+
 func _advance_live_frame() -> bool:
 	if capture or closing or state_control_pending or not pending_state_command.is_empty() or bridge.pending or not bridge.failure.is_empty():
 		return false
@@ -1035,10 +1058,12 @@ func _advance_live_frame() -> bool:
 	# Sample current original keys once, never queue a second outstanding frame.
 	var held := Keyboard.held()
 	if audio_menu: held=audio_menu.game_keys(held)
+	if _page_waits() and held.is_empty() and fast_forward==1: return false
 	# Fast-forward changes wall-clock delivery only: the host still executes
 	# every original frame in order at its unchanged emulated CPU settings.
 	var sent: bool=bridge.step(fast_forward,held)
 	if sent:
+		page_frames+=fast_forward
 		# Work can cross the deadline after poll/decoding. Dispatch now, then
 		# subtract its credit so the next Godot delta cannot count it twice.
 		# Working if one exact source frame is sent, with no catch-up burst.
@@ -1508,8 +1533,8 @@ func _visible_crew_caption() -> String:
 	return " ".join(extra).strip_edges()
 
 func _animate_portraits(delta: float) -> void:
+	# A menu, or another window in front, stops neither the original nor its voices. The men go on too, or a mouth stands open.
 	if _frontdoor_blocked() or capture or closing or state_control_pending or not pending_state_command.is_empty() or not play_mode or tandem_frame==null or play_display==null: return
-	if audio_menu and (not audio_menu.window_focused or not audio_menu.open_menus.is_empty()): return
 	if fast_forward>1: return
 	var voice_state: Dictionary = pc_audio.active_voice_state() if pc_audio and pc_audio.has_method("active_voice_state") else {}
 	var changed := false

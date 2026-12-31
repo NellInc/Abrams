@@ -131,6 +131,7 @@ LICENSES = {
     **{'LICENSES/' + name: SOURCE / 'LICENSES' / name
        for name in ('Godot-4.8.json', 'Pyodide-MPL-2.0.txt',
                     'CPython-3.13.2.txt', 'Pillow-11.3.0.txt')},
+    'LICENSES/CMUdict.txt': ROOT / 'LICENSES/CMUdict.txt',
     'LICENSES/IBM-Plex-OFL.txt': ROOT / 'godot/assets/fonts/Plex-OFL.txt',
     'NOTICE.txt': ROOT / 'NOTICE.md',
 }
