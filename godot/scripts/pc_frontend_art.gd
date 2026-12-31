@@ -500,7 +500,7 @@ func print_place_names(target: Image, source: Image, presentation: Dictionary, p
 	_print_type.set_frame(source,mask,presentation)
 	_print_type.merge_frontend_runs(source,mask)
 	for run in _print_type.runs:
-		var words: String=Typography.display_run(run).text
+		var words: String=run.text
 		if words==run.text: continue
 		var box:=Rect2i(run.rect)
 		var at:=box.position

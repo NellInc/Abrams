@@ -36,6 +36,11 @@ static func encode(pressed: Array) -> Array:
 		if keys.size()==MAX_KEYS: break
 	return keys
 
+static var alternate_brake: int = KEY_PERIOD
+
+static func brake_label() -> String:
+	return {KEY_PERIOD:".", KEY_END:"END", KEY_BACKSLASH:"BACKSLASH"}.get(alternate_brake,"KP5")
+
 static func held() -> Array:
 	var tree := Engine.get_main_loop() as SceneTree
 	if tree: initialize(tree.root)
