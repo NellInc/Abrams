@@ -131,7 +131,7 @@ uniform vec3 dust : source_color = vec3(0.41,0.37,0.30);
 uniform vec3 mud : source_color = vec3(0.17,0.13,0.1);
 uniform float dust_reach = 1.4;
 uniform float dust_amount = 1.0;
-varying vec3 lp;
+varying vec3 local_place;
 varying vec3 paint_normal;
 varying mat3 local_view;
 // Bare light on steel: the sky's glow without its colour.
@@ -178,7 +178,7 @@ vec2 flecks(vec2 at,float wash,float grit,float more){
 }
 void vertex(){
  local_view=rigid_local ? mat3(MODELVIEW_MATRIX) : mat3(VIEW_MATRIX)*transpose(mat3(to_local));
- lp=rigid_local ? VERTEX : (to_local*(MODEL_MATRIX*vec4(VERTEX,1.0))).xyz;
+ local_place=rigid_local ? VERTEX : (to_local*(MODEL_MATRIX*vec4(VERTEX,1.0))).xyz;
  paint_normal=rigid_local ? NORMAL : normalize((to_local*(MODEL_MATRIX*vec4(NORMAL,0.0))).xyz);
 }
 void fragment(){
@@ -187,6 +187,19 @@ void fragment(){
  // Keep the authored interpolation everywhere inside the unit sphere.
  vec3 ln=paint_normal;
  if(has_finish) ln*=inversesqrt(max(1.0,dot(ln,ln)));
+ vec3 lp=local_place;
+ float spread=length(fwidth(ln));
+ // The two swept faces at the front of the turret. The far one is one flat plate, right out to its end.
+ bool swept=side_plate && lp.z < (has_finish && lp.x<0.0 ? -0.75 : -1.206) && abs(ln.z)>0.42 && ln.y>0.075 && abs(lp.x)>0.32;
+ bool far_cheek=has_finish && swept && lp.x<0.0;
+ float upturned=smoothstep(0.075,0.17,ln.y);
+ if(far_cheek){
+  // On the title it is seen at a slant. Draw it as another piece of the near cheek, laid out the way
+  // the picture shows it, so that its mud and grain look the same there instead of like bark.
+  vec2 sheet=vec2(-0.365*lp.x-0.218*lp.y,0.891*lp.y)+vec2(0.70,0.060);
+  lp=vec3(sheet.x+26.50,sheet.y,0.1774*sheet.x+0.2143*sheet.y-2.46);
+  ln=vec3(0.171,0.206,-0.963);
+ }
  vec3 colour=base_color;
  // Sun-faded and touched-up panels mottled with grime, projected onto each face's own
  // plane, then fine rolled-armour steel micro-pitting on every face orientation.
@@ -215,7 +228,6 @@ void fragment(){
  float pixel=length(fwidth(lp));
  // A small radius can turn through most of a highlight in one pixel.
  // Measure the geometric normal before any paint or grain perturbation.
- float spread=length(fwidth(ln));
  float unresolved=has_finish ? smoothstep(0.035,0.23,spread) : 0.0;
  float resolve=1.0-smoothstep(0.004,0.018,pixel);
  float wet_splat=smoothstep(0.85,0.98,fleck)*resolve;
@@ -296,20 +308,19 @@ void fragment(){
             +0.36*(1.0-smoothstep(0.0,0.060,top));
   colour=mix(colour,dust*1.13,(1.0-smoothstep(0.0,0.16,foot))*wash*0.32);
  }
- // On the title the far cheek is one flat plate, right out to its end.
- bool swept=side_plate && lp.z < (has_finish && lp.x<0.0 ? -0.75 : -1.206) && w.z>0.42 && ln.y>0.075 && abs(lp.x)>0.32;
  if(swept) {
-  float throat=lp.x>0.0 ? 0.401+0.272*(lp.y-0.124) : 0.32;
-  float top=lp.x>0.0 ? 0.706+lp.x*0.01 : 0.75;
-  float foot=lp.x>0.0 ? 0.109+lp.x*0.038 : 0.096;
-  float width=min(1.70+0.435*(top-lp.y)-abs(lp.x),abs(lp.x)-throat);
-  float depth=min(top-lp.y,lp.y-foot);
+  vec3 at=local_place;
+  float throat=at.x>0.0 ? 0.401+0.272*(at.y-0.124) : 0.32;
+  float top=at.x>0.0 ? 0.706+at.x*0.01 : 0.75;
+  float foot=at.x>0.0 ? 0.109+at.x*0.038 : 0.096;
+  float width=min(1.70+0.435*(top-at.y)-abs(at.x),abs(at.x)-throat);
+  float depth=min(top-at.y,at.y-foot);
   float bevel=1.0-smoothstep(0.0,0.018,width);
   float roll=1.0-smoothstep(0.0,0.019,depth);
-  NORMAL=normalize(NORMAL+local_view[0]*(sign(lp.x)*sign(abs(lp.x)-1.125)*bevel*0.83)
-                         +local_view[1]*(sign(lp.y-0.56)*roll*0.74));
+  NORMAL=normalize(NORMAL+local_view[0]*(sign(at.x)*sign(abs(at.x)-1.125)*bevel*0.83)
+                         +local_view[1]*(sign(at.y-0.56)*roll*0.74));
   edge=0.7*max(roll,bevel);
-  occlusion=0.34*(1.0-smoothstep(0.0,0.24,abs(lp.x)-throat));
+  occlusion=0.34*(1.0-smoothstep(0.0,0.24,abs(at.x)-throat));
  }
  if(lower_plate) {
   // A broken tide mark, damp at its base, with splash fans beside either track.
@@ -504,39 +515,29 @@ void fragment(){
     // earth on the side facing the viewer, as in the painted cover.
     float crown=smoothstep(0.20,0.74,lp.y);
     ALBEDO*=mix(vec3(0.62,0.45,0.39),vec3(0.841,0.604,0.507),crown);
-    if(lp.x<0.0){
-     float falloff=smoothstep(0.38,1.64,-lp.x);
-     ALBEDO*=mix(vec3(0.52,0.40,0.36),vec3(0.15,0.14,0.14),falloff);
-     EMISSION*=0.47;
-    }
     float dust_edge=smoothstep(0.693,0.722,lp.y);
     ALBEDO+=vec3(0.168,0.138,0.125)*dust_edge*grit;
-    // The far cheek is seen at a slant. Its mud is spaced wider across than down, so
-    // that it looks the same size as the near cheek's instead of like upright fibres.
-    vec2 sheet=lp.x>0.0 ? lp.xy : lp.xy*vec2(0.31,0.93);
-    float seen=lp.x>0.0 ? resolve : 0.6*(1.0-smoothstep(0.004,0.018,0.35*pixel));
-    if(lp.x<0.0) grit=grains(sheet*55.0);
-    float pock=fbm(sheet*14.0+fbm(sheet*4.0)*2.0);
+    float pock=fbm(lp.xy*14.0+fbm(lp.xy*4.0)*2.0);
     // Dried mud on the cast surface, turned off the vertical.
-    vec2 slant=mat2(vec2(0.85,0.52),vec2(-0.52,0.85))*sheet;
+    vec2 slant=mat2(vec2(0.85,0.52),vec2(-0.52,0.85))*lp.xy;
     slant+=vec2(0.044,0.027)*(vec2(pock,wash)-0.5);
     float clay=fbm(slant*vec2(11.0,38.0)+1.76*pock);
     float broken=noise((slant*vec2(47.0,79.0))+2.34*clay);
     float crumb=smoothstep(0.652,0.793,0.55*broken+0.45*clay);
     ALBEDO*=0.752+0.305*clay+0.127*broken;
-    float return_light=smoothstep(1.314,1.762,lp.x+0.088*clay);
+    float return_light=far_cheek ? 0.0 : smoothstep(1.314,1.762,lp.x+0.088*clay);
     EMISSION+=vec3(0.099,0.081,0.059)*return_light*(0.52+0.65*clay);
-    EMISSION+=vec3(0.072,0.064,0.059)*crumb*seen;
+    EMISSION+=vec3(0.072,0.064,0.059)*crumb*resolve;
     EMISSION+=vec3(0.059,0.039,0.015)*(0.57+0.455*pock);
     ALBEDO*=vec3(1.04,1.045,0.932);
     ALBEDO*=0.79+0.30*pock+0.096*grit;
-    EMISSION+=vec3(0.124,0.106,0.088)*smoothstep(0.73,0.933,grit)*smoothstep(0.39,0.72,pock)*seen;
+    EMISSION+=vec3(0.124,0.106,0.088)*smoothstep(0.73,0.933,grit)*smoothstep(0.39,0.72,pock)*resolve;
     // Fine, crossing dragged marks are anchored to the sloping
     // sheet. A film of dried clay gathers on the lee side of each.
     float scrape=noise(vec2(slant.y-0.12*slant.x,slant.x)*vec2(18.0,115.0)+0.511*clay);
     float stroke=smoothstep(0.702,0.871,scrape)*(1.0-smoothstep(0.36,0.65,broken));
     float nick=1.0-smoothstep(0.025,0.097,abs(broken-0.67));
-    EMISSION+=vec3(0.069,0.064,0.051)*(stroke+nick*0.221)*seen;
+    EMISSION+=vec3(0.069,0.064,0.051)*(stroke+nick*0.221)*resolve;
     ALBEDO*=0.94+0.099*scrape;
     EMISSION+=vec3(0.078,0.077,0.079)*dust_edge*clay;
     float skyline=smoothstep(0.684,0.728,lp.y)*smoothstep(0.41,0.61,lp.x);
@@ -551,19 +552,17 @@ void fragment(){
     float cross_mark=noise(vec2(drag.x-0.34*drag.y,3.41*drag.y+0.62*drag.x)+drip*0.73);
     float cut=abs(mix(mark,cross_mark,smoothstep(0.41,0.58,pock))-0.561);
     float exposed=smoothstep(0.306,0.723,0.69*grit+0.31*clay);
-    float dash=(1.0-smoothstep(0.013,0.102,cut))*seen*exposed;
+    float dash=(1.0-smoothstep(0.013,0.102,cut))*resolve*exposed;
     // A little cooler at the folded return, warmer low on the sloping face.
-    float return_stain=smoothstep(1.41,1.714,lp.x+0.249*(pock-0.5));
+    float return_stain=far_cheek ? 0.0 : smoothstep(1.41,1.714,lp.x+0.249*(pock-0.5));
     float lowlight=smoothstep(0.12,0.176,lp.y)*(1.0-smoothstep(0.281,0.69,lp.y));
     float body=lowlight*(1.0-return_stain)*smoothstep(0.227,0.471,lp.x);
     EMISSION+=vec3(0.106,0.093,0.075)*dash;
-    float curls=seen*max(crumb,max(stroke,smoothstep(0.73,0.933,grit)*smoothstep(0.39,0.72,pock)));
+    float curls=resolve*max(crumb,max(stroke,smoothstep(0.73,0.933,grit)*smoothstep(0.39,0.72,pock)));
     mudded=max(0.42*smoothstep(0.50,0.64,0.55*pock+0.45*clay),0.95*max(dash,curls));
     EMISSION+=vec3(0.042,0.023,0.009)*body*(0.57+clay);
     EMISSION*=vec3(1.022,0.996,0.982)*(1.0-0.16*return_stain);
     ALBEDO*=vec3(0.925,0.904,0.857)*(1.0-0.149*dash-0.12*return_stain);
-    // No lamp reaches the far cheek, so the light and dark of its dirt are drawn in.
-    if(lp.x<0.0) EMISSION*=1.0+0.9*(0.45*clay+0.30*pock+0.25*broken-0.5);
    }
   }
  }
@@ -930,8 +929,7 @@ void fragment(){
   vec2 flight=axis.x>0.5 ? vec2(0.80,0.60) : (axis.y>0.5 ? vec2(0.0,1.0) : normalize(vec2(sign(lp.x)*-0.35,0.94)));
   // Plates seen at a slant get theirs spaced wider along than down, so that they look the same size there.
   vec2 even=plate;
-  if(swept && lp.x<0.0) even=lp.xy*vec2(0.31,0.93);
-  else if(axis.x>0.5) even=vec2(0.52*lp.z,1.2*lp.y);
+  if(axis.x>0.5) even=vec2(0.52*lp.z,1.2*lp.y);
   else if(axis.y>0.5) even=vec2(lp.x,0.45*lp.z);
   float veiled=smoothstep(0.10,0.34,dot(normalize(local_view*ln),VIEW));
   const mat2 turn_b=mat2(vec2(0.84,0.54),vec2(-0.54,0.84));
@@ -977,6 +975,11 @@ void fragment(){
   if(lower_plate && w.x>0.9 && lp.y<1.17) value*=0.25; // its ends stand in the shade of the tracks
   ALBEDO*=value;
   EMISSION*=value;
+ }
+ if(far_cheek){
+  // It stands in the shade: the near cheek as it looks in its own light, but darker.
+  EMISSION=0.72*upturned*(EMISSION+vec3(0.87,0.86,0.99)*ALBEDO);
+  ALBEDO*=0.10;
  }
  RIM=lower_plate && has_finish ? 0.0 : 0.055;
  RIM_TINT=0.78;
