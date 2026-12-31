@@ -304,7 +304,7 @@ func _check_audio(root_path: String) -> void:
 	check(audio.active_voice_cue == "" and audio.active_voice_speaker == -1, "reset_timeline clears voice attribution")
 	audio.queue_free()
 
-## A soft line of Wilson's is no longer lost after a loud one, and a volume slider moved while he speaks leaves him at his level.
+## A soft line is no longer lost after a loud one, and a volume slider moved while somebody speaks leaves him at his level.
 func _check_levels(audio: Node) -> void:
 	var levels: Array = []
 	for style: String in audio.wilson_manifest.banks:
@@ -320,6 +320,19 @@ func _check_levels(audio: Node) -> void:
 	audio.set_mix(audio.mix)
 	check(audio.wilson_player.playing and is_equal_approx(audio.wilson_player.volume_db, level), "a volume slider moved while Wilson speaks leaves him at his level")
 	audio.clear_wilson_dialogue()
+	# Thirteen of the crew's recordings are much quieter than the rest (tests/test_pc_crew_voice.py measures them all).
+	var own: AudioStream = audio.get_stream("voice_pc_out_of_fuel")
+	var lift := func() -> float: return audio.voice.volume_db - linear_to_db(audio.volume * audio.voice_volume * 0.8)
+	audio.muted = false                          # stop_all() left the original's mute on
+	audio.speak_attributed("pc_out_of_fuel", 2, "we are out of fuel")
+	check(audio.voice.playing and is_equal_approx(lift.call(), audio.QUIET_CALLS.pc_out_of_fuel if audio.voice.stream == own else 0.0), "a quiet recording of the crew's is played louder")
+	audio.voice.stream = own
+	audio.set_mix(audio.mix)
+	check(is_equal_approx(lift.call(), audio.QUIET_CALLS.pc_out_of_fuel), "a volume slider moved while he speaks leaves it so")
+	audio.voice.stream = audio.get_stream("voice_pc_hit_zero_four_three")
+	audio.set_mix(audio.mix)
+	check(is_zero_approx(lift.call()), "another reading of the line keeps its own level")
+	audio.voice.stop()
 
 func _check_crew_portraits(root_path: String, sets: Array) -> void:
 	# 5. Crew portrait integration (headless + native GPU QA)

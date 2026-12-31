@@ -1,8 +1,13 @@
+import array
 import copy
 import hashlib
 import json
+import math
 from pathlib import Path
+import re
+import statistics
 import unittest
+import wave
 from tools.pc_crew_voice import CrewBarks,SCRIPT,BEARINGS,DAMAGE,WARNINGS
 from tools.install_pc_crew_voice import check_take
 from tools.generate_crew_voice import validate_wav
@@ -252,6 +257,31 @@ class CrewTests(unittest.TestCase):
             actual=validate_wav((folder/f'voice_{cue}.wav').read_bytes())
             for key,value in actual.items():self.assertEqual(entry[key],value)
             check_take(entry,entry['transcript_qa'],entry['number_delivery_qa'])
+
+
+def loudness(path):
+    """How loud a recording is where somebody speaks, in dB under full scale: its tenths of a second within 20 dB of the loudest one."""
+    with wave.open(str(path)) as f:
+        assert (f.getsampwidth(),f.getnchannels())==(2,1),path.name
+        pcm=array.array('h',f.readframes(f.getnframes()));n=f.getframerate()//10
+    power=[sum(v*v for v in pcm[i:i+n])/n for i in range(0,len(pcm)-n+1,n)]
+    spoken=[p for p in power if p>max(power)/100]
+    return 10*math.log10(sum(spoken)/len(spoken)/32768**2)
+
+
+class LevelTests(unittest.TestCase):
+    def test_no_line_of_the_crew_is_lost_among_the_others(self):
+        source=(ROOT/'godot/scripts/pc_audio.gd').read_text(encoding='utf-8')
+        lifts=json.loads(re.search(r'const QUIET_CALLS := (\{.*?\})',source,re.S)[1])
+        folder=ROOT/'godot/assets/audio'
+        # What the original game can have them say. The other recordings belong to the Calibration Range.
+        lines=[*folder.glob('voice_pc_*.wav'),*(folder/f'voice_{cue}.wav' for cue in ('on_the_way','loaded','smoke'))]
+        level={p.stem[6:]:loudness(p) for p in lines}
+        self.assertEqual(len(level),452)
+        middle=statistics.median(level.values())
+        self.assertEqual(sorted(c for c in level if level[c]<middle-4),sorted(lifts),'the lines that are too quiet, and those that are played louder')
+        for cue,lift in lifts.items():
+            with self.subTest(cue=cue):self.assertAlmostEqual(level[cue]+lift,middle-2.5,delta=.06)
 
 
 if __name__=='__main__':unittest.main()

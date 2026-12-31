@@ -12772,3 +12772,24 @@ up to three pixels of 320 x 200 high, the one place in the popup that still look
 `git revert` takes it back after the entries below it, newest first. By itself Git stops at this file, which they share.
 
 Working if: `test_pc_portrait_art.gd -- --native` reports 0 errors.
+
+## 2026-12-31: The crew's quietest lines are heard
+
+Colonel Wilson's lines were brought closer together in loudness, and nobody had measured the crew's. Of the 452 recordings they speak in the original game, 439 lie
+within 4 dB of the middle one. Thirteen lay 4 to 8 dB under it: "we are out of fuel", "Sir, that slope is too steep.", "Sir, the M1 is not amphibious.",
+"Main Gun damaged", the loader's "Up!" and eight more. Several of them say why the tank does not do what it is told.
+
+* **Each of the thirteen is played 1.9 to 5.4 dB louder** (`QUIET_CALLS` in `pc_audio.gd`) and lies 2.5 dB under the middle then. No recording is changed, and no
+  other line in the original game.
+* **This changes a mix that Nell had accepted** (`docs/pc-audio-mix.md`), and nobody has listened to it yet, only measured it. The thirteen lines stand before and after
+  one another in `artifacts/vance-portraits-20261231/quiet-lines.wav`, as loud as the game plays them.
+* **Left as they are:** two calls of the Calibration Range, "Good hit." and "Moving.", whose first readings lie 6 dB under the middle. The range has its own sound
+  script (`godot/scripts/audio.gd`), and another session has unfinished work in it.
+* **Another reading of the same line** has a level of its own and is left alone.
+* **Tests:** `tests/test_pc_crew_voice.py` measures all 452. It names the lines that are too quiet and fails without the change. In the
+  game: the sound part of `test_pc_vance_portraits.gd` 67 checks, `test_pc_audio.gd` 924, `test_pc_audio_mix.gd` 904 and `test_pc_audio_limiter.gd` 33, all with
+  0 errors, on the committed files and nothing else.
+
+`git revert` takes it back by itself, as long as no other entry stands below this one.
+
+Working if: `python3 -m unittest tests.test_pc_crew_voice.LevelTests` passes, and `test_pc_vance_portraits.gd` reports 0 errors.

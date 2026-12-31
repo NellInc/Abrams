@@ -206,7 +206,7 @@ func set_mix(settings: Dictionary) -> bool:
 	# Adjust existing streams immediately, without replaying consumed events or
 	# changing the original mute gate, frame sequence, source channels or clocks.
 	refresh_effect_gains()
-	voice.volume_db=linear_to_db(maxf(0.00001,volume*voice_volume*0.8))
+	_level_voice()
 	if is_instance_valid(wilson_player):
 		wilson_player.volume_db=_wilson_volume_db()
 	if volume*voice_volume==0:
@@ -531,12 +531,25 @@ func effect_gain(cue: String) -> float:
 	if cue=="rocketlaunch": return volume*effects_volume*0.6*float(mix.get("missileflight",100))/100.0
 	return super.effect_gain(cue)
 
+## Of the 452 recordings the crew speak in the original game, thirteen lie 4 to 8 dB under the middle one ("we are out of fuel"). Each is
+## played this much louder, in dB, which leaves it 2.5 dB under the middle. tests/test_pc_crew_voice.py measures them all.
+const QUIET_CALLS := {"pc_out_of_fuel": 5.4, "pc_slope_too_steep": 4.7, "pc_not_amphibious": 3.7, "pc_radio_complete": 2.8, "pc_mission_n": 2.8,
+	"pc_destroyed_e": 2.6, "pc_destroyed_k": 2.6, "pc_destroyed_q": 2.6, "pc_speed_a": 2.5, "pc_radio_abort": 2.3, "loaded": 2.2,
+	"pc_destroyed_r": 2.0, "pc_main_gun_damaged": 1.9}
+
+func _level_voice() -> void:
+	if not is_instance_valid(voice): return
+	# Only the recording that was measured: another reading of the same line has a level of its own.
+	var quiet: bool = QUIET_CALLS.has(last_voice) and voice.stream == get_stream("voice_" + last_voice)
+	voice.volume_db = linear_to_db(maxf(0.00001, volume * voice_volume * 0.8)) + (float(QUIET_CALLS[last_voice]) if quiet else 0.0)
+
 func speak(cue: String) -> void:
 	if not transport_muted and not focus_muted and not source_paused:
 		active_voice_cue=cue
 		active_voice_speaker=-1
 		active_voice_text=""
 		super.speak(cue)
+		_level_voice()
 
 func speak_attributed(cue: String, speaker: int, text: String = "") -> void:
 	if not transport_muted and not focus_muted and not source_paused:
@@ -557,6 +570,7 @@ func speak_attributed(cue: String, speaker: int, text: String = "") -> void:
 					last_combat_impulse_ms = now_ms
 					last_combat_impulse_strength = 0.95
 		super.speak(cue)
+		_level_voice()
 
 func active_combat_impulse() -> Dictionary:
 	if last_combat_impulse_ms < 0 or last_combat_impulse_kind.is_empty():
