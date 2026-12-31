@@ -141,10 +141,10 @@ void vertex(){
  VERTEX+=normalize(VERTEX-eye)*0.018*CUSTOM0.w;
 }
 void fragment(){
- // A touch softer than the pictures allow, so that the men sit in the same air as the tank.
- vec3 colour=texture(colour_map,UV,0.35).rgb;
+ // A touch sharper than the screen asks for: the title's brush leaves the men alone.
+ vec3 colour=texture(colour_map,UV,-0.35).rgb;
  vec3 surface=texture(surface_map,UV).rgb;
- vec3 n=normalize(rest_to_view*(texture(normal_map,UV,0.35).rgb*2.0-1.0));
+ vec3 n=normalize(rest_to_view*(texture(normal_map,UV,-0.35).rgb*2.0-1.0));
  bool head=UV.x<0.5;
  float skin=head ? surface.b : 0.0;
  float leather=head ? 0.0 : surface.b;
@@ -298,6 +298,7 @@ void light(){
 
 var materials: Array[ShaderMaterial] = []
 var nodes: Array[MeshInstance3D] = []
+var collars := PackedVector3Array([Vector3.ZERO,Vector3.ZERO])
 var _men: Array[Dictionary] = []
 var _rows: Image
 var _texture: ImageTexture
@@ -420,6 +421,7 @@ func pose(time: float, joints: Array, flex: Vector2, support: Vector2, spread: V
 		head.basis = head.basis.orthonormalized()
 		_set_row(i,0,torso)
 		var collar: Vector3 = torso*man.neck
+		collars[i] = collar
 		for k in NECK_STEPS.size():
 			_set_row(i,1+k,_about(_between(torso.basis,head.basis,NECK_STEPS[k]),man.neck,collar))
 		_set_row(i,HEAD,head)

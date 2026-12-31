@@ -58,6 +58,7 @@ const FINISH_SHA := "b2b289c8ea6172f8b15eb72399ff7cb5bbe86a110092a6765a8fada50cd
 var _finish: Dictionary = {}
 var _dressed: Node3D
 var _print: CanvasLayer
+var _brush: ShaderMaterial
 
 # The private artwork is optional. Keep the procedural scene for source-only builds.
 static var _surface_plate: Texture2D
@@ -118,6 +119,7 @@ func _load_finish() -> Dictionary:
 const PRINT_SHADER := """shader_type canvas_item;
 render_mode unshaded;
 uniform sampler2D scene : hint_screen_texture, filter_linear, repeat_disable;
+uniform vec4 men[2]; // where each man is on the sheet, middle and reach; no reach, no man
 float hash(vec2 p){
  vec3 t=fract(p.xyx*vec3(0.1031,0.1030,0.0973));
  t+=dot(t,t.yzx+33.33);
@@ -136,9 +138,16 @@ void fragment(){
  // Small angled dabs break up the cloud edges and the loose earth.
  // Keep the faces and the dark silhouette clear of the coarser grain.
  vec2 paper=mat2(vec2(0.819,0.574),vec2(-0.574,0.819))*sheet;
+ // The brush is wide enough to paint out an eye or a seam, so it leaves the two men alone.
+ float fine=0.0;
+ for(int i=0;i<2;i++){
+  vec2 away=(p-men[i].xy)/max(men[i].zw,vec2(0.000001));
+  fine=max(fine,1.0-smoothstep(0.62,1.0,dot(away,away)));
+ }
+ float broad=1.0-fine;
  float brush=noise(paper*vec2(0.137,0.257));
  float dirt=smoothstep(0.681,0.959,p.y);
- vec2 q=(vec2(brush,noise(paper*vec2(0.212,0.14)+50.4))-0.5)*px*(0.217+2.63*dirt);
+ vec2 q=(vec2(brush,noise(paper*vec2(0.212,0.14)+50.4))-0.5)*px*(0.217+2.63*dirt)*broad;
  float radius=clamp(h/880.0,0.64,2.0)*(0.748+0.23*dirt);
  vec2 d=px*max(radius,1.0);
  vec2 b=vec2(-d.x,d.y);
@@ -180,7 +189,7 @@ void fragment(){
  float edge=smoothstep(0.075,0.235,span);
  float relief=smoothstep(0.043,0.15,lum)*(1.0-edge);
  relief*=1.0-smoothstep(0.07,0.19,abs(lum-dot(lit,luma)));
- vec3 wash=mix(c,nearby,0.439+0.113*dirt-0.106*relief);
+ vec3 wash=mix(c,nearby,(0.439+0.113*dirt-0.106*relief)*broad);
  wash+=(0.049+0.116*relief)*clamp(wash-lit,vec3(-0.24),vec3(0.24));
  // Cover subpixel strokes with a compact tent even at small sizes.
  // Keep this spatial: no trail on a moving silhouette or a paused frame.
@@ -193,7 +202,7 @@ void fragment(){
  vec3 ring=(texture(scene,at+u).rgb+texture(scene,at-u).rgb+
             texture(scene,at+v).rgb+texture(scene,at-v).rgb)*0.25;
  float glint=smoothstep(0.032,0.145,max(span,abs(lum-dot(ring,luma))));
- wash=mix(wash,mix(tent,ring,0.46),glint);
+ wash=mix(wash,mix(tent,ring,0.46),glint*mix(1.0,0.25,fine));
  wash+=vec3(0.129,0.081,0.057)*max(lit-wash,vec3(0.0));
  // The printed blacks carry a warm, faintly mottled base. Round off
  // the very bottom of the curve without lifting the painted midtones.
@@ -735,14 +744,28 @@ func _print_finish() -> void:
 	add_child(_print)
 	var shader := Shader.new()
 	shader.code = PRINT_SHADER
-	var surface := ShaderMaterial.new()
-	surface.shader = shader
+	_brush = ShaderMaterial.new()
+	_brush.shader = shader
 	var paper := ColorRect.new()
 	paper.color = Color.TRANSPARENT
 	paper.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	paper.material = surface
+	paper.material = _brush
 	_print.add_child(paper)
 	paper.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+# Tell the printed brush where the two men are, from their collars to a little past their elbows.
+func _spare_men(vehicle: Node3D, camera: Camera3D, size: Vector2) -> void:
+	if _brush == null: return
+	var spots := PackedVector4Array([Vector4.ZERO,Vector4.ZERO])
+	var collars: Array[Vector3] = vehicle.title_collars()
+	for i in mini(collars.size(),spots.size()):
+		var at := camera.global_transform.affine_inverse()*collars[i]-Vector3(0.0,0.02,0.0)
+		var depth := -at.z/camera.near
+		if depth<=1.0: continue
+		var sheet := Vector2(size.x/size.y,1.0)*camera.size*depth
+		var middle := (Vector2(at.x,at.y)-camera.frustum_offset*depth)/sheet
+		spots[i] = Vector4(0.5+middle.x,0.5-middle.y,0.62/sheet.x,0.50/sheet.y)
+	_brush.set_shader_parameter("men",spots)
 
 func set_active(active: bool) -> void:
 	if not active and is_instance_valid(_dressed):
@@ -845,6 +868,7 @@ func pose(vehicle: Node3D, camera: Camera3D, size: Vector2) -> void:
 	var drift := maxf(0.0,AXIS.x+focal*tip.x/(-tip.z)-1014.0+0.75*recovery*recovery)
 	camera.frustum_offset.x += camera.near/focal*drift*drift/(drift+2.2)
 	_lamp_mount.transform = Transform3D(vehicle.basis,vehicle.position-position)
+	_spare_men(vehicle,camera,size)
 
 func _ground() -> void:
 	var plane := PlaneMesh.new()

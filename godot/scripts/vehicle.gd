@@ -2901,6 +2901,13 @@ func _seat_title_crew() -> void:
 	for node in crew.get_children():
 		if node is MeshInstance3D and node.skin == _portrait_skin: node.visible = false
 
+# Where the two sculpted men's collars are in the world, for the cover's printed brush.
+func title_collars() -> Array[Vector3]:
+	var at: Array[Vector3] = []
+	if _title_crew != null:
+		for collar: Vector3 in _title_crew.collars: at.append(crew.global_transform*collar)
+	return at
+
 func _title_joints() -> Array:
 	var move := func(bind: int) -> Transform3D:
 		return crew_rig.get_bone_global_pose(_portrait_skin.get_bind_bone(bind))*_portrait_skin.get_bind_pose(bind)
