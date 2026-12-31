@@ -28,6 +28,12 @@ const TUCK := 0.35
 const RELEASE := 0.14
 # How far the near hand is on its way to the ear while one body dissolves into the other.
 const TAKE_OVER := {"chief":Vector2(0.42,0.60),"loader":Vector2(0.54,0.72)}
+# The loader leans on the roof with both gloves in view: how high his collar is at most, how much of his old
+# sinking is left, and for each hand where the wrist rests, how it is turned and tipped, and where its elbow leads.
+const TALL := 1.16
+const SINK := 0.45
+const PLANTED := [{"at":Vector3(-0.555,0.960,-0.235),"turn":34.0,"tip":6.0,"lead":Vector3(1.0,-0.35,0.25)},
+	{"at":Vector3(-0.80,0.940,-0.10),"turn":-22.0,"tip":6.0,"lead":Vector3(-1.0,-0.35,0.20)}]
 const LISTEN := {"chief":[10.03,10.91,11.66,12.49],"loader":[2.27,3.08,4.09,4.91]}
 # How the title's light sits on each man. `sky_share`: the sky's glow along the edges of cloth, headgear,
 # skin and gloves. `ember`: firelight in his shadows. `screen`: between these heights the open hatch keeps
@@ -470,6 +476,11 @@ func pose(time: float, joints: Array, flex: Vector2, support: Vector2, spread: V
 		var head: Transform3D = old[1]*man.head
 		torso.basis = torso.basis.orthonormalized()
 		head.basis = head.basis.orthonormalized()
+		var rise := Vector3.ZERO
+		if not chief:
+			rise.y = maxf(0.0,(1.0-SINK)*(TALL-(torso*man.neck).y))
+			torso.origin += rise
+			head.origin += rise
 		_set_row(man.first,torso)
 		var collar: Vector3 = torso*man.neck
 		collars[i] = collar
@@ -485,6 +496,7 @@ func pose(time: float, joints: Array, flex: Vector2, support: Vector2, spread: V
 			var arm: Dictionary = man.arms[side]
 			var hand: Transform3D = old[2+side]*arm.inverse
 			hand.basis = hand.basis.orthonormalized()
+			hand.origin += rise
 			if side==0 and listen>0.0:
 				# Meet the new ear cup: from the hand's own path to a palm carried by the head.
 				var held: Transform3D = head*man.pin
@@ -493,8 +505,18 @@ func pose(time: float, joints: Array, flex: Vector2, support: Vector2, spread: V
 			var lead: Vector3 = torso.basis*arm.lead if arm.has("lead") else old[4+side]*arm.guide-torso*arm.shoulder
 			var swing: float = arm.swing
 			if arm.has("lead"): swing -= TUCK*smoothstep(-0.37,-0.10,atan2(torso.basis.z.x,torso.basis.z.z))
+			var shoulder: Vector3 = torso*arm.shoulder
+			lead = _elbow(arm,shoulder,hand*arm.wrist,lead,swing)-shoulder
+			if not chief:
+				# From the glove on the roof to the glove at the ear.
+				var rest: Dictionary = PLANTED[side]
+				var up := listen if side==0 else 0.0
+				var flat := Basis(Vector3.UP,deg_to_rad(rest.turn))*Basis(Vector3.RIGHT,deg_to_rad(rest.tip))
+				var down := _elbow(arm,shoulder,rest.at,torso.basis*rest.lead,0.0)-shoulder
+				lead = down.normalized().lerp(lead.normalized(),up)
+				hand = _about(_between(flat,hand.basis,up),arm.wrist,(rest.at as Vector3).lerp(hand*arm.wrist,up))
 			hands.append(hand)
-			leads.append(_elbow(arm,torso*arm.shoulder,hand*arm.wrist,lead,swing)-torso*arm.shoulder)
+			leads.append(lead)
 		# How far each hand's fingers close, in radians. The commander's fist lets go of the bar; his open glove straightens.
 		var curl := Vector2(0.10*listen-0.16*spread.x+0.10*(support.x-0.3)*(1.0-listen),0.10*(support.y-0.3))
 		if chief: curl = Vector2(0.09*(flex.x-0.35)-0.42*smoothstep(0.0,RELEASE,listen),0.09*(flex.y-0.35))
