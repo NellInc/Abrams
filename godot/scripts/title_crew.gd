@@ -1,22 +1,22 @@
 extends RefCounted
 ## The two men on the title: sculpted figures that follow the crew's existing joints and have no
 ## movement of their own. Two places are fitted to their new shapes: the near hand at the ear cup and
-## the commander's far elbow. Every point is stored where it sits at the man's own reference moment,
-## and each row of the joint texture is the turret-space move away from it.
+## the commander's far elbow. Each man is a head and two bodies: one sculpted with his hands down, one
+## with his near hand at the headset. Halfway through that gesture the second takes over from the first.
+## Every point is stored where it sits at its part's own reference moment, and each row of the joint
+## texture is the turret-space move away from it.
 
 const FILE := "res://assets/title_crew_v1.json"
-const FILE_SHA := "7e077518d0dddedc8efeaf3047cf054c9e1edfef07725718aca6adbb39f6fdbc"
-# Torso, three neck steps and head; then per arm a run of shoulder, elbow and forearm steps and
-# the hand; then the commander's open glove, both sets of fingers and the breathing chest.
-const ROWS := 41
+const FILE_SHA := "ee0c51fc375c78a1d2e990e2d898ce105967c55fe81cf84bcf068d9e84bd673b"
+# For each part: torso, three neck steps and head; then per arm a run of shoulder, elbow and forearm
+# steps and the hand; then both sets of fingers and the breathing chest.
+const ROWS := 38
 const ARM := 14
 const HEAD := 4
 const NEAR := 5
 const FAR := NEAR+ARM+1
-const OPEN := FAR+ARM+1
-const NEAR_FINGERS := OPEN+3
-const FAR_FINGERS := OPEN+4
-const CHEST := OPEN+5
+const FINGERS := FAR+ARM+1
+const CHEST := FINGERS+2
 const NECK_STEPS := [0.25,0.5,0.75]
 const SHOULDER_STEPS := [0.2,0.4,0.6,0.8]
 const ELBOW_STEPS := [1.0/6.0,1.0/3.0,0.5,2.0/3.0,5.0/6.0]
@@ -24,22 +24,25 @@ const TURN_STEPS := [0.4,0.8]
 # While he is turned to his left, the commander draws his far elbow in: further out, it would show
 # beyond his gun's post.
 const TUCK := 0.35
-# The commander's fist gives way to his open glove just after it leaves the bar.
+# The commander opens his glove on the way up, from just after it leaves the bar.
 const RELEASE := 0.14
+# How far the near hand is on its way to the ear while one body dissolves into the other.
+const TAKE_OVER := {"chief":Vector2(0.42,0.60),"loader":Vector2(0.54,0.72)}
 const LISTEN := {"chief":[10.03,10.91,11.66,12.49],"loader":[2.27,3.08,4.09,4.91]}
 # How the title's light sits on each man. `sky_share`: the sky's glow along the edges of cloth, headgear,
 # skin and gloves. `ember`: firelight in his shadows. `screen`: between these heights the open hatch keeps
 # the fire off him. `seat`: the height where he sinks into the hatch, over what distance, and how dark;
-# `arm_seat`: how far that reaches along a sleeve. `worn`: his headgear and gloves against his clothes.
+# `arm_seat`: how far that reaches along a sleeve. `worn` and `gloves`: his headgear and gloves
+# against his clothes.
 const LIGHT := {
 	"chief":{"sky_share":Vector4(0.72,0.22,0.68,0.16),"ember":Vector3(0.03,0.012,0.0),"ember_skin":Vector3(0.18,0.056,0.0),
 		"screen":Vector2(1.16,1.38),"seat":Vector3(1.07,0.15,0.30),"inside_glow":Vector3(0.15,0.145,0.15),"crispness":1.0,
 		"arm_seat":0.7,"cloth":Vector3(0.90,0.902,0.905),"cloth_air":Vector3(0.205,0.198,0.195),"air_depth":0.30,"sky_air":Vector3(0.85,0.28,0.085),"cloth_tint":Vector3(0.42,0.36,0.30),
-		"sky_reach":0.66,"trunk_crispness":1.0,"key_leak":0.0,"worn":Vector3(0.63,0.60,0.56),"complexion":Vector3(1.12,0.97,0.84),"bar_shade":0.42},
+		"sky_reach":0.66,"trunk_crispness":1.0,"key_leak":0.0,"worn":Vector3(0.63,0.60,0.56),"gloves":Vector3(0.63,0.60,0.56),"complexion":Vector3(1.12,0.97,0.84),"bar_shade":0.42,"arm_shade":1.0},
 	"loader":{"sky_share":Vector4(1.0,0.22,0.75,0.16),"ember":Vector3(0.11,0.048,0.010),"ember_skin":Vector3(0.24,0.075,0.0),
 		"screen":Vector2(-2.0,-1.0),"seat":Vector3(0.95,0.14,0.42),"inside_glow":Vector3(0.27,0.17,0.12),"crispness":0.80,
 		"arm_seat":0.2,"cloth":Vector3(0.90,0.92,0.95),"cloth_air":Vector3(0.300,0.290,0.274),"air_depth":0.55,"sky_air":Vector3(0.14,0.045,0.012),"cloth_tint":Vector3(1.0,0.87,0.74),
-		"sky_reach":0.85,"trunk_crispness":0.50,"key_leak":0.35,"worn":Vector3(0.70,0.66,0.62),"complexion":Vector3(1.16,0.98,0.84),"bar_shade":0.0},
+		"sky_reach":0.85,"trunk_crispness":0.30,"key_leak":0.35,"worn":Vector3(0.70,0.66,0.62),"gloves":Vector3(0.95,0.89,0.84),"complexion":Vector3(1.16,0.98,0.84),"bar_shade":0.0,"arm_shade":1.0},
 }
 
 const SHADER := """shader_type spatial;
@@ -50,6 +53,9 @@ uniform sampler2D colour_map : source_color, filter_linear_mipmap_anisotropic, r
 uniform sampler2D normal_map : filter_linear_mipmap_anisotropic, repeat_disable;
 // Close shade, roughness, and skin on the head or leather on the body.
 uniform sampler2D surface_map : filter_linear_mipmap_anisotropic, repeat_disable;
+uniform bool head = false;
+// The share of the picture's points this body draws while the two bodies change over; the other draws the rest.
+uniform vec2 shown = vec2(0.0,1.0);
 // From the reference pose to the face: metres, x to his left, y up, z out of the face.
 uniform mat4 face_frame;
 uniform bool loader = false;
@@ -74,9 +80,13 @@ uniform float air_depth = 1.0; // light on cloth that faces the ground, against 
 uniform vec3 sky_air = vec3(0.0); // the burning sky on cloth that faces aside, in shade as well
 uniform float sky_reach = 1.0; // smaller: the sky's glow comes further round his clothes
 uniform float key_leak = 0.0; // how much of the main light still reaches him in the tank's shadow
-uniform vec3 worn = vec3(1.0); // helmets and gloves are darker than the cloth, as on the box
+uniform vec3 worn = vec3(1.0); // helmets are darker than the cloth, as on the box
+uniform vec3 gloves = vec3(1.0);
 uniform vec3 complexion = vec3(1.0);
 uniform float bar_shade = 0.0;
+// How much his arms keep the open sky off his chest, and where they are: shoulder, elbow and wrist of each.
+uniform float arm_shade = 0.0;
+uniform vec3 arms[6];
 // The bar the commander holds, in the turret's space.
 const vec3 BAR_A = vec3(0.9869,1.2627,0.0995);
 const vec3 BAR_B = vec3(0.8020,1.3014,-0.2178);
@@ -88,6 +98,7 @@ varying mat3 rest_to_view;
 varying vec3 rest_normal;
 varying vec3 face;
 varying vec3 bulk; // the way the limb or chest as a whole faces
+varying vec3 limb_way;
 varying float flesh;
 varying float gear; // helmet, straps, microphone and gloves
 mat4 joint(uint id){
@@ -99,11 +110,9 @@ mat4 joint(uint id){
 float sleeve(uint id){
  int i=int(id);
  int step_=i<20 ? i-5 : i-20;
- return i<5 || i==40 ? 0.0 : (i<35 && step_<4 ? 0.2+0.2*float(step_) : 1.0);
+ return i<5 || i==37 ? 0.0 : (i<35 && step_<4 ? 0.2+0.2*float(step_) : 1.0);
 }
 void vertex(){
- // Heads take the left half of the texture; everything below the collar takes the right.
- bool head=UV.x<0.5;
  face=head ? (face_frame*vec4(VERTEX,1.0)).xyz : vec3(0.0,-1.0,-1.0);
  vec3 p=VERTEX;
  if(head){
@@ -134,22 +143,38 @@ void vertex(){
  NORMAL=normalize(mat3(m)*NORMAL);
  rest_to_view=mat3(MODELVIEW_MATRIX)*mat3(m);
  bulk=rest_to_view*CUSTOM0.xyz;
+ // While one body takes over from the other, each casts its shadow from just inside itself, or they would darken
+ // each other wherever one lies a little under the other.
+ if(IN_SHADOW_PASS && shown!=vec2(0.0,1.0)) VERTEX-=0.014*NORMAL;
  place=VERTEX;
- // The inner side of the commander's far sleeve stays behind his shirt front: marked points step back
- // along the line of sight, which changes what covers what and nothing else.
- vec3 eye=-MODELVIEW_MATRIX[3].xyz*mat3(MODELVIEW_MATRIX);
- VERTEX+=normalize(VERTEX-eye)*0.018*CUSTOM0.w;
 }
 void fragment(){
+ if(shown!=vec2(0.0,1.0) && !IN_SHADOW_PASS){
+  float grain=fract(52.9829189*fract(dot(floor(FRAGCOORD.xy),vec2(0.06711056,0.00583715))));
+  if(grain<shown.x || grain>=shown.y) discard;
+ }
  // A touch sharper than the screen asks for: the title's brush leaves the men alone.
  vec3 colour=texture(colour_map,UV,-0.35).rgb;
  vec3 surface=texture(surface_map,UV).rgb;
  vec3 n=normalize(rest_to_view*(texture(normal_map,UV,-0.35).rgb*2.0-1.0));
- bool head=UV.x<0.5;
  float skin=head ? surface.b : 0.0;
  float leather=head ? 0.0 : surface.b;
- colour*=head ? mix(worn,complexion,skin) : mix(cloth,worn,leather);
+ colour*=head ? mix(worn,complexion,skin) : mix(cloth,gloves,leather);
  vec3 form=bulk/max(length(bulk),0.05);
+ if(arm_shade>0.0 && !head){
+  vec3 way=transpose(mat3(VIEW_MATRIX)*mat3(MODEL_MATRIX))*form;
+  float open=1.0;
+  for(int i=0;i<4;i++){
+   vec3 from=arms[i+i/2];
+   vec3 to=arms[i+i/2+1];
+   if(i%2==0) from=mix(from,to,0.45); // the rest of the upper arm grows out of the chest
+   vec3 along=to-from;
+   vec3 to_arm=from+along*clamp(dot(place-from,along)/dot(along,along),0.0,1.0)-place;
+   float off=max(length(to_arm),0.06);
+   open*=1.0-clamp(0.15+0.85*dot(way,to_arm/off),0.0,1.0)*0.06/(off*sqrt(1.0+16.0*off*off));
+  }
+  surface.r*=mix(1.0,open,arm_shade*(1.0-limb)*(1.0-leather));
+ }
  float rough=surface.g;
  vec3 glow=vec3(0.0);
  if(loader && head && face.z>0.0){
@@ -208,10 +233,21 @@ void fragment(){
   glow+=lens*surface.r*(mix(vec3(0.075,0.024,0.007),vec3(0.90,0.40,0.115),band)*(0.70+0.6*pow(1.0-clamp(dot(pane,VIEW),0.0,1.0),2.0))
    +vec3(0.80,0.66,0.48)*pow(clamp(dot(way,vec3(-0.588,0.498,0.638)),0.0,1.0),70.0));
  }
- // Cloth, collars and cuffs are single sheets. Their hidden side stays in the dark. Where a crease only
- // folds over itself the limb still faces us, and the cloth is lit as the limb.
+ // On a head, straps and collars are single sheets whose hidden side stays in the dark. A body is closed: where
+ // its cloth shows its back, a bent shoulder has pushed it through itself, and it is lit as the round of that arm.
  bool turned_over=!FRONT_FACING && min(dot(rest_to_view*rest_normal,VIEW),dot(n,VIEW))<0.0;
- bool lining=turned_over && dot(form,VIEW)<0.0;
+ bool lining=head && turned_over && dot(form,VIEW)<0.0;
+ if(turned_over && !lining){
+  int side=distance(place,arms[0])<distance(place,arms[3]) ? 0 : 3;
+  vec3 neck=0.5*(arms[0]+arms[3]);
+  vec3 over=arms[side]-neck;
+  vec3 down=arms[side+1]-arms[side];
+  vec3 out_over=place-neck-over*clamp(dot(place-neck,over)/dot(over,over),0.0,1.0);
+  vec3 out_down=place-arms[side]-down*clamp(dot(place-arms[side],down)/dot(down,down),0.0,1.0);
+  form=normalize(mat3(VIEW_MATRIX)*mat3(MODEL_MATRIX)*(dot(out_over,out_over)<dot(out_down,out_down) ? out_over : out_down));
+  form=normalize(form-2.0*min(dot(form,VIEW),0.0)*VIEW);
+ }
+ limb_way=form;
  if(lining){ glow=colour*inside_glow*surface.r; colour*=0.32; n=-n; }
  else if(turned_over) n=form;
  NORMAL=n;
@@ -263,7 +299,6 @@ void fragment(){
 void light(){
  // The title's back lights cast no shadows. A fold may only catch a light that the limb under it
  // faces, or they shine through the cloth as thin orange lines.
- vec3 limb_way=bulk/max(length(bulk),0.05);
  float broad=dot(limb_way,LIGHT);
  float open=smoothstep(-0.12,0.30,broad);
  float facing=dot(NORMAL,LIGHT);
@@ -301,6 +336,7 @@ var nodes: Array[MeshInstance3D] = []
 var collars := PackedVector3Array([Vector3.ZERO,Vector3.ZERO])
 var faces := PackedVector3Array([Vector3.ZERO,Vector3.ZERO])
 var _men: Array[Dictionary] = []
+var _parts: Array[Dictionary] = []
 var _rows: Image
 var _texture: ImageTexture
 
@@ -310,7 +346,7 @@ static func _transform(v: Array) -> Transform3D:
 static func _point(v: Array) -> Vector3:
 	return Vector3(v[0],v[1],v[2])
 
-## Reads the pinned file and builds one mesh per man under `parent`. False leaves the title as it was.
+## Reads the pinned file and builds a head and two bodies per man under `parent`. False leaves the title as it was.
 func load_men(parent: Node3D) -> bool:
 	if not FileAccess.file_exists(FILE): return false
 	var bytes := FileAccess.get_file_as_bytes(FILE)
@@ -321,25 +357,33 @@ func load_men(parent: Node3D) -> bool:
 	# The first line holds the joints and says where each block starts and ends. Blocks are decoded
 	# one at a time; the file is never expanded as a whole.
 	var start := bytes.find(10)+1
-	var men: Array = JSON.parse_string(bytes.slice(0,start).get_string_from_utf8()+"]}").men
+	var entries: Array = JSON.parse_string(bytes.slice(0,start).get_string_from_utf8()+"]}").men
 	var block := func(place: Array) -> PackedByteArray:
 		var raw := Marshalls.base64_to_raw(bytes.slice(start+int(place[0]),start+int(place[1])).get_string_from_ascii())
 		return raw.decompress(int(place[2]),FileAccess.COMPRESSION_DEFLATE) if place[2]>0 else raw
 	var shader := Shader.new()
 	shader.code = SHADER
-	_rows = Image.create(3,ROWS*men.size(),false,Image.FORMAT_RGBAF)
+	_rows = Image.create(3,ROWS*entries.size(),false,Image.FORMAT_RGBAF)
 	_texture = ImageTexture.create_from_image(_rows)
-	for info: Dictionary in men:
-		var man := {"name":info.name,"torso":_transform(info.torso),"head":_transform(info.head),"neck":_point(info.neck),
-			"pin":_transform(info.pin),"face":_transform(info.face).affine_inverse()*Vector3(0.0,-0.035,0.05),"cuff":_point(info.cuff),"front":_point(info.front),"arms":[]}
-		if info.has("open"): man.open = _transform(info.open)
-		for side in ["near","far"]: man.arms.append(_arm_constants(info.arms[side]))
+	for info: Dictionary in entries:
+		var is_head: bool = info.part=="head"
+		var part := {"first":ROWS*_parts.size(),"raised":info.part=="raised","torso":_transform(info.torso)}
+		if is_head:
+			# The head comes first and brings what the man's movement needs.
+			var man := {"name":info.name,"torso":part.torso,"head":_transform(info.head),"neck":_point(info.neck),
+				"pin":_transform(info.pin),"face":_transform(info.face).affine_inverse()*Vector3(0.0,-0.035,0.05),"front":_point(info.front),"arms":[],"bodies":[],"first":part.first}
+			for side in ["near","far"]: man.arms.append(_arm_constants(info.arms[side]))
+			_men.append(man)
+		else:
+			part.arms = [_arm_constants(info.arms.near),_arm_constants(info.arms.far)]
+			_men[-1].bodies.append(part)
 		var mat := ShaderMaterial.new()
 		mat.shader = shader
 		mat.set_shader_parameter("joint_rows",_texture)
-		mat.set_shader_parameter("first_row",ROWS*_men.size())
+		mat.set_shader_parameter("first_row",part.first)
 		mat.set_shader_parameter("loader",info.name=="loader")
-		mat.set_shader_parameter("face_frame",Projection(_transform(info.face)))
+		mat.set_shader_parameter("head",is_head)
+		if is_head: mat.set_shader_parameter("face_frame",Projection(_transform(info.face)))
 		var light: Dictionary = LIGHT[info.name]
 		for setting: String in light: mat.set_shader_parameter(setting,light[setting])
 		for map: String in ["colour_map","normal_map","surface_map"]:
@@ -351,13 +395,15 @@ func load_men(parent: Node3D) -> bool:
 			picture.generate_mipmaps()
 			mat.set_shader_parameter(map,ImageTexture.create_from_image(picture))
 		var node := MeshInstance3D.new()
-		node.name = "Title%s" % String(info.name).capitalize()
+		node.name = "Title%s" % (String(info.name).capitalize() if is_head else String(info.name).capitalize()+String(info.part).capitalize())
 		node.mesh = _mesh(info.blocks,block)
 		node.material_override = mat
 		# The rows carry him well away from the stored pose.
 		node.extra_cull_margin = 0.64
-		_men.append(man)
-		materials.append(mat)
+		part.node = node
+		part.material = mat
+		_parts.append(part)
+		if is_head: materials.append(mat)
 		nodes.append(node)
 	for node in nodes: parent.add_child(node)
 	return true
@@ -376,6 +422,8 @@ static func _mesh(blocks: Dictionary, block: Callable) -> ArrayMesh:
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays,[],{},Mesh.ARRAY_CUSTOM_RGBA8_SNORM << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
 	return mesh
 
+## A body's arm has `inverse`, the way back from where its glove was sculpted. A man's own arm has the
+## place its elbow leads to as well: a point of the old sleeve, or a fixed way out from his chest.
 func _arm_constants(info: Dictionary) -> Dictionary:
 	var shoulder := _point(info.shoulder)
 	var elbow := _point(info.elbow)
@@ -384,9 +432,12 @@ func _arm_constants(info: Dictionary) -> Dictionary:
 	var hinge := (elbow-shoulder).slide(axis).normalized().cross(axis)
 	var arm := {"shoulder":shoulder,"elbow":elbow,"wrist":wrist,"upper":shoulder.distance_to(elbow),"fore":elbow.distance_to(wrist),
 		"upper_rest":_frame(elbow-shoulder,hinge).transposed(),"fore_rest":_frame(wrist-elbow,hinge).transposed(),
-		"swing":float(info.swing),"inverse":_transform(info.inverse),"knuckles":_transform(info.knuckles)}
+		"swing":float(info.get("swing",0.0)),"inverse":_transform(info.inverse)}
+	if info.has("knuckles"):
+		arm.knuckles = _transform(info.knuckles)
+		arm.closed = float(info.closed)
 	if info.has("lead"): arm.lead = _point(info.lead)
-	else: arm.guide = _point(info.guide)
+	if info.has("guide"): arm.guide = _point(info.guide)
 	return arm
 
 static func _frame(along: Vector3, across: Vector3) -> Basis:
@@ -403,8 +454,7 @@ static func _about(turn: Basis, from: Vector3, to: Vector3) -> Transform3D:
 static func _gesture(t: float, g: Array) -> float:
 	return smoothstep(g[0],g[1],t)-smoothstep(g[2],g[3],t)
 
-func _set_row(man: int, row: int, t: Transform3D) -> void:
-	var y := man*ROWS+row
+func _set_row(y: int, t: Transform3D) -> void:
 	_rows.set_pixel(0,y,Color(t.basis.x.x,t.basis.y.x,t.basis.z.x,t.origin.x))
 	_rows.set_pixel(1,y,Color(t.basis.x.y,t.basis.y.y,t.basis.z.y,t.origin.y))
 	_rows.set_pixel(2,y,Color(t.basis.x.z,t.basis.y.z,t.basis.z.z,t.origin.z))
@@ -420,18 +470,17 @@ func pose(time: float, joints: Array, flex: Vector2, support: Vector2, spread: V
 		var head: Transform3D = old[1]*man.head
 		torso.basis = torso.basis.orthonormalized()
 		head.basis = head.basis.orthonormalized()
-		_set_row(i,0,torso)
+		_set_row(man.first,torso)
 		var collar: Vector3 = torso*man.neck
 		collars[i] = collar
 		faces[i] = head*man.face
 		for k in NECK_STEPS.size():
-			_set_row(i,1+k,_about(_between(torso.basis,head.basis,NECK_STEPS[k]),man.neck,collar))
-		_set_row(i,HEAD,head)
+			_set_row(man.first+1+k,_about(_between(torso.basis,head.basis,NECK_STEPS[k]),man.neck,collar))
+		_set_row(man.first+HEAD,head)
 		var pair := fposmod(time,22.8)
 		var listen := _gesture(pair,LISTEN[man.name])
 		var hands: Array[Transform3D] = []
-		var half: Transform3D
-		var cuff: Transform3D
+		var leads: Array[Vector3] = []
 		for side in 2:
 			var arm: Dictionary = man.arms[side]
 			var hand: Transform3D = old[2+side]*arm.inverse
@@ -444,46 +493,38 @@ func pose(time: float, joints: Array, flex: Vector2, support: Vector2, spread: V
 			var lead: Vector3 = torso.basis*arm.lead if arm.has("lead") else old[4+side]*arm.guide-torso*arm.shoulder
 			var swing: float = arm.swing
 			if arm.has("lead"): swing -= TUCK*smoothstep(-0.37,-0.10,atan2(torso.basis.z.x,torso.basis.z.z))
-			var last := _arm(i,NEAR if side==0 else FAR,arm,torso,hand,lead,swing)
-			if side==0:
-				cuff = last[0]
-				half = last[1]
 			hands.append(hand)
-		if chief:
-			var gone := Transform3D(Basis.from_scale(Vector3.ZERO),cuff*man.cuff)
-			var opened := listen>RELEASE
-			var press := flex.x-0.35
-			if opened:
-				var curl := 0.95*(1.0-smoothstep(RELEASE,0.62,listen))+0.10*smoothstep(0.6,1.0,listen)+0.10*press
-				_set_row(i,NEAR+ARM-1,gone)
-				_set_row(i,NEAR+ARM,gone)
-				_set_row(i,OPEN,half)
-				_set_row(i,OPEN+1,hands[0])
-				_set_row(i,OPEN+2,_curl(hands[0],man.open,curl))
-				_set_row(i,NEAR_FINGERS,gone)
-			else:
-				for k in 3: _set_row(i,OPEN+k,gone)
-				_set_row(i,NEAR_FINGERS,_curl(hands[0],man.arms[0].knuckles,0.09*press-0.42*smoothstep(0.0,RELEASE,listen)))
-			_set_row(i,FAR_FINGERS,_curl(hands[1],man.arms[1].knuckles,0.09*(flex.y-0.35)))
-		else:
-			_set_row(i,OPEN,half)
-			_set_row(i,OPEN+1,hands[0])
-			_set_row(i,OPEN+2,_curl(hands[0],man.arms[0].knuckles,0.10*listen-0.16*spread.x+0.10*(support.x-0.3)*(1.0-listen)))
-			_set_row(i,NEAR_FINGERS,hands[0])
-			_set_row(i,FAR_FINGERS,_curl(hands[1],man.arms[1].knuckles,0.10*(support.y-0.3)))
+			leads.append(_elbow(arm,torso*arm.shoulder,hand*arm.wrist,lead,swing)-torso*arm.shoulder)
+		# How far each hand's fingers close, in radians. The commander's fist lets go of the bar; his open glove straightens.
+		var curl := Vector2(0.10*listen-0.16*spread.x+0.10*(support.x-0.3)*(1.0-listen),0.10*(support.y-0.3))
+		if chief: curl = Vector2(0.09*(flex.x-0.35)-0.42*smoothstep(0.0,RELEASE,listen),0.09*(flex.y-0.35))
+		var straighten := 0.95*(1.0-smoothstep(RELEASE,0.62,listen))+0.10*smoothstep(0.6,1.0,listen)+0.10*(flex.x-0.35)
 		var lift: Vector3 = (man.front*0.0034+Vector3(0.0,0.0016,0.0))*(inhale.x if chief else inhale.y)
-		_set_row(i,CHEST,torso*Transform3D(Basis.IDENTITY,lift))
+		var change := smoothstep(TAKE_OVER[man.name].x,TAKE_OVER[man.name].y,listen)
+		for body: Dictionary in man.bodies:
+			body.node.visible = change>0.0 if body.raised else change<1.0
+			if not body.node.visible: continue
+			body.material.set_shader_parameter("shown",Vector2(0.0,change) if body.raised else Vector2(change,1.0))
+			var first: int = body.first
+			var trunk: Transform3D = torso*body.torso
+			_set_row(first,trunk)
+			var arms := PackedVector3Array()
+			for side in 2:
+				var hand: Transform3D = hands[side]*body.arms[side].inverse
+				var elbow := _arm(first+(NEAR if side==0 else FAR),body.arms[side],trunk,hand,leads[side])
+				arms.append_array([trunk*body.arms[side].shoulder,elbow,hand*body.arms[side].wrist])
+				var closes: float = straighten if chief and body.raised and side==0 else curl[side]
+				_set_row(first+FINGERS+side,_curl(hand,body.arms[side].knuckles,closes-body.arms[side].closed))
+			body.material.set_shader_parameter("arms",arms)
+			_set_row(first+CHEST,Transform3D(trunk.basis,trunk.origin+torso.basis*lift))
 	_texture.update(_rows)
 
 ## Turn the fingers towards the palm about the knuckles.
 static func _curl(hand: Transform3D, knuckles: Transform3D, angle: float) -> Transform3D:
 	return hand*knuckles*Transform3D(Basis(Vector3.BACK,angle),Vector3.ZERO)*knuckles.affine_inverse()
 
-## Two bones from the shoulder on the moving torso to the wrist on the moving hand, a rounded elbow
-## and a forearm that turns over with the hand. Returns the last forearm row and the half wrist.
-func _arm(man: int, first: int, arm: Dictionary, torso: Transform3D, hand: Transform3D, lead: Vector3, swing: float) -> Array[Transform3D]:
-	var shoulder: Vector3 = torso*arm.shoulder
-	var wrist: Vector3 = hand*arm.wrist
+## Where the elbow is between a shoulder and a wrist: out to the side it leads to, turned by `swing`.
+static func _elbow(arm: Dictionary, shoulder: Vector3, wrist: Vector3, lead: Vector3, swing: float) -> Vector3:
 	var upper: float = arm.upper
 	var fore: float = arm.fore
 	var axis := shoulder.direction_to(wrist)
@@ -491,20 +532,27 @@ func _arm(man: int, first: int, arm: Dictionary, torso: Transform3D, hand: Trans
 	var along := (upper*upper-fore*fore+span*span)/(2.0*span)
 	var side := lead.slide(axis).normalized()
 	side = side*cos(swing)+axis.cross(side)*sin(swing)
-	var elbow := shoulder+axis*along+side*sqrt(maxf(upper*upper-along*along,1e-8))
-	var hinge := side.cross(axis)
+	return shoulder+axis*along+side*sqrt(maxf(upper*upper-along*along,1e-8))
+
+## Two bones from the shoulder on the moving torso to the wrist on the moving hand, a rounded elbow
+## and a forearm that turns over with the hand. Returns the elbow.
+func _arm(row: int, arm: Dictionary, torso: Transform3D, hand: Transform3D, lead: Vector3) -> Vector3:
+	var shoulder: Vector3 = torso*arm.shoulder
+	var wrist: Vector3 = hand*arm.wrist
+	var elbow := _elbow(arm,shoulder,wrist,lead,0.0)
+	var axis := shoulder.direction_to(wrist)
+	var hinge := lead.slide(axis).cross(axis)
 	var above: Basis = _frame(elbow-shoulder,hinge)*arm.upper_rest
 	var below: Basis = _frame(wrist-elbow,hinge)*arm.fore_rest
-	var row := first
 	for k: float in SHOULDER_STEPS:
-		_set_row(man,row,_about(_between(torso.basis,above,k),arm.shoulder,shoulder))
+		_set_row(row,_about(_between(torso.basis,above,k),arm.shoulder,shoulder))
 		row += 1
-	_set_row(man,row,_about(above,arm.shoulder,shoulder))
+	_set_row(row,_about(above,arm.shoulder,shoulder))
 	row += 1
 	for k: float in ELBOW_STEPS:
-		_set_row(man,row,_about(_between(above,below,k),arm.elbow,elbow))
+		_set_row(row,_about(_between(above,below,k),arm.elbow,elbow))
 		row += 1
-	_set_row(man,row,_about(below,arm.elbow,elbow))
+	_set_row(row,_about(below,arm.elbow,elbow))
 	row += 1
 	var forearm := elbow.direction_to(wrist)
 	var over := (hand.basis*below.transposed()).get_rotation_quaternion()
@@ -513,10 +561,8 @@ func _arm(man: int, first: int, arm: Dictionary, torso: Transform3D, hand: Trans
 	var last := below
 	for k: float in TURN_STEPS:
 		last = Basis(forearm,turn*k)*below
-		_set_row(man,row,_about(last,arm.elbow,elbow))
+		_set_row(row,_about(last,arm.elbow,elbow))
 		row += 1
-	var cuff := _about(last,arm.elbow,elbow)
-	var half := _about(_between(last,hand.basis,0.5),arm.wrist,wrist)
-	_set_row(man,row,half)
-	_set_row(man,row+1,hand)
-	return [cuff,half]
+	_set_row(row,_about(_between(last,hand.basis,0.5),arm.wrist,wrist))
+	_set_row(row+1,hand)
+	return elbow
