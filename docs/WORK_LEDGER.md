@@ -12263,7 +12263,7 @@ Working if: in a mission a T-62's wheels are round and its gun ends about 2.7 m 
 
 ## 2026-12-31: The last four errors in the shapes
 
-On 27 December Nell asked for the four small errors to be put right that the entry above had left: the T-72's and the M60A3's guns too high, the M60A3's cupola too high, the M1A1's rear basket too deep. All four are mended at High, Ultra and Maximum, and in the game on this Mac since 00:26 UTC on 31 December. Nothing was pushed or published. Like the rest of the set, the models are not in Git, and no app or web build carries them.
+On 27 December Nell asked for the four small errors to be put right that the entry above had left: the T-72's and the M60A3's guns too high, the M60A3's cupola too high, the M1A1's rear basket too deep. All four are mended at High, Ultra and Maximum and in the game on this Mac: since 00:26 UTC on 31 December, and since 05:12 UTC with a better gun cover on the T-72 ("The second round" below). Nothing was pushed or published. Like the rest of the set, the models are not in Git, and no app or web build carries them.
 
 | In metres | 27 December | now | real |
 |---|---|---|---|
@@ -12274,7 +12274,7 @@ On 27 December Nell asked for the four small errors to be put right that the ent
 
 Measured from the ground as the game sets it, both guns were 11 cm too high. The 6 and 7 cm of 27 December had been taken above the track.
 
-**T-72.** The tube came down as it is. Its canvas cover came with it, 13 percent slimmer and flatter below. The driver's hatch plate under it lies lower now, because the two would have touched.
+**T-72.** The tube came down as it is. Its canvas cover came with it, 13 percent slimmer. At the front it goes round the barrel on all sides and is cut flat only where it would touch the driver's hatch plate. That plate lies lower now, to make room.
 
 **M60A3.** Not only the cupola was too tall, the whole turret was. Everything above its lower edge is a tenth lower, which brings the roof from 2.86 to 2.75 m and the cupola to its real height. The round ends of the range finder stayed round. The gun came down another 5 cm by itself.
 
@@ -12282,24 +12282,28 @@ Measured from the ground as the game sets it, both guns were 11 cm too high. The
 
 **Where a turret leaves its hull.** The game cuts a turret off its hull so that it can turn. On these two it cut level, 8 cm (T-72) and 18 cm (M60A3) above the place where turret and hull really meet. The turret's lower edge stayed behind on the hull: a jagged lip and a pale strip on the T-72, grey crescents on the M60A3. The cut now follows the race all the way round (`_deck` in `pc_object_drill.gd`, and the same lines in `tools/build_pc_wrecks.py`). On the M60A3 it is a single clean loop. On the T-72 three to five tiny ones remain beside it, hidden under the gun. The T-72's cover now turns with its turret, and the M60A3's turret turns round the middle of its race, 10 cm further forward. The lid that closes the hull has the colour of the groove around it. In a wreck that has lost its turret, the torn opening sits in the middle of the race as well.
 
+**The second round.** A review of the version of 00:26 found a flaw. On its underside the T-72's cover ended 2 cm inside the barrel, and 7, 11 and 31 small triangles (High, Ultra, Maximum) were turned over there. This entry had called them hidden. That was wrong: 48 of the 49 could be seen from somewhere. The M1A1's packed load had 1, 1 and 4. Now there are none on any of the three tanks. Only the front of the cover and a few corners of the load moved for this. Everything else stayed within a hundredth of a millimetre, and the M60A3 was not touched.
+
 **What else knew the old shapes.** The two muzzles in the firing drill, the wreck kits of the three tanks and their index, the approved set and its pin, and in the field guide the three side views, three pages of the PDF and their hashes.
 
-**Checks.**
+**Checks**, on the version of 05:12 UTC unless a line says otherwise.
 
-* **The files.** Nothing moved except the T-72's gun, cover and hatch plate, the M60A3's turret and gun, and the M1A1's rack. No edge came open, and Khronos' checker reports no error in the nine bodies. On the T-72 7, 11 and 31 small triangles (High, Ultra, Maximum) are turned over, 32 to 45 cm² together. They lie in the gap behind the gun's cover, which only opens to a few lines of sight from the side, and no picture shows them. On the M60A3 there are none. The game, the wreck builder and the check sort every corner into the same part.
-* **The installed set in the windowless engine**, 00:27 to 00:36 UTC. The thirteen checks of 27 December that draw, place, throw or animate vehicles passed once more without an error, `pc_draw_pass` (203 checks) at the third try: twice the Mac's memory guard had ended it.
+* **The files.** Nothing moved except the T-72's gun, cover and hatch plate, the M60A3's turret and gun, and the M1A1's rack. No edge came open, no triangle is turned over, and Khronos' checker reports no error in the nine bodies. Seven triangles of 1.5 cm² or less now get their light from behind. Six of them cannot be seen from anywhere, and the seventh (0.8 cm², on the M60A3 at Maximum) was edge-on to its light before as well. With the turret turned up to 30 degrees either way the T-72's cover stays at least 1.7 mm off the hull. The game, the wreck builder and the check sort every corner into the same part.
+* **The installed set in the windowless engine**, 05:14 to 05:16 UTC. Of the thirteen checks of 27 December that draw, place, throw or animate vehicles, twelve passed once more without an error. The Mac's memory guard ended the thirteenth, `pc_draw_pass`, so it is only known to pass (203 checks) on the version of 00:26.
+* **In a hidden window**, the checks that load these bodies: `pc_object_viewer_native` (228 checks) and `pc_play_stream_native` (24), no error.
 * **The field guide.** `tests.test_player_reference` passed (34 tests). `tests.test_git_boundary` has the same 64 failures as on 27 December: portraits and cockpits that are newer than the browser edition's list, none of them a vehicle.
-* **The practice range in the running game**, hidden and without sound: `test_range_model_stream.gd`, 42 checks, and `test_range_convergence.gd`, 101 checks, no error. The second ran into its own time limit at the first try, while the Mac's privacy service did not answer and no file in Documents could be read (about 00:38 to 04:30 UTC).
-* **Pictures from the engine** at all three levels, with the turrets straight and turned as far as the museum turns them (9 degrees), and of the three wrecks with their turret on and off, before and now.
+* **The practice range in the running game**, hidden and without sound, on the version of 00:26: `test_range_model_stream.gd`, 42 checks, and `test_range_convergence.gd`, 101 checks, no error.
+* **Pictures from the engine** at all three levels, with the turrets straight and turned as far as the museum turns them (9 degrees), the T-72's to both sides, and of the three wrecks with their turret on and off, before and now.
 
 ### Open
 
 * **Not seen in a running mission.** No frame time was measured, because performance measuring is on hold.
-* **Fifteen checks that need a window** were still waiting for their turn on this Mac when this was written.
-* `test_pc_tripo_quality.gd`, which loads every quality, was not repeated. The safety check of Claude Code refused the line that would have started it, because it could not read it for certain. The three tanks did load at all three levels for the pictures.
+* `pc_draw_pass`, the two range tests and `pc_exhibit_program`, the vehicle viewer's own programme, were still waiting for their turn on the version of 05:12 when this was written.
+* **The gate's other windowed vehicle checks** draw only the Standard models, which were not changed. Four of them passed: `pc_render_quality_native`, `pc_vehicle_art_native`, `pc_modern_palette_native` and `pc_environment_polish_native`. `pc_ground_crews_native` and the seven parts of `pc_tactical_vehicles_native` have no result. The Mac's memory guard ended three of these eight, and the others were called off, because a part takes close to 4 GB and the Mac was at its limit.
+* `test_pc_tripo_quality.gd`, which loads every quality, and the approved set's own check in `tools/assemble_pc_models.py` were not repeated. The safety check of Claude Code refused the line that would have started both, because it could not read it for certain. The three tanks did load at all three levels for the pictures, and every installed file has the hash that the installer wrote down.
 * Turned to the rear with a level gun, the T-72's barrel would now go through the louvres of the engine deck (8 cm) and further into the fuel drums than before (31 cm, was 20). The game never turns it more than 12 degrees.
 * The T-62's gun, at 1.81 m, was left. The sources give 1.76 and 1.82.
 
-`crisp/wire/fourfixes.py back` in `artifacts/tripo35-pilot-20261218/retopo/mesh-repair-20261222` puts everything back as it was on 27 December, the field guide included. The rules, the measurements and the pictures are in `four-fixes-20261230/` beside `crisp/`. Of this change Git holds only this entry. The scripts either have never been committed or hold other sessions' uncommitted work too.
+`crisp/wire/fourfixes.py back` in `artifacts/tripo35-pilot-20261218/retopo/mesh-repair-20261222` puts everything back as it was on 27 December, the field guide included. `crisp/wire/rim.py back` takes out only the second round. The rules, the measurements and the pictures are in `four-fixes-20261230/` beside `crisp/`. Of this change Git holds only this entry. The scripts either have never been committed or hold other sessions' uncommitted work too.
 
-Working if: in the vehicle viewer the T-72's and the M60A3's turret turn without leaving a lip, a pale strip or a grey crescent on the hull, the T-72's canvas cover goes along with the gun and clears the hatch below it, and the M1A1 has one rack behind its turret.
+Working if: in the vehicle viewer the T-72's and the M60A3's turret turn without leaving a lip, a pale strip or a grey crescent on the hull, the T-72's canvas cover goes along with the gun, goes round the barrel on all sides and clears the hatch below it, and the M1A1 has one rack behind its turret.
