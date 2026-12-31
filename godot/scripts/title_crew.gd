@@ -43,8 +43,9 @@ const LISTEN := {"chief":[10.03,10.91,11.66,12.49],"loader":[2.27,3.08,4.09,4.91
 const LIGHT := {
 	"chief":{"sky_share":Vector4(0.72,0.22,0.68,0.16),"ember":Vector3(0.03,0.012,0.0),"ember_skin":Vector3(0.18,0.056,0.0),
 		"screen":Vector2(1.16,1.38),"seat":Vector3(1.07,0.15,0.30),"inside_glow":Vector3(0.15,0.145,0.15),"crispness":1.0,
-		"arm_seat":0.7,"cloth":Vector3(0.90,0.902,0.905),"cloth_air":Vector3(0.205,0.198,0.195),"air_depth":0.30,"sky_air":Vector3(0.85,0.28,0.085),"cloth_tint":Vector3(0.42,0.36,0.30),
-		"sky_reach":0.66,"trunk_crispness":1.0,"key_leak":0.0,"worn":Vector3(0.63,0.60,0.56),"gloves":Vector3(0.63,0.60,0.56),"complexion":Vector3(1.12,0.97,0.84),"bar_shade":0.42,"arm_shade":1.0},
+		"arm_seat":0.7,"cloth":Vector3(0.96,1.01,1.05),"cloth_air":Vector3(0.100,0.096,0.098),"air_depth":0.30,"sky_air":Vector3(0.40,0.07,0.025),"cloth_tint":Vector3(0.42,0.36,0.30),
+		"sky_reach":0.66,"trunk_crispness":1.0,"key_leak":0.0,"worn":Vector3(0.63,0.60,0.56),"gloves":Vector3(0.63,0.60,0.56),"complexion":Vector3(1.12,0.97,0.84),"bar_shade":0.42,"arm_shade":1.0,
+		"sky_hue":Vector3(1.15,0.40,0.45),"edge_tint":Vector3(1.0,0.36,0.30),"fold_shade":0.55},
 	"loader":{"sky_share":Vector4(1.0,0.22,0.75,0.16),"ember":Vector3(0.11,0.048,0.010),"ember_skin":Vector3(0.24,0.075,0.0),
 		"screen":Vector2(-2.0,-1.0),"seat":Vector3(0.95,0.14,0.42),"inside_glow":Vector3(0.27,0.17,0.12),"crispness":0.80,
 		"arm_seat":0.2,"cloth":Vector3(0.90,0.92,0.95),"cloth_air":Vector3(0.300,0.290,0.274),"air_depth":0.55,"sky_air":Vector3(0.14,0.045,0.012),"cloth_tint":Vector3(1.0,0.87,0.74),
@@ -86,6 +87,9 @@ uniform float air_depth = 1.0; // light on cloth that faces the ground, against 
 uniform vec3 sky_air = vec3(0.0); // the burning sky on cloth that faces aside, in shade as well
 uniform float sky_reach = 1.0; // smaller: the sky's glow comes further round his clothes
 uniform float key_leak = 0.0; // how much of the main light still reaches him in the tank's shadow
+uniform vec3 sky_hue = vec3(1.0); // the colour of that glow on his clothes, against the one it has on the rest of him
+uniform vec3 edge_tint = vec3(1.0); // what the red sky leaves of a white shirt where it turns away from the eye
+uniform float fold_shade = 0.0; // how far the folds of a sleeve keep the lights out
 uniform vec3 worn = vec3(1.0); // helmets are darker than the cloth, as on the box
 uniform vec3 gloves = vec3(1.0);
 uniform vec3 complexion = vec3(1.0);
@@ -96,13 +100,18 @@ uniform vec3 arms[6];
 // The bar the commander holds, in the turret's space.
 const vec3 BAR_A = vec3(0.9869,1.2627,0.0995);
 const vec3 BAR_B = vec3(0.8020,1.3014,-0.2178);
+// Where the raised elbow is in the stored pose, and the four folds over it. Each fold lies along a plane, given by its
+// normal and offset, and reaches some way from its middle.
+uniform vec3 bend = vec3(0.0);
+const vec4 FOLD[4]={vec4(-0.0401,-0.7537,0.6559,-0.0277),vec4(0.0869,-0.5337,0.8412,0.0041),vec4(0.4386,0.8387,-0.3228,-0.0135),vec4(0.5293,0.8480,0.0273,0.0138)};
+const vec4 FOLD_AT[4]={vec4(0.0224,-0.0047,-0.0463,0.0785),vec4(0.0315,-0.0490,-0.0295,0.0421),vec4(-0.0219,-0.0189,-0.0371,0.0310),vec4(-0.0200,0.0301,-0.0398,0.0474)};
 varying float limb;
 varying vec3 place;
 varying float shade;
 varying float burn;
 varying mat3 rest_to_view;
 varying vec3 rest_normal;
-varying vec3 face;
+varying vec3 face; // the place on the face, or on a body the place from its raised elbow
 varying vec3 bulk; // the way the limb or chest as a whole faces
 varying vec3 limb_way;
 varying float flesh;
@@ -119,7 +128,7 @@ float sleeve(uint id){
  return i<5 || i==37 ? 0.0 : (i<35 && step_<4 ? 0.2+0.2*float(step_) : 1.0);
 }
 void vertex(){
- face=head ? (face_frame*vec4(VERTEX,1.0)).xyz : vec3(0.0,-1.0,-1.0);
+ face=head ? (face_frame*vec4(VERTEX,1.0)).xyz : VERTEX-bend;
  vec3 p=VERTEX;
  if(head){
   // Jaw release on the exhale, a quick brow pinch before refocusing, a cheek against the
@@ -163,6 +172,20 @@ void fragment(){
  vec3 colour=texture(colour_map,UV,-0.35).rgb;
  vec3 surface=texture(surface_map,UV).rgb;
  vec3 n=normalize(rest_to_view*(texture(normal_map,UV,-0.35).rgb*2.0-1.0));
+ if(!head && dot(face,face)<0.0081){
+  vec3 slope=vec3(0.0);
+  float dip=0.0;
+  for(int i=0;i<4;i++){
+   float off=(dot(face,FOLD[i].xyz)-FOLD[i].w+0.0013*sin(dot(face,vec3(83.0,61.0,47.0))))/0.0042;
+   float there=1.0-smoothstep(0.35,1.0,distance(face,FOLD_AT[i].xyz)/FOLD_AT[i].w);
+   float valley=exp(-off*off);
+   float ridge=exp(-(off-1.8)*(off-1.8)); // each has a rounded edge on one side
+   slope+=there*(off*valley-0.6*(off-1.8)*ridge)*FOLD[i].xyz;
+   dip=max(dip,there*valley);
+  }
+  n=normalize(n-1.9*(rest_to_view*slope));
+  surface.r*=1.0-0.55*dip;
+ }
  float skin=head ? surface.b : 0.0;
  float leather=head ? 0.0 : surface.b;
  colour*=head ? mix(worn,complexion,skin) : mix(cloth,gloves,leather);
@@ -289,6 +312,11 @@ void fragment(){
   vec3 sky=vec3(1.04,0.386,0.106)*(0.36+0.64*side)*pow(graze,3.2*round_him)*smoothstep(-0.6,0.23,out_there.y)
    +vec3(0.69,0.33,0.095)*pow(graze,2.12*round_him)*smoothstep(-0.12,0.58,out_there.y+0.24*side);
   float share=head ? mix(sky_share.y,sky_share.z,skin) : mix(sky_share.x,sky_share.w,leather);
+  if(!head){
+   float cloth_only=1.0-leather;
+   sky*=mix(vec3(1.0),sky_hue,cloth_only);
+   colour*=mix(vec3(1.0),edge_tint,cloth_only*burn*graze*graze*smoothstep(-0.35,0.35,out_there.y));
+  }
   glow+=sky*share*burn*surface.r;
  }
  glow+=colour*mix(ember,ember_skin,skin)*surface.r;
@@ -314,6 +342,7 @@ void light(){
  facing=mix(broad,facing,mix(relief*mix(trunk_crispness,crispness,limb),1.0,flesh));
  vec3 soft=flesh*vec3(0.22,0.07,0.04);
  vec3 lit=clamp((vec3(facing)+soft)/(1.0+soft),0.0,1.0)*open;
+ lit*=mix(1.0,shade*shade,fold_shade*limb*(1.0-flesh)*(1.0-gear));
  // Firelight comes from the whole sky behind him, so it wraps round a sleeve instead of drawing its creases.
  float warm=1.0-smoothstep(0.45,0.75,LIGHT_COLOR.b/max(LIGHT_COLOR.r,0.0001));
  float wrap=mix(0.45,0.60,flesh);
@@ -390,6 +419,7 @@ func load_men(parent: Node3D) -> bool:
 		mat.set_shader_parameter("loader",info.name=="loader")
 		mat.set_shader_parameter("head",is_head)
 		if is_head: mat.set_shader_parameter("face_frame",Projection(_transform(info.face)))
+		elif part.raised and info.name=="chief": mat.set_shader_parameter("bend",_point(info.arms.near.elbow))
 		var light: Dictionary = LIGHT[info.name]
 		for setting: String in light: mat.set_shader_parameter(setting,light[setting])
 		for map: String in ["colour_map","normal_map","surface_map"]:
