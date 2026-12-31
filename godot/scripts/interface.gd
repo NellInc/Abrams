@@ -247,15 +247,17 @@ func _layout_buttons() -> void:
 	var uniform := minf(factor.x,factor.y)
 	for entry in buttons:
 		var b: Button = entry.node
-		b.position = entry.rect.position*factor
-		b.size = entry.rect.size*factor
+		var room: Vector2 = entry.rect.size*factor
 		var base_size: int = int(entry.get("font_size",18))
 		var title_row: bool = main.screen in ["menu","extras"]
 		var fs := maxi(12 if title_row else 10,int(round(float(base_size)*uniform)) if title_row else int(floor(float(base_size)*uniform)))
 		var pad: float = b.get_theme_stylebox("normal").get_minimum_size().x
-		while fs > 10 and b.get_theme_font("font").get_string_size(b.text,HORIZONTAL_ALIGNMENT_LEFT,-1,fs).x + pad > b.size.x:
+		while fs > 10 and b.get_theme_font("font").get_string_size(b.text,HORIZONTAL_ALIGNMENT_LEFT,-1,fs).x + pad > room.x:
 			fs -= 1
 		b.add_theme_font_size_override("font_size",fs)
+		# A button can't be smaller than its lettering, so its size comes after the lettering's.
+		b.position = entry.rect.position*factor
+		b.size = room
 
 func _draw() -> void:
 	if size.x <= 0.0 or size.y <= 0.0: return

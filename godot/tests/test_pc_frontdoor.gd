@@ -157,6 +157,11 @@ func check_practice_and_mission_guide()->void:
 	check(main_btn!=null,"Practice Range pause menu offers MAIN MENU")
 	if main_btn!=null:main_btn.pressed.emit()
 	check(cover.main.screen=="menu" and not cover.main.paused,"MAIN MENU returns directly to cover")
+	# After full screen the rows give back the room their larger lettering took.
+	for extent in [Vector2(3456,2234),Vector2(1280,960)]:
+		cover.main.ui.size=extent
+		for entry in cover.main.ui.buttons:
+			check(entry.node.size.is_equal_approx(entry.rect.size*extent/Vector2(1600,900)),"title row has its own room at %s: %s"%[str(extent),entry.node.text])
 	var reader_node:=root.get_node_or_null("PlayerReference")
 	if reader_node!=null:root.remove_child(reader_node);reader_node.free()
 	# The mixer can still hold the stopped voice. Drain while the cover has a tree, as Play does.
