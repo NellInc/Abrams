@@ -12579,11 +12579,9 @@ the mouth, for the cheeks to follow a little, and for a broad smile to reach the
 * Nobody has listened to a whole campaign with Colonel Wilson's voice yet.
 * No app and no Web bundle has been built with the new drawings. The app's list is up to date: it names the 210 portrait files the game opens
   and nothing else of these packs. A folder with only the listed files, taken from this commit, passes the whole portrait test. The Web list
-  (`tools/package/web-publication.json`) is an approval list, and nobody but Claude has looked at the new drawings. It names their 64 files with a
-  checksum of zeros, so the web build stops at them, as it does at 64 pictures that have waited for a person's look since 21 December and at the two
-  rooms above. After that look: `python3 web-prototype/build_remaster_assets.py --update-publication`. `ABRAMS_WEB_PORTRAIT_SNAPSHOT=1` stops as well,
+  (`tools/package/web-publication.json`) is an approval list, and nobody but Claude has looked at the new drawings, so the web build stops at them. What
+  waits, and where it can be seen, stands under "Colonel Wilson speaks in the browser" below. `ABRAMS_WEB_PORTRAIT_SNAPSHOT=1` stops as well,
   because the reviewed older pictures have no such sheets.
-* The browser edition still does not load Wilson's voices, so he is silent there and his page keeps the original's own time.
 
 Working if: `python3 -m unittest tests.test_align_vance_phones tests.test_build_pc_vance_faces` passes with nothing skipped, and
 `test_pc_vance_portraits.gd` reports 0 errors without a window and with `-- --native`.
@@ -12691,7 +12689,41 @@ A fault went with it: a volume slider moved while he spoke set him 1.4 dB lower 
   `test_pc_audio_limiter.gd` 33 and `test_pc_audio_mix.gd` 904, with 0 errors.
 * **Not done:** nobody has listened to a whole briefing at the new levels.
 
-`git revert` takes it back by itself.
+`git revert` takes it back after the entries below it, newest first. By itself Git stops at this file, which they share.
 
 Working if: `test_pc_vance_portraits.gd` reports "Wilson's lines come out nearly level" and "a volume slider moved while Wilson speaks leaves him at his level"
 without an error.
+
+## 2026-12-31: Colonel Wilson speaks in the browser, and the portraits load there without a stop
+
+The browser edition skipped his voice bank, so he was silent there and his pages kept the original's time. It also drew every portrait's pictures at the moment
+they were first needed, which held the page for up to 0.3 s each time. Both are done now, and the files behind them wait for a person's look before a release.
+
+* **His voice** is a smaller copy, 20 MB of Ogg Vorbis instead of 113 MB of WAV, made by `tools/build_wilson_web_voices.py`. The tool decodes every copy again
+  and compares it with its recording: the same length to the sample, no shift, no line 0.4 dB off. Both download sizes carry it.
+* **It plays as a stream.** The browser's other sounds play as browser "samples", and no bus effect reaches a sample, so nothing would have muffled him
+  behind his hands. As a stream he loses 21 dB above 4 kHz there, as on the desktop.
+* **Mouth and voice meet.** In four lines the game's idea of what is heard ran 13 ms ahead of the sound that left the page (12 to 18 ms), and a picture stands
+  on the screen about 17 ms after it is computed. No correction was needed.
+* **The page decodes the pictures,** through its own `ImageDecoder`, while the game runs on. Twelve pictures (a crewman, two moods, Wilson's first pose, his
+  neutral drawings and his arm) took 2.6 s in 158 steps: 6 ms in the middle case, 10 ms at 95%, 30 ms at most. Before, a sheet of mouths took 170 to 290 ms at
+  one go. A browser without the decoder gets the same pictures from the game's own, one a call with a rest after it (118 ms at most).
+* **Tried and left:** reading the pictures back from a canvas, because browsers that guard against tracking change what is read; handing the
+  engine's memory to the page directly, which Godot does not allow, so the files go over as text in slices.
+* **The whole browser edition** was built privately with all of this in it, and starts in a hidden Chromium to its cover. His briefing and a battle have not been
+  seen there: a browser with the whole game takes about 4 GB, and this Mac's memory guard closed it each time before it got that far, because other sessions
+  needed the room. The figures above come from the same engine, his voice and the packs in a small page. That run comes first, before a release.
+* **Tests**, on the files of this commit and of the ones that follow it today, and nothing else: 225 of 225 scripts load. `test_pc_vance_portraits.gd` in its parts: words and all
+  864 recordings 220 checks, sound 67, the crew painted 301 and inked 301, Wilson painted 573 and inked 571. `test_pc_frontend_art.gd` 223,
+  `test_pc_live_scheduling.gd` 301, `test_pc_audio.gd` 924, `test_pc_audio_mix.gd` 904, `test_pc_audio_limiter.gd` 33. All with 0 errors.
+  `tests.test_build_wilson_web_voices`, the web prototype's 77 Python tests (one skipped) and its node tests pass.
+* **What a person has to look at.** The Web list (`tools/package/web-publication.json`) is an approval list, and nobody but Claude has seen these files. In this
+  checkout it names 836 files. 499 of them carry a checksum of zeros, and 43 have changed since they were approved, all of them portraits; the web
+  build stops at them. `artifacts/vance-portraits-20261231/look/look.html` shows all 542 on one page, both voices line by line. After that look:
+  `python3 web-prototype/build_remaster_assets.py --update-publication`. The list is not in this commit, because the boundary check wants
+  the published bundle in Git to match it exactly; the two go in together.
+
+`git revert` takes it back after the entries below it, newest first. By itself Git stops at this file, which they share.
+
+Working if: `python3 -m unittest tests.test_build_wilson_web_voices` passes with nothing skipped, `test_pc_vance_portraits.gd` reports 0 errors, and in a browser
+build Wilson is heard in his first briefing while the picture keeps moving.

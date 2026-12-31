@@ -23,7 +23,8 @@ var active_voice_text := ""
 var last_combat_impulse_kind := ""
 var last_combat_impulse_ms := -1
 var last_combat_impulse_strength := 0.0
-var wilson_directory := PrivateAudio.bank_directory(private_audio_root, "pc-wilson-voices-v1")
+# The browser has a smaller copy of his recordings (tools/build_wilson_web_voices.py).
+var wilson_directory: String = "/local-audio/pc-wilson-voices-web-v1" if OS.has_feature("web") else PrivateAudio.bank_directory(private_audio_root, "pc-wilson-voices-v1")
 var wilson_manifest: Dictionary = {}
 var wilson_lookup: Dictionary = {} # canonical_text -> cue_id
 var wilson_prefixes: Array[Dictionary] = [] # [{id, canon}]
@@ -243,6 +244,8 @@ func _ready() -> void:
 	music_tail=AudioStreamPlayer.new()
 	add_child(music_tail)
 	wilson_player=AudioStreamPlayer.new()
+	# The browser plays sounds as samples by default, and no bus effect reaches a sample: nothing would muffle him behind his hands.
+	if OS.has_feature("web"): wilson_player.playback_type=AudioServer.PLAYBACK_TYPE_STREAM
 	add_child(wilson_player)
 	_load_wilson_bank()
 	_create_presentation_bus()
@@ -625,7 +628,7 @@ func _load_wilson_bank() -> void:
 	wilson_manifest.clear()
 	wilson_lookup.clear()
 	wilson_prefixes.clear()
-	if OS.has_feature("web") or wilson_directory.is_empty(): return
+	if wilson_directory.is_empty(): return
 	var mpath := wilson_directory.path_join("manifest.json")
 	if not FileAccess.file_exists(mpath): return
 	var parsed = JSON.parse_string(FileAccess.get_file_as_string(mpath))
@@ -663,7 +666,7 @@ func wilson_cue_for_dialogue(dialogue: String) -> String:
 				return ""
 	return matched_id
 
-func _get_wilson_stream(cue_id: String, style: String) -> AudioStreamWAV:
+func _get_wilson_stream(cue_id: String, style: String) -> AudioStream:
 	var bank_name := "ega" if style == "ega" else "classic"
 	var cache_key := bank_name + ":" + cue_id
 	if wilson_streams.has(cache_key):
@@ -679,7 +682,7 @@ func _get_wilson_stream(cue_id: String, style: String) -> AudioStreamWAV:
 	var expected_sha := str(entry.get("sha256", ""))
 	if not expected_sha.is_empty() and FileAccess.get_sha256(full_path) != expected_sha:
 		return null
-	var stream := AudioStreamWAV.load_from_file(full_path)
+	var stream: AudioStream = AudioStreamOggVorbis.load_from_file(full_path) if rel.ends_with(".ogg") else AudioStreamWAV.load_from_file(full_path)
 	if stream == null: return null
 	if wilson_streams.size() >= 24:
 		wilson_streams.erase(wilson_streams.keys()[0])

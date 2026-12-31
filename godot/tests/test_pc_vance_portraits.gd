@@ -744,6 +744,26 @@ func _check_prepare(root_path: String) -> void:
 	check(ahead.expr_textures[ids[0]].keys() == direct.expr_textures[ids[0]].keys(), "prepared pictures include every plate")
 	direct.prepare([ids[3]])
 	check(direct._ensure_portrait_loaded(ids[3]) and direct._work.is_empty() and direct.expr_textures.has(ids[3]), "a portrait needed before it is ready is finished on the spot")
+	# A browser has no worker thread. One picture a call there, the same pictures in the end, and a man who is needed early is finished as well.
+	var alone = VanceEngine.new()
+	alone.threads = false
+	alone.load_sources(root_path, [], true, "local-art/pc-vance-modern-v1")
+	var most := 0
+	for i in 3000:
+		if alone._is_loaded(ids[0]) and alone._is_loaded(ids[1]) and alone._work.is_empty(): break
+		var before: int = alone._work.files.size() if not alone._work.is_empty() else -1
+		alone.prepare(ids.slice(0, 2))
+		if before >= 0 and not alone._work.is_empty(): most = maxi(most, before - alone._work.files.size())
+		OS.delay_msec(5)
+	check(alone._is_loaded(ids[0]) and alone._is_loaded(ids[1]) and most == 1, "without threads pictures load ahead of time as well, one a call (%d)" % most)
+	alone.prepare([ids[3]])
+	alone.prepare([ids[3]])
+	check(alone._work.images.size() == 1 and alone._work.files.size() > 1, "without threads a set is half done after two calls")
+	check(alone._ensure_portrait_loaded(ids[3]) and alone._work.is_empty(), "without threads, a portrait needed before it is ready is finished on the spot")
+	for man: String in [ids[0], ids[3]]:
+		check(alone.expr_textures[man].keys() == direct.expr_textures[man].keys() and alone.expr_textures[man].keys().all(func(mood): return alone.expr_textures[man][mood].get_image().get_data() == direct.expr_textures[man][mood].get_image().get_data())
+			and alone.pbr_textures[man].get_image().get_data() == direct.pbr_textures[man].get_image().get_data(), "without threads the pictures are the same: " + man)
+	check(alone.sheets[ids[1]].get_image().get_data() == direct.sheets[ids[1]].get_image().get_data(), "without threads the drawings are the same")
 	var others: Array = direct.faces.keys().filter(func(id): return id != ids[1]).slice(0, VanceEngine.MAX_SHEETS)
 	for id: String in others: direct._sheet(id)
 	check(direct.sheets.size() == VanceEngine.MAX_SHEETS and not direct.sheets.has(ids[1]) and direct.sheets.has(others[-1]), "the drawings not shown for longest make room")

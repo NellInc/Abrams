@@ -17,6 +17,7 @@ the line plays**, from the sounds in the recording.
 | `godot/scripts/pc_vance_engine.gd` | loads the art, picks the plate, keeps time, adds breath, hull motion and hits |
 | `godot/scripts/pc_vance_portrait.gdshaderinc` | lays the drawings on the plate and the crewman in his station |
 | `godot/scripts/pc_vance_phonetics.gd` | gives the sounds of words that have no recording |
+| `godot/scripts/pc_vance_page.gd` | has the page decode the pictures in the browser edition |
 | `godot/data/pc_vance_phones.json` | every sound of all 864 recordings, with its length |
 | `godot/data/pc_vance_words.json` | how each word of the captions is said |
 | `godot/data/pc_vance_direction.json` | the director's notes: how each line is acted |
@@ -214,7 +215,13 @@ What the plates lack is made good at run time:
   outline. The shadow behind a man is one soft one; it used to be two hard copies of his outline.
 
 Pictures load ahead of time on a worker thread (`prepare()`), one set at a time, handing the graphics card at most one picture a frame.
-The browser edition has no threads and still loads each portrait when it is first needed.
+
+**In the browser** there is no worker thread. `pc_vance_page.gd` hands each picture to the page's own `ImageDecoder`, a slice of a few
+milliseconds a frame, and gets the same picture back, to within one step of brightness as it is laid on. The face masks are decoded by the game, because
+their values must stay exact, and so is everything where a browser lacks the decoder: one picture a call, with a rest after it. Wilson's voice
+is a smaller copy there, Ogg Vorbis at 20 MB instead of 113 (`local-audio/pc-wilson-voices-web-v1`, made and compared line by line by
+`tools/build_wilson_web_voices.py`; run it again when a line is recorded again). It plays as a stream. The rest of the browser's sounds play as
+browser "samples", and no bus effect reaches those, so nothing would muffle him behind his hands.
 
 ## A face is painted again
 
@@ -291,11 +298,17 @@ knows nothing of either measured the drawings each of them shows, a hundred time
   10 ms of it. In three of the thirteen lines with a mouth in view the earlier one follows the loudness a little more closely (both "What are you...
   an idiot?" and Black Wilson's "Your career is over").
 
+- **The browser edition** was measured in Chromium, hidden, with the game's own scripts. The game's idea of what is heard ran 13 ms ahead of the
+  sound that left the page, steadily in four lines, and a picture is on the screen about 17 ms after it is computed, so mouth and voice meet. Behind his
+  hands his voice loses 21 dB above 4 kHz. Loading a crewman, two moods of his, Wilson's first pose, his neutral drawings and his arm took 2.6 s in 158 steps:
+  6 ms in the middle case and 30 ms at most, where a single picture used to hold the page for up to 290 ms. Without the page's decoder the longest was 118 ms.
+
 Limits:
 
 - Nobody has listened to a whole campaign yet. That Wilson says the right words on the right page was checked for every page from the
   recordings' texts, and by playing one briefing.
-- The browser edition does not load Wilson's voices. He is silent there, and his page keeps the original's own time.
+- The whole browser edition has been seen starting to its cover with all of this in it. His briefing and a battle have not been seen there yet: what is
+  measured above comes from the real engine, his voice and the packs in a small page.
 - The recording of `wilson_ega_104` and the word "moving" in the crew's lines match their sounds only roughly, so the mouth may be a frame or two off there.
 - The driver rests with his lips a little apart when he is alarmed, because that is how his plate is painted.
 - The landmark model cannot read lips on the filtered painting of Black Wilson's stern face, so those mouths open by the measurements of his neutral one.

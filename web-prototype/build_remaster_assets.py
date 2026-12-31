@@ -104,7 +104,7 @@ from tools.source_guard import inside_source
 from tools.standalone.runtime import ROM_SHA
 OUT = ROOT / 'web-prototype/.generated'
 PUBLICATION = ROOT / 'tools/package/web-publication.json'
-KINDS = {'.png', '.json', '.ttf', '.svg', '.wav'}
+KINDS = {'.png', '.webp', '.json', '.ttf', '.svg', '.wav', '.ogg'}
 # Text members are deflated; PNG/TTF/WAV gain little and stay stored.
 DEFLATED = {'.json', '.svg'}
 # Git accepts objects up to 100 MB; one part stays near 48 MB so the browser

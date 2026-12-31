@@ -7,12 +7,14 @@ class_name PCVanceEngine
 ##   pc_vance_sheet.gd   chooses every mouth drawing of a line before it plays
 ##   pc_vance_acting.gd  decides where in the line the head, the brow and the lids act
 ##   this file           loads the art, picks the plate, keeps time, and adds breath, hull motion and hits
+##   pc_vance_page.gd    has the page decode the pictures in a browser, which has no thread to spare
 ##   pc_vance_portrait.gdshaderinc  lays the drawings on the plate
 ##   tools/build_pc_vance_faces.py  painted the drawings: one sheet for each face in each mood, listed in faces.json
 
 const PhoneticsScript = preload("res://scripts/pc_vance_phonetics.gd")
 const SheetScript = preload("res://scripts/pc_vance_sheet.gd")
 const ActingScript = preload("res://scripts/pc_vance_acting.gd")
+const PageScript = preload("res://scripts/pc_vance_page.gd")
 
 const ANIM_DT := 1.0 / SheetScript.FPS
 const MAX_CACHED := {"modern": 6, "legacy": 4}   # portraits kept loaded
@@ -89,7 +91,8 @@ var _base_dir := ""
 var _available_keys: Dictionary = {}
 var _loaded_order: Array[String] = []
 var _lazy_lru := false
-var _work: Dictionary = {}           # the set of pictures prepare() is loading: id, task, images, textures
+var threads := not OS.has_feature("nothreads")   # false in a browser build
+var _work: Dictionary = {}           # the set of pictures prepare() is loading: id, task, files still to decode here, images, textures
 var _prepared: Dictionary = {}       # ids prepare() has dealt with
 static var _tables: Dictionary = {}  # file hash -> parsed table
 
@@ -158,13 +161,16 @@ func _files(id: String) -> Dictionary:
 static func _decode(files: Dictionary, images: Dictionary) -> void:
 	for name: String in files:
 		var picture := Image.load_from_file(files[name][0])
-		if picture == null: continue
-		if int(files[name][1]) != AS_IS:
-			picture.convert(files[name][1])
-			if files[name][2]: picture.premultiply_alpha()
-		if files[name].size() > 3: files[name][3].call(picture)
-		picture.generate_mipmaps()
-		images[name] = picture
+		if picture != null: images[name] = _finish(picture, files[name])
+
+
+static func _finish(picture: Image, file: Array) -> Image:
+	if int(file[1]) != AS_IS:
+		picture.convert(file[1])
+		if file[2]: picture.premultiply_alpha()
+	if file.size() > 3: file[3].call(picture)
+	picture.generate_mipmaps()
+	return picture
 
 
 ## A face mask leaves out the glasses and the microphone. It left out nostrils, brow ends and the line of a nose as well, for
@@ -222,6 +228,7 @@ func _load(id: String) -> void:
 	if str(_work.get("id", "")) == id:
 		images = _work.images
 		textures = _work.textures
+		_decode(_work.files, images)
 		_end_work()
 	else: _decode(_files(id), images)
 	for name: String in images: textures[name] = ImageTexture.create_from_image(images[name])
@@ -271,16 +278,17 @@ func _sheet(id: String) -> Texture2D:
 ## Load pictures before they are needed, in the order given. Decoding a man's pictures takes about a third of a second, and
 ## the game stood still for it when he first appeared. Here a worker thread decodes one set at a time, and each call hands the
 ## graphics card at most one picture. Call it on every frame; it costs nothing once the sets are in. It never pushes out a
-## portrait that has been shown. A browser build without threads loads each set when it is first needed.
+## portrait that has been shown.
 func prepare(ids: Array) -> void:
-	if not loaded or OS.has_feature("nothreads"): return
+	if not loaded: return
 	if _work.is_empty():
 		for id: String in ids:
 			if _prepared.has(id): continue
 			_prepared[id] = true
 			if _is_loaded(id) or (catalog.has(id) and _loaded_order.size() >= _room()) or (id.contains("|") and (not faces.has(id) or sheets.size() >= MAX_SHEETS)): continue
 			var images := {}
-			_work = {"id": id, "images": images, "textures": {}, "task": WorkerThreadPool.add_task(_decode.bind(_files(id), images))}
+			var files := _files(id)
+			_work = {"id": id, "images": images, "textures": {}, "files": {} if threads else files, "task": WorkerThreadPool.add_task(_decode.bind(files, images)) if threads else -1}
 			return
 		return
 	if int(_work.task) >= 0:
@@ -291,9 +299,34 @@ func prepare(ids: Array) -> void:
 		_work.textures[name] = ImageTexture.create_from_image(_work.images[name])
 		_work.images.erase(name)
 		return
+	if not _work.files.is_empty():
+		_decode_beside()
+		return
 	var done := _work
 	_work = {}
 	_store(done.id, done.textures)
+
+
+## prepare() without a thread: a small step a call towards the next picture of the set. The page decodes it where it can. Data that
+## must keep its exact values is decoded here, and so is everything on a page that cannot, with a rest after each picture.
+func _decode_beside() -> void:
+	var name: String = _work.files.keys()[0]
+	var file: Array = _work.files[name]
+	if int(file[1]) != AS_IS and PageScript.here() and not _work.has("failed"):
+		if not _work.has("page"): _work.page = PageScript.new(file[0])
+		elif not _work.page.done: _work.page.step()
+		else:
+			if _work.page.picture != null:
+				_work.images[name] = _finish(_work.page.picture, file)
+				_work.files.erase(name)
+			else: _work.failed = true
+			_work.erase("page")
+		return
+	var began := Time.get_ticks_msec()
+	if began < int(_work.get("rest", 0)): return
+	_decode({name: file}, _work.images)
+	_work.files.erase(name)
+	_work.rest = began + 5 * (Time.get_ticks_msec() - began)
 
 
 func load_sources(root_path: String, only_keys: Array = [], lazy: bool = false, subdir: String = "local-art/pc-vance-v1") -> bool:
