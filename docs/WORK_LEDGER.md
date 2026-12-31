@@ -12263,7 +12263,7 @@ Working if: in a mission a T-62's wheels are round and its gun ends about 2.7 m 
 
 ## 2026-12-31: The last four errors in the shapes
 
-On 27 December Nell asked for the four small errors to be put right that the entry above had left: the T-72's and the M60A3's guns too high, the M60A3's cupola too high, the M1A1's rear basket too deep. All four are mended at High, Ultra and Maximum and in the game on this Mac: since 00:26 UTC on 31 December, and since 05:12 UTC with a better gun cover on the T-72 ("The second round" below). Nothing was pushed or published. Like the rest of the set, the models are not in Git, and no app or web build carries them.
+On 27 December Nell asked for the four small errors to be put right that the entry above had left: the T-72's and the M60A3's guns too high, the M60A3's cupola too high, the M1A1's rear basket too deep. All four are mended at High, Ultra and Maximum and in the game on this Mac: since 00:26 UTC on 31 December, since 05:12 UTC with a better gun cover on the T-72, and since 06:11 UTC with the M60A3's hull as it was on 27 December ("The second round" and "The third round" below). Nothing was pushed or published. Like the rest of the set, the models are not in Git, and no app or web build carries them.
 
 | In metres | 27 December | now | real |
 |---|---|---|---|
@@ -12276,7 +12276,7 @@ Measured from the ground as the game sets it, both guns were 11 cm too high. The
 
 **T-72.** The tube came down as it is. Its canvas cover came with it, 13 percent slimmer. At the front it goes round the barrel on all sides and is cut flat only where it would touch the driver's hatch plate. That plate lies lower now, to make room.
 
-**M60A3.** Not only the cupola was too tall, the whole turret was. Everything above its lower edge is a tenth lower, which brings the roof from 2.86 to 2.75 m and the cupola to its real height. The round ends of the range finder stayed round. The gun came down another 5 cm by itself.
+**M60A3.** Not only the cupola was too tall, the whole turret was. Above its lower edge it is a tenth lower now, which brings the roof from 2.86 to 2.75 m and the cupola to its real height. The round ends of the range finder stayed round. The gun came down another 5 cm by itself.
 
 **M1A1.** Tripo had hung a second, narrower basket behind the first. Now there is one, as on the Army's drawing, and the rear grille of the second is its rear side. The bags and the box stand closer together and the crate is thinner. Every cut is closed.
 
@@ -12284,27 +12284,31 @@ Measured from the ground as the game sets it, both guns were 11 cm too high. The
 
 **The second round.** A review of the version of 00:26 found a flaw. On its underside the T-72's cover ended 2 cm inside the barrel, and 7, 11 and 31 small triangles (High, Ultra, Maximum) were turned over there. This entry had called them hidden. That was wrong: 48 of the 49 could be seen from somewhere. The M1A1's packed load had 1, 1 and 4. Now there are none on any of the three tanks. Only the front of the cover and a few corners of the load moved for this. Everything else stayed within a hundredth of a millimetre, and the M60A3 was not touched.
 
+**The third round.** Drawn by the battle's own renderer, the M60A3 showed small differences all over its hull. The rule that had lowered its turret lowers everything above the race, and the hull has parts up there too: the engine deck had come down by up to 2.5 cm (0.6 on average) and the boxes on the fenders by up to 1.8. This entry had said that only the turret and the gun had moved. That was wrong, nobody had asked for it, and nothing says it was truer. Now the M60A3 has its hull of 27 December again, except 22, 48 and 61 corners (High, Ultra, Maximum) right at the race, which differ by at most 4 mm. Turret and gun stayed as they were. Turned by up to 12 degrees, the turret clears the hull by at least 11 mm (18 before this round, 20 on 27 December). The line where the game parts the two runs a little higher over the deck.
+
 **What else knew the old shapes.** The two muzzles in the firing drill, the wreck kits of the three tanks and their index, the approved set and its pin, and in the field guide the three side views, three pages of the PDF and their hashes.
 
-**Checks**, on the version of 05:12 UTC unless a line says otherwise.
+**Checks**, on the version of 06:11 UTC unless a line says otherwise.
 
-* **The files.** Nothing moved except the T-72's gun, cover and hatch plate, the M60A3's turret and gun, and the M1A1's rack. No edge came open, no triangle is turned over, and Khronos' checker reports no error in the nine bodies. Seven triangles of 1.5 cm² or less now get their light from behind. Six of them cannot be seen from anywhere, and the seventh (0.8 cm², on the M60A3 at Maximum) was edge-on to its light before as well. With the turret turned up to 30 degrees either way the T-72's cover stays at least 1.7 mm off the hull. The game, the wreck builder and the check sort every corner into the same part.
-* **The installed set in the windowless engine**, 05:14 to 05:16 UTC. Of the thirteen checks of 27 December that draw, place, throw or animate vehicles, twelve passed once more without an error. The Mac's memory guard ended the thirteenth, `pc_draw_pass`, so it is only known to pass (203 checks) on the version of 00:26.
-* **In a hidden window**, the checks that load these bodies: `pc_object_viewer_native` (228 checks) and `pc_play_stream_native` (24), no error.
+* **The files.** Nothing moved except the T-72's gun, cover and hatch plate, the M60A3's turret and gun with those few corners at its race, and the M1A1's rack. No edge came open, no triangle is turned over, and Khronos' checker reports no error in the nine bodies. Seven triangles of 1.5 cm² or less now get their light from behind. Six of them cannot be seen from anywhere, and the seventh (0.8 cm², on the M60A3 at Maximum) was edge-on to its light before as well. With the turret turned up to 30 degrees either way the T-72's cover stays at least 1.7 mm off the hull. The game, the wreck builder and the check sort every corner into the same part.
+* **The installed set in the windowless engine**, 06:12 UTC. Of the thirteen checks of 27 December that draw, place, throw or animate vehicles, twelve passed once more without an error. The thirteenth, `pc_draw_pass`, is only known to pass (203 checks) on the version of 00:26.
+* **Through the battle's renderer.** `pc_draw_pass.gd` drew the three tanks of 27 December and of now in the Tactical view, from the study packet of `test_pc_tactical_vehicles.gd`, four views each: at Ultra (33 checks, no error), and the M60A3 at High too (7). No pixel lies where the original leaves the tank none. The hulls stand where they stood. On the M60A3's 5 to 7 percent of the pixels differ by one step of 255, as often brighter as darker. That looks like rounding, but the cause was not proven. The version of 05:12 passed the same at all three levels.
+* **In a hidden window**, on the version of 05:12, the checks that load these bodies: `pc_object_viewer_native` (228 checks) and `pc_play_stream_native` (24), no error.
 * **The field guide.** `tests.test_player_reference` passed (34 tests). `tests.test_git_boundary` has the same 64 failures as on 27 December: portraits and cockpits that are newer than the browser edition's list, none of them a vehicle.
 * **The practice range in the running game**, hidden and without sound, on the version of 00:26: `test_range_model_stream.gd`, 42 checks, and `test_range_convergence.gd`, 101 checks, no error.
-* **Pictures from the engine** at all three levels, with the turrets straight and turned as far as the museum turns them (9 degrees), the T-72's to both sides, and of the three wrecks with their turret on and off, before and now.
+* **Pictures from the engine** at all three levels, with the turrets straight and turned as far as the museum turns them (9 degrees), the T-72's and the M60A3's to both sides, and of the three wrecks with their turret on and off, before and now.
 
 ### Open
 
 * **Not seen in a running mission.** No frame time was measured, because performance measuring is on hold.
-* `pc_draw_pass`, the two range tests and `pc_exhibit_program`, the vehicle viewer's own programme, were still waiting for their turn on the version of 05:12 when this was written.
+* Still waiting for their turn on the version of 06:11 when this was written: `pc_draw_pass`, the two range tests, the two checks in a hidden window, and `pc_exhibit_program`, the vehicle viewer's own programme.
+* The M60A3 of 06:11 was not drawn by the battle's renderer at Maximum. The Mac's memory guard ended that run three times.
 * **The gate's other windowed vehicle checks** draw only the Standard models, which were not changed. Four of them passed: `pc_render_quality_native`, `pc_vehicle_art_native`, `pc_modern_palette_native` and `pc_environment_polish_native`. `pc_ground_crews_native` and the seven parts of `pc_tactical_vehicles_native` have no result. The Mac's memory guard ended three of these eight, and the others were called off, because a part takes close to 4 GB and the Mac was at its limit.
 * `test_pc_tripo_quality.gd`, which loads every quality, and the approved set's own check in `tools/assemble_pc_models.py` were not repeated. The safety check of Claude Code refused the line that would have started both, because it could not read it for certain. The three tanks did load at all three levels for the pictures, and every installed file has the hash that the installer wrote down.
-* Turned to the rear with a level gun, the T-72's barrel would now go through the louvres of the engine deck (8 cm) and further into the fuel drums than before (31 cm, was 20). The game never turns it more than 12 degrees.
+* Turned to the rear with a level gun, the T-72's barrel would now go through the louvres of the engine deck (8 cm) and further into the fuel drums than before (31 cm, was 20). The M60A3's, which was free, would touch its engine deck by half a centimetre. The game never turns them more than 12 degrees.
 * The T-62's gun, at 1.81 m, was left. The sources give 1.76 and 1.82.
 
-`crisp/wire/fourfixes.py back` in `artifacts/tripo35-pilot-20261218/retopo/mesh-repair-20261222` puts everything back as it was on 27 December, the field guide included. `crisp/wire/rim.py back` takes out only the second round. The rules, the measurements and the pictures are in `four-fixes-20261230/` beside `crisp/`. Of this change Git holds only this entry. The scripts either have never been committed or hold other sessions' uncommitted work too.
+`crisp/wire/fourfixes.py back` in `artifacts/tripo35-pilot-20261218/retopo/mesh-repair-20261222` puts everything back as it was on 27 December, the field guide included. One round at a time, newest first: `crisp/wire/deck.py back`, then `crisp/wire/rim.py back`. The rules, the measurements and the pictures are in `four-fixes-20261230/` beside `crisp/`. Of this change Git holds only this entry. The scripts either have never been committed or hold other sessions' uncommitted work too.
 
 Working if: in the vehicle viewer the T-72's and the M60A3's turret turn without leaving a lip, a pale strip or a grey crescent on the hull, the T-72's canvas cover goes along with the gun, goes round the barrel on all sides and clears the hatch below it, and the M1A1 has one rack behind its turret.
 
