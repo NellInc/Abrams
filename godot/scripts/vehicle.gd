@@ -262,7 +262,8 @@ void fragment(){
             +0.36*(1.0-smoothstep(0.0,0.060,top));
   colour=mix(colour,dust*1.13,(1.0-smoothstep(0.0,0.16,foot))*wash*0.32);
  }
- bool swept=side_plate && lp.z < -1.206 && w.z>0.42 && ln.y>0.075 && abs(lp.x)>0.32;
+ // On the title the far cheek is one flat plate, right out to its end.
+ bool swept=side_plate && lp.z < (has_finish && lp.x<0.0 ? -0.75 : -1.206) && w.z>0.42 && ln.y>0.075 && abs(lp.x)>0.32;
  if(swept) {
   float throat=lp.x>0.0 ? 0.401+0.272*(lp.y-0.124) : 0.32;
   float top=lp.x>0.0 ? 0.706+lp.x*0.01 : 0.75;
@@ -299,6 +300,7 @@ void fragment(){
  float exposure=1.0;
  float chip=0.0; // worn through to metal
  float tooth=0.0;
+ float mudded=0.0; // how much of its own colour the dirt keeps on the dark steel
  if(has_finish){
   vec3 q=lp*vec3(0.31,-0.62,0.31)+vec3(0.41,0.94,0.67);
   vec3 coat=finish_sample(q.zy,0.0)*axis.x+finish_sample(q.xy,0.0)*axis.z+
@@ -337,6 +339,7 @@ void fragment(){
   if(roof_box || apron) chip*=0.2;
   colour=mix(colour,vec3(0.55,0.47,0.37),chip*(trim ? 0.3 : 0.61));
   wet_splat=max(wet_splat,crust*smoothstep(0.22,0.50,clay.r));
+  if(!(side_plate || smoked_enamel || trim || rail_steel || outer_skirt)) mudded=max(0.85*crust,0.5*wet_splat);
  }
  AO=clamp(exposure*(1.0-occlusion),0.24,1.0);
  AO_LIGHT_AFFECT=0.12;
@@ -428,6 +431,7 @@ void fragment(){
     ALBEDO*=mix(vec3(1.0),vec3(0.084,0.094,0.108),deck);
     EMISSION=mix(EMISSION,vec3(0.052,0.037,0.033)*(0.176+0.58*loam+0.812*wash),deck);
     METALLIC*=1.0-deck;
+    mudded=clamp(1.6*earth*(1.0-deck),0.0,1.0);
     ROUGHNESS=max(ROUGHNESS,0.78+0.19*deck);
    }
    if(side_plate && !swept && lp.y<0.79){
@@ -438,8 +442,8 @@ void fragment(){
     ALBEDO*=mix(vec3(1.0),vec3(0.68,0.665,0.64),side)*(1.0-0.94*gap);
     EMISSION*=1.0-0.93*gap;
     EMISSION+=vec3(0.038,0.035,0.032)*gap;
-    // The brighter return between the face and the projecting rack.
-    float fold=side*smoothstep(1.43,1.66,lp.x)*(1.0-0.45*smoothstep(-1.35,-0.53,lp.z));
+    // The brighter return between the face and the projecting rack, held down to match the steel beside it.
+    float fold=0.7*side*smoothstep(1.43,1.66,lp.x)*(1.0-0.45*smoothstep(-1.35,-0.53,lp.z));
     float scale=fbm(lp.zy*vec2(5.0,14.0)+1.72*mott);
     float scuff_edge=smoothstep(0.45,0.77,scale+0.21*grit);
     EMISSION+=vec3(0.109,0.111,0.099)*fold*(0.49+wash)*(1.0-gap);
@@ -519,11 +523,13 @@ void fragment(){
     float lowlight=smoothstep(0.12,0.176,lp.y)*(1.0-smoothstep(0.281,0.69,lp.y));
     float body=lowlight*(1.0-return_stain)*smoothstep(0.227,0.471,lp.x);
     EMISSION+=vec3(0.106,0.093,0.075)*dash;
+    float curls=seen*max(crumb,max(stroke,smoothstep(0.73,0.933,grit)*smoothstep(0.39,0.72,pock)));
+    mudded=max(0.25*smoothstep(0.50,0.64,0.55*pock+0.45*clay),0.8*max(dash,curls));
     EMISSION+=vec3(0.042,0.023,0.009)*body*(0.57+clay);
     EMISSION*=vec3(1.022,0.996,0.982)*(1.0-0.16*return_stain);
     ALBEDO*=vec3(0.925,0.904,0.857)*(1.0-0.149*dash-0.12*return_stain);
     // No lamp reaches the far cheek, so the light and dark of its dirt are drawn in.
-    if(lp.x<0.0) EMISSION*=1.0+1.6*(0.45*clay+0.30*pock+0.25*broken-0.5);
+    if(lp.x<0.0) EMISSION*=1.0+0.9*(0.45*clay+0.30*pock+0.25*broken-0.5);
    }
   }
  }
@@ -627,6 +633,7 @@ void fragment(){
   EMISSION*=mix(vec3(1.0),vec3(0.967,0.919,0.805),hem);
   EMISSION*=vec3(1.0)-vec3(0.347,0.284,0.124)*smoothstep(0.861,1.5,-lp.x)*(1.0-0.59*strip);
   ALBEDO=mix(ALBEDO,vec3(0.168,0.077,0.042),dark);
+  mudded=clamp(max(max(1.25*dark,0.9*wet),0.41*corner_rust),0.0,1.0);
   EMISSION=EMISSION*(1.0-0.78*dark)+vec3(0.087,0.023,0.01)*max(iron,oxide);
   ROUGHNESS=clamp(0.67+0.32*dark-0.126*bright,0.4,0.9);
   float folded_edge=1.0-smoothstep(0.004,0.013,abs(top-1.202));
@@ -763,7 +770,8 @@ void fragment(){
  // The cheek's dried mud runs on along the turret's side, the bins and the skirts. They are seen at a slant, so
  // it is spaced wider along a plate than down it, and looks the same size there as on the cheek.
  vec3 dried=vec3(1.0);
- if(has_finish && abs(ln.x)>0.3 && ((side_plate && !swept && lp.y<0.79) || (smoked_enamel && lp.x>1.73) || outer_skirt)){
+ bool fitting=lp.y>1.1 && ((lp.z< -3.2 && abs(lp.x)>1.12) || lp.x>2.4); // the small parts of the near front corner
+ if(has_finish && abs(ln.x)>0.3 && ((side_plate && !swept && lp.y<0.79) || (smoked_enamel && lp.x>1.73) || (outer_skirt && !fitting))){
   bool foot=ln.y>0.25; // the plate below the bins slopes outwards
   float fine=1.0-smoothstep(0.004,0.015,0.52*pixel);
   vec2 sheet=vec2(0.52*lp.z,1.2*(lp.y-(foot ? 0.6*lp.x : 0.0)))+vec2(1.7,0.4);
@@ -777,6 +785,7 @@ void fragment(){
   float crack=(1.0-smoothstep(0.013,0.102,cut))*smoothstep(0.306,0.723,0.69*grains(sheet*55.0)+0.31*clay);
   float crumb=smoothstep(0.652,0.793,0.55*broken+0.45*clay);
   float cake=foot ? 0.6 : (smoked_enamel ? 0.7 : 1.0);
+  mudded=max(0.25*smoothstep(0.50,0.64,0.55*pock+0.45*clay),0.8*fine*max(crack,crumb));
   vec3 soil=outer_skirt ? vec3(1.16,1.13,1.10) : vec3(0.87,0.78,0.77);
   dried=mix(vec3(1.0),soil*(0.5+0.45*clay+0.30*pock+0.25*broken),cake)*(1.0+cake*fine*(0.38*crack+0.16*crumb));
  }
@@ -785,11 +794,13 @@ void fragment(){
   EMISSION*=dried;
  }
  // On the box the plate that slopes out below the bins is plain, gritty dark steel, darker towards the rear.
- bool ledge=has_finish && smoked_enamel && lp.y<0.3 && ln.y>0.25 && abs(ln.x)>0.3;
+ bool under=has_finish && smoked_enamel && lp.y<0.3 && ln.y< -0.8;
+ bool ledge=under || (has_finish && smoked_enamel && lp.y<0.3 && ln.y>0.25 && abs(ln.x)>0.3);
  if(ledge){
   float lit=(0.62+0.62*smoothstep(-1.75,-1.0,dot(lp,vec3(-0.892,-0.062,-0.447))))*(0.88+0.24*mott);
   ALBEDO=vec3(0.052,0.048,0.047)*lit;
   EMISSION=vec3(0.092,0.088,0.086)*lit;
+  if(under){ALBEDO*=0.35;EMISSION*=0.35;}
   METALLIC=0.2;
   ROUGHNESS=0.75;
   SPECULAR=0.2;
@@ -806,6 +817,7 @@ void fragment(){
   float stamp=(1.0-smoothstep(-aa,aa,ink))*(1.0-0.22*smoothstep(0.81,0.96,fleck)*resolve);
   ALBEDO=mix(ALBEDO,vec3(0.4,0.231,0.094)*(0.88+0.12*grit),stamp);
   EMISSION+=vec3(0.154,0.073,0.023)*stamp;
+  mudded=max(mudded,stamp);
  }
  if(has_finish && rail_steel){
   // Satin edges worn clean on the sky side. The thin interruptions
@@ -836,13 +848,37 @@ void fragment(){
   EMISSION+=vec3(0.172,0.131,0.135)*edge*(0.39+0.38*scratch)*graze;
   float cheek=smoothstep(0.032,0.06,lp.x);
   float fold=1.0-smoothstep(0.0,0.081,abs(lp.y+0.026+0.32*abs(lp.z-0.343)));
-  float shade=smoothstep(-0.016,0.052,lp.y);
+  float shade=fitting ? 0.0 : step(0.5,lp.y); // the overhang shades the lamps' brackets
   EMISSION+=vec3(0.1,0.076,0.062)*cheek*(0.35+0.63*wash+0.451*fold+0.45*scratch);
   EMISSION*=1.0-0.46*shade-0.21*edge;
   ALBEDO*=1.0-0.42*dirt;
   ROUGHNESS=0.81-0.23*edge;
   ALBEDO*=dried;
   EMISSION*=dried;
+ }
+ // On the box the whole body is the dark steel of that plate below the bins. The light and shade on each part stay,
+ // and so do the shapes and most of the colour of the mud.
+ bool steel=has_finish && !ledge;
+ if(steel){
+  const vec3 grey=vec3(0.30,0.59,0.11);
+  float lit=0.95*max(dot(ln,normalize(vec3(0.65,0.48,-0.59))),0.0)+0.22;
+  float tone=1.0;
+  if(side_plate && lp.y<0.79 && (swept || abs(ln.x)>0.3)) tone=1.6;
+  if(lower_plate) tone=mix(1.15,0.7,smoothstep(1.19,1.25,lp.y)); // the deck lies in the turret's shade
+  if(charcoal) tone=1.7;
+  if(apron) tone=mix(1.0,mix(0.8,1.25,smoothstep(1.10,1.15,lp.y)),smoothstep(0.75,1.10,abs(lp.x)));
+  if(outer_skirt) tone=fitting ? 1.35 : mix(1.0,mix(1.45,3.0,smoothstep(0.74,0.92,ln.y)),smoothstep(0.35,0.70,ln.y)*step(lp.y,0.5));
+  if(trim && fitting) tone=2.9;
+  float body=dot(ALBEDO,grey)*tone;
+  float glow=dot(EMISSION,grey)*tone+0.65*lit*body;
+  // Its warm tint pales where the light on it is strong.
+  vec3 hue=mix(vec3(1.09,0.97,0.93),vec3(1.035,0.985,0.955),smoothstep(0.10,0.40,glow));
+  ALBEDO=mix(hue*0.35*body,ALBEDO,mudded);
+  EMISSION=mix(hue*glow,EMISSION*(lower_plate ? 1.35 : 1.0),mudded); // the front plate's mud must still show on its lighter steel
+  if(!(charcoal || blued || lower_plate)){
+   METALLIC=mix(0.2,METALLIC,mudded);
+   SPECULAR=mix(0.2,SPECULAR,mudded);
+  }
  }
  if(has_finish){
   ALBEDO*=1.0+0.36*tooth;
@@ -851,7 +887,8 @@ void fragment(){
   // Fine, even grain on every plate, whichever way it is turned.
   float facing=dot(normalize(local_view*ln),VIEW);
   bool turret=side_plate || smoked_enamel;
-  float grain=blued || rail_steel ? 0.0 : (ledge ? 0.8 : (trim || charcoal || lower_plate ? 0.05 : 0.1));
+  bool sheltered=lower_plate ? lp.y>1.205 : !(turret || trim || charcoal || apron || outer_skirt);
+  float grain=blued || rail_steel ? 0.0 : (ledge ? 0.8 : mix(sheltered || trim ? 0.15 : (apron ? 0.35 : 0.5),0.1,mudded));
   grain*=smoothstep(turret ? 0.02 : 0.30,turret ? 0.45 : 0.80,facing);
   float value=1.0+grain*speckle(axis.x>0.5 ? lp.zy : (axis.y>0.5 ? lp.xz : lp.xy));
   if(lower_plate && w.x>0.9 && lp.y<1.17) value*=0.25; // its ends stand in the shade of the tracks
@@ -3844,14 +3881,16 @@ void fragment(){
  METALLIC=0.45+0.25*bare;
  ROUGHNESS=clamp(0.56-0.14*bare+0.08*grit,0.3,0.8);
  SPECULAR=0.5;
- EMISSION=(vec3(0.024,0.024,0.026)*sky+vec3(0.088,0.088,0.092)*left+vec3(0.16,0.085,0.040)*fres*smoothstep(0.1,0.7,n.x-n.z*0.38))*gloss;
+ EMISSION=(vec3(0.0265,0.0235,0.0225)*sky+vec3(0.099,0.086,0.079)*left+vec3(0.16,0.085,0.040)*fres*smoothstep(0.1,0.7,n.x-n.z*0.38))*gloss;
  EMISSION+=vec3(0.165,0.161,0.156)*bare*(0.35+0.65*smoothstep(-0.2,0.7,n.y+0.4*n.x));
  EMISSION*=(1.0+0.30*grit)*shut*(0.80+0.36*cloud);
  RIM=0.0;
 }
-// Bare steel shows how strong a light is far more than its colour: under this fire it would turn to brown wood.
+// Bare steel shows how strong a light is far more than its colour: under this fire it would turn to brown wood,
+// and under the cool light from the sky it would look blue beside the body.
 void light(){
- vec3 glow=mix(vec3(dot(LIGHT_COLOR,vec3(0.40,0.45,0.15))),LIGHT_COLOR,warmth)*ATTENUATION;
+ vec3 plain=vec3(dot(LIGHT_COLOR,vec3(0.40,0.45,0.15)));
+ vec3 glow=(LIGHT_COLOR.b>LIGHT_COLOR.r ? plain*vec3(1.06,0.985,0.95) : mix(plain,LIGHT_COLOR,warmth))*ATTENUATION;
  vec3 h=normalize(LIGHT+VIEW);
  float a=ROUGHNESS*ROUGHNESS;
  float nh=max(dot(NORMAL,h),0.0);
