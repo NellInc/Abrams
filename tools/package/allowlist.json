@@ -169,6 +169,7 @@
     "godot/scripts/pc_play_menu.gd",
     "godot/scripts/pc_portrait_art.gd",
     "godot/scripts/pc_portrait_art.gdshader",
+    "godot/scripts/pc_portrait_crown.gdshader",
     "godot/scripts/pc_vance_acting.gd",
     "godot/scripts/pc_vance_engine.gd",
     "godot/scripts/pc_vance_page.gd",

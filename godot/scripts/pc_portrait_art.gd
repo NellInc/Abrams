@@ -7,6 +7,7 @@ const SOURCE_AT = Vector2i(37,59) # SIM.EXE:3ee1..3f03, gunner-view crew popup.
 const CATALOG_SHA = "ed932398c3897f2727159457290e76e70c28d424ecb58f57998982b2dd626e5b"
 const SOURCE_SHA = "e769b71bee8a40023e6ffdb3ac0fd5db0a7485148c1d2eb3fd4fe3b1da6ffa42"
 const PortraitArtShader = preload("res://scripts/pc_portrait_art.gdshader")
+const CrownShader = preload("res://scripts/pc_portrait_crown.gdshader")
 const VanceEngine = preload("res://scripts/pc_vance_engine.gd")
 ## What the crew are drawn with, those needed first or most often first. Any other set loads when it is called for.
 const READY = ["crew:commander","crew:loader","crew:loader|alarmed","crew:commander|proud","crew:commander|alarmed","crew:commander|stern","crew:commander|",
@@ -32,6 +33,7 @@ var modern_vance = VanceEngine.new()
 var vance = default_vance
 var motion_enabled := false
 var vance_state: Dictionary = {}
+var crown := Control.new()   # the top of his helmet, above the picture's edge
 var _caption_actor := ""
 var _caption_text := ""
 var _caption_clock := 0.0
@@ -51,12 +53,20 @@ func _init() -> void:
 	var shader_material := ShaderMaterial.new()
 	shader_material.shader = PortraitArtShader
 	material = shader_material
+	crown.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	crown.material = ShaderMaterial.new()
+	crown.material.shader = CrownShader
+	crown.draw.connect(_draw_crown)
+	crown.hide()
+	add_child(crown)
+	resized.connect(crown.queue_redraw)
 
 func clear() -> void:
 	if not active.is_empty():
 		var prev_key := "crew:" + str(active.get("name", ""))
 		vance.reset_state(prev_key)
 	active.clear()
+	_bare()
 	vance_state = {}
 	_held_actor = ""
 	_held_emotion = ""
@@ -136,7 +146,7 @@ func load_sources(root_path: String, crew: Dictionary = {}) -> bool:
 		var coverage := Image.create_empty(right,int(original.height),false,Image.FORMAT_L8)
 		coverage.fill(Color.BLACK)
 		for p in points: coverage.set_pixelv(p.at,Color.WHITE)
-		pending.append({"id":id,"name":definition[0],"size":coverage.get_size(),"points":points,
+		pending.append({"id":id,"name":definition[0],"size":coverage.get_size(),"points":points,"crown":crown_of(coverage),
 			"mask":ImageTexture.create_from_image(coverage),"texture":ImageTexture.create_from_image(art)})
 	templates = pending
 	for item in templates:
@@ -162,6 +172,42 @@ func load_sources(root_path: String, crew: Dictionary = {}) -> bool:
 	vance = modern_vance if (modern_art_enabled and modern_vance.loaded) else default_vance
 	return true
 
+## His helmet breaks out of the picture's upper edge in the stairs of the original's outline. This is a smooth arc inside them:
+## how many rows lie above the picture, where the arc has its middle, and how fast it falls to the left and to the right.
+static func crown_of(coverage: Image) -> Dictionary:
+	var stairs: Array[Vector2i] = []
+	for y in coverage.get_height():
+		var row := range(coverage.get_width()).filter(func(x: int) -> bool: return coverage.get_pixel(x,y).r>0.5)
+		if row.is_empty() or row.size()*10>coverage.get_width()*9: break
+		stairs.append(Vector2i(row[0],row[-1]+1))
+	if stairs.is_empty(): return {}
+	var arc := Vector3((stairs[0].x+stairs[0].y)*0.5,0,0)
+	for y in stairs.size():
+		arc.y = maxf(arc.y,(y+1)/pow(arc.x-stairs[y].x,2.0))
+		arc.z = maxf(arc.z,(y+1)/pow(stairs[y].y-arc.x,2.0))
+	return {"rows":stairs.size(),"arc":arc}
+
+## The scenery beside him, as the frame around him shows it. Without it his outline keeps the original's stairs.
+func set_scenery(frame: ShaderMaterial) -> void:
+	var shape: Dictionary = {} if active.is_empty() else templates[int(active.id)].crown
+	if shape.is_empty() or not frame.get_shader_parameter("world_texture") is Texture2D: _bare(); return
+	for known in ["world_texture","ui_mask","camera_rect","tactical_grade","tactical_blue_hour"]:
+		crown.material.set_shader_parameter(known,frame.get_shader_parameter(known))
+	crown.material.set_shader_parameter("original_coverage",templates[int(active.id)].mask)
+	crown.material.set_shader_parameter("crown_rect",Vector4(active.at.x,active.at.y,active.size.x,shape.rows))
+	crown.material.set_shader_parameter("crown_arc",shape.arc)
+	crown.show()
+	crown.queue_redraw()
+
+func _bare() -> void:
+	crown.hide()
+	crown.material.set_shader_parameter("world_texture",null)
+
+func _draw_crown() -> void:
+	if active.is_empty() or templates[int(active.id)].crown.is_empty(): return
+	crown.draw_set_transform(Vector2.ZERO,0,size/Vector2(320,200))
+	crown.draw_rect(Rect2(Vector2(active.at),Vector2(active.size.x,templates[int(active.id)].crown.rows)),Color.WHITE)
+
 func matches(source: Image, ui: Image, item: Dictionary, at: Vector2i) -> bool:
 	var box := Rect2i(at,item.size)
 	if not Rect2i(0,0,320,200).encloses(box): return false
@@ -176,6 +222,7 @@ func set_frame(source: Image, ui: Image, _presentation: Dictionary) -> void:
 	var prev_id := int(active.get("id", -1))
 	var keep_vance: bool = motion_enabled and vance.loaded and material is ShaderMaterial and bool(material.get_shader_parameter("vance_enabled"))
 	active.clear()
+	crown.hide()   # until set_scenery() says what lies beside him in this frame
 	if templates.size()!=4 or source==null or ui==null:
 		clear(); return
 	if source.get_size()!=Vector2i(320,200) or ui.get_size()!=Vector2i(320,200) or ui.get_format()!=Image.FORMAT_L8:

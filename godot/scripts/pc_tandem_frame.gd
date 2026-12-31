@@ -733,6 +733,7 @@ func set_frame(source: Image, presentation: Dictionary, world: Texture2D, progra
 	# Portraits pin their own sources and gate on their own loaded templates
 	# (none on a PC-only install), independent of the cockpit donor set.
 	portrait_art.set_frame(source,mask,presentation)
+	portrait_art.set_scenery(material)
 	dynamic_map_art.set_frame(source,presentation)
 	typography.set_frame(source,mask,presentation,null,Rect2i(clip[0],clip[1],clip[2]-clip[0]+1,clip[3]-clip[1]+1),ui_bytes,source_rgb)
 	reticle_art.clear()

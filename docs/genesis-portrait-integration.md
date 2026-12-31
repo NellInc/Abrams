@@ -35,6 +35,15 @@ hidden message is reconstructed. A separate CanvasItem shader avoids adding
 another sampler to the cockpit compositor. Menu and invalid-frame fallbacks
 clear the portrait immediately.
 
+The helmet breaks out of the picture's upper edge, two or three original pixels
+high. Since 31 December 2026 it ends there in a smooth arc instead of the
+original's stairs (`pc_portrait_crown.gdshader`). The arc lies inside those
+stairs everywhere, so nothing is covered that the original left free. The
+corners it cuts off show the nearest scenery that is already visible, as the
+rounded corners of the gunner's sight do; what the portrait hides is never read.
+One transparent pixel in the upper edge of the gunner's original picture stays
+open as well.
+
 Working if: a displayed derivative appears on the first complete source
 identity/ownership match, clears when that match disappears, and every output
 pixel outside the original face coverage is unchanged by the portrait layer.

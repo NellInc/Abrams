@@ -12751,3 +12751,24 @@ track says there is none.
 
 Working if: `python3 -m unittest tests.test_align_vance_phones` passes with nothing skipped, and `test_pc_vance_portraits.gd` reports "he laughs with his mouth and his
 eyes" without an error.
+
+## 2026-12-31: The crew's helmets end in a smooth arc
+
+In the popup a crewman's helmet breaks out of the upper edge of his picture. The picture is painted, but there it ended in the stairs of the original's outline,
+up to three pixels of 320 x 200 high, the one place in the popup that still looked unfinished.
+
+* **The arc** (`crown_of()` in `pc_portrait_art.gd`) lies inside those stairs everywhere and begins at their top. Nothing is covered that the original left free.
+* **In the corners it cuts off** stands the nearest scenery that is visible already, in the colours of the frame around it. What the portrait hides is never read.
+  The gunner's sight and the cockpit's edges are rounded by the same rule.
+* **It is a layer of its own** (`pc_portrait_crown.gdshader`). The portrait's shader already reads six textures, and a ninth was seen to fail in the Compatibility
+  renderer.
+* **Left as it is:** one transparent pixel in the upper edge of the gunner's original picture, which shows as a small notch. Covering it would hide scenery that
+  the original shows.
+* **Seen** on all four men over a landscape of the game, in the default view: `artifacts/vance-portraits-20261231/pictures/helmets.png`.
+* **Tests:** `test_pc_portrait_art.gd` compares every pixel of its pictures in a window, 39,757,231 checks, 0 errors. What the man hides is painted magenta there:
+  none of it shows, nothing but the corners changes, and nothing changes inside the arc. `test_pc_portrait_coverage.gd` (328 checks) and
+  `test_pc_tandem_frame.gd` report 0 errors too, on the committed files and nothing else.
+
+`git revert` takes it back after the entries below it, newest first. By itself Git stops at this file, which they share.
+
+Working if: `test_pc_portrait_art.gd -- --native` reports 0 errors.

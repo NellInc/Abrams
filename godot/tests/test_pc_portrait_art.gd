@@ -64,6 +64,69 @@ func verify_native(source: Image, label: String, output: String) -> void:
 	check(rendered.save_png(output.path_join(label+".png"))==OK,"native capture saved: "+label)
 	samples.append({"label":label,"portrait":active.get("name"),"id":active.get("id"),"changed_pixels":changed})
 
+## The arc over his helmet lies inside the stairs of the original's outline everywhere, and begins at their top.
+func check_crown(item: Dictionary) -> void:
+	var shape: Dictionary = item.crown
+	check(shape.get("rows",0) in [2,3],"the rows of his helmet above the picture are found: "+item.name)
+	if shape.is_empty(): return
+	var coverage: Image = item.mask.get_image()
+	var outside := 0
+	for i in coverage.get_width()*8:
+		var x := (i+0.5)/8.0
+		var top := 0
+		while top<shape.rows and coverage.get_pixel(int(x),top).r<0.5: top+=1
+		var side: float = x-shape.arc.x
+		outside+=int(side*side*(shape.arc.y if side<0 else shape.arc.z)<top-0.0001)
+	check(outside==0,"the arc of his helmet stays inside the original's outline: %s (%d places)"%[item.name,outside])
+	check(coverage.get_pixel(int(shape.arc.x),0).r>0.5,"the arc begins at the top of his helmet: "+item.name)
+
+## A frame with scenery beside him. What he hides is magenta here: it must never show, and nothing but the corners of the stairs may change.
+func verify_crown(id: int, at: Vector2i, output: String) -> void:
+	var item: Dictionary = portraits.templates[id]
+	var camera := Rect2i(32,13,256,97)
+	var scenery := Image.create_empty(camera.size.x,camera.size.y,false,Image.FORMAT_RGB8)
+	for y in camera.size.y:
+		for x in camera.size.x: scenery.set_pixel(x,y,Color8(60+x/4,110+y/2,150-y))
+	var source := Image.create_empty(320,200,false,Image.FORMAT_RGB8)
+	source.blit_rect(scenery,Rect2i(Vector2i.ZERO,camera.size),camera.position)
+	var ui := Image.create_empty(320,200,false,Image.FORMAT_L8)
+	for point in item.points:
+		ui.set_pixelv(at+point.at,Color.WHITE)
+		scenery.set_pixelv(at+point.at-camera.position,Color.MAGENTA)
+	paint(source,item,at)
+	var frame := ShaderMaterial.new()
+	frame.shader = load("res://scripts/pc_tandem_frame.gdshader")
+	portraits.set_frame(source,ui,{})
+	portraits.set_scenery(frame)
+	check(not portraits.crown.visible,"without scenery his outline keeps the original's stairs: "+item.name)
+	var stairs := await snapshot(source)
+	frame.set_shader_parameter("world_texture",ImageTexture.create_from_image(scenery))
+	frame.set_shader_parameter("ui_mask",ImageTexture.create_from_image(ui))
+	frame.set_shader_parameter("camera_rect",Vector4(camera.position.x,camera.position.y,camera.size.x,camera.size.y))
+	portraits.set_scenery(frame)
+	check(portraits.crown.visible,"the arc of his helmet is drawn: "+item.name)
+	var smooth := await snapshot(source)
+	check(smooth.save_png(output.path_join("crown-"+item.name+".png"))==OK,"native capture saved: crown-"+item.name)
+	var coverage: Image = item.mask.get_image()
+	var changed := 0; var helmet := 0; var free := 0; var hidden := 0
+	for y in item.crown.rows*4:
+		for x in item.size.x*4:
+			var pixel := at*4+Vector2i(x,y)
+			var now := smooth.get_pixelv(pixel)
+			hidden+=int(now.r>0.45 and now.b>0.45 and now.g<0.35)
+			if now.to_rgba32()==stairs.get_pixelv(pixel).to_rgba32(): continue
+			changed+=1
+			var side: float = (x+0.5)/4.0-item.crown.arc.x
+			helmet+=int((y+0.5)/4.0-side*side*(item.crown.arc.y if side<0 else item.crown.arc.z)>0.5)
+			free+=int(coverage.get_pixel(x/4,y/4).r<0.5)
+	var above := Rect2i(at*4,Vector2i(item.size.x,item.crown.rows)*4)
+	for image in [stairs,smooth]: image.fill_rect(above,Color.BLACK)
+	check(stairs.get_data()==smooth.get_data(),"nothing below or beside his helmet's top changes: "+item.name)
+	check(changed>60 and helmet==0 and free==0,"only the corners of the stairs change: %s (%d places, %d in his helmet, %d in the scenery)"%[item.name,changed,helmet,free])
+	check(hidden==0,"scenery that he hides never shows: %s (%d places)"%[item.name,hidden])
+	samples.append({"label":"crown-"+item.name,"changed_pixels":changed})
+	portraits.clear()
+
 func run() -> void:
 	var root_path := ProjectSettings.globalize_path("res://").trim_suffix("/").get_base_dir()
 	var args := OS.get_cmdline_user_args()
@@ -91,6 +154,7 @@ func run() -> void:
 	check(portraits.texture_filter==CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS,"minified faces sample their mip chain")
 	for item in portraits.templates:
 		check(item.texture.get_image().has_mipmaps() and item.texture.get_size()==Vector2(1254,1254),"full-size face carries mipmaps: "+item.name)
+		check_crown(item)
 	var source := Image.create_empty(320,200,false,Image.FORMAT_RGB8)
 	var ui := Image.create_empty(320,200,false,Image.FORMAT_L8)
 	ui.fill(Color.WHITE)
@@ -125,6 +189,8 @@ func run() -> void:
 		check(portraits.active.is_empty(),"source erasure clears portrait even while text remains")
 	portraits.set_frame(source,ui,{})
 	check(portraits.active.is_empty(),"empty current source clears stale portrait")
+	if native:
+		for id in 4: await verify_crown(id,at,output)
 	var hint := packet(3,at)
 	paint(source,portraits.templates[3],Vector2i(190,59))
 	hint.text_runs.append(packet(3,Vector2i(190,59)).text_runs[0])
@@ -161,8 +227,9 @@ func run() -> void:
 	var world := ImageTexture.create_from_image(source.get_region(Rect2i(32,13,256,97)))
 	check(tandem.set_frame(source,presentation,world),"tandem source accepted")
 	check(tandem.portrait_art.active.get("id")==3,"tandem enables verified portrait")
+	check(tandem.portrait_art.crown.visible,"tandem rounds the top of his helmet")
 	check(not tandem.set_frame(source,{},null),"menu fallback accepted")
-	check(tandem.portrait_art.active.is_empty(),"menu fallback clears portrait")
+	check(tandem.portrait_art.active.is_empty() and not tandem.portrait_art.crown.visible,"menu fallback clears portrait")
 	check(tandem.set_frame(source,presentation,world),"portrait restored after fallback")
 	check(not tandem.set_frame(source,presentation,null),"missing world rejected")
 	check(tandem.portrait_art.active.is_empty(),"missing world clears portrait")
