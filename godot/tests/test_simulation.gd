@@ -82,6 +82,21 @@ func _test_cover_motion() -> void:
 				changed += 1
 		check(changed==9,"rounded Blender panels replace only the nine matching groups")
 		check(not hero._coats.is_empty() and hero._coats.all(func(m): return m.get_shader_parameter("varnish") is ImageTexture),"menu finishes share the weathering atlas")
+	# Two faces that share an edge run along it in opposite directions. One turned the wrong way is a hole in the sheet.
+	var sheets := 0
+	var turned := 0
+	for part in hero._cover_aprons.get_children():
+		if not part is MeshInstance3D or not part.material_override is ShaderMaterial or not part.material_override.get_shader_parameter("apron"): continue
+		var faces: PackedVector3Array = part.mesh.get_faces()
+		var walked: Dictionary = {}
+		sheets += 1
+		for i in range(0,faces.size(),3):
+			if faces[i]==faces[i+1] or faces[i+1]==faces[i+2] or faces[i+2]==faces[i]: continue
+			for j in 3:
+				var edge := [faces[i+j],faces[i+(j+1)%3]]
+				if walked.has(edge): turned += 1
+				walked[edge] = true
+	check(sheets>0 and turned==0,"the title's mudguards and brow have no face turned the wrong way: %d" % turned)
 	for rig in [hero.running_rig,hero.crew_rig]:
 		rig.force_update_all_bone_transforms()
 		for bone in rig.get_bone_count():

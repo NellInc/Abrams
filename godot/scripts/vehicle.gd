@@ -3267,7 +3267,7 @@ func extrude_x(frame: Node3D, profile: Array, x0: float, x1: float, mat: Materia
 	_add(frame,st.commit(),Transform3D(),mat,"facet")
 
 # Chamfered outline with properly triangulated concave caps.
-func _bevel_plate(frame: Node3D, profile: Array, x0: float, x1: float, mat: Material) -> void:
+func _bevel_plate(frame: Node3D, profile: Array, x0: float, x1: float, mat: Material, bevel := 0.014) -> void:
 	var outline := PackedVector2Array(profile)
 	var centre := Vector2.ZERO
 	for p in outline:
@@ -3275,7 +3275,7 @@ func _bevel_plate(frame: Node3D, profile: Array, x0: float, x1: float, mat: Mate
 	centre /= outline.size()
 	var inset := PackedVector2Array()
 	for p in outline:
-		inset.append(p.move_toward(centre,0.014))
+		inset.append(p.move_toward(centre,bevel))
 	var indices := Geometry2D.triangulate_polygon(inset)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -3288,10 +3288,10 @@ func _bevel_plate(frame: Node3D, profile: Array, x0: float, x1: float, mat: Mate
 		var ai := Vector3(0,inset[i].y,inset[i].x)
 		var bi := Vector3(0,inset[j].y,inset[j].x)
 		var outward := (a+b)*0.5-Vector3(0,centre.y,centre.x)
-		_quad(st,a+Vector3(x0+0.014,0,0),b+Vector3(x0+0.014,0,0),b+Vector3(x1-0.014,0,0),a+Vector3(x1-0.014,0,0),outward)
+		_quad(st,a+Vector3(x0+bevel,0,0),b+Vector3(x0+bevel,0,0),b+Vector3(x1-bevel,0,0),a+Vector3(x1-bevel,0,0),outward)
 		for side in [x0,x1]:
 			var sign_at := -1.0 if side == x0 else 1.0
-			var edge := Vector3(side-sign_at*0.014,0,0)
+			var edge := Vector3(side-sign_at*bevel,0,0)
 			var face := Vector3(side,0,0)
 			_quad(st,a+edge,b+edge,bi+face,ai+face,outward+Vector3(sign_at,0,0))
 	for i in range(0,indices.size(),3):
@@ -4199,6 +4199,8 @@ func set_cover_finish(art: Dictionary) -> void:
 			# down as a pale bar in front of the dark moving links.
 			slope *= Basis.from_scale(Vector3(1,0.68 if side<0 else 0.91,1))
 		flap.transform = Transform3D(slope,Vector3(1.83*side,0,NOSE)+pivot-slope*pivot)
+		# The title's near corner has the box's own plate in its place.
+		flap.visible = art.is_empty() or side<0.0
 	if _roof_portrait != null:
 		# The range keeps its own gun and grips. So does the title if the new ones are missing or altered.
 		_roof_portrait.visible = art.is_empty() or _station.is_empty()
@@ -4428,8 +4430,9 @@ func _turret(rubber: Material, glass: Material) -> void:
 	box(t,Vector3(0.06,0.06,0.26),Vector3(0,1.27,1.4),metal)
 
 # A pressed sheet swept across the tank. Every row of the section keeps its own normal,
-# so the bend rolls smoothly while folds, ends and flat faces stay crisp.
-func _pressed_sheet(sections: Array, coat: Material) -> void:
+# so the bend rolls smoothly while folds, ends and flat faces stay crisp. With a second
+# material the far end is left open, and a flat lid closes it in shade at its shortest reach.
+func _pressed_sheet(sections: Array, coat: Material, shut: Material = null) -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	st.set_uv(Vector2.ZERO)
@@ -4440,6 +4443,8 @@ func _pressed_sheet(sections: Array, coat: Material) -> void:
 			var run: Vector3 = ring[j]-ring[j-1]
 			turns.append(Vector3(0,-run.z,run.y).normalized())
 		facing.append(turns)
+	# Which way round the faces go depends only on the side of the tank. Where the end rolls under, a test on each face would turn some of them away.
+	var order := [0,1,2,0,2,3] if sections.back()[0].x>sections[0][0].x else [0,2,1,0,3,2]
 	for i in range(1,sections.size()):
 		for j in range(1,sections[i].size()):
 			var corner := func(row: int, side: int) -> Array:
@@ -4449,13 +4454,10 @@ func _pressed_sheet(sections: Array, coat: Material) -> void:
 					turn = (turn+facing[row][next]).normalized()
 				return [sections[row][j-1+side],turn]
 			var quad := [corner.call(i-1,0),corner.call(i-1,1),corner.call(i,1),corner.call(i,0)]
-			var order := [0,1,2,0,2,3]
-			var out: Vector3 = (quad[2][0]-quad[0][0]).cross(quad[1][0]-quad[0][0])
-			if out.dot(quad[0][1])<0.0: order = [0,2,1,0,3,2]
 			for k in order:
 				st.set_normal(quad[k][1])
 				st.add_vertex(quad[k][0])
-	for end in [0,sections.size()-1]:
+	for end in ([0,sections.size()-1] if shut==null else [0]):
 		var ring: Array = sections[end]
 		var out := Vector3.RIGHT*signf(ring[0].x-sections[sections.size()-1-end][0].x)
 		var centre := Vector3.ZERO
@@ -4467,40 +4469,90 @@ func _pressed_sheet(sections: Array, coat: Material) -> void:
 			for p in ([centre,a,b] if (b-centre).cross(a-centre).dot(out)>0.0 else [centre,b,a]): st.add_vertex(p)
 	st.index()
 	_add(_cover_aprons,st.commit(),Transform3D(),coat,"pressed")
+	if shut==null: return
+	var rim: Array = sections.back()
+	var reach: float = rim.back().x
+	var middle := Vector3.ZERO
+	for p in rim: middle += Vector3(reach,p.y,p.z)/rim.size()
+	var lid := SurfaceTool.new()
+	lid.begin(Mesh.PRIMITIVE_TRIANGLES)
+	lid.set_uv(Vector2.ZERO)
+	lid.set_normal(Vector3.RIGHT*signf(reach))
+	for j in rim.size():
+		var a: Vector3 = rim[j]
+		var b: Vector3 = rim[(j+1)%rim.size()]
+		_tri(lid,middle,Vector3(reach,a.y,a.z),Vector3(reach,b.y,b.z),Vector3.RIGHT*signf(reach))
+	_add(_cover_aprons,lid.commit(),Transform3D(),shut,"pressed")
 
 # The two guards sit at slightly different heights. Each is one sheet bent over the
-# track, with a flat flap hinged below it.
-func _rolled_guard(side: float, coat: Material, seam: Material, worn: Material) -> void:
+# track, with a flat flap hinged below it. The box shows the near one's outer end: the crest
+# runs on to a sharp corner cut back on a slant, the front edge rolls under over a small
+# radius, and the hinge line hooks down before it gets there.
+func _rolled_guard(side: float, coat: Material, seam: Material, worn: Material, cast: Material) -> void:
+	var near := side>0.0
 	var upper := []
 	var lower := []
 	var hinge := []
-	for t: float in [0.0,0.012,0.5,0.86,0.93,0.975,1.0]:
-		var x := side*lerpf(1.132 if side>0 else 1.112,1.787,t)
-		var rolled := smoothstep(0.84,1.0,t)
-		var inset := 0.004*(1.0-smoothstep(0.0,0.012,minf(t,1.0-t)))
-		var crest := 1.358-0.022*rolled-0.013*t-inset
+	for t: float in ([0.0,0.012,0.5,0.86,0.945,0.957,0.968,0.978,0.987,0.994,1.0] if near else [0.0,0.012,0.5,0.86,0.93,0.975,1.0]):
+		var x := side*lerpf(1.132 if near else 1.112,1.787,t)
+		var rolled := 0.0 if near else smoothstep(0.84,1.0,t)
+		var inset := 0.004*(1.0-smoothstep(0.0,0.012,t if near else minf(t,1.0-t)))
+		var turned := 0.0
+		var hook := 0.0
+		if near:
+			turned = 0.021-sqrt(maxf(0.0,0.021*0.021-pow(maxf(0.0,0.021-0.655*(1.0-t)),2.0)))
+			hook = 0.033*(1.0-sqrt(maxf(0.0,1.0-pow(maxf(0.0,(t-0.957)/0.043),2.0))))
+		var crest := 1.358-0.022*rolled-0.013*t-inset-0.45*turned
 		var base := NOSE+0.016*rolled
-		var split := 1.146-(0.037 if side>0 else 0.015)*t
-		var section := [Vector3(x,crest-0.006,base+0.287),Vector3(x,crest,base+0.119)]
+		var split := 1.146-(0.037 if near else 0.015)*t-hook
+		var reach := func(y: float) -> float:
+			return x+(0.078*pow(t,6.0)*clampf((y-1.258)/0.0775,0.0,1.0) if near else 0.0)
+		var section := [Vector3(lerpf(x,reach.call(crest),0.75),crest-0.006,base+0.287),Vector3(reach.call(crest),crest,base+0.119)]
 		for j in range(1,13):
 			var angle := PI*j/24.0
-			section.append(Vector3(x,lerpf(split+0.06,crest,pow(cos(angle),0.78) if j<12 else 0.0),
-				base+0.119-(0.228-inset)*pow(sin(angle),0.78)))
-		section.append(Vector3(x,split+0.004,base-0.109+inset))
-		section.append(Vector3(x,split,base-0.103+inset))
+			var y := lerpf(split+0.06,crest,pow(cos(angle),0.78) if j<12 else 0.0)
+			section.append(Vector3(reach.call(y),y,base+0.119-(0.228-inset-turned)*pow(sin(angle),0.78)))
+		section.append(Vector3(x,split+0.004,base-0.109+inset+turned))
+		section.append(Vector3(x,split,base-0.103+inset+turned))
 		section.append(Vector3(x,split,base+0.063))
 		upper.append(section)
-		var bottom := 1.003-(0.032 if side>0 else 0.013)*t+inset
-		lower.append([Vector3(x,split-0.009,base+0.08),Vector3(x,split-0.009,base-0.094+inset),
-			Vector3(x,split-0.014,base-0.1+inset),Vector3(x,bottom+0.005,base-0.074+inset),
-			Vector3(x,bottom,base-0.067+inset),Vector3(x,bottom,base+0.061)])
-		hinge.append(Vector3(x,split-0.0045,base-0.091))
-	_pressed_sheet(upper,coat)
-	_pressed_sheet(lower,coat)
+		var bottom := 1.003-(0.032 if near else 0.013)*t+inset
+		var tuck := inset+0.7*turned
+		lower.append([Vector3(x,split-0.009,base+0.08),Vector3(x,split-0.009,base-0.094+tuck),
+			Vector3(x,split-0.014,base-0.1+tuck),Vector3(x,bottom+0.005,base-0.074+tuck),
+			Vector3(x,bottom,base-0.067+tuck),Vector3(x,bottom,base+0.061)])
+		hinge.append(Vector3(x,split-0.0045,base-0.091+0.7*turned))
+	_pressed_sheet(upper,coat,seam if near else null)
+	_pressed_sheet(lower,coat,seam if near else null)
 	for j in range(1,hinge.size()): _limb(_cover_aprons,hinge[j-1],hinge[j],0.0085,seam)
 	for j in 5:
 		var t := 0.115+j*0.195
-		cylinder(_cover_aprons,0.009,0.013,Vector3(side*(1.125+0.662*t),1.197-0.033*t,NOSE-0.108),worn,Vector3(PI/2,0,0),10)
+		if near: sphere(_cover_aprons,0.0105,Vector3(1,1,0.55),Vector3(1.125+0.662*t,1.1705-0.037*t,NOSE-0.105),worn)
+		else: cylinder(_cover_aprons,0.009,0.013,Vector3(side*(1.125+0.662*t),1.197-0.033*t,NOSE-0.108),worn,Vector3(PI/2,0,0),10)
+	if near: _shoulder(upper.back(),cast,seam)
+
+# The facet under the crest's corner, from the slanted end of the sheet back to an upright
+# edge behind the splayed plate, with the short dark slot at its foot.
+func _shoulder(end: Array, cast: Material, seam: Material) -> void:
+	var out := Vector3(0.939,-0.195,-0.283)
+	var edge := []
+	for i in 9:
+		var t := i/8.0
+		edge.append(Vector3(1.8621,1.3342,-3.7497).lerp(Vector3(1.8795,1.2911,-3.6626),t).lerp(
+			Vector3(1.8795,1.2911,-3.6626).lerp(Vector3(1.8838,1.2441,-3.6155),t),t))
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_uv(Vector2.ZERO)
+	st.set_normal(out)
+	for i in 8: _quad(st,end[i+1],edge[i],edge[i+1],end[i+2],out)
+	_add(_cover_aprons,st.commit(),Transform3D(),cast,"pressed")
+	var slot := SurfaceTool.new()
+	slot.begin(Mesh.PRIMITIVE_TRIANGLES)
+	slot.set_uv(Vector2.ZERO)
+	slot.set_normal(out)
+	_quad(slot,Vector3(1.835,1.2771,-3.8478),Vector3(1.8265,1.2788,-3.8773),
+		Vector3(1.8259,1.2609,-3.8669),Vector3(1.8342,1.2588,-3.8381),out)
+	_add(_cover_aprons,slot.commit(),Transform3D(),seam,"pressed")
 
 func _rolled_aprons() -> void:
 	_cover_aprons = Node3D.new()
@@ -4512,62 +4564,26 @@ func _rolled_aprons() -> void:
 	var seam := material(Color("100e0c"),0.95)
 	seam.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 	var worn := material(Color("625845"),0.68,0.14)
-	# Chamfered leading corners and cast hinge straps. Keep the joint
-	# separate from the raised fender instead of drawing a flat rectangle.
 	var cast := paint_material(Color("5c4c3f"),0.0,1.38,0.49)
 	cast.set_shader_parameter("rigid_local",true)
 	cast.set_shader_parameter("outer_skirt",true)
-	var outside := Vector3(1.823,1.308,NOSE+0.036)
-	var rib := Transform3D(Basis(Vector3.UP,FLARE+0.119),outside)
-	var hinge := Node3D.new()
-	hinge.transform = rib
-	_cover_aprons.add_child(hinge)
-	const INNER := -0.009
-	const OUTER := 0.073
-	# Fold a long peaked leaf back from the front corner. The turned
-	# leading lip catches a slender diagonal, broken by the two studs.
-	_bevel_plate(hinge,[Vector2(-0.055,-0.132),Vector2(-0.004,-0.271),
-		Vector2(0.154,-0.361),Vector2(0.842,-0.284),Vector2(1.045,-0.232),
-		Vector2(0.411,-0.023),Vector2(0.337,-0.009)],INNER,OUTER,cast)
-	for p in [Vector2(0.08,-0.132),Vector2(0.33,-0.072),Vector2(0.656,-0.143)]:
-		cylinder(hinge,0.014,0.011,Vector3(OUTER,p.y,p.x),worn,Vector3(0,0,PI/2),8)
-	_limb(hinge,Vector3(OUTER,-0.127,-0.043),Vector3(OUTER,-0.017,0.343),0.008,worn)
-	_limb(hinge,Vector3(OUTER,-0.287,0.842),Vector3(OUTER,-0.359,0.154),0.007,seam)
-	cylinder(hinge,0.046,0.27,Vector3(INNER,0.008,0.234),seam,Vector3(PI/2,0,0),16)
-	for z in [0.104,0.34]:
-		cylinder(hinge,0.046,0.047,Vector3(INNER,0.009,z),cast,Vector3(PI/2,0,0),16)
-	# The splayed side of the skirt has its own folded return, pressed
-	# bead and two rows of small fasteners under the curved hinge.
-	extrude_x(hinge,[Vector2(0.047,-0.217),Vector2(0.111,-0.556),
-		Vector2(1.271,-0.711),Vector2(1.272,-0.296),Vector2(0.486,-0.043),
-		Vector2(0.183,-0.083)],-0.011,0.033,cast)
-	_limb(hinge,Vector3(0.035,-0.302,0.843),Vector3(0.035,-0.361,1.247),0.01,worn)
-	_limb(hinge,Vector3(0.034,-0.194,0.126),Vector3(0.034,-0.554,0.12),0.014,seam)
-	# The receding leaf has a small upturned return behind the hinge.
-	extrude_x(hinge,[Vector2(0.22,0.031),Vector2(0.608,-0.092),
-		Vector2(1.011,-0.062),Vector2(1.08,-0.012),Vector2(0.47,0.063)],-0.156,0.013,cast)
-	_limb(hinge,Vector3(0.015,0.061,0.47),Vector3(0.015,-0.012,1.077),0.013,worn)
-	for z in [0.193,0.558,0.933,1.19]:
-		for y in [-0.214,-0.469]:
-			var face := OUTER if y> -0.4 and z<0.828 else 0.035
-			cylinder(hinge,0.013,0.012,Vector3(face,y-z*0.102,z),worn,Vector3(0,0,PI/2),8)
 	# Lip of the deck under the overhang. Carry the dark reflection
 	# across the full width, including the shallow gap on the far side.
 	var shadow := paint_material(Color("292320"),0.0,1.21,0.35)
 	shadow.set_shader_parameter("rigid_local",true)
 	shadow.set_shader_parameter("lower_plate",true)
+	_starboard_corner(cast,seam,worn,shadow)
 	# Fold the top of the raised skirt into a dark triangular casting.
-	loft(_cover_aprons,[Vector3(1.129,1.221,-3.71),Vector3(1.863,1.221,-3.74),
+	loft(_cover_aprons,[Vector3(1.129,1.221,-3.71),Vector3(1.80,1.221,-3.74),
 		Vector3(2.206,1.221,-2.57),Vector3(1.489,1.221,-1.894),Vector3(1.126,1.221,-1.896)],
-		[Vector3(1.167,1.37,-3.639),Vector3(1.822,1.341,-3.707),
-		Vector3(2.207,1.344,-2.557),Vector3(1.49,1.429,-1.952),Vector3(1.166,1.43,-1.954)],shadow)
+		[Vector3(1.167,1.37,-3.639),Vector3(1.775,1.30,-3.60),
+		Vector3(2.207,1.27,-2.557),Vector3(1.49,1.429,-1.952),Vector3(1.166,1.43,-1.954)],shadow)
 	extrude_x(_cover_aprons,[Vector2(-3.57,1.385),Vector2(-3.322,1.433),
-		Vector2(-2.722,1.393),Vector2(-2.741,1.259),Vector2(-3.56,1.274)],1.594,1.876,shadow)
-	loft(_cover_aprons,[Vector3(1.755,1.283,-3.541),Vector3(1.941,1.282,-3.419),
-		Vector3(2.271,1.275,-2.531),Vector3(2.269,1.249,-2.106),Vector3(1.748,1.256,-2.104)],
-		[Vector3(1.749,1.403,-3.293),Vector3(1.899,1.385,-3.185),
-		Vector3(2.259,1.454,-2.546),Vector3(2.258,1.469,-2.116),Vector3(1.731,1.41,-2.104)],shadow)
-	_limb(_cover_aprons,Vector3(1.863,1.339,-3.406),Vector3(2.151,1.348,-2.531),0.022,cast)
+		Vector2(-2.722,1.393),Vector2(-2.741,1.259),Vector2(-3.56,1.274)],1.594,1.80,shadow)
+	loft(_cover_aprons,[Vector3(1.755,1.283,-2.52),Vector3(1.941,1.282,-2.50),
+		Vector3(2.271,1.275,-2.48),Vector3(2.269,1.249,-2.106),Vector3(1.748,1.256,-2.104)],
+		[Vector3(1.749,1.415,-2.50),Vector3(1.899,1.44,-2.48),
+		Vector3(2.259,1.454,-2.46),Vector3(2.258,1.469,-2.116),Vector3(1.731,1.41,-2.104)],shadow)
 	extrude_x(_cover_aprons,[Vector2(-3.73,1.343),Vector2(-3.07,1.395),
 		Vector2(-2.01,1.412),Vector2(-0.69,1.388),Vector2(-0.75,1.234),
 		Vector2(-3.51,1.227)],-1.425,1.425,shadow)
@@ -4651,15 +4667,66 @@ func _rolled_aprons() -> void:
 			var stop := eye+Vector3(s*0.181,0.09,-0.028)
 			_limb(_cover_aprons,stop,stop+Vector3(s*0.018,-0.159,-0.01),0.011,cast)
 			cylinder(_cover_aprons,0.012,0.03,stop,worn,Vector3(PI/2,0,0),20)
-		# Rolled outer return down to the angled skirt.
-		var lip: float = side*1.796
+		_rolled_guard(side,skin,seam,worn,cast)
+		if side>0.0: continue
+		# Rolled outer return down to the far skirt. The near side has the box's own corner.
+		var lip := -1.796
 		extrude_x(_cover_aprons,[Vector2(NOSE+0.016,1.29),Vector2(NOSE+0.015,1.02),
 			Vector2(NOSE+0.15,0.86),Vector2(NOSE+0.39,0.89),
 			Vector2(NOSE+0.4,1.274),Vector2(NOSE+0.19,1.299)],lip-0.031,lip+0.031,skin)
 		cylinder(_cover_aprons,0.025,0.27,Vector3(lip,1.155,NOSE+0.007),seam)
 		for height in [1.06,1.24]:
 			cylinder(_cover_aprons,0.033,0.056,Vector3(lip,height,NOSE+0.007),worn)
-		_rolled_guard(side,skin,seam,worn)
+
+# The front right corner as the box paints it: a broad splayed plate with a worn upper edge, a
+# second plate behind it past a dark six-sided drum, and between the plate and the mudguard a
+# small clevis, a block and a strip of deep shade.
+func _starboard_corner(cast: Material, seam: Material, worn: Material, dark_steel: Material) -> void:
+	var hull := _cover_aprons
+	var plate := Node3D.new()
+	plate.transform = Transform3D(Basis(Vector3.UP,FLARE+0.119),Vector3(1.823,1.308,NOSE+0.036))
+	hull.add_child(plate)
+	_bevel_plate(plate,[Vector2(0.148,-0.088),Vector2(0.334,-0.009),Vector2(0.517,-0.054),
+		Vector2(0.722,-0.122),Vector2(1.103,-0.238),Vector2(1.32,-0.3),Vector2(1.32,-0.62),
+		Vector2(0.148,-0.645)],-0.012,0.043,cast,0.01)
+	# Worn angle down the inner front edge with a stud at its foot, and the latch at the peak.
+	_add(plate,_chamfer_box(Vector3(0.02,0.5,0.016),0.003),Transform3D(Basis(),Vector3(-0.013,-0.362,0.14)),cast)
+	sphere(plate,0.0125,Vector3(1,1,0.9),Vector3(0.004,-0.625,0.134),cast)
+	_limb(hull,plate.transform*Vector3(-0.004,-0.016,0.334),plate.transform*Vector3(-0.056,0.011,0.33),0.0065,worn)
+	# One bolt hole through the upper edge and one in the face.
+	cylinder(plate,0.0085,0.0024,Vector3(0.0204,-0.0599,0.214),seam,Vector3(-0.402,0,0),14)
+	cylinder(plate,0.0085,0.0016,Vector3(0.0428,-0.076,0.484),seam,Vector3(0,0,PI/2),14)
+	# The second plate folds inboard along its top, over a dark hollow.
+	_bevel_plate(plate,[Vector2(1.043,-0.002),Vector2(1.136,0.081),Vector2(1.245,0.004),
+		Vector2(1.3,-0.26),Vector2(1.197,-0.241),Vector2(1.041,-0.111)],-0.022,0.0,cast,0.005)
+	_bevel_plate(plate,[Vector2(1.041,-0.012),Vector2(1.041,0.0),Vector2(1.134,0.083),
+		Vector2(1.15,0.07),Vector2(1.056,-0.014)],-0.245,-0.018,cast,0.004)
+	_bevel_plate(plate,[Vector2(1.075,-0.27),Vector2(1.075,0.012),Vector2(1.3,0.012),
+		Vector2(1.3,-0.27)],-0.36,-0.024,seam,0.004)
+	# Outlines seen from the front: the drum, the sliver of plate beyond it, and the small lug beside the shoulder.
+	var front := Node3D.new()
+	front.transform.basis = Basis(Vector3.UP,PI/2)
+	hull.add_child(front)
+	_bevel_plate(front,[Vector2(2.0373,1.37),Vector2(2.0067,1.4059),Vector2(1.9334,1.3948),Vector2(1.898,1.3462),
+		Vector2(1.9358,1.3041),Vector2(2.0022,1.2998)],3.17,3.31,dark_steel,0.009)
+	_bevel_plate(front,[Vector2(2.054,1.387),Vector2(1.966,1.3874),Vector2(1.8608,1.376),Vector2(1.8368,1.3529),
+		Vector2(1.8145,1.3212),Vector2(1.882,1.3332),Vector2(1.9297,1.3604),Vector2(2.03,1.3658)],2.55,2.72,cast,0.004)
+	_bevel_plate(front,[Vector2(1.9341,1.2883),Vector2(1.9017,1.2986),Vector2(1.876,1.3011),
+		Vector2(1.8759,1.2748),Vector2(1.8879,1.25),Vector2(1.8962,1.2542)],3.594,3.606,cast,0.002)
+	cylinder(hull,0.008,0.003,Vector3(1.899,1.277,-3.6065),seam,Vector3(PI/2,0,0),12)
+	_limb(hull,Vector3(1.8889,1.3339,-3.33),Vector3(1.8504,1.3337,-3.33),0.0045,worn)
+	_limb(hull,Vector3(1.8637,1.3512,-3.33),Vector3(1.8652,1.3338,-3.33),0.0045,worn)
+	_limb(hull,Vector3(1.9855,1.3858,-3.314),Vector3(1.962,1.3851,-3.314),0.003,worn)
+	_limb(hull,Vector3(1.9626,1.3781,-3.314),Vector3(1.9409,1.3871,-3.314),0.003,worn)
+	for at in [Vector3(2.0141,1.2909,-3.3),Vector3(1.9911,1.3026,-3.312)]: sphere(hull,0.006,Vector3.ONE,at,worn)
+	# The clevis on its shelf, the block below it and the dark gap behind.
+	for part in [[Vector3(0.062,0.01,0.024),Vector3(1.849,1.244,-3.8)],
+		[Vector3(0.013,0.036,0.014),Vector3(1.845,1.222,-3.795)],
+		[Vector3(0.076,0.008,0.06),Vector3(1.846,1.2025,-3.785)]]:
+		_add(hull,_chamfer_box(part[0],0.002),Transform3D(Basis(),part[1]),worn)
+	sphere(hull,0.0095,Vector3(1,1,0.8),Vector3(1.858,1.217,-3.803),worn)
+	_add(hull,_chamfer_box(Vector3(0.056,0.076,0.05),0.006),Transform3D(Basis(),Vector3(1.8335,1.153,-3.785)),cast)
+	_add(hull,_chamfer_box(Vector3(0.115,0.66,0.012),0.002),Transform3D(Basis(),Vector3(1.833,0.925,-3.62)),seam)
 
 # Separate cover-only batches keep the original Blender topology and AO bindings intact.
 func _canvas_stow() -> Transform3D:
