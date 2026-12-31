@@ -4555,6 +4555,11 @@ func _rolled_aprons() -> void:
 	var earth := paint_material(Color("35312d"),0.0,1.24,0.54)
 	earth.set_shader_parameter("rigid_local",true)
 	earth.set_shader_parameter("lower_plate",true)
+	# The lamps' halos hang in front of them. This steel is drawn after the glow, or it would wash out.
+	var cover := material(Color("0c0b0b"),0.72,0.35)
+	cover.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	cover.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_ALWAYS
+	cover.render_priority = 1
 	extrude_x(_cover_aprons,[Vector2(NOSE+0.015,1.164),Vector2(NOSE+0.253,0.68),
 		Vector2(NOSE+0.364,0.572),Vector2(NOSE+0.63,0.482),
 		Vector2(NOSE+0.76,0.548),Vector2(NOSE+0.24,1.198)],-1.075,1.075,earth)
@@ -4580,6 +4585,13 @@ func _rolled_aprons() -> void:
 		well.generate_normals()
 		_add(_cover_aprons,well.commit(),Transform3D(Basis(),eye),seam,"well")
 		_limb(_cover_aprons,eye+Vector3(-0.185,0.074,-0.019),eye+Vector3(0.18,0.074,-0.019),0.008,worn)
+		# The cover over each lamp is a plain dark rim with four short tabs pointing in, like a reticle.
+		var lamp := Transform3D(Basis(),Vector3(eye.x,eye.y,NOSE-0.016))
+		_turned(_cover_aprons,[Vector2(0.0605,0),Vector2(0.0605,0.02),Vector2(0.0575,0.0245),
+			Vector2(0.0495,0.0245),Vector2(0.0475,0.021),Vector2(0.0475,0.004)],lamp,cover)
+		for j in 4:
+			_add(_cover_aprons,_chamfer_box(Vector3(0.0095,0.0155,0.005),0.0015),
+				lamp*Transform3D(Basis(Vector3.BACK,j*PI/2),Vector3.ZERO).translated_local(Vector3(0,0.0412,-0.0215)),cover)
 		# The shallow lip and the smaller dark return sit just inside
 		# the well, catching two broken amber highlights at oblique angles.
 		var seat := eye+Vector3(-0.121,-0.007,-0.01)
