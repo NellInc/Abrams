@@ -12385,3 +12385,85 @@ Working if: on the title no part of the hull, turret or barrel looks brown, oliv
 bins; the mud is still plain on the cheeks, mudguards and front plate; each lamp shows a dark ring with four tabs;
 the front right corner shows a splayed plate, a six-sided drum and a slanted mudguard end like the box's; the
 Practice Range tank draws the same pixels as at `d44eea1`; and `test_simulation` passes.
+
+## 2026-12-31: More mud on the title's tank, and new bodies for its two men
+
+Nell's request: "More mudflecks please and get the two character models perfect please. Maybe even Tripo 3.5 them for
+hero models." All of it is on the title only.
+
+### What changed
+
+* **Mud** (`6a52f07`). The red-brown flecks of the mudguards are on the turret, the front plate, the bins and the gun
+  as well, in bursts with cleaner steel between them, and the wet drops among them are larger. The commander's hatch
+  ring keeps clear: on so thin a strip they strung together like beads.
+* **The men were hidden by the title's own finish** (`35b0ed2`, `36ce437`, `6255a0e`). The commander and the loader's
+  body came from Tripo H3.5 on 26 December already (the loader's head from Rodin 2.5). But the title is finished like
+  a printed picture, and its brush was about three pixels wide on her screen: enough to paint out an eye, a button or
+  a seam. It now leaves both men alone. Only their outlines are smoothed, and nothing on their faces.
+* **New bodies** (`865787c`). Each man has two, sculpted anew by Tripo H3.5: one with his hands down, one with his
+  near hand at the headset. Neither is bent far from the pose it was made in, which is what had flattened the
+  commander's chest. The second takes over from the first within a tenth of a second, in the middle of the gesture.
+  Heads, faces, gestures and timing are those of 26 December. Their arms shade their chests, and the loader's gloves
+  are a third lighter than his headgear, or his fingers ran together.
+* **The loader's lean** (`705febd`) is the one change of movement. He sank so far into his hatch that his hands, and at
+  times his mouth and chin, were out of sight. He now sinks less than half as deep and leans on both forearms, his
+  gloves together at the roof's edge.
+
+### How the bodies were made
+
+Google's Gemini image model (`google/gemini-nano-banana-3`, through OpenRouter) drew four sheets of four views each,
+from grey views of the men's own figures in the wanted pose and a picture of the clothes they already wore. Tripo H3.5
+(`tripo3d/h3.5/multiview-to-3d` on fal.ai, detailed geometry) sculpted a body from each. Our scripts thinned them,
+fitted them to the joints and to the old heads, and mended collar, cuffs and shoulders. It cost about $3.10. The box
+scan was not uploaded. The men's file grew from 11.8 to 23.3 MB.
+
+### Evidence
+
+"Before" is the title at `771cb16`. Pictures are 3456 by 2234 pixels, what a full screen on this Mac shows.
+
+* **Mud.** Share of red-brown points, before and now, over three moments: near mudguard 5 and 15%, far mudguard 4 and
+  13%, near turret cheek 4 and 21%, brow 2 and 12%, front plate 2 and 9%.
+* **Movement**, at 1,369 moments 1/60 s apart. The commander's torso, head, elbows and hands are where they were, to 2
+  mm, except his raised glove: it has another shape, so its wrist sits 35 mm away for its knuckles to meet the ear
+  cup. The loader's collar is up to 129 mm higher. His largest step from one frame to the next fell from 6.6 to 3.4
+  mm.
+* **The whole loop as film**, 684 pictures before and now: no jump at the four moments when one body takes over, and
+  the largest changes from one picture to the next come at the same moments as before.
+* **Triangles.** 70,669 for the commander and 70,663 for the loader (62,279 and 52,125 before).
+* **Two blind reviews** by a fresh helper each, with the sides shuffled and the prediction written down first. The new
+  men were better in 16 of 16 pairs, and the same men in all 16. The second compared that version with the final one,
+  which was better in 10 of 10. The face, glove and chest settings came after it and were judged by Claude alone.
+* **What the reviewers still held against them.** The first found the commander good enough for a title screen in 7 of
+  8 pictures and the loader in 2, nearly in the rest. The second would not sign off either man yet, "but close". The
+  commander's elbow is too smooth when he lifts his hand (11 s), his shirt takes little of the sky's red, and his
+  thumbs lie on the bar. The folds on the loader's chest hang like streaks. The first took the flecks for rust rather
+  than mud. On the box scan they have no colour of their own at all, so the red-brown is the title's own and was left
+  as Nell knows it.
+* **The Practice Range** draws the same pixels as before: six pictures with the same SHA-256.
+* **Tests** on the final files, on this Mac: 34 headless checks from `tools/validate.sh`, those that load the tank,
+  its title or what stands next to them, with 0 errors. Among them are simulation 1,817, front door 190, play menu
+  550, wreck continuity 1,262, Blue Hour 2,046, Tactical world 369 and scaling 80, audio mix 1,026 and object viewer
+  227. The six that were still waiting for a slot on 30 December have passed too, thunder (4,943) and Vance portraits
+  (1,982) last. `tests.test_menu_art_slices` and `tests.test_player_reference` pass (38 tests, 5 skipped). The rest of
+  the gate, its windowed and live tiers and the full Python suite were not run.
+
+### Limits
+
+* The loader's gloves lie on the roof's edge only as the title's camera sees it. His wrists are 8 to 20 cm above the
+  steel.
+* The pictures come from a rented graphics card under Linux. The title was not looked at on a Mac, and frame time was
+  not measured.
+* The men's pictures have three times as many points as before (28.5 instead of 9.4 million). By estimate that takes
+  about 100 MB more video memory. Reading the file took a quarter of a second longer in the best of five tries (0.65
+  instead of 0.41 s), on a busy Mac.
+* No app and no Web bundle has been built with the new file.
+
+`git revert` takes back `705febd` or `6a52f07` by itself. The others come off one after the other, newest first:
+`705febd`, `865787c`, `6255a0e`, `36ce437`, `35b0ed2`. Both were tried on Git's own trees, and all six together give
+back the title of `771cb16`. Sheets, sculpts, scripts, films, reviews and measurements are in
+`artifacts/title-hero-20261231/`.
+
+Working if: on the title the turret, front plate, bins and gun carry red-brown flecks as the mudguards do; the men's
+eyes, buttons and seams are sharp and their outlines are not stepped; no hand, sleeve or chest jumps when either man
+lifts his hand; the loader's gloves lie at the roof's edge; the Practice Range draws the same pixels as at `771cb16`;
+and `test_simulation` and `tests.test_menu_art_slices` pass.

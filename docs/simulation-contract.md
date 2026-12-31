@@ -144,6 +144,28 @@ lamp's glow. `_starboard_corner()`, `_shoulder()` and the near half of
 plate behind it, which the Practice Range still needs and the title hides. The
 Practice Range tank is unchanged.
 
+Later on 31 December 2026 the title got more mud, and its two men got new bodies. The
+paint shader throws its flecks over the turret, the front plate, the bins and the gun
+as well as the mudguards, in bursts with cleaner steel between them; the commander's
+hatch ring keeps clear. The cover's printed brush now leaves the men alone:
+`title_marks()` in `vehicle.gd` says where their collars and faces are, and
+`_spare_men()` in `cover_scene.gd` hands the print shader a wide oval round each man
+and a small one round his face. In the wide one there is no brush, and only hard
+edges are smoothed; in the small one not even those.
+
+`title_crew.gd` draws three parts for each man: his head of 26 December and two new
+bodies, one sculpted with his hands down and one with his near hand at the headset.
+Each part has its own rows of the joint texture, and all follow the same joints.
+Halfway through that gesture (`TAKE_OVER`) the second body takes over from the first,
+point by point, within a tenth of a second. Meanwhile both cast their shadow from just
+inside themselves, so that neither darkens the other. A man's arms shade his chest
+(`arm_shade`). `LISTEN` and all other timing are unchanged, and the commander moves as
+before. The loader sinks 45% as far into his hatch as he did (`SINK`), and a hand that
+is not at the headset rests at the roof's edge (`PLANTED`), so that he leans on both
+forearms. That is how the title's camera sees it: his wrists stay 8 to 20 cm above the
+steel right below them, because any lower they would be hidden behind the turret's
+front edge.
+
 The existing Camera Motion setting also freezes the cover's particle systems,
 sky clock and firelight variation. Entering the range hides the cover and stops
 its particles; returning restores the atmosphere. These are presentation-only
