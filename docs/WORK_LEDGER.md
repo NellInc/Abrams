@@ -12431,14 +12431,19 @@ scan was not uploaded. The men's file grew from 11.8 to 23.3 MB.
   the largest changes from one picture to the next come at the same moments as before.
 * **Triangles.** 70,669 for the commander and 70,663 for the loader (62,279 and 52,125 before).
 * **Two blind reviews** by a fresh helper each, with the sides shuffled and the prediction written down first. The new
-  men were better in 16 of 16 pairs, and the same men in all 16. The second compared that version with the final one,
-  which was better in 10 of 10. The face, glove and chest settings came after it and were judged by Claude alone.
+  men were better in 16 of 16 pairs, and the same men in all 16. The second compared that version with the next, which
+  was better in 10 of 10. The settings for faces, gloves and chest came after both reviews and were judged by Claude
+  alone.
 * **What the reviewers still held against them.** The first found the commander good enough for a title screen in 7 of
   8 pictures and the loader in 2, nearly in the rest. The second would not sign off either man yet, "but close". The
   commander's elbow is too smooth when he lifts his hand (11 s), his shirt takes little of the sky's red, and his
   thumbs lie on the bar. The folds on the loader's chest hang like streaks. The first took the flecks for rust rather
   than mud. On the box scan they have no colour of their own at all, so the red-brown is the title's own and was left
   as Nell knows it.
+* **What Nell had named before** was looked at again, before and now, at the screen's own pixels: lamp covers, coaxial
+  gun, hatch ring, gun and box, and the front right corner are as they were, flecks apart. The steel between the
+  flecks has the same colour, to 5 of 255, and the brush-free oval round each man shows no edge at full screen or in
+  the default window.
 * **The Practice Range** draws the same pixels as before: six pictures with the same SHA-256.
 * **Tests** on the final files, on this Mac: 34 headless checks from `tools/validate.sh`, those that load the tank,
   its title or what stands next to them, with 0 errors. Among them are simulation 1,817, front door 190, play menu
@@ -12450,9 +12455,12 @@ scan was not uploaded. The men's file grew from 11.8 to 23.3 MB.
 ### Limits
 
 * The loader's gloves lie on the roof's edge only as the title's camera sees it. His wrists are 8 to 20 cm above the
-  steel.
-* The pictures come from a rented graphics card under Linux. The title was not looked at on a Mac, and frame time was
-  not measured.
+  steel. For about a third of a second at 11.0 s and again at 18.6 s, when the tank pitches, that edge hides the
+  gloves altogether.
+* The print layer, the paint and the men's shaders all changed, and none of them has been compiled or drawn on a Mac.
+  The pictures come from a rented graphics card under Linux, and headless checks draw nothing. Frame time was not
+  measured.
+* The checks ran on this checkout, which also holds other sessions' unsaved lines, not on a clean copy of the commits.
 * The men's pictures have three times as many points as before (28.5 instead of 9.4 million). By estimate that takes
   about 100 MB more video memory. Reading the file took a quarter of a second longer in the best of five tries (0.65
   instead of 0.41 s), on a busy Mac.
@@ -12465,5 +12473,5 @@ back the title of `771cb16`. Sheets, sculpts, scripts, films, reviews and measur
 
 Working if: on the title the turret, front plate, bins and gun carry red-brown flecks as the mudguards do; the men's
 eyes, buttons and seams are sharp and their outlines are not stepped; no hand, sleeve or chest jumps when either man
-lifts his hand; the loader's gloves lie at the roof's edge; the Practice Range draws the same pixels as at `771cb16`;
-and `test_simulation` and `tests.test_menu_art_slices` pass.
+lifts his hand; the loader's gloves lie at the roof's edge, hidden only for a moment at 11.0 and 18.6 s; the Practice
+Range draws the same pixels as at `771cb16`; and `test_simulation` and `tests.test_menu_art_slices` pass.
