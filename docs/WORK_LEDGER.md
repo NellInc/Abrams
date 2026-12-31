@@ -12307,3 +12307,77 @@ Measured from the ground as the game sets it, both guns were 11 cm too high. The
 `crisp/wire/fourfixes.py back` in `artifacts/tripo35-pilot-20261218/retopo/mesh-repair-20261222` puts everything back as it was on 27 December, the field guide included. `crisp/wire/rim.py back` takes out only the second round. The rules, the measurements and the pictures are in `four-fixes-20261230/` beside `crisp/`. Of this change Git holds only this entry. The scripts either have never been committed or hold other sessions' uncommitted work too.
 
 Working if: in the vehicle viewer the T-72's and the M60A3's turret turn without leaving a lip, a pale strip or a grey crescent on the hull, the T-72's canvas cover goes along with the gun, goes round the barrel on all sides and clears the hatch below it, and the M1A1 has one rack behind its turret.
+
+## 2026-12-31: One steel over the whole title tank, lamp covers, and the box's front corner
+
+On 27 December Nell asked for three things on the title, with pictures: "Please get the headlamp covers on (looks a
+bit like a reticle at cardinal points." "Get the whole tank body the same color as the the sloping band you made so
+it all matches." "Examine the front starboard corner of the tank and try to match the geometry to the box art."
+All three are done, on the title only.
+
+### What changed
+
+* **Headlamp covers** (`1abaf1c`). Each lamp has a plain dark rim with four short tabs that point in from the top,
+  bottom and sides, as on the box. They are drawn after the lamp's glow, which would otherwise wash them out.
+* **One colour** (`c0c5ab7`). Turret, bins, barrel, mudguards, brow, front plate and side skirts have the dark steel
+  of the band under the bins, with its grain. Each part keeps its own light and shade, set by the box's. The band
+  itself is unchanged; the narrow tan strip beneath it is dark now. Plain steel fittings, such as the hatch's post,
+  no longer look blue: they keep the strength of the cool light from the sky but not its colour.
+* **The mud stays.** Every patch, curl and run is where it was. On the turret it keeps less of its own brown (a
+  quarter in the broad stains, 80% in the marks), because full brown on dark steel looked like camouflage. On the
+  front plate it is 35% brighter, or it would have vanished against the lighter steel.
+* **The front right corner** (`06c32c7`) follows outlines traced from the box scan: one broad splayed plate with a
+  worn upper edge, a bolt hole and a latch at its peak; behind it a second plate and a dark six-sided drum; the
+  mudguard's end cut off on a slant with a small slot, its front edge rolled under and its hinge line hooked down;
+  and, between plate and mudguard, a clevis, a block, a drilled lug and a strip of deep shade.
+* **What it replaces.** The old corner's six-sided leaf, its splayed side and receding leaf, the round drum, the brown
+  rods and rows of studs, the mudguard's rolled outer return with its pin and lugs, and the flare plate behind, which
+  is only hidden on the title. The far side keeps its own.
+
+### Evidence
+
+"Before" is the title at `d44eea1`. Colours are CIE Lab, measured on pictures of 3456 by 2234 pixels.
+
+* **Colour.** On the box the steel leans to red and yellow by 2 to 3.4 in all. The band's a and b are 3.3 and 3.4.
+  Over the body they were up to 10 and 15 before. Now they are 0.7 to 4.1 on every part that no dust crosses.
+* **Lightness**, box, before and now: near cheek 20.4, 16.5, 19.9; far cheek 21.8, 11.2, 15.7; front of the turret
+  6.0, 4.0, 5.7; near mudguard 33.9, 31.5, 32.3; far mudguard 34.2, 30.5, 30.9; brow 40.0, 44.3, 40.5; front plate
+  8.6, 4.4, 7.4; barrel 10.2, 3.4, 8.8. The far cheek and the side of the near one (24.8, 17.7, 18.8) are still
+  darker than on the box.
+* **The band** measures the same as before to one decimal, 14.0, 3.3 and 3.4, where no dust crosses it.
+* **Shape.** An export of the dressed tank has 73 of its 85 meshes as they were, to 0.00 mm: turret, guns, barrel,
+  tracks, wheels and all 14 batches that are matched to Blender's. Twelve at the front of the hull became fifteen.
+* **A hole found late.** The first version had a strip missing along the mudguard's slanted end, about four pixels
+  wide on her screen. A picture with every surface seen from behind in green showed it, and shows none now on any
+  steel. `test_simulation` has a new check for it: it fails on that version, with seven wrongly turned edges, and
+  passes on the tank before and after.
+* **Grain in motion.** Over 12 consecutive frames, the share of fine detail that changes from one to the next is the
+  same or lower than before on the near cheek, the turret's front and side and the front plate (74 to 43%), and 1 to
+  5 points higher on both mudguards and the brow (21 to 26% before, 22 to 31% now).
+* **The Practice Range** draws the same pixels as before: six pictures with the same SHA-256.
+* **The menu** at 1280 by 960 and at 3456 by 2234 is as it was, and the lamp covers read in both. These pictures and
+  the 12 frames above were drawn before the strip was mended. Only that one part has changed since.
+* **Tests.** 28 headless checks from the project's gate pass on this checkout, on this Mac, among them simulation
+  1,817 (one is new), front door 190, play menu 550, wreck continuity 1,262, Blue Hour 2,046, Tactical world 369 and
+  scaling 80, landscape settings 266, terrain distance 227 and audio mix 1,026. Six more that can load the tank were
+  waiting for a free slot when this was written: thunder, audio polish, Vance portraits, river viewer, presentation
+  reuse and optional Genesis. `tests.test_menu_art_slices` and `tests.test_player_reference` pass (38 tests, 5
+  skipped). The rest of the gate, its windowed and live tiers and the full Python suite were not run.
+
+### Limits
+
+* The box scan shows the corner about 100 pixels wide, so parts smaller than two or three of those pixels are a
+  reading of it, not a measurement.
+* The dust that flies at that corner hides much of the big plate, as it hid the old leaf. The dust was not touched.
+* The frames round the lamps are simpler than on the box, and the far side has no match for the new corner. Neither
+  was asked for.
+* The new paint was not looked at on a Mac. Every picture comes from a rented graphics card under Linux, and
+  headless checks draw nothing. Frame time was not measured.
+
+`git revert` takes back `1abaf1c`, `c0c5ab7` or `06c32c7` by itself; each was tried. Pictures, tracing and
+measurements are in `artifacts/title-corner-20261230/`.
+
+Working if: on the title no part of the hull, turret or barrel looks brown, olive or blue next to the band under the
+bins; the mud is still plain on the cheeks, mudguards and front plate; each lamp shows a dark ring with four tabs;
+the front right corner shows a splayed plate, a six-sided drum and a slanted mudguard end like the box's; the
+Practice Range tank draws the same pixels as at `d44eea1`; and `test_simulation` passes.

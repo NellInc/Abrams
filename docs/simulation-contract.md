@@ -134,6 +134,16 @@ hash. On the title the loader keeps 18% of his rise and 35% of his nod when he d
 so that his face stays above the armour; the timing is unchanged. The hint line under
 the main menu's buttons is gone.
 
+On 31 December 2026 the title's tank got one body colour, covers on its headlamps
+and a new front right corner, all after the box art. As its last step on the title,
+the paint shader in `vehicle.gd` turns the whole body to the dark steel of the band
+under the bins. The light and shade of each part, and the shapes of the mud, are
+settled before that. Each lamp has a dark rim with four short tabs, drawn after the
+lamp's glow. `_starboard_corner()`, `_shoulder()` and the near half of
+`_rolled_guard()` build the corner. The parts it replaces are gone, except the flare
+plate behind it, which the Practice Range still needs and the title hides. The
+Practice Range tank is unchanged.
+
 The existing Camera Motion setting also freezes the cover's particle systems,
 sky clock and firelight variation. Entering the range hides the cover and stops
 its particles; returning restores the atmosphere. These are presentation-only
