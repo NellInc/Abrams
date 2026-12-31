@@ -12879,8 +12879,8 @@ old housings; and `test_simulation` passes.
 
 Nell on 31 December: "Those turret blown off holes are shockingly bad." They were one ribbed brown funnel for every
 tank, and a flat black disc under the thrown turret. Since 17:12 UTC each of the seven tanks has an opening of its own
-in the game on this Mac. Nothing was pushed or published. The seven detailed files are not in Git, like the rest of
-the set.
+in the game on this Mac; its light was corrected at 18:00. Nothing was pushed or published. The seven detailed files
+are not in Git, like the rest of the set.
 
 **What is there now.** A toothed steel ring with its bolts, one stretch of it torn away, the roof plate buckled round
 it, and below it the burnt-out crew bay of that tank. The thrown turret has the other half of the ring, a hollow and
@@ -12905,6 +12905,11 @@ black, because the old turret's shade was baked into it. That shade now goes wit
 first came out black in places too: the bake had let the T-62's deck lie on it, and the other six tanks have other
 decks. Now no deck shades it.
 
+**Shade from nowhere.** The finished pictures still showed a black slit across the T-62's right wall and two black
+specks in the T-64. The game cuts the old hull per pixel, but the bake kept or dropped whole triangles. A long one
+that only reached into the bay left its shade there. The old hull is now cut small before the bake. All seven were lit
+again and installed at 18:00 UTC. Their shapes are the same, byte for byte.
+
 **What changed in the game**
 
 * `pc_wreck_kit.gd`, `wreck_skin.gdshader`, `wreck_toss.gd`: read, cut and draw the opening. A tank's file without one
@@ -12918,6 +12923,12 @@ decks. Now no deck shades it.
   measures how much of the simple ring's plate is black. The first versions had see-through corners beside the ring on
   six of the seven tanks, and 15% of that plate was black (2% now, 6% allowed). No test had noticed either.
 
+None of these files is in Git with this entry. They sit in the working copy beside other sessions' unfinished work.
+`wreck_toss.gd` now needs four files that Git does not track yet: `pc_wreck_kit.gd`, `pc_wreck_sources.gd`,
+`wreck_skin.gdshader` and `turret_ring.tres`. Whoever commits it must take them along, or `main.gd`, which loads it,
+will not compile. By their file lists the review kit, the apps and the web build all carry the ring. None carries the
+detailed files, as before.
+
 **Checks**
 
 * **Seen:** all seven tanks close up, from battlefield distance and from below while the turret flies, and the simple
@@ -12930,10 +12941,13 @@ decks. Now no deck shades it.
   83,755.
 * **Drawn in a hidden, silent window, 0 errors:** play stream 24, object viewer 228, exhibit program 941, Tactical
   lighting 19 (it compiles the shared surface), vehicle art 19,783,292 checks.
+* **Again after the new light, 0 errors:** wreck continuity 1,505, Tactical effects 134, polish 39, play stream 21 and
+  24 drawn, object viewer 227 and 228 drawn. The close-ups of all seven from the installed game are again the judged
+  ones, dot for dot.
 * **Vehicles that keep their turret:** 46 of them, drawn from 106 views with the old and the new shared shaders before
   the installation, are identical apart from their moving parts.
-* **Going back** was rehearsed on copies: all 21 files return to their old bytes, and another session's line in the
-  shared shader survives.
+* **Going back** was rehearsed on copies, and again with the new light in place: all 21 files return to their old
+  bytes, and another session's line in the shared shader survives.
 * **Python:** thirteen modules (packaging, launchers, standalone builds, output guards) pass. Two do not, for reasons
   outside this change. `test_packaging` misses `pc_exhibit_brush.gdshader` and `pc_tactical_outdoors.gdshaderinc`, new
   files of other sessions, in the packaging list, and `local-art/pc-graphics-native-v1/expected.png` is not the pinned
@@ -12945,11 +12959,23 @@ decks. Now no deck shades it.
 * The two Practice Range tests that drive the original PC game (`test_range_model_stream.gd`,
   `test_range_convergence.gd`) were still waiting for a slot in the Mac's queue when this was written.
 * The web edition shows the old funnel until it is built again.
+* Not run after the installation: `test_pc_tripo_quality.gd` and the fingerprint check of
+  `tools/assemble_pc_models.py`, although the installation rewrote the approved set and its pin. A permission check
+  stopped that command on 31 December, and it was not repeated in another form. The installer itself checks the seven
+  files against the approved set.
+* The memory guard ended the Practice Range pictures after two tanks. The T-72, T-80, F-ST, M1A1 and M60A3 were not
+  seen there with their detailed files, and no wreck was seen in a mission of the original game.
+* Small pale scraps and hairlines of the old hull show far back in the bays in extreme close-up. They are not gaps,
+  only lit as if they lay in the open. Giving them the bay's shade in `wreck_skin.gdshader` was tried. The first
+  version turned a scrap on the T-62's wall black. A safety check stopped the command that would have drawn the
+  corrected one, so that waits.
 * Seen and left: a narrow slit in the T-72's front deck and a short one in the F-ST's, both older than this and like
-  cracks to the eye; a few thin dark edges far back in the bay corners of the T-80, F-ST, M1A1 and M60A3; a scrap of
-  old skin on the T-62's right wall.
+  cracks to the eye.
 * Each detailed opening adds 24,000 to 31,000 triangles and about 0.65 MB to its tank's wreck file. What that costs to
   draw was not measured, because performance work is on hold.
+
+The light was made outside the Mac's shared queue, at low priority and through the memory guard, on Nell's "Get it
+done please" of 31 December, 16:55 UTC. That covered the lighting only; everything else waited its turn.
 
 `crisp/wire/rings.py back`, in `crisp/` beside the work folder, takes all of it out again.
 
