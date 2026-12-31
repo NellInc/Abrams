@@ -202,7 +202,10 @@ void fragment(){
  vec3 ring=(texture(scene,at+u).rgb+texture(scene,at-u).rgb+
             texture(scene,at+v).rgb+texture(scene,at-v).rgb)*0.25;
  float glint=smoothstep(0.032,0.145,max(span,abs(lum-dot(ring,luma))));
- wash=mix(wash,mix(tent,ring,0.46),glint*mix(1.0,0.25,fine));
+ // On the men only edges are smoothed, where a point's neighbours are far apart in colour: not eyes or cloth.
+ vec3 spread=max(max(left,right),max(up,down))-min(min(left,right),min(up,down));
+ float outline=smoothstep(0.20,0.42,max(spread.r,max(spread.g,spread.b)));
+ wash=mix(wash,mix(tent,ring,0.46),glint*mix(1.0,mix(0.25,1.0,outline),fine));
  wash+=vec3(0.129,0.081,0.057)*max(lit-wash,vec3(0.0));
  // The printed blacks carry a warm, faintly mottled base. Round off
  // the very bottom of the curve without lifting the painted midtones.
