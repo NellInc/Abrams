@@ -13032,3 +13032,50 @@ back, several times in a line, and on a stern face the mouth turned into a sulky
 `artifacts/vance-portraits-20261231/before-the-new-m/`.
 
 Working if: `python3 -m unittest tests.test_build_pc_vance_faces` passes, and `build` finishes for the commander and both Wilsons without stopping.
+
+## 2026-12-31: The title's far turret plate, its first look on a Mac, and its rows after full screen
+
+Nell answered "Proceed please, all of it" to an offer of three more steps on the title: a look at it on this Mac, the
+near plate's surface for the turret plate behind the gun, and dark, churned earth like the box's along the bottom. The
+first two are done. The earth is ready outside the project and waits for her yes to the picture she was shown.
+
+### What changed
+
+* **The turret plate behind the gun** (`1388a1f`, `vehicle.gd`). Its mud ran in long pale strokes, a little like bark,
+  because its surface was squeezed two and a half times across. On the title it now takes another piece of the near
+  plate's sheet, laid out for the slant it is seen at, with its light evened to match. The darkening and the weaker
+  grain that it had of its own are gone.
+* **The title's rows after full screen** (`d086796`, `interface.gd`). This fault is older than the title's polish and
+  came to light while looking at the title with its menu. Each row took its size while it still held the larger
+  lettering, and a button can't be smaller than its lettering. So after full screen the rows of a small window stayed
+  too tall and lay over each other, and PRACTICE RANGE stuck out. The lettering comes first now and the size last.
+
+### Evidence
+
+* **The two plates** at 8.0 s: the far one lies at 20.4 in lightness (16.1 before) and the near one at 19.7. The box's
+  two lie at 20.4 and 21.8.
+* **Away from the title**, on the tank by itself and on the Practice Range, 1 to 5 of 2,073,600 pixels differ, by one
+  level each.
+* **This Mac draws the title like the rented machine** that drew the pictures of the earlier entries: at 8.0 and 11.0
+  s both men, the near plate, the near mudguard, the front plate, the barrel and the near lamp differ by 0.4 to 3.8 of
+  255 on average. One frame later, a thirtieth of a second, they would differ by 4 to 21. It is an Apple M1 Max with
+  OpenGL 4.1 over Metal, the pictures are 3456 by 2234 pixels, and no script or shader error came up. The far plate is
+  newer than the rented machine's pictures and was left out.
+* **The rows** were drawn at 1280 by 960, then at 3456 by 2234, then at 1280 by 960 again. They end up where they
+  began. The new check in `test_pc_frontdoor.gd` fails for all seven rows without the change.
+
+### Tests
+
+* **After the plate:** Blue Hour (2,046), Tactical world (369), play menu (550), front door (198) and simulation
+  (1,819), each with 0 errors.
+* **After the rows:** front door (212), simulation (1,819), play menu (550) and interior viewer (32), each with 0
+  errors.
+* **Not run:** the windowed and the live tier and the full Python suite. Frame time was not measured. The checks ran
+  on this checkout, which also holds other sessions' unsaved lines.
+
+`git revert` takes either change back by itself. Pictures, measurements and scripts are in
+`artifacts/title-hero-20261231/`.
+
+Working if: on the title the plate behind the gun shows the same spots and grain as the near one, without long pale
+strokes; the title's rows stand apart in a small window, also right after full screen; and `test_pc_frontdoor` and
+`test_simulation` pass.

@@ -180,6 +180,15 @@ The commander's shirt takes the sky's red on its shoulders, sleeves and edges
 (`cloth_air`, `fold_shade`). Four folds are drawn over the point of his raised elbow
 (`FOLD` and `FOLD_AT`), which was smooth. The loader is drawn as before.
 
+In the evening of 31 December 2026 the turret plate behind the gun got the near
+plate's surface on the title. The paint shader in `vehicle.gd` lays another piece of
+the near plate's sheet over it (`far_cheek`), fitted to the slant it is seen at, where
+its own was squeezed into long strokes. Away from the title it is drawn as before.
+
+The title's rows shrink with the window (`_layout_buttons()` in `interface.gd`): each
+takes its lettering first and its size last, because a button can't be smaller than
+its lettering.
+
 The existing Camera Motion setting also freezes the cover's particle systems,
 sky clock and firelight variation. Entering the range hides the cover and stops
 its particles; returning restores the atmosphere. These are presentation-only
