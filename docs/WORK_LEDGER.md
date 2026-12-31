@@ -12677,3 +12677,21 @@ Working if: on the title the turret, front plate, bins and gun carry red-brown f
 eyes, buttons and seams are sharp and their outlines are not stepped; no hand, sleeve or chest jumps when either man
 lifts his hand; the loader's gloves lie at the roof's edge, hidden only for a moment at 11.0 and 18.6 s; the Practice
 Range draws the same pixels as at `771cb16`; and `test_simulation` and `tests.test_menu_art_slices` pass.
+
+## 2026-12-31: Colonel Wilson's lines come out nearly level
+
+His 406 recordings lay between -26 and -12 dB, measured as the ear hears it (BS.1770). A soft line was lost after a shout: "I hate communists..." of
+White Wilson is 14 dB softer than his loudest. `_wilson_volume_db()` in `godot/scripts/pc_audio.gd` brings each line six tenths of the way to the middle of the two
+voices. What is left is 6 dB between the softest and the loudest, and 2.2 dB between the tenth and the ninetieth line in a hundred (5.2 before). The
+recordings themselves are untouched. At full volume the highest peak stays 0.4 dB under full scale, and the limiter comes after it.
+
+A fault went with it: a volume slider moved while he spoke set him 1.4 dB lower than he had begun (2.1 dB for Black Wilson). He keeps his level now.
+
+* **Tests**, on the committed files and nothing else: the sound part of `test_pc_vance_portraits.gd` 63 (two of them new), `test_pc_audio.gd` 924,
+  `test_pc_audio_limiter.gd` 33 and `test_pc_audio_mix.gd` 904, with 0 errors.
+* **Not done:** nobody has listened to a whole briefing at the new levels.
+
+`git revert` takes it back by itself.
+
+Working if: `test_pc_vance_portraits.gd` reports "Wilson's lines come out nearly level" and "a volume slider moved while Wilson speaks leaves him at his level"
+without an error.

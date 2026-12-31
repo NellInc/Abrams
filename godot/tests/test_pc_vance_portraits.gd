@@ -299,9 +299,27 @@ func _check_audio(root_path: String) -> void:
 			audio.sync_wilson_dialogue('"Makes me mad!"', "ega", 1)
 			check(audio.wilson_player.playing, "a page that came up during %s is spoken after it" % ending)
 		audio.clear_wilson_dialogue()
+		_check_levels(audio)
 	audio.reset_timeline()
 	check(audio.active_voice_cue == "" and audio.active_voice_speaker == -1, "reset_timeline clears voice attribution")
 	audio.queue_free()
+
+## A soft line of Wilson's is no longer lost after a loud one, and a volume slider moved while he speaks leaves him at his level.
+func _check_levels(audio: Node) -> void:
+	var levels: Array = []
+	for style: String in audio.wilson_manifest.banks:
+		for cue: String in audio.wilson_manifest.banks[style]:
+			audio.active_wilson_style = style
+			audio.active_wilson_cue = cue
+			levels.append(float(audio.wilson_manifest.banks[style][cue].rms_dbfs) + audio._wilson_volume_db())
+	audio.stop_wilson()
+	levels.sort()
+	check(levels.size() > 400 and levels[-1] - levels[0] < 7.0 and levels[levels.size() * 9 / 10] - levels[levels.size() / 10] < 2.5, "Wilson's lines come out nearly level: %.1f dB between the softest and the loudest" % (levels[-1] - levels[0]))
+	audio.sync_wilson_dialogue('"Makes me mad!"', "ega", 1)
+	var level: float = audio.wilson_player.volume_db
+	audio.set_mix(audio.mix)
+	check(audio.wilson_player.playing and is_equal_approx(audio.wilson_player.volume_db, level), "a volume slider moved while Wilson speaks leaves him at his level")
+	audio.clear_wilson_dialogue()
 
 func _check_crew_portraits(root_path: String, sets: Array) -> void:
 	# 5. Crew portrait integration (headless + native GPU QA)

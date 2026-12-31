@@ -207,7 +207,7 @@ func set_mix(settings: Dictionary) -> bool:
 	refresh_effect_gains()
 	voice.volume_db=linear_to_db(maxf(0.00001,volume*voice_volume*0.8))
 	if is_instance_valid(wilson_player):
-		wilson_player.volume_db=linear_to_db(maxf(0.00001,volume*voice_volume*0.85))
+		wilson_player.volume_db=_wilson_volume_db()
 	if volume*voice_volume==0:
 		_remember_playback(voice)
 		voice.stop()
@@ -702,14 +702,19 @@ func speak_wilson(cue_id: String, style: String) -> bool:
 	_cancel_wilson_fade()
 	wilson_player.stop()
 	wilson_player.stream = stream
-	var bank_gain := 1.08 if bank_name == "ega" else 1.00
-	wilson_player.volume_db = linear_to_db(maxf(0.00001, volume * voice_volume * bank_gain))
-	wilson_player.play()
-	_remember_playback(wilson_player)
 	active_wilson_cue = cue_id
 	active_wilson_style = bank_name
 	active_wilson_text = spoken_text
+	wilson_player.volume_db = _wilson_volume_db()
+	wilson_player.play()
+	_remember_playback(wilson_player)
 	return true
+
+## His lines were recorded anywhere from -26 to -12 dB, and a soft one was lost after a loud one. Each comes six tenths of the
+## way to the middle of the two voices, which leaves the acting in.
+func _wilson_volume_db() -> float:
+	var line: Dictionary = wilson_manifest.get("banks", {}).get(active_wilson_style, {}).get(active_wilson_cue, {})
+	return linear_to_db(maxf(0.00001, volume * voice_volume)) + clampf(0.6 * (-16.4 - float(line.get("rms_dbfs", -16.4))), -3.0, 7.0)
 
 func stop_wilson(soft := false) -> void:
 	_cancel_wilson_fade()

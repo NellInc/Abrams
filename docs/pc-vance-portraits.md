@@ -24,7 +24,9 @@ the line plays**, from the sounds in the recording.
 | `tools/pc_vance_jaws.json` | how far the jaw is moved for each of them, set by measurement |
 
 `pc_portrait_art.gd` shows the crew and `pc_frontend_art.gd` shows Wilson. `pc_audio.gd` tells both how far into the recording the
-**listener** is, which is later than what the mixer reports.
+**listener** is, which is later than what the mixer reports. It also brings Wilson's lines closer together in loudness: they were recorded
+14 dB apart, and "I hate communists..." was lost after a shout. Each comes six tenths of the way to the middle (`_wilson_volume_db()`), which
+leaves 6 dB between the softest and the loudest, and the acting in.
 
 ## The mouth
 
