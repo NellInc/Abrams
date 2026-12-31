@@ -97,23 +97,47 @@ class ChartTests(unittest.TestCase):
     def test_a_shut_mouth_starts_from_shut_lips(self):
         """And the one before a round mouth from that round one, so that the lips of a W are pursed before they open."""
         for pack, key, mood, chart in self.each():
-            open_plate = (pack, key, mood) in tool.OPEN
-            self.assertEqual(chart['seal'][0], tool.OPEN[pack, key, mood][0] if open_plate else 0)
-            self.assertNotIn('20y', chart['seal'][1])                      # pressing the lower lip up turned the corners down, and he looked sulky with every M
+            open_plate, own = (pack, key, mood) in tool.OPEN, tool.shut(pack, key, mood)
+            self.assertEqual(own[0], tool.OPEN[pack, key, mood][0] if open_plate else 0)
+            if not tool.thin(pack, key, mood): self.assertEqual(chart['seal'], own)
+            self.assertNotIn('20y', own[1] + chart['seal'][1])             # pressing the lower lip up turned the corners down, and he looked sulky with every M
             self.assertEqual(chart['seal_round'][0], chart['round0'][0])
             self.assertLess(jaw(chart['seal_round'][1]), jaw(chart['round0'][1]))
             rest = tool.rest_of(pack, key, mood)
-            self.assertIn(rest, (None, (0, 'jaw=0'), chart['seal']))
-            self.assertEqual(open_plate and chart['seal'][0] > 0, rest == chart['seal'])
+            self.assertIn(rest, (None, (0, 'jaw=0'), own))
+            self.assertEqual(open_plate and own[0] > 0, rest == own)
+
+    @requires(*CATALOGS)
+    def test_a_thin_lip_is_not_gone_on_an_m(self):
+        """White Wilson and the commander have a lower lip like a pale line. On an M they shut the lips of the sound beside it, so it stays as full as there.
+        In a smile that was a pout: there they shut their own, with the lower one further forward."""
+        thin = {(pack, key, mood): chart for pack, key, mood, chart in self.each() if tool.thin(pack, key, mood)}
+        self.assertEqual({key.rpartition(':')[0] for _, key, _ in thin}, {'crew', 'wilson:classic', 'wilson:ega'})
+        self.assertEqual((len(thin), sum(tool.smiles(key, mood) for _, key, mood in thin)), (26, 7))
+        for (pack, key, mood), chart in thin.items():
+            with self.subTest(pack=pack, key=key, mood=mood or 'neutral'):
+                drawing, words = chart['seal']
+                if mood == 'proud' or key.endswith(':5'):                                        # that pose laughs
+                    own = tool.shut(pack, key, mood)
+                    self.assertEqual((drawing, words.rpartition(' ')[0]), own)
+                    self.assertIn(words.removeprefix(own[1]), (' 17z=-.025', ' 17z=-.040'))
+                else:
+                    self.assertEqual(drawing, chart['half0'][0])
+                    self.assertLessEqual(jaw(words), jaw(chart['half0'][1]) - 14)                # and shut they are
+        marks = tool.np.full((203, 2), 256.0)
+        marks[48], marks[60], marks[84], marks[96] = (196, 300), (316, 300), (206, 296), (306, 296)      # the corners of a stern mouth hang
+        marks[66], marks[102] = (256, 290), (256, 275)               # lower than the lip in the middle, of which these are the edges
+        with mock.patch.object(tool, 'marks_on', lambda *_: marks): self.assertAlmostEqual(tool.lower_lip(None, None, 150), .1)
 
     @requires(*CATALOGS)
     def test_both_wilsons_are_drawn_alike(self):
         """The same drawings for both, moved the same way but for the jaws, which are set so that both open by the same steps.
-        Only their painted smiles differ: the drawings that are clean on one man are smudged or grey-lipped on the other."""
+        Only their painted smiles differ: the drawings that are clean on one man are smudged or grey-lipped on the other. And an M,
+        where White Wilson's own lower lip is too thin."""
         for pack, key, mood, chart in self.each():
             if key.startswith('wilson:classic') and (pack, mood) != ('modern', 'proud'):
                 other = tool.chart(pack, key.replace('classic', 'ega'), mood)
-                for name in chart:
+                for name in set(chart) - ({'seal'} if not tool.thin(pack, key.replace('classic', 'ega'), mood) else set()):
                     self.assertEqual(chart[name][0], other[name][0], name)
                     self.assertEqual(chart[name][1].split()[1:], other[name][1].split()[1:], name)
 
@@ -142,16 +166,17 @@ class ChartTests(unittest.TestCase):
         sheet.id, sheet.g = ('modern', 'crew:loader', ''), {'e': 100.0}
         chins = {f'{lips}{i}': 17 * tool.LEVELS[i] for lips in MOUTHS for i in range(9)}
         wide = {f'{lips}{i}': tool.opened(f'{lips}{i}') for lips in MOUTHS for i in range(9)} | {name: v for name, v in tool.HELD.items() if name != 'grin'}
-        sheet.follows(chins, wide)
+        sheet.follows(chins, wide, .12)
         for wrong in ({'round8': 11.0}, {'half5': 5.0}, {f'easy{i}': 12.0 for i in range(9)}):
             with self.subTest(chins=wrong), self.assertRaisesRegex(SystemExit, 'the chin does not follow'):
-                sheet.follows(chins | wrong, wide)
+                sheet.follows(chins | wrong, wide, .12)
         for wrong in ({'easy4': 0.62}, {'round2': 0.1}, {f'half{i}': tool.LEVELS[i] * 0.6 for i in range(9)}):
             with self.subTest(wide=wrong), self.assertRaisesRegex(SystemExit, 'even steps'):
-                sheet.follows(chins, wide | wrong)
+                sheet.follows(chins, wide | wrong, .12)
         for wrong in ({'hiss': 0.02}, {'bite': 0.01}, {'hiss_round': 0.45}):                          # the painted commander said S and F with his mouth shut
             with self.subTest(wide=wrong), self.assertRaisesRegex(SystemExit, 'do not part as they should'):
-                sheet.follows(chins, wide | wrong)
+                sheet.follows(chins, wide | wrong, .12)
+        with self.assertRaisesRegex(SystemExit, 'the lower lip is gone on an M'): sheet.follows(chins, wide, .049)         # the painted White Wilson, stern
 
     def test_the_chin_is_set_where_the_step_wants_it_and_the_lips_stay(self):
         """The painter brings the chin up with the lip when it closes an open mouth, and `seated` puts it back."""

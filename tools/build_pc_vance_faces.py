@@ -11,7 +11,7 @@ along the way the paint moved, and packs each face into one sheet for godot/scri
   list   the drawings wanted, one a line: pack|portrait|mood|older drawing|key points
   paint  draw the missing ones into WORK/paint         (needs torch, onnxruntime and MODELS; a GPU helps)
   level  measure how far they open and set the jaws anew; then paint again, until it finds nothing to change
-  build  write <pack>/faces/*.webp and <pack>/faces.json, and stop if a mouth skips a step or its chin does not follow
+  build  write <pack>/faces/*.webp and <pack>/faces.json, and stop if a mouth skips a step, its chin does not follow or an M has no lower lip
 
 MODELS is a folder with a checkout of github.com/antgroup/ditto-talkinghead (Apache 2.0) called "ditto", and beside it
 the PyTorch weights of LivePortrait (MIT) that huggingface.co/digital-avatar/ditto-talkinghead publishes. No InsightFace
@@ -67,7 +67,13 @@ OPEN = {("modern", "crew:driver", "alarmed"): (0, -22), ("modern", "crew:command
 # So dark a plate that its lips come out as dark as the opening between them, and the painter mixes the two. It is painted with the lips of
 # his neutral face, which have the same drawings, and they get its tint afterwards. Its jaws are the neutral ones too: nothing can measure it.
 DARK = {("modern", "wilson:ega:0", "stern")}
+# Plates with a lower lip as thin as a line and as pale as the skin: all of the commander's and White Wilson's, and these of Black Wilson.
+THIN = {("legacy", "wilson:ega:0", "stern"), ("legacy", "wilson:ega:1", ""), ("legacy", "wilson:ega:4", "stern")}
 _JAWS: dict = {}
+
+
+def smiles(key: str, mood: str) -> bool: return mood == "proud" or key.endswith(":5")
+def thin(pack: str, key: str, mood: str) -> bool: return key == "crew:commander" or key.startswith("wilson:classic") or (pack, key, mood) in THIN
 
 
 def jaws(pack: str, key: str, mood: str) -> dict:
@@ -102,15 +108,25 @@ SHAPES = {("spread", 25): lambda x: f"14y={_between(x, [.24, .6], [-.005, 0]):.4
 
 def chart(pack: str, key: str, mood: str) -> dict:
     """Mouth name -> (older drawing to start from, key points). "jaw" is points 19 and 17 together: chin and lower lip.
-    All steps of a mouth start from the same drawing. A shut mouth starts from shut lips, only pressed a little: more would turn their corners
-    down, and he would look sulky with every M, B and P. Before a round mouth it is that one, shut."""
-    s, jaw, (shut, up) = starts(pack, key, mood), jaws(pack, key, mood), OPEN.get((pack, key, mood), (0, 0))
+    All steps of a mouth start from the same drawing. For an M, a B or a P a man shuts his own lips. Where the lower one is thin it was gone then,
+    between two sounds that show it, so he shuts the half-round lips, a little wider and with the lower one forward. Those made a pout of a smile:
+    there it is his own again, with the lower one further forward, as far as it stays clean. Before a round mouth it is that one, shut."""
+    s, jaw, own = starts(pack, key, mood), jaws(pack, key, mood), shut(pack, key, mood)
     c = {f"{lips}{i}": (s[lips], SHAPES.get((lips, s[lips]), lambda x: "")(LEVELS[i]), jaw[lips][i]) for lips in ("easy", "spread", "half", "round") for i in range(9)}
     held = {name: (s["bite"], bitten(pack, key, s["bite"], name)) for name in ("bite", "bite_open")} | {"hiss": (s["hiss"], ""),
             "hiss_wide": (s["hiss"], "14y=-.006"), "hiss_round": (s["half"], SHAPES.get(("half", s["half"]), lambda x: "")(HELD["hiss_round"])), "grin": (9, "")}
     c |= {name: (*held[name], down) for name, down in zip(HELD, jaw["held"]) if name != "grin" or mood == "proud"}
-    c |= {"seal": (shut, "19y=-.008", up), "seal_round": (s["round"], "", jaw["round"][0] - 18)}
-    return {name: (drawing, f"jaw={down} {words}".strip()) for name, (drawing, words, down) in c.items()}
+    c |= {"seal": (s["half"], "20z=-.010 14y=-.006 17z=-.010", jaw["half"][0] - 18), "seal_round": (s["round"], "", jaw["round"][0] - 18)}
+    c = {name: (drawing, f"jaw={down} {words}".strip()) for name, (drawing, words, down) in c.items()}
+    if not thin(pack, key, mood): c["seal"] = own
+    elif smiles(key, mood): c["seal"] = own[0], own[1] + (" 17z=-.040" if key in ("wilson:classic:0", "wilson:classic:1") else " 17z=-.025")
+    return c
+
+
+def shut(pack: str, key: str, mood: str) -> tuple[int, str]:
+    """His own lips, shut and pressed only a little: more would turn their corners down, and he would look sulky with every M, B and P."""
+    drawing, up = OPEN.get((pack, key, mood), (0, 0))
+    return drawing, f"jaw={up} 19y=-.008"
 
 
 def bitten(pack: str, key: str, drawing: int, name: str) -> str:
@@ -508,7 +524,7 @@ def wanted(pack: str, key: str, mood: str) -> list[str]:
 def rest_of(pack: str, key: str, mood: str) -> tuple[int, str] | None:
     """The drawing a face rests on when its plate will not do: the inked set paints Wilson speaking in one pose and laughing in
     another, the painted commander's moods have a stain on the chin, and the inked driver's a second microphone."""
-    if OPEN.get((pack, key, mood), (0, 0))[0]: return chart(pack, key, mood)["seal"]
+    if OPEN.get((pack, key, mood), (0, 0))[0]: return shut(pack, key, mood)
     return (0, "jaw=0") if mood and ((pack, key) in STAINS or (pack, key) in TWICE) else None
 
 
@@ -597,6 +613,14 @@ def parted(models: Path, y: np.ndarray, e: float) -> tuple[float, float]:
     """How far apart the lips of a painting stand, in distances between the eyes, and where the lower one ends."""
     marks = marks_on(models, y)
     return float(np.linalg.norm(marks[90] - marks[102])) / e, float(marks[48:84, 1].max())
+
+
+def lower_lip(models: Path, y: np.ndarray, e: float) -> float:
+    """How high the lower lip of a painting is in the middle, in distances between the eyes. The corners of a stern mouth hang lower than that."""
+    marks = marks_on(models, y)
+    lips, inner = marks[48:84], marks[84:108, 0]
+    middle = abs(lips[:, 0] - (inner.min() + inner.max()) / 2) < .15 * np.ptp(lips[:, 0])
+    return float(lips[middle, 1].max() - marks[102, 1]) / e
 
 
 def remember(path: Path, name: str, value) -> None:
@@ -1192,7 +1216,7 @@ class Sheet:
 
     def evened(self, out: np.ndarray, drawing: int, lips: np.ndarray, inner: np.ndarray) -> np.ndarray:
         """The older drawings were painted in many lights, and his lips would change their colour from one sound to the next. They all come near the usual one."""
-        change = np.nanmedian([self.red(d) for d in {d for d, _ in chart(*self.id).values()}], 0) - self.red(drawing)
+        change = np.nanmedian([self.red(d) for d in {shut(*self.id)[0], *(d for d, _ in chart(*self.id).values())}], 0) - self.red(drawing)
         if np.isnan(change).any(): return out
         lab, there = as_lab(out), self.up(grown(area(lips) & (area(inner) == 0), 0, .02 * self.g["e"]))
         there = (there * smooth(12, 22, lab[..., 1]))[..., None]
@@ -1369,7 +1393,7 @@ class Sheet:
             else: continue
             put(self.finish(y, 0), top, number, low[3] * MOUTH_ROWS)
         wide = {name: round(v / wide["easy8"], 2) for name, v in wide.items()}
-        self.follows(chins, wide)
+        self.follows(chins, wide, 1 if self.id in DARK else lower_lip(self.models, self.painted(*c["seal"]), self.g["e"]))
         return Image.fromarray(sheet), {"cell": [low[2], low[3], top[3]], "mouth": self.rect(low), "brow": self.rect(top), "rest": rest is not None, "calm": self.id in CALM, "eyes": shows_eyes(key), "open": wide, "chin": chins}
 
     def window(self, a: np.ndarray, box: tuple) -> np.ndarray:
@@ -1377,8 +1401,9 @@ class Sheet:
         a = cv2.copyMakeBorder(a, 64, 64, 64, 64, cv2.BORDER_REPLICATE)
         return a[y + 64:y + h + 64, x + 64:x + w + 64].round().astype(np.uint8)
 
-    def follows(self, chins: dict, wide: dict) -> None:
-        """The lips part a little further with every step, none is skipped, and the chin goes down with them. For an F or an S they part alike on every man."""
+    def follows(self, chins: dict, wide: dict, lip: float) -> None:
+        """The lips part a little further with every step, none is skipped, and the chin goes down with them. For an F or an S they part alike on
+        every man. `lip` is how high the lower one is on an M: where it was under .07, there was only a pale line."""
         for lips in ("easy", "spread", "half", "round"):
             down, apart = ([part[f"{lips}{i}"] for i in range(9)] for part in (chins, wide))
             if min(b - a for a, b in zip(down, down[1:])) < -1 or max(abs(a - DROP * v * self.g["e"]) for a, v in zip(down, LEVELS)) > 3.5: raise SystemExit(f"{self.id} {lips}: the chin does not follow the mouth: {down}")
@@ -1386,6 +1411,7 @@ class Sheet:
             if min(steps) < -.03 or max(steps) > .26 or apart[-1] < .7: raise SystemExit(f"{self.id} {lips}: the mouth does not open by even steps: {apart}")
         for name, v in wide.items():
             if name in HELD and abs(v - opened(name)) > .12: raise SystemExit(f"{self.id} {name}: the lips do not part as they should: {v}")
+        if lip < .07: raise SystemExit(f"{self.id}: the lower lip is gone on an M: {lip:.3f}")
 
 
 def digest(path: Path) -> str:

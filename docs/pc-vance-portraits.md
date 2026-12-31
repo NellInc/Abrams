@@ -162,7 +162,10 @@ How `tools/build_pc_vance_faces.py` made them:
 
 1. `starts()` names, for each mouth, the older drawing to start from: one whose lips stay clean on that face from nearly shut to wide
    open. `chart()` adds the key points to move. Shut lips are only pressed a little, because more turns their corners down and makes him look
-   sulky on every M. Only the lips of the older drawing are laid on the plate (`begin()`). Its flat chin and its moustache used to
+   sulky on every M. The commander and White Wilson are painted with a lower lip like a pale line, and on an M it was gone, between two
+   sounds that show it. They shut the half-round lips of the sound beside it instead, a little wider and with the lower one forward, and so
+   does Black Wilson on three inked faces (`thin()`). Those lips made a pout of a smile, so a smiling man shuts his own and pushes the lower
+   one further forward. Only the lips of the older drawing are laid on the plate (`begin()`). Its flat chin and its moustache used to
    come with it: the light on his chin went on and off as he spoke, and the laughing Wilson grew a second moustache. Where the older mouth is
    narrower than his own, the corners of his smile are painted over with the tones and the brushwork of the skin around them
    (`beside()`, `brushwork()`). They stayed beside every S as two dark dots.
@@ -172,8 +175,8 @@ How `tools/build_pc_vance_faces.py` made them:
 4. `build` finishes each painting and packs the sheet. It sets the chin, and carries the plate's own brushwork back along the way the
    paint moved, so that paint stays paint and ink stays ink. Below the lower lip it lays the plate's own paint again, the shadow under
    the lip and the light on the chin, pressed together between the lowered lip and the lowered chin (`below()`). That fades out past the
-   corners of the mouth, where bare skin began in a ledge under the stubble. It stops if a step is skipped, an S is shut or a chin does
-   not follow.
+   corners of the mouth, where bare skin began in a ledge under the stubble. It stops if a step is skipped, an S is shut, an M has
+   no lower lip or a chin does not follow.
 5. Behind the lips it lays the teeth and the tongue (`Inside`). The painter stretches teeth into a white slab as the jaw goes down, or loses them,
    and no older drawing has a whole row that stays whole in another mouth. So the teeth are drawn one by one (`crowns()`, `TEETH`). One older drawing
    of the man, which shows both rows and the tongue, gives the tongue itself and says where the rows lie. The driver has the gunner's, because
@@ -280,6 +283,8 @@ knows nothing of either measured the drawings each of them shows, a hundred time
   "b" of "We've been", which last 20 to 40 ms: they are shown up to a frame early or late. All 1,000 W are round in the frame that shows their middle.
 - **Lips part at the burst.** Measured in 3,553 recorded sounds: in the middle case they open after 58% of a P, 79% of a B, 87% of an M, 92% of an F
   and 95% of a V. The plan keeps the lips together for 55% of a P, 80% of a B and 94% of an M, and the teeth on the lip to the end of an F or V.
+- **An M keeps its lower lip.** On the 26 faces that got a new M it was 0.04 to 0.13 of the distance between the eyes high, in the middle, and is
+  0.08 to 0.18 now: higher on every one, by a tenth at least. The other faces have 0.10 to 0.16. The lips are as shut as before.
 - **After a W** the mouth passes half open when the voice does: 3 ms before it in the middle case for White Wilson, together with it for Black Wilson,
   10 ms before it for the crew. As Charsiu timed them it came 27 and 28 ms late for the Wilsons, and 60 ms or more in every sixth W; that is one in fifty now.
 - **Flashes.** In 5 of the 864 lines the lips part or close for a single frame, on a short vowel between two sounds that need them shut or round.
@@ -318,7 +323,6 @@ Limits:
 - The driver rests with his lips a little apart when he is alarmed, because that is how his plate is painted.
 - The landmark model cannot read lips on the filtered painting of Black Wilson's stern face, so those mouths open by the measurements of his neutral one.
 - The crew's other takes were timed elsewhere, and their W ends as Charsiu hears it: 10 ms late in the middle case, a film frame at the most in 95 of 100.
-- The lower lips of White Wilson and the commander are painted thin, and nearly vanish on an M.
 - The drawings were chosen and checked by eye, at the size they have on screen and larger, by Claude and not by an animator.
 
 ## Verification

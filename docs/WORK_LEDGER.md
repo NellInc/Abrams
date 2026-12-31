@@ -13004,3 +13004,31 @@ of the crew's recordings.
 `git revert` takes it back after the entries below it, newest first. By itself Git stops at this file, which they share.
 
 Working if: `python3 -m unittest tests.test_pc_crew_voice.LevelTests` and `test_audio.gd` pass.
+
+## 2026-12-31: An M, a B and a P keep their lower lip
+
+Nell asked for it ("Please fix the thin M lips and quiet range lines too"). White Wilson and the commander are painted with a lower lip like a pale line. An M
+showed just those lips, pressed together, between sounds that show the fuller ones of an older drawing: the lower lip was gone for two to seven film frames and came
+back, several times in a line, and on a stern face the mouth turned into a sulky frown each time.
+
+* **The new M** shuts the half-round lips of the sound beside it, a little wider and with the lower one forward. 19 faces have it: the commander's and White Wilson's
+  wherever they do not smile, in both sets, and three of the inked Black Wilson's, where the lip was as thin.
+* **Smiles.** Those lips made a pout of a smile. The seven smiling faces of these two men shut their own lips instead and push the lower one further forward, as far as
+  it stayed clean: 0.040 on Wilson's first two poses, 0.025 on the commander and on the Wilson who laughs, where 0.040 came out blurred or pursed.
+* **Measured** on all 26, in the middle of the mouth, in distances between the eyes: the lower lip is 0.08 to 0.18 high and was 0.04 to 0.13, and it is higher on every
+  one, by 11% on the painted commander's neutral face and by up to 182%. The lips are shut, 0.002 to 0.011 apart. The document's comparison was calculated again with
+  the painted ones: lips still meet on 99.8% of all M, B and P.
+* **Nothing else in the 26 sheets is changed.** The old and the new builder both ran on all of them, on a Colab machine, and before compression only the M differs. The
+  sheets were then held against the installed ones: outside the M they differ by the compression's own noise.
+* **`build` stops** if the lower lip on an M is less than 0.07 high in its middle. That check passes all 62 faces as they are now and refuses six of the 26 old ones.
+* **Also tried and left:** his own lips pushed forward by 0.010 only (hardly to be seen), an older drawing of shut lips (thin, and a second moustache on the smiling
+  Wilson), the lips of an "eh" (thin, with a line of teeth), and in a smile the half-round lips (open, or smeared teeth) and the round ones spread wider (teeth).
+* **Not published.** The browser edition's list still has these pictures as "waiting for a look": `artifacts/vance-portraits-20261231/look/look.html` shows the new ones.
+  In the same folder are `m-lips.mp4` and `pictures/m-lips.png` (before and now), `measure/lips_on_m.txt`, and both reels, recorded again.
+* **Tests:** all 58 of `tests.test_build_pc_vance_faces` with the new sheets in place, and `test_pc_vance_portraits.gd` in both sets (words 220 checks, crew 301 and 301,
+  Wilson 573 and 571), the same test in a hidden window (2,194), and `test_pc_portrait_art.gd` without and with one (73 and 39,757,231). The full gate was not run.
+
+`git revert` takes the builder back. The drawings are local art and not in Git; the 26 sheets from before and both lists are in
+`artifacts/vance-portraits-20261231/before-the-new-m/`.
+
+Working if: `python3 -m unittest tests.test_build_pc_vance_faces` passes, and `build` finishes for the commander and both Wilsons without stopping.
