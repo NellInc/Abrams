@@ -12982,3 +12982,25 @@ done please" of 31 December, 16:55 UTC. That covered the lighting only; everythi
 Working if: after a throw the hull shows a toothed, sooty steel ring and a burnt-out bay with no black or see-through
 patch round it, near and far; the turret shows a ring and a hollow from below; vehicles that keep their turret look as
 before; and `wreck_continuity` passes.
+
+## 2026-12-31: Two quiet calls of the Calibration Range are heard
+
+Nell asked for it ("Please fix the thin M lips and quiet range lines too"). "Good hit." and "Moving." were the two quietest calls on the range, 6 dB under the middle
+of the crew's recordings.
+
+* **They are played 3.6 and 3.3 dB louder** and lie 2.5 dB under the middle then, like the thirteen quiet lines of the original game. No recording is changed. The
+  range's other calls lie 3.3 dB under the middle to 1.0 dB over it and are as they were, but for the loader's "Up!".
+* **One table for both.** `QUIET_CALLS` moved from `pc_audio.gd` to `audio.gd`, which the range uses and the original game's sound is built on. The loader's "Up!" stood
+  in it already, so it is 2.2 dB louder on the range too.
+* **It goes by recording and not by line:** another reading of the same call has a level of its own and is left alone. In another session's unfinished files the range
+  has such readings. Fifteen of them lie more than 4 dB under the middle (seven of "Moving.", six of "Good hit.", one each of "Cease fire." and "Empty."), none more than 4.7.
+* **Nobody has listened to it yet, only measured it.** Both calls stand before and after one another, behind "Target.", in
+  `artifacts/vance-portraits-20261231/quiet-range-lines.wav`, as loud as the range plays them.
+* **Tests:** `tests/test_pc_crew_voice.py` measures all 458 recordings, names the ones that are too quiet and fails without the change. `test_audio.gd` checks both calls
+  in the engine, when they are spoken and after a volume slider has moved. With exactly this commit's files these pass too: `test_audio_shutdown.gd`, `test_pc_audio.gd`
+  (924 checks), `test_pc_audio_mix.gd` (904), `test_pc_audio_limiter.gd` (33) and the sound part of `test_pc_vance_portraits.gd` (67), and all 225 scripts compile. The
+  full gate was not run.
+
+`git revert` takes it back after the entries below it, newest first. By itself Git stops at this file, which they share.
+
+Working if: `python3 -m unittest tests.test_pc_crew_voice.LevelTests` and `test_audio.gd` pass.

@@ -320,7 +320,7 @@ func _check_levels(audio: Node) -> void:
 	audio.set_mix(audio.mix)
 	check(audio.wilson_player.playing and is_equal_approx(audio.wilson_player.volume_db, level), "a volume slider moved while Wilson speaks leaves him at his level")
 	audio.clear_wilson_dialogue()
-	# Thirteen of the crew's recordings are much quieter than the rest (tests/test_pc_crew_voice.py measures them all).
+	# A few of the crew's recordings are much quieter than the rest (tests/test_pc_crew_voice.py measures them all).
 	var own: AudioStream = audio.get_stream("voice_pc_out_of_fuel")
 	var lift := func() -> float: return audio.voice.volume_db - linear_to_db(audio.volume * audio.voice_volume * 0.8)
 	audio.muted = false                          # stop_all() left the original's mute on

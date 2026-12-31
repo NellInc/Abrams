@@ -30,5 +30,24 @@ func run_checks() -> void:
 			return
 		stream = null
 		checked += 1
+	# Two of the range's calls were recorded much quieter than the others. They are played louder, also after a volume slider has moved.
+	var sound: Node = load("res://scripts/audio.gd").new()
+	root.add_child(sound)
+	var lift := func() -> float: return snappedf(sound.voice.volume_db - linear_to_db(sound.volume * sound.voice_volume * 0.8), 0.01)
+	for cue: String in ["hit", "target", "moving"]:
+		var first: AudioStream = sound.get_stream("voice_" + cue)
+		var wanted: float = {"hit": 3.6, "moving": 3.3, "target": 0.0}[cue]
+		sound.speak(cue)
+		var spoken: bool = sound.voice.playing and (sound.voice.stream != first or is_equal_approx(lift.call(), wanted))
+		sound.voice.stream = first
+		sound.refresh_effect_gains()
+		if not spoken or not is_equal_approx(lift.call(), wanted):
+			push_error("The range plays this call %.1f dB louder instead of %.1f: %s" % [lift.call(), wanted, cue])
+			quit(1)
+			return
+	sound.stop_all()
+	await sound.drain_for_shutdown()
+	sound.queue_free()
+	await process_frame
 	print("AUDIO: %d generated crew samples loaded with matching format, duration and captions" % checked)
 	quit(0)

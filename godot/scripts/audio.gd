@@ -78,7 +78,7 @@ func refresh_effect_gains() -> void:
 	# A mix change reaches a line already being spoken; 0% silences it.
 	var spoken := volume*voice_volume*0.8
 	if is_instance_valid(voice):
-		voice.volume_db=linear_to_db(maxf(0.00001,spoken))
+		_level_voice()
 		if spoken<=0 and voice.playing:
 			_remember_playback(voice)
 			voice.stop()
@@ -112,6 +112,17 @@ func _effect_slot() -> int:
 	cursor = chosen+1
 	return chosen
 
+## Of the 458 recordings of the crew, fifteen lie 4 to 8 dB under the middle one ("we are out of fuel", "Good hit."). Each is played this much
+## louder, in dB, which leaves it 2.5 dB under the middle. tests/test_pc_crew_voice.py measures them all.
+const QUIET_CALLS := {"pc_out_of_fuel": 5.4, "pc_slope_too_steep": 4.7, "pc_not_amphibious": 3.7, "hit": 3.6, "moving": 3.3, "pc_radio_complete": 2.8,
+	"pc_mission_n": 2.8, "pc_destroyed_e": 2.6, "pc_destroyed_k": 2.6, "pc_destroyed_q": 2.6, "pc_speed_a": 2.5, "pc_radio_abort": 2.3, "loaded": 2.2,
+	"pc_destroyed_r": 2.0, "pc_main_gun_damaged": 1.9}
+
+func _level_voice() -> void:
+	# By recording and not by line: another reading of the same line has a level of its own.
+	var recording := "" if voice.stream == null else voice.stream.resource_path.get_file().get_basename().trim_prefix("voice_")
+	voice.volume_db = linear_to_db(maxf(0.00001, volume * voice_volume * 0.8)) + float(QUIET_CALLS.get(recording, 0.0))
+
 func speak(cue: String) -> void:
 	last_voice = cue
 	if muted or not voice_enabled or volume*voice_volume<=0 or not is_instance_valid(voice):
@@ -120,7 +131,7 @@ func speak(cue: String) -> void:
 	if stream == null:
 		return
 	voice.stream = stream
-	voice.volume_db = linear_to_db(volume * voice_volume * 0.8)
+	_level_voice()
 	voice.play()
 	_remember_playback(voice)
 

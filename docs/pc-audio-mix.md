@@ -31,10 +31,11 @@ accepted masters, controls and factors remain unchanged. Complete previous
 banks are retained for rollback. German/Central European woodland is the accepted
 art direction, without an authenticated German recording-location claim.
 
-Since 31 December 2026 thirteen of the crew's recordings are played 1.9 to 5.4 dB louder in the original
-game than in the mix that was accepted (`QUIET_CALLS` in `pc_audio.gd`), because they lay 4 to 8 dB under the
-middle one. The other lines there and the crew's level as a whole are as they were accepted. On the
-Calibration Range the first readings of "Good hit." and "Moving." lie 6 dB under it and are unchanged.
+Since 31 December 2026 fifteen of the crew's recordings are played 1.9 to 5.4 dB louder than in the mix that
+was accepted (`QUIET_CALLS` in `audio.gd`), because they lay 4 to 8 dB under the middle one: thirteen from the
+original game, and on the Calibration Range the first readings of "Good hit." and "Moving.". The loader's "Up!"
+is one of the thirteen and is louder on the range too. All other lines, and the crew's level as a whole, are
+as they were accepted.
 
 The approved private T-72 idle now replaces generic playback for exact moving
 model119 after the unchanged native ownership gate. Its -25.01LUFS master uses

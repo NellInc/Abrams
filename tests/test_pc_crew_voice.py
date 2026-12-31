@@ -271,13 +271,10 @@ def loudness(path):
 
 class LevelTests(unittest.TestCase):
     def test_no_line_of_the_crew_is_lost_among_the_others(self):
-        source=(ROOT/'godot/scripts/pc_audio.gd').read_text(encoding='utf-8')
+        source=(ROOT/'godot/scripts/audio.gd').read_text(encoding='utf-8')
         lifts=json.loads(re.search(r'const QUIET_CALLS := (\{.*?\})',source,re.S)[1])
-        folder=ROOT/'godot/assets/audio'
-        # What the original game can have them say. The other recordings belong to the Calibration Range.
-        lines=[*folder.glob('voice_pc_*.wav'),*(folder/f'voice_{cue}.wav' for cue in ('on_the_way','loaded','smoke'))]
-        level={p.stem[6:]:loudness(p) for p in lines}
-        self.assertEqual(len(level),452)
+        level={p.stem[6:]:loudness(p) for p in (ROOT/'godot/assets/audio').glob('voice_*.wav')}
+        self.assertEqual(len(level),458)
         middle=statistics.median(level.values())
         self.assertEqual(sorted(c for c in level if level[c]<middle-4),sorted(lifts),'the lines that are too quiet, and those that are played louder')
         for cue,lift in lifts.items():
